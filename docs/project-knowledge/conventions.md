@@ -6,6 +6,11 @@ triggered_by_plan: null
 
 # Conventions
 
+## 史文人物称谓
+
+- 每篇史文独立成篇，人物在正文首次出现时须使用人物档案登记的完整姓名或规范称谓，不依赖其他史文介绍。
+- 第二次及以后可根据文言语境使用简称、姓氏、字号或其他恰当代称。
+
 ## JS/TS 规范
 
 - 双引号 (`"`)，分号结尾 — ESLint `quotes: ["error", "double"]`, `semi: ["error", "always"]`
