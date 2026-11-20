@@ -36,22 +36,28 @@ document.addEventListener("DOMContentLoaded", () => {
     const password = document.getElementById("loginPassword").value;
     if (!username || !password) return;
 
+    const submitButton = loginForm.querySelector('button[type="submit"]');
+    if (submitButton.disabled) return;
+    submitButton.disabled = true;
     showMessage("登录中...");
     try {
-      let user;
-      try {
-        user = await auth.loginViaAPI(username, password);
-      } catch {
-        user = await auth.loginFallback(username, password);
-        if (!user) throw new Error("用户名或密码错误");
-        localStorage.setItem("site_user", JSON.stringify(user));
-      }
+      const user = await auth.loginViaAPI(username, password);
       showMessage("欢迎，" + user.username + "，正在返回班史...", "success");
       window.setTimeout(() => {
-        window.location.href = "index.html";
+        const redirect = new URLSearchParams(window.location.search).get("redirect");
+        let target = "index.html";
+        if (redirect && !redirect.startsWith("//") && !redirect.includes("\\")) {
+          try {
+            const url = new URL(redirect, window.location.href);
+            if (url.origin === window.location.origin && /^https?:$/.test(url.protocol)) target = url.href;
+          } catch { /* 使用默认首页 */ }
+        }
+        window.location.href = target;
       }, 400);
     } catch (error) {
-      showMessage(error.message, "error");
+      showMessage(`${error.message}。如使用旧版共享密码，请联系编纂委员会协助迁移账户。`, "error");
+    } finally {
+      submitButton.disabled = false;
     }
   }
 
@@ -65,6 +71,9 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
+    const submitButton = registerForm.querySelector('button[type="submit"]');
+    if (submitButton.disabled) return;
+    submitButton.disabled = true;
     showMessage("注册中...");
     try {
       await auth.registerViaAPI(username, password);
@@ -74,6 +83,8 @@ document.addEventListener("DOMContentLoaded", () => {
       showMessage("注册成功，请登录", "success");
     } catch (error) {
       showMessage(error.message, "error");
+    } finally {
+      submitButton.disabled = false;
     }
   }
 

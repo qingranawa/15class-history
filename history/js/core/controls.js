@@ -1,8 +1,9 @@
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
-import { renderCards, renderCharactersGrid } from "../ui/render.js";
-import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js";
-import { initCardAnimations, addHonorificEffects, triggerViewEnter } from "../effects/animations.js";
+import { calendarDateKey } from "../utils.js?v=20261120-frontend";
+import { renderCards, renderCharactersGrid } from "../ui/render.js?v=20261120-frontend";
+import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261120-frontend";
+import { initCardAnimations, addHonorificEffects, triggerViewEnter } from "../effects/animations.js?v=20261120-frontend";
 
 export let currentDisplay = "zhengshi";
 export let currentGrade = "";
@@ -32,6 +33,8 @@ let gradeSubmenu, gradeBtns, zhengshiBtn, latestBtn, waishiBtn, xishiBtn, charsB
 let recordSortContainer, statsContainer, graphToggleContainer;
 
 // ---------- URL 状态管理 ----------
+let historyReady = false;
+let restoringHistory = false;
 function updateURLParams() {
     const url = new URL(window.location);
     if (currentDisplay === "grade" && currentGrade) {
@@ -58,7 +61,15 @@ function updateURLParams() {
         url.searchParams.set("view", "stats");
         url.searchParams.delete("grade");
     }
-    window.history.replaceState(null, "", url);
+    if (currentDisplay !== "characters") { url.searchParams.delete("sort"); url.searchParams.delete("order"); }
+    if (["grade", "zhengshi", "waishi", "xishi"].includes(currentDisplay)) {
+        url.searchParams.set("recordSort", currentRecordSort.type);
+        url.searchParams.set("recordOrder", currentRecordSort.order);
+    } else { url.searchParams.delete("recordSort"); url.searchParams.delete("recordOrder"); }
+    if (currentLayout === "grid") url.searchParams.set("layout", "grid");
+    else url.searchParams.delete("layout");
+    if (restoringHistory) return;
+    if (url.href !== window.location.href) window.history[historyReady ? "pushState" : "replaceState"](null, "", url);
 }
 
 function restoreFromURL() {
@@ -68,15 +79,16 @@ function restoreFromURL() {
     const sort = params.get("sort");
     const order = params.get("order");
 
-    // 恢复排序状态
-    if (sort && (sort === "popularity" || sort === "alphabet" || sort === "descLength")) {
-        currentCharacterSort.type = sort;
-    }
-    if (order && (order === "asc" || order === "desc")) {
-        currentCharacterSort.order = order;
-    }
+    const recordSort = params.get("recordSort");
+    const recordOrder = params.get("recordOrder");
+    currentRecordSort.type = ["date", "characters", "length"].includes(recordSort) ? recordSort : "date";
+    currentRecordSort.order = ["asc", "desc"].includes(recordOrder) ? recordOrder : "asc";
+    currentCharacterSort.type = ["popularity", "alphabet", "descLength"].includes(sort) ? sort : "popularity";
+    currentCharacterSort.order = ["asc", "desc"].includes(order) ? order : "desc";
+    currentLayout = params.get("layout") === "grid" ? "grid" : "timeline";
+    updateLayoutToggleUI();
 
-    if (view === "grade" && grade) {
+    if (view === "grade" && VALID_GRADES.includes(grade)) {
         return { view: "grade", grade };
     } else if (view === "zhengshi") {
         return { view: "zhengshi" };
@@ -96,12 +108,9 @@ function restoreFromURL() {
 
 // ---------- 更新搜索触发框提示 ----------
 function updateSearchTriggerPlaceholder() {
-    const dataSource = getCurrentDataSource();
-    const count = dataSource.length;
+    const count = (historyData.records || []).length + (extraHistory?.records || []).length + (dramaHistory?.records || []).length;
     const placeholder = document.querySelector(".search-placeholder");
-    if (placeholder) {
-        placeholder.textContent = `搜索 ${count} 条史事...`;
-    }
+    if (placeholder) placeholder.textContent = `搜索全部 ${count} 条史事`;
 }
 
 function initDOMElements() {
@@ -131,6 +140,10 @@ function showGradeSubmenu(show) {
     gradeSubmenu.classList.toggle("hidden", !show);
 }
 function refreshUI() {
+    const hero = document.getElementById("heroDefaultGrade");
+    if (hero) hero.textContent = ({ grade: currentGrade, zhengshi: "全部正史", latest: "最新史事", waishi: "外史", xishi: "戏史", characters: "人物", stats: "统计" })[currentDisplay] || "班史";
+    const random = document.getElementById("randomBtn");
+    if (random) random.hidden = currentDisplay === "characters" || currentDisplay === "stats";
     initCardAnimations();
     addHonorificEffects();
     updateSearchTriggerPlaceholder();
@@ -153,11 +166,10 @@ function sortRecords(records) {
     sorted.sort((a, b) => {
         let valA, valB;
         if (type === "date") {
-            if (!a.date && !b.date) return 0;
-            if (!a.date) return 1;
-            if (!b.date) return -1;
-            valA = new Date(a.date).getTime();
-            valB = new Date(b.date).getTime();
+            valA = calendarDateKey(a.date);
+            valB = calendarDateKey(b.date);
+            if (valA == null) return valB == null ? 0 : 1;
+            if (valB == null) return -1;
         } else if (type === "characters") {
             const allChars = typeof characters !== "undefined" ? characters : [];
             const countMatches = (text) => {
@@ -192,12 +204,14 @@ function initRecordSortControls() {
     sortSelect?.addEventListener("change", (e) => {
         currentRecordSort.type = e.target.value;
         reRenderCurrentView();
+        updateURLParams();
     });
 
     orderBtn?.addEventListener("click", () => {
         currentRecordSort.order = currentRecordSort.order === "asc" ? "desc" : "asc";
         orderBtn.textContent = currentRecordSort.order === "asc" ? "↑ 升序" : "↓ 降序";
         reRenderCurrentView();
+        updateURLParams();
     });
 }
 
@@ -233,6 +247,7 @@ function updateLayoutToggleUI() {
     if (!btn) return;
     const isGrid = currentLayout === "grid";
     btn.classList.toggle("active", isGrid);
+    btn.setAttribute("aria-pressed", String(isGrid));
     btn.title = isGrid ? "切换到单排" : "切换到双排";
     btn.innerHTML = isGrid ? "⊞ 单排" : "⊞ 双排";
 }
@@ -240,16 +255,11 @@ function updateLayoutToggleUI() {
 function initLayoutToggle() {
     const btn = document.getElementById("layoutToggleBtn");
     if (!btn) return;
-    // 移动端直接移除按钮，不留任何痕迹
-    if (window.innerWidth <= 600) {
-        btn.remove();
-        document.querySelector(".record-controls-sep")?.remove();
-        return;
-    }
     btn.addEventListener("click", () => {
         currentLayout = currentLayout === "grid" ? "timeline" : "grid";
         updateLayoutToggleUI();
         applyTimelineLayout();
+        updateURLParams();
     });
 }
 
@@ -272,8 +282,9 @@ export function switchToStats() {
         triggerViewEnter(statsContainer);
     }
     // 导入并渲染统计
-    import("../features/stats.js").then(m => m.renderStats());
+    import("../features/stats.js?v=20261120-frontend").then(m => m.renderStats());
     updateURLParams();
+    refreshUI();
 }
 
 // ---------- 视图切换 ----------
@@ -282,7 +293,7 @@ export function switchToLatest() {
     hideAllExtra();
     // 收集所有正史记录，按日期降序取最新 N 条
     const allRecords = historyData.records.filter(r => r.date);
-    const dateDesc = (a, b) => new Date(b.date) - new Date(a.date) || 0;
+    const dateDesc = (a, b) => (calendarDateKey(b.date) ?? 0) - (calendarDateKey(a.date) ?? 0) || 0;
     const latest = [...allRecords].sort(dateDesc).slice(0, LATEST_COUNT);
     renderCards(latest, grid);
     grid.classList.remove("characters-mode");
@@ -453,45 +464,36 @@ export function initControls() {
         if (typeof window.showGraphModal === "function") {
             window.showGraphModal();
         } else {
-            import("../features/graph.js").then(m => m.showGraphModal());
+            import("../features/graph.js?v=20261120-frontend").then(m => m.showGraphModal());
         }
     });
 
+    applyURLState();
+    historyReady = true;
+    window.addEventListener("popstate", () => {
+        restoringHistory = true;
+        try { applyURLState(); } finally { restoringHistory = false; }
+    });
+}
+
+function applyURLState() {
     const restored = restoreFromURL();
-    if (restored) {
-        setActiveMain(zhengshiBtn);
-        if (restored.view === "grade" && restored.grade) {
-            switchToGrade(restored.grade);
-        } else if (restored.view === "zhengshi") {
-            switchToZhengshi();
-        } else if (restored.view === "latest") {
-            setActiveMain(latestBtn);
-            switchToLatest();
-        } else if (restored.view === "waishi") {
-            setActiveMain(waishiBtn);
-            switchToWaishi();
-        } else if (restored.view === "xishi") {
-            setActiveMain(xishiBtn);
-            switchToXishi();
-        } else if (restored.view === "characters") {
-            setActiveMain(charsBtn);
-            switchToCharacters();
-        } else if (restored.view === "stats") {
-            setActiveMain(statsBtn);
-            switchToStats();
-        } else {
-            switchToGrade(getDefaultGrade());
-        }
-    } else {
-        setActiveMain(zhengshiBtn);
-        switchToGrade(getDefaultGrade());
-    }
+    const view = restored?.view;
+    setActiveMain(({ latest: latestBtn, waishi: waishiBtn, xishi: xishiBtn, characters: charsBtn, stats: statsBtn })[view] || zhengshiBtn);
+    if (view === "grade") switchToGrade(restored.grade);
+    else if (view === "zhengshi") switchToZhengshi();
+    else if (view === "latest") switchToLatest();
+    else if (view === "waishi") switchToWaishi();
+    else if (view === "xishi") switchToXishi();
+    else if (view === "characters") switchToCharacters();
+    else if (view === "stats") switchToStats();
+    else switchToGrade(getDefaultGrade());
 }
 
 export function getCurrentDataSource() {
     if (currentDisplay === "zhengshi") return historyData.records;
     if (currentDisplay === "grade") return historyData.records.filter(r => r.grade === currentGrade);
-    if (currentDisplay === "latest") return historyData.records.filter(r => r.date).sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, LATEST_COUNT);
+    if (currentDisplay === "latest") return historyData.records.filter(r => r.date).sort((a, b) => (calendarDateKey(b.date) ?? 0) - (calendarDateKey(a.date) ?? 0)).slice(0, LATEST_COUNT);
     if (currentDisplay === "waishi") return extraHistory?.records || [];
     if (currentDisplay === "xishi") return dramaHistory?.records || [];
     return [];
@@ -500,7 +502,7 @@ export function getCurrentDataSource() {
 export function initSearchTrigger() {
     const trigger = document.getElementById("searchTrigger");
     trigger?.addEventListener("click", () => {
-        import("../ui/modal.js").then(m => m.showSearchModal());
+        import("../ui/modal.js?v=20261120-frontend").then(m => m.showSearchModal());
     });
     updateSearchTriggerPlaceholder();
 }
@@ -512,6 +514,6 @@ export function initRandomRead() {
             alert("人物视图暂不支持随机品读");
             return;
         }
-        import("../ui/modal.js").then(m => m.showRandomModal());
+        import("../ui/modal.js?v=20261120-frontend").then(m => m.showRandomModal());
     });
 }

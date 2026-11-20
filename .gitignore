@@ -6,4 +6,7 @@ package.json
 !worker/package.json
 .eslintcache
 .cspell.json
-.markdownlint.json
+.markdownlint.json# 根目录前端质量检查配置及锁文件
+!/package.json
+!/package-lock.json
+!/eslint.config.mjs
