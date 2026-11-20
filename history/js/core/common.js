@@ -4,8 +4,7 @@
 
 // ==================== 外部链接配置（请在此修改） ====================
 export const EXTERNAL_LINKS = {
-    disclaimer: "https://docs.qq.com/pdf/DR1pmTnV1QVZvbmdH",
-    compilation: "https://example.com/compilation"
+    disclaimer: "https://docs.qq.com/pdf/DR1pmTnV1QVZvbmdH"
 };
 
 // ==================== 人事负责人微信信息（请在此修改） ====================
@@ -85,35 +84,80 @@ export function ensureShortcuts() {
     }
 }
 
-// ==================== 模态框打开/关闭辅助 ====================
-export function onModalOpen(modalId) {
-    pushModal(modalId);
-    document.body.style.overflow = "hidden";
-    const modal = document.getElementById(modalId);
-    if (modal) modal.classList.remove("closing");
+// 对话框生命周期：同步关闭，避免依赖可能被禁用或取消的动画。
+const modalTriggers = new Map();
+let previousOverflow = "";
+const previousInert = new Map();
+function updateModalBackground() {
+    const top = document.getElementById(getTopModal());
+    if (top) {
+        for (const child of document.body.children) {
+            if (!previousInert.has(child)) previousInert.set(child, { inert: child.inert, ariaHidden: child.getAttribute("aria-hidden") });
+            child.inert = child !== top;
+            if (child === top) child.removeAttribute("aria-hidden");
+            else child.setAttribute("aria-hidden", "true");
+        }
+    } else {
+        for (const [child, previous] of previousInert) {
+            child.inert = previous.inert;
+            if (previous.ariaHidden === null) child.removeAttribute("aria-hidden");
+            else child.setAttribute("aria-hidden", previous.ariaHidden);
+        }
+        previousInert.clear();
+    }
 }
-
+const focusableSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+export function onModalOpen(modalId) {
+    const modal = document.getElementById(modalId);
+    if (!modal) return;
+    if (!activeModals.includes(modalId)) {
+        modalTriggers.set(modalId, document.activeElement);
+        if (!activeModals.length) previousOverflow = document.body.style.overflow;
+        pushModal(modalId);
+    }
+    document.body.style.overflow = "hidden";
+    updateModalBackground();
+    modal.classList.remove("closing");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    const title = modal.querySelector("h2, h3");
+    if (title) { if (!title.id) title.id = modalId + "Title"; modal.setAttribute("aria-labelledby", title.id); }
+    else modal.setAttribute("aria-label", "对话框");
+    const close = modal.querySelector(".modal-close-btn");
+    if (close) close.setAttribute("aria-label", "关闭对话框");
+    (modal.querySelector(focusableSelector) || modal).focus();
+}
 export function onModalClose(modalId) {
     popModal(modalId);
-    if (activeModals.length === 0) document.body.style.overflow = "";
+    if (!activeModals.length) document.body.style.overflow = previousOverflow;
+    updateModalBackground();
+    const trigger = modalTriggers.get(modalId);
+    modalTriggers.delete(modalId);
+    if (trigger && trigger.isConnected && typeof trigger.focus === "function") trigger.focus();
 }
-
+export function closeModal(modalId) {
+    const modal = document.getElementById(modalId);
+    if (!modal || modal.classList.contains("hidden")) return;
+    modal.classList.add("hidden");
+    modal.classList.remove("closing");
+    onModalClose(modalId);
+    modal._onClose?.();
+}
 export function bindModalClose(modal, modalId, closeCallback) {
-    const close = () => {
-        if (modal.classList.contains("closing")) return;
-        modal.classList.add("closing");
-        const onAnimationEnd = () => {
-            modal.classList.remove("closing");
-            modal.classList.add("hidden");
-            onModalClose(modalId);
-            if (closeCallback) closeCallback();
-            modal.removeEventListener("animationend", onAnimationEnd);
-        };
-        modal.addEventListener("animationend", onAnimationEnd, { once: true });
-    };
-    const overlay = modal.querySelector(".modal-overlay");
-    const closeBtn = modal.querySelector(".modal-close-btn");
-    overlay?.addEventListener("click", close);
-    closeBtn?.addEventListener("click", close);
+    modal.tabIndex = -1;
+    modal._onClose = closeCallback;
+    const close = () => closeModal(modalId);
+    modal.querySelector(".modal-overlay")?.addEventListener("click", close);
+    modal.querySelector(".modal-close-btn")?.addEventListener("click", close);
     return close;
 }
+document.addEventListener("keydown", event => {
+    if (event.key !== "Tab") return;
+    const modal = document.getElementById(getTopModal());
+    if (!modal) return;
+    const items = [...modal.querySelectorAll(focusableSelector)].filter(el => el.getClientRects().length);
+    if (!items.length) { event.preventDefault(); modal.focus(); return; }
+    const first = items[0], last = items[items.length - 1];
+    if (!modal.contains(document.activeElement) || (event.shiftKey && document.activeElement === first)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+});

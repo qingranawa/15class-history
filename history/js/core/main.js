@@ -1,8 +1,8 @@
 // js/main.js
-import { initControls, initRandomRead, initSearchTrigger } from "./controls.js";
-import { initBackToTop, initParallaxHeader } from "../effects/animations.js";
-import { initStats } from "../features/stats.js";
-import { showGraphModal } from "../features/graph.js";
+import { initControls, initRandomRead, initSearchTrigger } from "./controls.js?v=20261120-frontend";
+import { initBackToTop, initParallaxHeader } from "../effects/animations.js?v=20261120-frontend";
+import { initStats } from "../features/stats.js?v=20261120-frontend";
+import { showGraphModal } from "../features/graph.js?v=20261120-frontend";
 
 function initHistory() {
     if (window._historyInitialized) return; // 避免重复执行
@@ -22,7 +22,7 @@ function initHistory() {
 window.initHistory = initHistory;
 window.showGraphModal = showGraphModal;
 
-// 处理 dev 模式下 auth.js 无法调用 initHistory 的时序问题
+// 处理数据加载和模块初始化先后顺序。
 if (document.getElementById("mainContent") && !document.getElementById("mainContent").classList.contains("hidden")) {
     if (!window._historyInitialized) {
         initHistory();

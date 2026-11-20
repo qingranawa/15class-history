@@ -1,5 +1,5 @@
 // js/comments.js — 雁过留声 · 本地评注
-import { escapeHtml } from "../utils.js";
+import { escapeHtml } from "../utils.js?v=20261120-frontend";
 
 const STORAGE_KEY_PREFIX = "hs_comments_";
 const USER_NAME_KEY = "hs_comment_user";
@@ -7,7 +7,8 @@ const USER_NAME_KEY = "hs_comment_user";
 function getComments(recordId) {
     try {
         const data = localStorage.getItem(STORAGE_KEY_PREFIX + recordId);
-        return data ? JSON.parse(data) : [];
+        const parsed = data ? JSON.parse(data) : [];
+        return Array.isArray(parsed) ? parsed.filter(item => item && typeof item === "object") : [];
     } catch {
         return [];
     }
@@ -23,7 +24,8 @@ function getCurrentUser() {
         return usernameInput.value.trim();
     }
     // 尝试从 localStorage 取上次使用的名字
-    const saved = localStorage.getItem(USER_NAME_KEY);
+    let saved;
+    try { saved = localStorage.getItem(USER_NAME_KEY); } catch { saved = null; }
     if (saved) return saved;
     return "无名客";
 }
@@ -36,6 +38,7 @@ function saveUserName(name) {
 
 function formatTime(isoStr) {
     const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return "时间未知";
     return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
@@ -46,11 +49,13 @@ export function renderComments(recordId, container) {
     container.innerHTML = `
         <div class="comments-section">
             <h3>🪶 雁过留声</h3>
+            <p>本地评注，仅此设备可见。</p>
+            <p class="comment-status" role="status"></p>
             <div class="comment-form">
-                <input type="text" id="commentNameInput" class="comment-input"
+                <input type="text" id="commentNameInput" aria-label="评注署名" class="comment-input"
                     placeholder="你的名字" value="${escapeHtml(userName)}"
                     style="max-width:140px;flex:none;">
-                <textarea id="commentTextInput" class="comment-input"
+                <textarea id="commentTextInput" aria-label="评注内容" class="comment-input"
                     placeholder="留下你的评注…" rows="2"></textarea>
                 <button id="commentSubmitBtn" class="comment-submit-btn">留笔</button>
             </div>
@@ -63,7 +68,7 @@ export function renderComments(recordId, container) {
                                 <span class="comment-author">✍️ ${escapeHtml(c.author)}</span>
                                 <span>
                                     <span class="comment-time">${formatTime(c.time)}</span>
-                                    <button class="comment-delete-btn" data-index="${i}">✕</button>
+                                    <button class="comment-delete-btn" aria-label="删除此条本地评注" data-index="${i}">✕</button>
                                 </span>
                             </div>
                             <div class="comment-text">${escapeHtml(c.text)}</div>
@@ -84,16 +89,17 @@ export function renderComments(recordId, container) {
         const text = textInput.value.trim();
         if (!text) return;
 
-        saveUserName(name);
-
         const comments = getComments(recordId);
         comments.push({
             author: name,
             text,
             time: new Date().toISOString()
         });
-        saveComments(recordId, comments);
-        renderComments(recordId, container);
+        try {
+            saveComments(recordId, comments);
+            try { saveUserName(name); } catch {}
+            renderComments(recordId, container);
+        } catch { container.querySelector(".comment-status").textContent = "保存失败，请检查浏览器存储空间或隐私设置；输入内容已保留。"; }
     });
 
     // Enter 提交
@@ -110,8 +116,8 @@ export function renderComments(recordId, container) {
             const idx = parseInt(btn.dataset.index);
             const comments = getComments(recordId);
             comments.splice(idx, 1);
-            saveComments(recordId, comments);
-            renderComments(recordId, container);
+            try { saveComments(recordId, comments); renderComments(recordId, container); }
+            catch { container.querySelector(".comment-status").textContent = "删除失败，请检查浏览器存储设置。"; }
         });
     });
 }

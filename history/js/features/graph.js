@@ -1,7 +1,9 @@
 // js/graph.js — 关系图谱
 /* global historyData, extraHistory, dramaHistory, characters, vis */
-import { showCharacterModal } from "../ui/modal.js";
-import { onModalOpen, bindModalClose } from "../core/common.js";
+import { indexGraph } from "./graph-data.js?v=20261120-frontend";
+import { loadScript, escapeHtml } from "../utils.js?v=20261120-frontend";
+import { showCharacterModal } from "../ui/modal.js?v=20261120-frontend";
+import { onModalOpen, bindModalClose, closeModal } from "../core/common.js?v=20261120-frontend";
 
 let networkInstance = null;
 
@@ -50,76 +52,25 @@ function getEdgeStyle(count) {
 
 // 构建人物关联数据
 function buildGraphData() {
-    const records = getAllRecords();
     const chars = getCharacters();
-    const nodes = [];
-    const edges = [];
-    const nodeMap = {};
-
-    chars.forEach(c => {
-        const name = c.name.toLowerCase();
-        const nicks = (c.nicknames || []).map(n => n.toLowerCase());
-        const relatedRecords = records.filter(r => {
-            const text = (r.title + r.content).toLowerCase();
-            return text.includes(name) || nicks.some(n => text.includes(n));
-        });
-        const count = relatedRecords.length;
-        const id = `char_${c.name}`;
-        const size = Math.max(36, Math.min(72, 36 + count * 7));
-        nodes.push({
-            id,
-            label: c.name,
-            title: `${c.name}<br>出场 ${count} 次`,
-            size,
+    const { counts, pairs } = indexGraph(getAllRecords(), chars);
+    const nodes = chars.map((character, index) => {
+        const count = counts[index];
+        return {
+            id: `char_${character.name}`,
+            label: character.name,
+            title: `${escapeHtml(character.name)}<br>出场 ${count} 次`,
+            size: Math.max(36, Math.min(72, 36 + count * 7)),
             borderWidth: 2,
             ...getNodeStyle(count),
             shape: "dot"
-        });
-        nodeMap[id] = true;
+        };
     });
-
-    // 通过共同出现的记录构建连线
-    const charPairs = {};
-    chars.forEach((c1, i) => {
-        const name1 = c1.name.toLowerCase();
-        const nicks1 = (c1.nicknames || []).map(n => n.toLowerCase());
-        const c1Records = records.filter(r => {
-            const text = (r.title + r.content).toLowerCase();
-            return text.includes(name1) || nicks1.some(n => text.includes(n));
-        });
-        const c1Set = new Set(c1Records.map(r => r.id || r.title));
-
-        chars.slice(i + 1).forEach(c2 => {
-            const name2 = c2.name.toLowerCase();
-            const nicks2 = (c2.nicknames || []).map(n => n.toLowerCase());
-            const c2Records = records.filter(r => {
-                const text = (r.title + r.content).toLowerCase();
-                return text.includes(name2) || nicks2.some(n => text.includes(n));
-            });
-            const shared = c1Records.filter(r => c2Records.some(r2 => (r2.id || r2.title) === (r.id || r.title)));
-
-            if (shared.length > 0) {
-                const pairKey = [c1.name, c2.name].sort().join("||");
-                if (!charPairs[pairKey]) {
-                    charPairs[pairKey] = {
-                        from: `char_${c1.name}`,
-                        to: `char_${c2.name}`,
-                        count: shared.length,
-                        records: shared
-                    };
-                }
-            }
-        });
-    });
-
-    Object.values(charPairs).forEach(p => {
-        edges.push({
-            from: p.from,
-            to: p.to,
-            ...getEdgeStyle(p.count)
-        });
-    });
-
+    const edges = pairs.map(pair => ({
+        from: `char_${chars[pair.first].name}`,
+        to: `char_${chars[pair.second].name}`,
+        ...getEdgeStyle(pair.count)
+    }));
     return { nodes, edges };
 }
 
@@ -160,18 +111,21 @@ function downloadGraph() {
                 networkInstance.setSize(origRect.width, origRect.height);
                 networkInstance.fit({ animation: false });
 
+                if (!blob) { alert("图谱生成失败，请重试。"); return; }
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
                 a.href = url;
                 a.download = "人物关系图谱.png";
                 a.click();
-                URL.revokeObjectURL(url);
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
             });
         });
     });
 }
 
-export function showGraphModal() {
+export async function showGraphModal() {
+    try { if (typeof vis === "undefined") await loadScript("https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js"); }
+    catch { alert("图谱组件加载失败，请检查网络后重试。"); return; }
     const modalId = "graphModal";
     let modal = document.getElementById(modalId);
 
@@ -187,7 +141,7 @@ export function showGraphModal() {
                     <div class="graph-modal__header">
                         <span class="graph-modal__eyebrow">关系档案</span>
                         <h3>人物关系图谱</h3>
-                        <p class="graph-modal__description">节点大小表示出场次数，连线越粗表示共同出现越多。</p>
+                        <p class="graph-modal__description">节点大小表示出场次数，连线越粗表示共同出现越多。拖动节点或画布可移动；使用双指或滚轮缩放。</p>
                     </div>
                     <div id="graphNetwork"></div>
                     <div class="graph-legend">
@@ -232,7 +186,7 @@ function initGraph(modal) {
     // 检查 vis 库是否加载
     if (typeof vis === "undefined") {
         container.innerHTML = "<p class=\"graph-empty\">关系图谱加载中…</p>";
-        setTimeout(() => initGraph(modal), 500);
+        container.textContent = "图谱组件加载失败，请检查网络后重试。";
         return;
     }
 
@@ -263,7 +217,7 @@ function initGraph(modal) {
     const nodes = new vis.DataSet(nodesData);
     const edges = new vis.DataSet(edgesData);
 
-    let physicsEnabled = true;
+    let physicsEnabled = nodesData.length <= 100 && edgesData.length <= 500;
 
     const options = {
         layout: {
@@ -271,7 +225,7 @@ function initGraph(modal) {
             randomSeed: "15class-history"
         },
         physics: {
-            enabled: true,
+            enabled: physicsEnabled,
             solver: "barnesHut",
             stabilization: {
                 iterations: 100,
@@ -328,13 +282,8 @@ function initGraph(modal) {
             const charName = nodeId.replace("char_", "");
             const char = chars.find(c => c.name === charName);
             if (char) {
-                // 带退出动画关闭图谱 → 打开人物详情
-                modal.classList.add("closing");
-                setTimeout(() => {
-                    modal.classList.add("hidden");
-                    modal.classList.remove("closing");
-                    showCharacterModal(char);
-                }, 150);
+                closeModal("graphModal");
+                showCharacterModal(char);
             }
         }
     });

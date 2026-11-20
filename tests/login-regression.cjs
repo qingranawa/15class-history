@@ -1,0 +1,22 @@
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
+(async () => {
+  const executable = process.env.CHROMIUM_PATH || (process.platform === 'linux' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
+  const browser = await chromium.launch({headless:true, ...(executable ? {executablePath:executable} : {}), args:['--no-sandbox']});
+  const page = await browser.newPage();
+  await page.route('**/api/**', route => route.fulfill({status:401,json:{error:'测试：账户验证失败'}}));
+  await page.goto(`${baseURL}/login.html?redirect=account.html`);
+  await page.locator('#loginUsername').fill('test');
+  await page.locator('#loginPassword').fill('wrongpassword');
+  await page.locator('#loginForm button[type=submit]').click();
+  await page.getByText('测试：账户验证失败').waitFor();
+  assert.equal(await page.locator('#loginPassword').inputValue(), 'wrongpassword');
+  await page.getByText(/旧版共享密码/).waitFor();
+  assert.equal(await page.evaluate(() => 'loginFallback' in window.siteAuth), false);
+  assert.equal(await page.evaluate(() => localStorage.getItem('site_user')), null);
+  assert.match(page.url(), /login\.html/);
+  await browser.close();
+  console.log('login failure and legacy fallback regressions passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -310,7 +310,6 @@ body {
 }
 
 .form-group input:focus, .form-group textarea:focus, .form-group select:focus {
-  outline: none;
   border-color: var(--admin-primary);
 }
 
@@ -392,7 +391,7 @@ body {
   font-size: 14px;
 }
 
-.login-card input:focus { outline: none; border-color: var(--admin-primary); }
+.login-card input:focus { border-color: var(--admin-primary); }
 
 .login-card .login-btn {
   width: 100%;
@@ -655,3 +654,13 @@ body {
     transition: none;
   }
 }
+
+.sidebar-nav button[data-nav] { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 6px; color: #aaa9a1; padding: 10px 12px; margin-bottom: 2px; cursor: pointer; font: inherit; font-size: 14px; min-height: 44px; }
+.sidebar-nav button[data-nav]:hover, .sidebar-nav button[data-nav].active { background: rgba(163, 58, 42, 0.22); color: #fff; }
+.sidebar-nav button[data-nav] .badge { margin-left: auto; background: var(--admin-danger); color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+@media (max-width: 768px) {
+  .admin-sidebar .sidebar-nav button[data-nav] { justify-content: center; padding: 10px 4px; }
+  .admin-sidebar .sidebar-nav button[data-nav] span:not(.badge) { display: none; }
+}
+.sidebar-nav button[data-nav]:focus-visible { outline: 2px solid var(--admin-primary); outline-offset: 2px; }
+.login-card label { display: block; margin-top: 8px; }

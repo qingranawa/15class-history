@@ -1,5 +1,6 @@
 // js/stats.js — 统计看板
 /* global historyData, extraHistory, dramaHistory, characters, Chart */
+import { dateParts, loadScript } from "../utils.js?v=20261120-frontend";
 let chartInstance = null;
 
 // 获取全局数据
@@ -53,9 +54,9 @@ function getTimelineStats() {
     const records = getAllRecords().filter(r => r.date);
     const months = {};
     records.forEach(r => {
-        const d = new Date(r.date);
-        if (isNaN(d)) return;
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        const d = dateParts(r.date);
+        if (!d) return;
+        const key = `${d.year}-${String(d.month).padStart(2, "0")}`;
         months[key] = (months[key] || 0) + 1;
     });
     return Object.entries(months)
@@ -78,7 +79,7 @@ function renderCharacterChart() {
     const style = getComputedStyle(document.documentElement);
     const accent = style.getPropertyValue("--accent").trim();
 
-    if (chartInstance) chartInstance.destroy();
+    if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
 
     const ctx = canvas.getContext("2d");
     chartInstance = new Chart(ctx, {
@@ -129,7 +130,7 @@ function renderLengthChart() {
     const style = getComputedStyle(document.documentElement);
     const accent = style.getPropertyValue("--accent").trim();
 
-    if (chartInstance) chartInstance.destroy();
+    if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
 
     const ctx = canvas.getContext("2d");
     chartInstance = new Chart(ctx, {
@@ -182,11 +183,9 @@ function renderTimelineChart() {
     const style = getComputedStyle(document.documentElement);
     const accent = style.getPropertyValue("--accent").trim();
 
-    if (chartInstance) chartInstance.destroy();
+    if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
 
     if (data.length === 0) {
-        const parent = canvas.parentElement;
-        parent.innerHTML = "<p class=\"stats-empty\">暂无时间数据</p>";
         return;
     }
 
@@ -234,32 +233,55 @@ function renderTimelineChart() {
     });
 }
 
-export function initStats() {
-    const tabs = document.querySelectorAll(".stats-tab");
-    tabs.forEach(tab => {
-        tab.addEventListener("click", () => {
-            tabs.forEach(t => t.classList.remove("active"));
-            tab.classList.add("active");
-            const chart = tab.dataset.chart;
-            switch (chart) {
-                case "characters": renderCharacterChart(); break;
-                case "length": renderLengthChart(); break;
-                case "timeline": renderTimelineChart(); break;
-            }
-        });
-    });
+function updateSummary(chart) {
+    const target = document.getElementById("statsSummary");
+    if (!target) return;
+    const rows = chart === "length" ? getLengthStats().map(x => `${x.grade}：${x.count} 条，平均 ${x.avgLength} 字`) : chart === "timeline" ? getTimelineStats().map(x => `${x.month}：${x.count} 条`) : getCharacterStats().slice(0, 15).map(x => `${x.name}：${x.count} 条`);
+    target.replaceChildren();
+    if (!rows.length) { target.textContent = "暂无统计数据。"; return; }
+    const list = document.createElement("ul");
+    rows.forEach(row => { const item = document.createElement("li"); item.textContent = row; list.appendChild(item); });
+    target.appendChild(list);
 }
 
-export function renderStats() {
-    // 等待 DOM 就绪
+function renderSelectedChart() {
+    const chart = document.querySelector(".stats-tab.active")?.dataset.chart || "characters";
+    updateSummary(chart);
+    if (typeof Chart === "undefined") return;
+    if (chart === "length") renderLengthChart();
+    else if (chart === "timeline") renderTimelineChart();
+    else renderCharacterChart();
+}
+
+export function initStats() {
+    const tabs = document.querySelectorAll(".stats-tab");
+    tabs.forEach(tab => tab.addEventListener("click", () => {
+        tabs.forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        renderSelectedChart();
+    }));
+}
+
+export async function renderStats() {
     const canvas = document.getElementById("statsChart");
     if (!canvas) return;
-
-    // 如果 Chart.js 还没加载完，延迟重试
-    if (typeof Chart === "undefined") {
-        setTimeout(renderStats, 300);
-        return;
+    renderSelectedChart();
+    let status = document.getElementById("statsLoadStatus");
+    if (!status) {
+        status = document.createElement("p");
+        status.id = "statsLoadStatus";
+        status.setAttribute("role", "status");
+        canvas.insertAdjacentElement("afterend", status);
     }
-
-    renderCharacterChart();
+    try {
+        if (typeof Chart === "undefined") {
+            status.textContent = "图表加载中…";
+            await loadScript("https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js");
+        }
+        if (typeof Chart === "undefined") throw new Error("组件不可用");
+        status.textContent = "";
+        renderSelectedChart();
+    } catch {
+        status.textContent = "图表加载失败，请检查网络后重新打开统计视图；下方仍可查看文字数据。";
+    }
 }

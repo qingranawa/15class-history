@@ -110,7 +110,7 @@
 
 .extra-btn.active {
     background: var(--accent);
-    color: #0b0c0e;
+    color: #fff;
     border-color: var(--accent);
     box-shadow: 0 4px 16px rgba(201, 169, 89, 0.35);
     transform: translateY(0);
@@ -237,7 +237,7 @@
 
 .character-sort-container select {
     padding: 6px 16px;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--museum-surface);
     border: 1px solid var(--border-light);
     border-radius: 30px;
     color: var(--text-primary);
@@ -246,7 +246,7 @@
 }
 
 .character-sort-container select option {
-    background: #1a1e26;
+    background: var(--museum-surface);
 }
 
 .sort-order-btn {
@@ -284,7 +284,7 @@
 
 .record-sort-container select {
     padding: 6px 16px;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--museum-surface);
     border: 1px solid var(--border-light);
     border-radius: 30px;
     color: var(--text-primary);
@@ -293,7 +293,7 @@
 }
 
 .record-sort-container select option {
-    background: #1a1e26;
+    background: var(--museum-surface);
 }
 
 /* 史事控件分隔线 */
@@ -330,6 +330,6 @@
 
 .layout-toggle-btn.active {
     background: var(--accent);
-    color: #0b0c0e;
+    color: #fff;
     border-color: var(--accent);
 }
