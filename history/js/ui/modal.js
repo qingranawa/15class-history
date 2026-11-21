@@ -1,5 +1,5 @@
 // js/modal.js
-import { escapeHtml, formatContent } from "../utils.js";
+import { escapeHtml, formatContent, formatCalendarDate, calendarDateKey } from "../utils.js?v=20261120-frontend";
 import {
     EXTERNAL_LINKS,
     safeHistoryData,
@@ -9,8 +9,9 @@ import {
     getAllGrades,
     ensureShortcuts,
     onModalOpen,
+    closeModal,
     bindModalClose
-} from "../core/common.js";
+} from "../core/common.js?v=20261120-frontend";
 
 ensureShortcuts();
 
@@ -42,7 +43,6 @@ export function getRecordModal() {
                     <div id="modalCommentsContainer"></div>
                     <div class="footer-links">
                         <a class="footer-link" href="${EXTERNAL_LINKS.disclaimer}" target="_blank" rel="noopener noreferrer">📜 免责声明</a>
-                        <a class="footer-link" href="${EXTERNAL_LINKS.compilation}" target="_blank" rel="noopener noreferrer">✍️ 入史编纂办法</a>
                         <a class="footer-link" href="joinus.html">🤝 加入我们</a>
                     </div>
                 </div>
@@ -58,6 +58,7 @@ export function showRecordModal(record) {
     const modal = getRecordModal();
     document.getElementById("modalDetailCard").innerHTML = `
         <h2>${escapeHtml(record.title)}</h2>
+        ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
         <div class="content">${formatContent(record.content)}</div>
         <div class="honorific">${escapeHtml(record.honorific).replace(/\n/g, "<br>")}</div>
     `;
@@ -68,12 +69,13 @@ export function showRecordModal(record) {
     if (related.length) {
         grid.innerHTML = "";
         related.forEach(char => {
-            const card = document.createElement("div");
+            const card = document.createElement("button");
+            card.type = "button";
             card.className = "character-card";
-            card.innerHTML = `<div class="char-name">${escapeHtml(char.name)}</div>
-                ${char.nicknames?.length ? `<div class="char-nicknames">🏷️ ${char.nicknames.join(" · ")}</div>` : ""}
-                <div class="char-desc">${escapeHtml(char.desc)}</div>`;
-            card.addEventListener("click", () => { modal.classList.add("hidden"); showCharacterModal(char); });
+            card.innerHTML = `<span class="char-name">${escapeHtml(char.name)}</span>
+                ${char.nicknames?.length ? `<span class="char-nicknames">🏷️ ${char.nicknames.map(escapeHtml).join(" · ")}</span>` : ""}
+                <span class="char-desc">${escapeHtml(char.desc)}</span>`;
+            card.addEventListener("click", () => { closeModal("recordModal"); showCharacterModal(char); });
             grid.appendChild(card);
         });
     } else {
@@ -86,7 +88,7 @@ export function showRecordModal(record) {
         const newShareBtn = shareBtn.cloneNode(true);
         shareBtn.parentNode.replaceChild(newShareBtn, shareBtn);
         newShareBtn.addEventListener("click", () => {
-            import("../features/share.js").then(m => m.shareRecord(record));
+            import("../features/share.js?v=20261120-frontend").then(m => m.shareRecord(record));
         });
     }
 
@@ -94,7 +96,7 @@ export function showRecordModal(record) {
     const recordId = record.id || record.title;
     const commentsContainer = document.getElementById("modalCommentsContainer");
     if (commentsContainer) {
-        import("../features/comments.js").then(m => m.renderComments(recordId, commentsContainer));
+        import("../features/comments.js?v=20261120-frontend").then(m => m.renderComments(recordId, commentsContainer));
     }
 
     modal.classList.remove("hidden");
@@ -142,10 +144,11 @@ export function showCharacterModal(character) {
     if (records.length) {
         list.innerHTML = "";
         records.forEach(r => {
-            const item = document.createElement("div");
+            const item = document.createElement("button");
+            item.type = "button";
             item.className = "related-record-item";
-            item.innerHTML = `<div class="record-title">${escapeHtml(r.title)}</div>`;
-            item.addEventListener("click", () => { modal.classList.add("hidden"); showRecordModal(r); });
+            item.innerHTML = `<span class="record-title">${escapeHtml(r.title)}</span>`;
+            item.addEventListener("click", () => { closeModal("characterModal"); showRecordModal(r); });
             list.appendChild(item);
         });
     } else {
@@ -194,36 +197,36 @@ export function showSearchModal() {
                 <button class="modal-close-btn">✕</button>
                 <div class="modal-content">
                     <div class="search-modal-header">
-                        <h3>🔍 史海钩沉</h3>
+                        <h3>🔍 史海钩沉</h3><p>搜索全部正史、外史与戏史；可按人物、时间或学期筛选。</p>
                         <div class="search-bar-inline">
-                            <input type="text" id="innerSearchInput" class="inner-search-input" placeholder="输入关键词...">
+                            <input type="text" id="innerSearchInput" aria-label="搜索史事关键词" class="inner-search-input" placeholder="输入关键词...">
                             <div class="search-actions">
                                 <button id="innerSearchBtn" class="search-action-btn primary">搜索</button>
                                 <button id="innerClearBtn" class="search-action-btn secondary">清除</button>
                             </div>
                         </div>
                         <div class="filter-group-modal" id="filterGroup">
-                            <button class="filter-option active" data-filter="all">全部</button>
-                            <button class="filter-option" data-filter="character">人物</button>
-                            <button class="filter-option" data-filter="date">时间</button>
-                            <button class="filter-option" data-filter="grade">年级</button>
+                            <button class="filter-option active" aria-pressed="true" data-filter="all">全部</button>
+                            <button class="filter-option" aria-pressed="false" data-filter="character">人物</button>
+                            <button class="filter-option" aria-pressed="false" data-filter="date">时间</button>
+                            <button class="filter-option" aria-pressed="false" data-filter="grade">年级</button>
                         </div>
                         <div id="characterSelectorContainer" class="character-selector hidden">
-                            <select id="characterSelect"></select>
+                            <select id="characterSelect" aria-label="筛选人物"></select>
                         </div>
                         <div id="dateRangeContainer" class="date-range-picker hidden">
-                            <input type="date" id="startDate"> <span>至</span>
-                            <input type="date" id="endDate">
+                            <input type="date" id="startDate" aria-label="开始日期"> <span>至</span>
+                            <input type="date" id="endDate" aria-label="结束日期">
                             <button class="clear-date-btn" id="clearDateBtn">清除</button>
                         </div>
                         <div id="gradeSelectorContainer" class="character-selector hidden">
-                            <select id="gradeSelect"></select>
+                            <select id="gradeSelect" aria-label="筛选学期"></select>
                         </div>
                     </div>
                     <div class="search-results-area" id="searchResultsArea">
                         <p class="empty-notes">输入关键词开始搜索</p>
                     </div>
-                    <div id="searchResultCount" style="text-align:right;margin-top:8px;font-size:0.85rem;color:var(--text-muted);"></div>
+                    <div id="searchResultCount" role="status" aria-live="polite" style="text-align:right;margin-top:8px;font-size:0.85rem;color:var(--text-muted);"></div>
                 </div>
             </div>
         `;
@@ -249,7 +252,7 @@ export function showSearchModal() {
 
         const populateCharacters = () => {
             charSelect.innerHTML = "<option value=\"\">-- 选择人物 --</option>";
-            safeCharacters.sort((a, b) => a.name.localeCompare(b.name)).forEach(c => {
+            [...safeCharacters].sort((a, b) => a.name.localeCompare(b.name)).forEach(c => {
                 const opt = document.createElement("option");
                 opt.value = c.name;
                 opt.textContent = `${c.name} ${c.nicknames?.length ? "(" + c.nicknames.join("/") + ")" : ""}`;
@@ -272,8 +275,9 @@ export function showSearchModal() {
 
         filterOpts.forEach(opt => {
             opt.addEventListener("click", () => {
-                filterOpts.forEach(o => o.classList.remove("active"));
+                filterOpts.forEach(o => { o.classList.remove("active"); o.setAttribute("aria-pressed", "false"); });
                 opt.classList.add("active");
+                opt.setAttribute("aria-pressed", "true");
                 currentFilter = opt.dataset.filter;
                 charContainer.classList.toggle("hidden", currentFilter !== "character");
                 dateContainer.classList.toggle("hidden", currentFilter !== "date");
@@ -319,12 +323,12 @@ export function showSearchModal() {
                     }
                 }
             } else if (currentFilter === "date") {
-                const start = startDate.value ? new Date(startDate.value) : null;
-                const end = endDate.value ? new Date(endDate.value) : null;
+                const start = calendarDateKey(startDate.value);
+                const end = calendarDateKey(endDate.value);
                 results = results.filter(r => {
                     if (!r.date) return false;
-                    const d = new Date(r.date);
-                    if (isNaN(d)) return false;
+                    const d = calendarDateKey(r.date);
+                    if (d == null) return false;
                     if (start && d < start) return false;
                     if (end && d > end) return false;
                     return true;
@@ -342,8 +346,10 @@ export function showSearchModal() {
         innerInput.addEventListener("keypress", e => e.key === "Enter" && performSearch());
         clearBtn.addEventListener("click", () => {
             innerInput.value = "";
-            filterOpts.forEach(o => o.classList.remove("active"));
+            clearTimeout(searchTimer);
+            filterOpts.forEach(o => { o.classList.remove("active"); o.setAttribute("aria-pressed", "false"); });
             filterOpts[0].classList.add("active");
+            filterOpts[0].setAttribute("aria-pressed", "true");
             currentFilter = "all";
             charContainer.classList.add("hidden");
             dateContainer.classList.add("hidden");
@@ -357,8 +363,7 @@ export function showSearchModal() {
     }
     modal.classList.remove("hidden");
     onModalOpen(modalId);
-    // 自动聚焦
-    setTimeout(() => document.getElementById("innerSearchInput")?.focus(), 100);
+    document.getElementById("innerSearchInput")?.focus();
 }
 
 function renderSearchResults(results, keyword, container, countEl) {
@@ -372,23 +377,25 @@ function renderSearchResults(results, keyword, container, countEl) {
     const highlight = (text) => {
         if (!keyword) return escapeHtml(text);
         const regex = new RegExp(`(${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi");
-        return escapeHtml(text).replace(regex, "<span class=\"search-highlight\">$1</span>");
+        return String(text || "").split(regex).map((part, index) => index % 2
+            ? `<span class="search-highlight">${escapeHtml(part)}</span>` : escapeHtml(part)).join("");
     };
     container.innerHTML = "";
     results.forEach((r, idx) => {
-        const div = document.createElement("div");
+        const div = document.createElement("button");
+        div.type = "button";
         div.className = "result-item-compact";
         div.style.animationDelay = `${idx * 0.03}s`;
-        const preview = r.content.replace(/\[[^\]]+\]/g, "").substring(0, 80) + "……";
+        const preview = String(r.content || "").replace(/\[[^\]]+\]/g, "").substring(0, 80) + "……";
         div.innerHTML = `
-            <div class="result-title-compact">
+            <span class="result-title-compact">
                 ${highlight(r.title)}
                 <span class="result-grade-tag">${escapeHtml(r.grade || "")}</span>
-            </div>
-            <div class="result-preview">${highlight(preview)}</div>
+            </span>
+            <span class="result-preview">${highlight(preview)}</span>
         `;
         div.addEventListener("click", () => {
-            document.getElementById("searchModal").classList.add("hidden");
+            closeModal("searchModal");
             showRecordModal(r);
         });
         container.appendChild(div);
@@ -412,23 +419,23 @@ export function showRandomModal() {
                 <div class="modal-content">
                     <h3 style="color:var(--accent);">🎲 随机品读</h3>
                     <div class="random-filter-bar">
-                        <button class="filter-option active" data-random-filter="all">全部</button>
-                        <button class="filter-option" data-random-filter="character">按人物</button>
-                        <button class="filter-option" data-random-filter="date">按时间段</button>
-                        <button class="filter-option" data-random-filter="grade">按年级</button>
+                        <button class="filter-option active" aria-pressed="true" data-random-filter="all">全部</button>
+                        <button class="filter-option" aria-pressed="false" data-random-filter="character">按人物</button>
+                        <button class="filter-option" aria-pressed="false" data-random-filter="date">按时间段</button>
+                        <button class="filter-option" aria-pressed="false" data-random-filter="grade">按年级</button>
                     </div>
                     <div id="randomCharSelectContainer" class="character-selector hidden">
-                        <select id="randomCharSelect"></select>
+                        <select id="randomCharSelect" aria-label="随机品读人物"></select>
                     </div>
                     <div id="randomDateContainer" class="random-date-range hidden">
                         <div class="date-range-picker">
-                            <input type="date" id="randomStartDate"> <span>至</span>
-                            <input type="date" id="randomEndDate">
+                            <input type="date" id="randomStartDate" aria-label="随机品读开始日期"> <span>至</span>
+                            <input type="date" id="randomEndDate" aria-label="随机品读结束日期">
                             <button class="clear-date-btn" id="randomClearDate">清除</button>
                         </div>
                     </div>
                     <div id="randomGradeContainer" class="character-selector hidden">
-                        <select id="randomGradeSelect"></select>
+                        <select id="randomGradeSelect" aria-label="随机品读学期"></select>
                     </div>
                     <div class="random-actions">
                         <button id="randomRollBtn" class="random-roll-btn">🎲 摇一签</button>
@@ -441,6 +448,7 @@ export function showRandomModal() {
         `;
         document.body.appendChild(modal);
         const closeModal = bindModalClose(modal, modalId, () => {
+            abortController.abort();
             const rollBtn = document.getElementById("randomRollBtn");
             if (rollBtn) rollBtn.classList.remove("rolling");
         });
@@ -460,7 +468,7 @@ export function showRandomModal() {
         let currentRandomFilter = "all";
         let abortController = new AbortController();
 
-        safeCharacters.sort((a, b) => a.name.localeCompare(b.name)).forEach(c => {
+        [...safeCharacters].sort((a, b) => a.name.localeCompare(b.name)).forEach(c => {
             const opt = document.createElement("option");
             opt.value = c.name;
             opt.textContent = `${c.name} ${c.nicknames?.length ? "(" + c.nicknames.join("/") + ")" : ""}`;
@@ -480,8 +488,9 @@ export function showRandomModal() {
 
         filterOpts.forEach(opt => {
             opt.addEventListener("click", () => {
-                filterOpts.forEach(o => o.classList.remove("active"));
+                filterOpts.forEach(o => { o.classList.remove("active"); o.setAttribute("aria-pressed", "false"); });
                 opt.classList.add("active");
+                opt.setAttribute("aria-pressed", "true");
                 currentRandomFilter = opt.dataset.randomFilter;
                 charDiv.classList.toggle("hidden", currentRandomFilter !== "character");
                 dateDiv.classList.toggle("hidden", currentRandomFilter !== "date");
@@ -514,12 +523,12 @@ export function showRandomModal() {
                 const start = startDate.value;
                 const end = endDate.value;
                 if (!start || !end) { alert("请选择完整时间段"); return; }
-                const startD = new Date(start);
-                const endD = new Date(end);
+                const startD = calendarDateKey(start);
+                const endD = calendarDateKey(end);
                 pool = pool.filter(r => {
                     if (!r.date) return false;
-                    const d = new Date(r.date);
-                    return d >= startD && d <= endD;
+                    const d = calendarDateKey(r.date);
+                    return d != null && d >= startD && d <= endD;
                 });
             } else if (currentRandomFilter === "grade") {
                 const sel = gradeSelect.value;
@@ -543,14 +552,13 @@ export function showRandomModal() {
                     <h4>${escapeHtml(rec.title)}</h4>
                     <div class="content">${formatContent(rec.content)}</div>
                     <div class="honorific">${escapeHtml(rec.honorific)}</div>
+                    <button type="button" class="search-action-btn primary">阅读全文</button>
                 `;
-                displayDiv.style.cursor = "pointer";
                 const onClick = () => {
                     closeModal();
                     showRecordModal(rec);
-                    displayDiv.removeEventListener("click", onClick);
                 };
-                displayDiv.addEventListener("click", onClick, { signal });
+                displayDiv.querySelector("button").addEventListener("click", onClick, { signal });
                 rollBtn.classList.remove("rolling");
                 rollBtn.textContent = "🎲 再来一篇";
             }, 300);

@@ -1,5 +1,5 @@
 /* global historyData, extraHistory, dramaHistory, characters */
-// ======================= 前端登录验证（支持后端 JWT + 本地回退） =======================
+// ======================= 前端登录验证（后端 JWT） =======================
 window._historyInitialized = false;
 
 // API 基础路径（部署时修改为实际 Worker 地址）
@@ -8,14 +8,13 @@ let autoLoginPromise = null;
 
 // 令牌管理
 function getToken() {
-  return localStorage.getItem("site_token");
+  try { return localStorage.getItem("site_token"); } catch { return null; }
 }
 function setToken(t) {
   localStorage.setItem("site_token", t);
 }
 function clearToken() {
-  localStorage.removeItem("site_token");
-  localStorage.removeItem("site_user");
+  try { localStorage.removeItem("site_token"); localStorage.removeItem("site_user"); } catch { /* 存储不可用时仍清理内存状态。 */ }
   autoLoginPromise = null;
 }
 
@@ -47,57 +46,29 @@ async function apiFetch(path, options = {}) {
   return data;
 }
 
-function escapeHtml(str) {
-  if (!str) return "";
-  return str.replace(/[&<>]/g, function (m) {
-    if (m === "&") return "&amp;";
-    if (m === "<") return "&lt;";
-    if (m === ">") return "&gt;";
-    return m;
-  });
-}
 
-function showWelcomeMessage(username, role, isDev) {
+function showWelcomeMessage(username, role) {
   const hero = document.querySelector(".hero");
+  if (!hero) return;
   const welcomeDiv = document.createElement("div");
   welcomeDiv.className = "welcome-message";
-  if (isDev) {
-    welcomeDiv.innerHTML = "<span>✨ 开发模式，已跳过验证 ✨</span>";
-  } else {
-    const roleMap = {
-      Chairperson: "主任委员",
-      ExecutiveDeputyChair: "常务副主任委员",
-      SupervisorGeneral: "总监制委员",
-      DeputySupervisor: "总副监制委员",
-      Reviewer: "审定委员",
-      DraftWriter: "执笔委员",
-      MaterialCollector: "执书委员",
-      user: "",
-    };
-    const roleLabel = roleMap[role] || "";
-    welcomeDiv.innerHTML = `<span>✨ 欢迎！${escapeHtml(username)}${roleLabel ? " · " + roleLabel : ""} ✨</span>`;
-
-    // 非普通用户显示管理入口
-    if (role && role !== "user") {
-      const adminLink = document.createElement("a");
-      adminLink.href = "admin.html";
-      adminLink.className = "admin-entry-link";
-      adminLink.textContent = "⚙️ 管理面板";
-      adminLink.style.cssText =
-        "display:inline-block;margin-left:12px;padding:4px 12px;background:rgba(99,102,241,0.3);border:1px solid rgba(99,102,241,0.6);border-radius:6px;color:#c7d2fe;font-size:13px;text-decoration:none;transition:all 0.2s";
-      adminLink.onmouseenter = function () {
-        this.style.background = "rgba(99,102,241,0.5)";
-      };
-      adminLink.onmouseleave = function () {
-        this.style.background = "rgba(99,102,241,0.3)";
-      };
-      welcomeDiv.appendChild(adminLink);
-    }
-
-    // 显示投稿入口（所有登录用户）
-    const submitLink = document.getElementById("submitLink");
-    if (submitLink) submitLink.classList.remove("hidden");
+  const roleMap = {
+    Chairperson: "主任委员", ExecutiveDeputyChair: "常务副主任委员",
+    SupervisorGeneral: "总监制委员", DeputySupervisor: "总副监制委员",
+    Reviewer: "审定委员", DraftWriter: "执笔委员", MaterialCollector: "执书委员", user: "",
+  };
+  const roleLabel = roleMap[role] || "";
+  const greeting = document.createElement("span");
+  greeting.textContent = `✨ 欢迎！${username}${roleLabel ? " · " + roleLabel : ""} ✨`;
+  welcomeDiv.appendChild(greeting);
+  if (role && role !== "user") {
+    const adminLink = document.createElement("a");
+    adminLink.href = "admin.html";
+    adminLink.className = "admin-entry-link";
+    adminLink.textContent = "⚙️ 管理面板";
+    welcomeDiv.appendChild(adminLink);
   }
+  document.getElementById("submitLink")?.classList.remove("hidden");
   hero.insertAdjacentElement("afterend", welcomeDiv);
 }
 
@@ -112,10 +83,18 @@ async function loadDataFromAPI() {
       apiFetch("/characters"),
     ]);
 
-    // 覆盖 data.js 中的全局变量（修改现有对象，保持引用不变）
+    // 验证所有响应后再覆盖，避免某个接口异常时留下部分更新的数据。
+    if (![zhengshiRecords, waishiRecords, xishiRecords, chars].every(Array.isArray)) {
+      throw new Error("数据格式无效");
+    }
+    const mappedChars = chars.map((c) => ({
+      ...c,
+      nicknames: Array.isArray(c.nicknames) ? c.nicknames : [],
+      firstAge: c.firstAge || c.first_age || "",
+      desc: c.desc || c.description || "",
+    }));
     historyData.records.length = 0;
     historyData.records.push(...zhengshiRecords);
-
     if (typeof extraHistory !== "undefined") {
       extraHistory.records.length = 0;
       extraHistory.records.push(...waishiRecords);
@@ -124,13 +103,6 @@ async function loadDataFromAPI() {
       dramaHistory.records.length = 0;
       dramaHistory.records.push(...xishiRecords);
     }
-
-    const mappedChars = chars.map((c) => ({
-      ...c,
-      nicknames: c.nicknames || [],
-      firstAge: c.firstAge || c.first_age || "",
-      desc: c.desc || c.description || "",
-    }));
     if (typeof characters !== "undefined") {
       characters.length = 0;
       characters.push(...mappedChars);
@@ -162,8 +134,13 @@ async function loginViaAPI(username, password) {
     method: "POST",
     body: JSON.stringify({ username, password }),
   });
-  setToken(data.token);
-  localStorage.setItem("site_user", JSON.stringify(data.user));
+  try {
+    setToken(data.token);
+    localStorage.setItem("site_user", JSON.stringify(data.user));
+  } catch {
+    clearToken();
+    throw new Error("浏览器无法保存登录状态，请检查隐私或存储设置");
+  }
   return data.user;
 }
 
@@ -198,32 +175,11 @@ async function autoLogin() {
   return autoLoginPromise;
 }
 
-/** 静态密码回退（旧版兼容） */
-const CORRECT_HASH = "5fae31539e070a690c1b63720c25eb5b86084b5098a942c86c89c1d67157ed6b";
-
-function bufferToHex(buffer) {
-  return Array.from(new Uint8Array(buffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-async function hashPassword(password) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(password);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
-  return bufferToHex(hashBuffer);
-}
-
-async function loginFallback(username, password) {
-  const inputHash = await hashPassword(password);
-  if (inputHash !== CORRECT_HASH) return null;
-  return { username, role: "user" };
-}
+// 旧版共享密码不能签发 API 令牌；账户迁移须通过编纂委员会办理。
 
 window.siteAuth = {
   apiFetch,
   loginViaAPI,
-  loginFallback,
   registerViaAPI,
   autoLogin,
   getToken,
@@ -239,24 +195,16 @@ document.addEventListener("DOMContentLoaded", () => {
     return;
   }
 
-  const urlParams = new URLSearchParams(window.location.search);
-  const devParam = urlParams.get("dev");
-
-  // 手动关闭 dev 模式
-  if (devParam === "0" || devParam === "off") localStorage.removeItem("autoDev");
-  // 手动开启 dev 模式
-  if (devParam === "1" || devParam === "true") localStorage.setItem("autoDev", "true");
-
-  const isDevMode = devParam === "true" || localStorage.getItem("autoDev") === "true";
-
   /** 初始化网站（加载数据 + 启动应用） */
-  async function initSite(user, isDev) {
+  async function initSite() {
     mainContent.classList.remove("hidden");
-    if (user) showWelcomeMessage(user.username, user.role, isDev);
-
-    // 优先从 API 加载数据，失败则使用静态数据
-    if (!isDev) {
-      await Promise.all([loadDataFromAPI(), loadSiteConfig()]);
+    // 优先从 API 加载数据，失败则使用静态数据。
+    const [dataLoaded] = await Promise.all([loadDataFromAPI(), loadSiteConfig()]);
+    if (!dataLoaded) {
+      const notice = document.createElement("p");
+      notice.setAttribute("role", "status");
+      notice.textContent = "最新数据暂时不可用，当前显示本地备用资料，内容可能不是最新。";
+      mainContent.querySelector(".hero")?.insertAdjacentElement("afterend", notice);
     }
 
     if (typeof window.initHistory === "function") {
@@ -264,20 +212,14 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  // 开发模式
-  if (isDevMode) {
-    initSite({ username: "开发者", role: "Chairperson" }, true);
-    return;
-  }
-
   // 先以访客身份打开首页，不再强制等待登录
-  initSite(null, false);
+  initSite();
 
   // 已有登录态时继续自动识别，并恢复登录用户专属入口
   autoLogin().then((user) => {
     if (user) {
       syncAccountNav(user);
-      showWelcomeMessage(user.username, user.role, false);
+      showWelcomeMessage(user.username, user.role);
     }
   });
 });

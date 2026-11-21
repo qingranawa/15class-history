@@ -1,6 +1,6 @@
 // js/render.js
-import { escapeHtml, formatContent } from "../utils.js";
-import { showRecordModal } from "./modal.js";
+import { escapeHtml, formatContent, formatCalendarDate } from "../utils.js?v=20261120-frontend";
+import { showRecordModal } from "./modal.js?v=20261120-frontend";
 
 function showLoading(container) {
     container.innerHTML = `
@@ -40,30 +40,32 @@ export function renderCards(records, container) {
         records.forEach(record => {
             const li = document.createElement("li");
             li.className = "timeline-event";
-            const icon = document.createElement("label");
+            const icon = document.createElement("span");
+            icon.setAttribute("aria-hidden", "true");
             icon.className = "timeline-event-icon";
             li.appendChild(icon);
-            const copyDiv = document.createElement("div");
+            const copyDiv = document.createElement("button");
+            copyDiv.type = "button";
             copyDiv.className = "timeline-event-copy";
 
             let dateHtml = "";
             if (record.date) {
-                const dateObj = new Date(record.date);
-                if (!isNaN(dateObj)) {
-                    const formattedDate = `${dateObj.getFullYear()}年${dateObj.getMonth() + 1}月${dateObj.getDate()}日`;
-                    dateHtml = `<div class="timeline-event-thumbnail">📅 ${formattedDate}</div>`;
-                }
+                const formattedDate = formatCalendarDate(record.date);
+                if (formattedDate) dateHtml = `<span class="timeline-event-thumbnail">📅 ${formattedDate}</span>`;
             }
 
-            const contentHtml = formatContent(record.content || "");
+            const plainContent = String(record.content || "").replace(/\[\/?(?:b|l|=|poem)\]/g, "");
+            const excerpt = Array.from(plainContent).slice(0, 180).join("");
+            const contentHtml = escapeHtml(excerpt) + (Array.from(plainContent).length > 180 ? "……" : "");
             const titleHtml = escapeHtml(record.title || "无标题");
             const honorificHtml = escapeHtml(record.honorific || "").replace(/\n/g, "<br>");
 
             copyDiv.innerHTML = `
                 ${dateHtml}
-                <h3>${titleHtml}</h3>
-                <div class="content">${contentHtml}</div>
-                <div class="honorific">${honorificHtml}</div>
+                <span class="timeline-title" role="heading" aria-level="2">${titleHtml}</span>
+                <span class="content">${contentHtml}</span>
+                <span class="honorific">${honorificHtml}</span>
+                <span class="read-more">阅读全文 →</span>
             `;
 
             copyDiv.addEventListener("click", (e) => {
@@ -90,15 +92,16 @@ export function renderCharactersGrid(charactersData, container, onClickCallback)
         container.appendChild(grid);
 
         charactersData.forEach(char => {
-            const card = document.createElement("div");
+            const card = document.createElement("button");
+            card.type = "button";
             card.className = "character-card";
             const nicknamesHtml = char.nicknames && char.nicknames.length
-                ? `<div class="char-nicknames">🏷️ ${char.nicknames.map(escapeHtml).join(" · ")}</div>`
+                ? `<span class="char-nicknames">🏷️ ${char.nicknames.map(escapeHtml).join(" · ")}</span>`
                 : "";
             card.innerHTML = `
-                <div class="char-name">${escapeHtml(char.name)}</div>
+                <span class="char-name">${escapeHtml(char.name)}</span>
                 ${nicknamesHtml}
-                <div class="char-desc">${escapeHtml(char.desc)}</div>
+                <span class="char-desc">${escapeHtml(char.desc)}</span>
             `;
             card.addEventListener("click", () => onClickCallback(char));
             grid.appendChild(card);

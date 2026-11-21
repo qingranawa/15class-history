@@ -4,31 +4,31 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>班史编纂委员会 · 管理面板</title>
-  <link rel="stylesheet" href="css/admin.css" />
+  <link rel="stylesheet" href="css/admin.css?v=20261120-frontend" />
 </head>
 <body>
   <!-- 登录页面 -->
-  <div id="loginPage" class="login-page">
+  <main id="loginPage" class="login-page" aria-label="管理系统登录">
     <div class="login-card">
       <h1>📜 编纂委员会</h1>
-      <div class="login-tabs">
-        <button class="login-tab active" data-tab="login">🔑 登录</button>
-        <button class="login-tab" data-tab="register">📝 注册</button>
+      <div class="login-tabs" role="tablist" aria-label="账户操作">
+        <button type="button" class="login-tab active" id="adminLoginTab" role="tab" aria-controls="loginForm" aria-selected="true" data-tab="login">🔑 登录</button>
+        <button type="button" class="login-tab" id="adminRegisterTab" role="tab" aria-controls="registerForm" aria-selected="false" tabindex="-1" data-tab="register">📝 注册</button>
       </div>
-      <div id="loginForm">
-        <input type="text" id="loginUsername" placeholder="用户名" autocomplete="username" />
-        <input type="password" id="loginPassword" placeholder="密码" autocomplete="current-password" />
-        <button class="login-btn" id="loginBtn">登入管理系统</button>
+      <div id="loginForm" role="tabpanel" aria-labelledby="adminLoginTab">
+        <label for="loginUsername">用户名</label><input type="text" id="loginUsername" placeholder="用户名" autocomplete="username" />
+        <label for="loginPassword">密码</label><input type="password" id="loginPassword" placeholder="密码" autocomplete="current-password" />
+        <button type="button" class="login-btn" id="loginBtn">登入管理系统</button>
       </div>
-      <div id="registerForm" style="display:none">
+      <div id="registerForm" role="tabpanel" aria-labelledby="adminRegisterTab" style="display:none">
         <p style="font-size:12px;color:var(--admin-warning);margin-bottom:8px">⚠️ 账户名不能包含中文，请使用英文或拼音</p>
-        <input type="text" id="regUsername" placeholder="用户名（英文/拼音）" autocomplete="off" />
-        <input type="password" id="regPassword" placeholder="密码" value="admin123456" autocomplete="new-password" />
-        <button class="login-btn" id="registerBtn" style="background:var(--admin-success)">注册新账户</button>
+        <label for="regUsername">用户名</label><input type="text" id="regUsername" placeholder="用户名（英文/拼音）" autocomplete="username" />
+        <label for="regPassword">密码</label><input type="password" id="regPassword" placeholder="密码" autocomplete="new-password" />
+        <p>建议使用较长且不与其他账户重复的密码。</p><button type="button" class="login-btn" id="registerBtn" style="background:var(--admin-success)">注册新账户</button>
       </div>
-      <div class="error" id="loginError"></div>
+      <div class="error" role="status" aria-live="polite" id="loginError"></div>
     </div>
-  </div>
+  </main>
 
   <!-- 管理界面（登录后显示） -->
   <div id="adminApp" style="display:none">
@@ -40,7 +40,7 @@
       </div>
       <nav class="sidebar-nav" id="sidebarNav"></nav>
       <div class="sidebar-footer">
-        <button onclick="logout()">
+        <button type="button" onclick="logout()">
           <span class="sidebar-footer__icon" aria-hidden="true">↪</span>
           <span class="sidebar-footer__label">退出登录</span>
         </button>
@@ -48,7 +48,7 @@
     </aside>
 
     <!-- 主内容 -->
-    <main class="admin-main" id="mainContent"></main>
+    <main class="admin-main" id="mainContent" aria-label="管理工作区" hidden></main>
   </div>
 
   <!-- Toast 容器 -->
@@ -59,6 +59,7 @@
     <div class="modal-content" id="modalContent"></div>
   </div>
 
-  <script src="js/admin.js"></script>
+  <script src="js/admin-utils.js?v=20261120-frontend"></script>
+  <script src="js/admin.js?v=20261120-frontend"></script>
 </body>
 </html>

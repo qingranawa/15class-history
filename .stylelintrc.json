@@ -1,0 +1,1 @@
+{"rules":{"block-no-empty":true,"comment-no-empty":true,"declaration-block-no-duplicate-properties":[true,{"ignore":["consecutive-duplicates-with-different-values"]}],"no-invalid-double-slash-comments":true}}
