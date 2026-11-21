@@ -7,7 +7,7 @@
     align-items: center;
     gap: 8px;
     padding: 10px 18px;
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--museum-surface);
     border: 1px solid var(--border-light);
     border-radius: 40px;
     color: var(--text-muted);
@@ -18,7 +18,7 @@
 
 .search-trigger-box:hover {
     border-color: var(--accent);
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--museum-accent-soft);
     color: var(--text-primary);
 }
 
@@ -58,7 +58,7 @@
     flex: 1;
     min-width: 200px;
     padding: 14px 20px;
-    background: rgba(0, 0, 0, 0.35);
+    background: var(--museum-surface);
     border: 1px solid var(--border-light);
     border-radius: 16px;
     color: var(--text-primary);
@@ -68,7 +68,6 @@
 
 .search-bar-inline .inner-search-input:focus {
     border-color: var(--accent);
-    outline: none;
     box-shadow: 0 0 0 3px var(--accent-dim), 0 0 16px rgba(201, 169, 89, 0.08);
 }
 
@@ -95,7 +94,7 @@
 
 .search-action-btn.primary {
     background: var(--accent);
-    color: #0b0c0e;
+    color: #fff;
 }
 
 .search-action-btn.primary:hover {
@@ -140,7 +139,7 @@
 
 .filter-option.active {
     background: var(--accent);
-    color: #0b0c0e;
+    color: #fff;
     border-color: var(--accent);
 }
 
@@ -154,7 +153,7 @@
 
 .character-selector select {
     padding: 8px 16px;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--museum-surface);
     border: 1px solid var(--border-light);
     border-radius: 30px;
     color: var(--text-primary);
@@ -164,7 +163,7 @@
 }
 
 .character-selector select option {
-    background: #1a1e26;
+    background: var(--museum-surface);
 }
 
 .date-range-picker {
@@ -177,7 +176,7 @@
 
 .date-range-picker input {
     padding: 8px 14px;
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--museum-surface);
     border: 1px solid var(--border-light);
     border-radius: 30px;
     color: var(--text-primary);
@@ -268,7 +267,7 @@
 
 .search-highlight {
     background-color: rgba(201, 169, 89, 0.35);
-    color: #e6e9f0;
+    color: #291c12;
     border-radius: 3px;
     padding: 1px 3px;
 }

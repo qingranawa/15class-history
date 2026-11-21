@@ -87,8 +87,7 @@ button {
 button {
     background: none;
     border: none;
-    outline: none;
-}
+    }
 
 input {
     font-family: inherit;

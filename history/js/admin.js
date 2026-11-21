@@ -1,4 +1,5 @@
 // ===================== 管理面板 JS =====================
+const { safeFileUrl, escHtml, escAttr, fmtDate, typeLabel, typeIcon } = window.adminUtils;
 const API_BASE = "/api";
 let currentUser = null;
 
@@ -55,7 +56,9 @@ async function login() {
 function logout() {
   clearToken();
   currentUser = null;
+  document.getElementById("loginPage").hidden = false;
   document.getElementById("loginPage").style.display = "flex";
+  document.getElementById("mainContent").hidden = true;
   document.getElementById("adminApp").style.display = "none";
   document.getElementById("loginUsername").value = "";
   document.getElementById("loginPassword").value = "";
@@ -73,7 +76,9 @@ async function checkAutoLogin() {
 }
 
 function showApp() {
+  document.getElementById("loginPage").hidden = true;
   document.getElementById("loginPage").style.display = "none";
+  document.getElementById("mainContent").hidden = false;
   document.getElementById("adminApp").style.display = "flex";
   document.getElementById("sidebarUser").textContent =
     `${currentUser.username} · ${roleLabel(currentUser.role)}`;
@@ -93,12 +98,12 @@ function roleLabel(role) {
     "MaterialCollector": "执书委员",
     "user": "普通用户",
   };
-  return map[role] || role;
+  return map[role] || "未知角色";
 }
 
 function statusLabel(s) {
   const map = { "draft": "草稿", "pending_review": "待审核", "approved": "已通过", "rejected": "已驳回" };
-  return map[s] || s;
+  return map[s] || "未知状态";
 }
 
 // ===================== 权限判断 =====================
@@ -135,20 +140,22 @@ function buildNav() {
   }
 
   nav.innerHTML = items.map(i =>
-    `<a data-nav="${i.id}" onclick="navigate('${i.id}')">
+    `<button type="button" data-nav="${i.id}" aria-label="${i.label}" title="${i.label}">
       ${i.icon} <span>${i.label}</span>
       ${i.badge ? "<span class=\"badge\" id=\"reviewBadge\"></span>" : ""}
-    </a>`
+    </button>`
   ).join("");
+
+  nav.querySelectorAll("[data-nav]").forEach(button => button.addEventListener("click", () => navigate(button.dataset.nav)));
 
   // 更新待审核数量
   if (isAtLeast("Reviewer")) updateReviewBadge();
 }
 
 function navigate(view) {
-  document.querySelectorAll(".sidebar-nav a").forEach(a => a.classList.remove("active"));
+  document.querySelectorAll(".sidebar-nav [data-nav]").forEach(a => { a.classList.remove("active"); a.removeAttribute("aria-current"); });
   const link = document.querySelector(`[data-nav="${view}"]`);
-  if (link) link.classList.add("active");
+  if (link) { link.classList.add("active"); link.setAttribute("aria-current", "page"); }
 
   const main = document.getElementById("mainContent");
   switch (view) {
@@ -166,23 +173,46 @@ function navigate(view) {
 // ===================== 模态框 =====================
 function showModal(title, bodyHtml, onSave) {
   document.getElementById("modalContent").innerHTML = `
-    <h2>${title}</h2>
+    <h2 id="adminModalTitle">${escHtml(title)}</h2>
     <div class="modal-body">${bodyHtml}</div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">取消</button>
       ${onSave ? "<button class=\"btn btn-primary\" id=\"modalSaveBtn\">保存</button>" : ""}
     </div>
   `;
-  document.getElementById("modalOverlay").style.display = "flex";
+  const overlay = document.getElementById("modalOverlay");
+  if (overlay.style.display === "none") {
+    overlay._trigger = document.activeElement;
+    overlay._previousOverflow = document.body.style.overflow;
+    overlay._background = [...document.body.children].filter(node => node !== overlay).map(node => ({ node, inert: node.inert, ariaHidden: node.getAttribute("aria-hidden") }));
+    overlay._background.forEach(({ node }) => { node.inert = true; node.setAttribute("aria-hidden", "true"); });
+    document.body.style.overflow = "hidden";
+  }
+  overlay.setAttribute("role", "dialog"); overlay.setAttribute("aria-modal", "true"); overlay.setAttribute("aria-labelledby", "adminModalTitle");
+  overlay.style.display = "flex";
+  overlay.querySelector("button, input, select, textarea")?.focus();
   if (onSave) {
-    document.getElementById("modalSaveBtn").addEventListener("click", async () => {
-      try { await onSave(); closeModal(); } catch (err) { toast(err.message, "error"); }
+    const saveButton = document.getElementById("modalSaveBtn");
+    saveButton.addEventListener("click", async () => {
+      if (saveButton.disabled) return;
+      saveButton.disabled = true;
+      try { await onSave(); closeModal(); }
+      catch (err) { toast(err.message, "error"); }
+      finally { saveButton.disabled = false; }
     });
   }
 }
 
 function closeModal() {
-  document.getElementById("modalOverlay").style.display = "none";
+  const overlay = document.getElementById("modalOverlay");
+  overlay.style.display = "none";
+  for (const { node, inert, ariaHidden } of overlay._background || []) {
+    node.inert = inert;
+    if (ariaHidden === null) node.removeAttribute("aria-hidden"); else node.setAttribute("aria-hidden", ariaHidden);
+  }
+  overlay._background = null;
+  document.body.style.overflow = overlay._previousOverflow || "";
+  if (overlay._trigger?.isConnected) overlay._trigger.focus();
 }
 
 function formValue(id) {
@@ -226,7 +256,7 @@ async function renderDashboard(main) {
       </div>
     `;
   } catch (err) {
-    main.innerHTML += `<div class="card"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+    main.innerHTML += `<div class="card"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -239,7 +269,7 @@ async function renderMaterials(main) {
     ${isMaterialCollector ? "<div class=\"card\" style=\"padding:12px 16px;margin-bottom:16px;background:rgba(163,58,42,0.08);border-color:rgba(163,58,42,0.3);font-size:13px;color:var(--admin-muted)\">📋 <strong>整理流程</strong>：用户投稿默认「待整理」→ 审阅后「已整理确认」→ 确认可用「标记已采用」→ 执笔委员据此写史 → 完成后「归档」</div>" : ""}
     <div class="btn-group" style="margin-bottom:16px">
       <button class="btn btn-primary" onclick="showCreateMaterialModal()">📤 上传新素材</button>
-      ${isMaterialCollector ? "<select id=\"matStatusFilter\" onchange=\"renderMaterials(document.getElementById('mainContent'))\" style=\"margin-left:8px;padding:8px 12px;background:var(--admin-bg);border:1px solid var(--admin-border);border-radius:6px;color:var(--admin-text)\"><option value=\"\">全部状态</option><option value=\"submitted\">待整理</option><option value=\"organized\">已整理</option><option value=\"in_use\">已采用</option><option value=\"archived\">已归档</option></select>" : ""}
+      ${isMaterialCollector ? "<select id=\"matStatusFilter\" aria-label=\"素材状态筛选\" onchange=\"renderMaterials(document.getElementById('mainContent'))\" style=\"margin-left:8px;padding:8px 12px;background:var(--admin-bg);border:1px solid var(--admin-border);border-radius:6px;color:var(--admin-text)\"><option value=\"\">全部状态</option><option value=\"submitted\">待整理</option><option value=\"organized\">已整理</option><option value=\"in_use\">已采用</option><option value=\"archived\">已归档</option></select>" : ""}
     </div>
     <div id="materialsList"><p style="color:var(--admin-muted)">加载中...</p></div>`;
 
@@ -268,20 +298,20 @@ async function renderMaterials(main) {
             <td>${fmtDate(m.created_at)}</td>
             <td>
               <div class="btn-group">
-                <button class="btn btn-sm btn-primary" onclick="viewMaterial(${m.id})">查看</button>
-                ${canEditMaterial(m) ? `<button class="btn btn-sm btn-success" onclick="editMaterial(${m.id})">编辑</button>` : ""}
-                ${canDecideMaterials ? `<button class="btn btn-sm btn-success" onclick="setMaterialDecision(${m.id}, 'accepted')">采纳</button><button class="btn btn-sm btn-danger" onclick="setMaterialDecision(${m.id}, 'rejected')">未采纳</button>` : ""}
-                ${isMaterialCollector && m.status === "submitted" ? `<button class="btn btn-sm btn-warning" onclick="markMaterialOrganized(${m.id})">📋 已整理确认</button>` : ""}
-                ${isMaterialCollector && m.status === "organized" ? `<button class="btn btn-sm btn-warning" onclick="markMaterialInUse(${m.id})">✓ 标记已采用</button>` : ""}
-                ${isMaterialCollector && m.status === "in_use" ? `<button class="btn btn-sm" style="background:var(--admin-muted);color:#fff" onclick="markMaterialArchived(${m.id})">📦 归档</button>` : ""}
-                ${canDeleteMaterial(m) ? `<button class="btn btn-sm btn-danger" onclick="deleteMaterial(${m.id})">删除</button>` : ""}
+                <button class="btn btn-sm btn-primary" onclick="viewMaterial(${Number(m.id) || 0})">查看</button>
+                ${canEditMaterial(m) ? `<button class="btn btn-sm btn-success" onclick="editMaterial(${Number(m.id) || 0})">编辑</button>` : ""}
+                ${canDecideMaterials ? `<button class="btn btn-sm btn-success" onclick="setMaterialDecision(${Number(m.id) || 0}, 'accepted')">采纳</button><button class="btn btn-sm btn-danger" onclick="setMaterialDecision(${Number(m.id) || 0}, 'rejected')">未采纳</button>` : ""}
+                ${isMaterialCollector && m.status === "submitted" ? `<button class="btn btn-sm btn-warning" onclick="markMaterialOrganized(${Number(m.id) || 0})">📋 已整理确认</button>` : ""}
+                ${isMaterialCollector && m.status === "organized" ? `<button class="btn btn-sm btn-warning" onclick="markMaterialInUse(${Number(m.id) || 0})">✓ 标记已采用</button>` : ""}
+                ${isMaterialCollector && m.status === "in_use" ? `<button class="btn btn-sm" style="background:var(--admin-muted);color:#fff" onclick="markMaterialArchived(${Number(m.id) || 0})">📦 归档</button>` : ""}
+                ${canDeleteMaterial(m) ? `<button class="btn btn-sm btn-danger" onclick="deleteMaterial(${Number(m.id) || 0})">删除</button>` : ""}
               </div>
             </td>
           </tr>`).join("")}</tbody>
       </table>`;
   } catch (err) {
     document.getElementById("materialsList").innerHTML =
-      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -299,7 +329,7 @@ function canDeleteMaterial(m) {
 
 function matStatusBadge(s) {
   const map = { "submitted": ["待整理", "status-pending_review"], "organized": ["已整理", "status-pending_review"], "in_use": ["编纂中", "status-approved"], "archived": ["已归档", "status-draft"] };
-  const [label, cls] = map[s] || [s, "status-draft"];
+  const [label, cls] = map[s] || ["未知状态", "status-draft"];
   return `<span class="status-badge ${cls}">${label}</span>`;
 }
 
@@ -352,12 +382,12 @@ async function markMaterialArchived(id) {
 
 function showCreateMaterialModal() {
   showModal("上传新素材", `
-    <div class="form-group"><label>标题 *</label><input id="matTitle" placeholder="素材标题" /></div>
-    <div class="form-group"><label>类型</label>
+    <div class="form-group"><label for="matTitle">标题 *</label><input id="matTitle" placeholder="素材标题" /></div>
+    <div class="form-group"><label for="matType">类型</label>
       <select id="matType"><option value="text">文字资料</option><option value="image">图片资料</option><option value="file">档案文件</option></select>
     </div>
-    <div class="form-group"><label>内容</label><textarea id="matContent" placeholder="素材内容（文字资料填写正文，图片/文件填写描述）"></textarea></div>
-    <div class="form-group"><label>文件链接</label><input id="matFileUrl" placeholder="图片或文件的 URL 地址" /></div>
+    <div class="form-group"><label for="matContent">内容</label><textarea id="matContent" placeholder="素材内容（文字资料填写正文，图片/文件填写描述）"></textarea></div>
+    <div class="form-group"><label for="matFileUrl">文件链接</label><input id="matFileUrl" placeholder="图片或文件的 URL 地址" /></div>
   `, async () => {
     const body = {
       title: formValue("matTitle"),
@@ -380,7 +410,7 @@ async function viewMaterial(id) {
     <div class="form-group"><label>标题</label><p>${escHtml(m.title)}</p></div>
     <div class="form-group"><label>类型</label><p>${typeIcon(m.material_type)}</p></div>
     <div class="form-group"><label>内容</label><div style="white-space:pre-wrap;background:var(--admin-bg);padding:12px;border-radius:6px">${escHtml(m.content)}</div></div>
-    ${m.file_url ? `<div class="form-group"><label>文件链接</label><p><a href="${escHtml(m.file_url)}" target="_blank" style="color:var(--admin-primary-hover)">${escHtml(m.file_url)}</a></p></div>` : ""}
+    ${m.file_url ? `<div class="form-group"><label>文件链接</label><p><a href="${escAttr(safeFileUrl(m.file_url))}" rel="noopener noreferrer" target="_blank" style="color:var(--admin-primary-hover)">${escHtml(m.file_url)}</a></p></div>` : ""}
     <div class="form-group"><label>采纳结果</label><p>${materialDecisionBadge(m.decision)}</p></div>
     <div class="form-group"><label>提交者</label><p>${escHtml(m.submitter_name || "")} · ${fmtDate(m.created_at)}</p></div>
   `);
@@ -391,12 +421,12 @@ async function editMaterial(id) {
   const m = materials.find(x => x.id === id);
   if (!m) return;
   showModal("编辑素材", `
-    <div class="form-group"><label>标题</label><input id="matTitle" value="${escAttr(m.title)}" /></div>
-    <div class="form-group"><label>类型</label>
+    <div class="form-group"><label for="matTitle">标题</label><input id="matTitle" value="${escAttr(m.title)}" /></div>
+    <div class="form-group"><label for="matType">类型</label>
       <select id="matType">${["text","image","file"].map(t => `<option value="${t}" ${m.material_type === t ? "selected" : ""}>${t === "text" ? "文字资料" : t === "image" ? "图片资料" : "档案文件"}</option>`).join("")}</select>
     </div>
-    <div class="form-group"><label>内容</label><textarea id="matContent">${escHtml(m.content)}</textarea></div>
-    <div class="form-group"><label>文件链接</label><input id="matFileUrl" value="${escAttr(m.file_url || "")}" /></div>
+    <div class="form-group"><label for="matContent">内容</label><textarea id="matContent">${escHtml(m.content)}</textarea></div>
+    <div class="form-group"><label for="matFileUrl">文件链接</label><input id="matFileUrl" value="${escAttr(m.file_url || "")}" /></div>
   `, async () => {
     await api(`/materials/${id}`, {
       method: "PUT",
@@ -428,7 +458,7 @@ async function renderDrafts(main) {
     </div>
     <div class="btn-group" style="margin-bottom:16px">
       <button class="btn btn-primary" onclick="showCreateDraftModal()">✍️ 新建稿件</button>
-      <select id="draftStatusFilter" onchange="renderDrafts(document.getElementById('mainContent'))" style="margin-left:8px;padding:8px 12px;background:var(--admin-bg);border:1px solid var(--admin-border);border-radius:6px;color:var(--admin-text)">
+      <select id="draftStatusFilter" aria-label="稿件状态筛选" onchange="renderDrafts(document.getElementById('mainContent'))" style="margin-left:8px;padding:8px 12px;background:var(--admin-bg);border:1px solid var(--admin-border);border-radius:6px;color:var(--admin-text)">
         <option value="">草稿与退回</option>
         <option value="draft">草稿</option>
         <option value="rejected">已驳回</option>
@@ -470,17 +500,17 @@ async function renderDrafts(main) {
             <td>${fmtDate(r.date || r.created_at)}</td>
             <td>
               <div class="btn-group">
-                <button class="btn btn-sm btn-primary" onclick="viewDraft(${r.id})">查看</button>
-                ${canEditDraft(r) ? `<button class="btn btn-sm btn-success" onclick="editDraft(${r.id})">编辑</button>` : ""}
-                ${canSubmitReview(r) ? `<button class="btn btn-sm btn-warning" onclick="submitReview(${r.id})">提交审核</button>` : ""}
-                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteRecord(${r.id})">删除</button>` : ""}
+                <button class="btn btn-sm btn-primary" onclick="viewDraft(${Number(r.id) || 0})">查看</button>
+                ${canEditDraft(r) ? `<button class="btn btn-sm btn-success" onclick="editDraft(${Number(r.id) || 0})">编辑</button>` : ""}
+                ${canSubmitReview(r) ? `<button class="btn btn-sm btn-warning" onclick="submitReview(${Number(r.id) || 0})">提交审核</button>` : ""}
+                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteRecord(${Number(r.id) || 0})">删除</button>` : ""}
               </div>
             </td>
           </tr>`).join("")}</tbody>
       </table>`;
   } catch (err) {
     document.getElementById("draftsList").innerHTML =
-      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -497,21 +527,21 @@ function canSubmitReview(r) {
 
 function showCreateDraftModal() {
   showModal("新建史事稿件", `
-    <div class="form-group"><label>标题 *</label><input id="draftTitle" placeholder="史事标题" /></div>
-    <div class="form-group"><label>学期 *</label>
+    <div class="form-group"><label for="draftTitle">标题 *</label><input id="draftTitle" placeholder="史事标题" /></div>
+    <div class="form-group"><label for="draftGrade">学期 *</label>
       <select id="draftGrade">
         <option value="七上">七上</option><option value="七下" selected>七下</option>
         <option value="八上">八上</option><option value="八下">八下</option>
         <option value="九上">九上</option><option value="九下">九下</option>
       </select>
     </div>
-    <div class="form-group"><label>类型</label>
+    <div class="form-group"><label for="draftType">类型</label>
       <select id="draftType"><option value="zhengshi">正史</option><option value="waishi">外史</option><option value="xishi">戏史</option></select>
     </div>
-    <div class="form-group"><label>日期</label><input id="draftDate" type="date" /></div>
-    <div class="form-group"><label>正文 *</label><textarea id="draftContent" placeholder="史事正文，支持 [b]粗体[/b]、[=]居中[/=]、[poem]诗歌[/poem] 等标签" style="min-height:200px"></textarea></div>
-    <div class="form-group"><label>评语</label><input id="draftHonorific" placeholder="如：—— 史称XXX，为15班XXX之始。" /></div>
-    <div class="form-group"><label>注释</label><input id="draftNotes" placeholder="补充说明（可选）" /></div>
+    <div class="form-group"><label for="draftDate">日期</label><input id="draftDate" type="date" /></div>
+    <div class="form-group"><label for="draftContent">正文 *</label><textarea id="draftContent" placeholder="史事正文，支持 [b]粗体[/b]、[=]居中[/=]、[poem]诗歌[/poem] 等标签" style="min-height:200px"></textarea></div>
+    <div class="form-group"><label for="draftHonorific">评语</label><input id="draftHonorific" placeholder="如：—— 史称XXX，为15班XXX之始。" /></div>
+    <div class="form-group"><label for="draftNotes">注释</label><input id="draftNotes" placeholder="补充说明（可选）" /></div>
     <div class="form-group" style="margin-top:8px">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#f59e0b">
         <input type="checkbox" id="draftAutoSubmit" style="width:auto;accent-color:#f59e0b" />
@@ -560,17 +590,17 @@ async function editDraft(id) {
   const r = records.find(x => x.id === id);
   if (!r) return;
   showModal("编辑稿件", `
-    <div class="form-group"><label>标题</label><input id="draftTitle" value="${escAttr(r.title)}" /></div>
-    <div class="form-group"><label>学期</label>
+    <div class="form-group"><label for="draftTitle">标题</label><input id="draftTitle" value="${escAttr(r.title)}" /></div>
+    <div class="form-group"><label for="draftGrade">学期</label>
       <select id="draftGrade">${["七上","七下","八上","八下","九上","九下"].map(g => `<option value="${g}" ${r.grade===g?"selected":""}>${g}</option>`).join("")}</select>
     </div>
-    <div class="form-group"><label>类型</label>
+    <div class="form-group"><label for="draftType">类型</label>
       <select id="draftType">${["zhengshi","waishi","xishi"].map(t => `<option value="${t}" ${r.type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select>
     </div>
-    <div class="form-group"><label>日期</label><input id="draftDate" type="date" value="${r.date || ""}" /></div>
-    <div class="form-group"><label>正文</label><textarea id="draftContent" style="min-height:200px">${escHtml(r.content)}</textarea></div>
-    <div class="form-group"><label>评语</label><input id="draftHonorific" value="${escAttr(r.honorific || "")}" /></div>
-    <div class="form-group"><label>注释</label><input id="draftNotes" value="${escAttr(r.notes || "")}" /></div>
+    <div class="form-group"><label for="draftDate">日期</label><input id="draftDate" type="date" value="${escAttr(r.date || "")}" /></div>
+    <div class="form-group"><label for="draftContent">正文</label><textarea id="draftContent" style="min-height:200px">${escHtml(r.content)}</textarea></div>
+    <div class="form-group"><label for="draftHonorific">评语</label><input id="draftHonorific" value="${escAttr(r.honorific || "")}" /></div>
+    <div class="form-group"><label for="draftNotes">注释</label><input id="draftNotes" value="${escAttr(r.notes || "")}" /></div>
     <div class="form-group" style="margin-top:8px">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#f59e0b">
         <input type="checkbox" id="draftAutoSubmit" style="width:auto;accent-color:#f59e0b" />
@@ -621,14 +651,14 @@ async function renderReview(main) {
         ${r.honorific ? `<p style="color:var(--admin-muted)">${escHtml(r.honorific)}</p>` : ""}
         <p style="font-size:12px;color:var(--admin-muted);margin-top:8px">作者: ${escHtml(r.author_name || "")} · ${fmtDate(r.created_at)}</p>
         <div class="btn-group" style="margin-top:12px">
-          <button class="btn btn-success" onclick="approveRecord(${r.id})">✅ 通过</button>
-          <button class="btn btn-danger" onclick="showRejectModal(${r.id})">❌ 驳回</button>
+          <button class="btn btn-success" onclick="approveRecord(${Number(r.id) || 0})">✅ 通过</button>
+          <button class="btn btn-danger" onclick="showRejectModal(${Number(r.id) || 0})">❌ 驳回</button>
         </div>
       </div>
     `).join("");
   } catch (err) {
     document.getElementById("reviewList").innerHTML =
-      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -646,7 +676,7 @@ async function approveRecord(id) {
 function showRejectModal(id) {
   showModal("驳回稿件", `
     <p style="margin-bottom:12px;color:var(--admin-muted)">请填写驳回理由，稿件将退回执笔委员修改。</p>
-    <textarea id="rejectComment" class="review-comment" placeholder="驳回理由（必填）..." rows="4"></textarea>
+    <label for="rejectComment">驳回理由</label><textarea id="rejectComment" class="review-comment" placeholder="驳回理由（必填）..." rows="4"></textarea>
   `, async () => {
     const comment = formValue("rejectComment");
     if (!comment.trim()) throw new Error("请填写驳回理由");
@@ -676,23 +706,23 @@ async function renderRecords(main) {
         <thead><tr><th>ID</th><th>标题</th><th>学期</th><th>类型</th><th>作者</th><th>操作</th></tr></thead>
         <tbody>${records.map(r => `
           <tr>
-            <td>${r.id}</td>
+            <td>${Number(r.id) || 0}</td>
             <td><strong>${escHtml(r.title)}</strong></td>
             <td>${escHtml(r.grade)}</td>
             <td>${typeLabel(r.type)}</td>
             <td>${escHtml(r.author_name || "")}</td>
             <td>
               <div class="btn-group">
-                <button class="btn btn-sm btn-primary" onclick="viewDraft(${r.id})">查看</button>
-                <button class="btn btn-sm btn-success" onclick="editDraft(${r.id})">编辑</button>
-                <button class="btn btn-sm btn-danger" onclick="deleteRecord(${r.id})">删除</button>
+                <button class="btn btn-sm btn-primary" onclick="viewDraft(${Number(r.id) || 0})">查看</button>
+                <button class="btn btn-sm btn-success" onclick="editDraft(${Number(r.id) || 0})">编辑</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteRecord(${Number(r.id) || 0})">删除</button>
               </div>
             </td>
           </tr>`).join("")}</tbody>
       </table>`;
   } catch (err) {
     document.getElementById("recordsList").innerHTML =
-      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -731,27 +761,27 @@ async function renderCharacters(main) {
             <td>${escHtml(String(c.firstAge || c.first_age || ""))}</td>
             <td>
               <div class="btn-group">
-                <button class="btn btn-sm btn-primary" onclick="viewChar(${c.id})">查看</button>
-                <button class="btn btn-sm btn-success" onclick="editChar(${c.id})">编辑</button>
-                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteChar(${c.id})">删除</button>` : ""}
+                <button class="btn btn-sm btn-primary" onclick="viewChar(${Number(c.id) || 0})">查看</button>
+                <button class="btn btn-sm btn-success" onclick="editChar(${Number(c.id) || 0})">编辑</button>
+                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteChar(${Number(c.id) || 0})">删除</button>` : ""}
               </div>
             </td>
           </tr>`).join("")}</tbody>
       </table>`;
   } catch (err) {
     document.getElementById("charList").innerHTML =
-      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
 function showCreateCharModal() {
   showModal("添加人物", `
-    <div class="form-group"><label>姓名 *</label><input id="charName" placeholder="人物姓名" /></div>
-    <div class="form-group"><label>别号（逗号分隔）</label><input id="charNicks" placeholder="如：屎高祖, 屎皇帝" /></div>
-    <div class="form-group"><label>性别</label><select id="charGender"><option value="">不详</option><option value="男">男</option><option value="女">女</option></select></div>
-    <div class="form-group"><label>初龄</label><input id="charAge" placeholder="初次出场年龄，如 13" /></div>
-    <div class="form-group"><label>特征</label><input id="charTraits" placeholder="如：带眼镜、调皮" /></div>
-    <div class="form-group"><label>描述</label><textarea id="charDesc" placeholder="人物详情描述"></textarea></div>
+    <div class="form-group"><label for="charName">姓名 *</label><input id="charName" placeholder="人物姓名" /></div>
+    <div class="form-group"><label for="charNicks">别号（逗号分隔）</label><input id="charNicks" placeholder="如：屎高祖, 屎皇帝" /></div>
+    <div class="form-group"><label for="charGender">性别</label><select id="charGender"><option value="">不详</option><option value="男">男</option><option value="女">女</option></select></div>
+    <div class="form-group"><label for="charAge">初龄</label><input id="charAge" placeholder="初次出场年龄，如 13" /></div>
+    <div class="form-group"><label for="charTraits">特征</label><input id="charTraits" placeholder="如：带眼镜、调皮" /></div>
+    <div class="form-group"><label for="charDesc">描述</label><textarea id="charDesc" placeholder="人物详情描述"></textarea></div>
   `, async () => {
     const nicknames = formValue("charNicks").split(/[,，、]/).map(s => s.trim()).filter(Boolean);
     await api("/characters", {
@@ -788,12 +818,12 @@ async function editChar(id) {
   if (!c) return;
   const nicks = (c.nicknames || []).join(", ");
   showModal("编辑人物", `
-    <div class="form-group"><label>姓名</label><input id="charName" value="${escAttr(c.name)}" /></div>
-    <div class="form-group"><label>别号（逗号分隔）</label><input id="charNicks" value="${escAttr(nicks)}" /></div>
-    <div class="form-group"><label>性别</label><select id="charGender">${["", "男", "女"].map(g => `<option value="${g}" ${(c.gender||"")===g?"selected":""}>${g||"不详"}</option>`).join("")}</select></div>
-    <div class="form-group"><label>初龄</label><input id="charAge" value="${escAttr(String(c.firstAge || c.first_age || ""))}" /></div>
-    <div class="form-group"><label>特征</label><input id="charTraits" value="${escAttr(c.traits || "")}" /></div>
-    <div class="form-group"><label>描述</label><textarea id="charDesc" style="min-height:120px">${escHtml(c.desc || c.description || "")}</textarea></div>
+    <div class="form-group"><label for="charName">姓名</label><input id="charName" value="${escAttr(c.name)}" /></div>
+    <div class="form-group"><label for="charNicks">别号（逗号分隔）</label><input id="charNicks" value="${escAttr(nicks)}" /></div>
+    <div class="form-group"><label for="charGender">性别</label><select id="charGender">${["", "男", "女"].map(g => `<option value="${g}" ${(c.gender||"")===g?"selected":""}>${g||"不详"}</option>`).join("")}</select></div>
+    <div class="form-group"><label for="charAge">初龄</label><input id="charAge" value="${escAttr(String(c.firstAge || c.first_age || ""))}" /></div>
+    <div class="form-group"><label for="charTraits">特征</label><input id="charTraits" value="${escAttr(c.traits || "")}" /></div>
+    <div class="form-group"><label for="charDesc">描述</label><textarea id="charDesc" style="min-height:120px">${escHtml(c.desc || c.description || "")}</textarea></div>
   `, async () => {
     const nicknames = formValue("charNicks").split(/[,，、]/).map(s => s.trim()).filter(Boolean);
     await api(`/characters/${id}`, {
@@ -839,15 +869,15 @@ async function renderUsers(main) {
             <td>${fmtDate(u.created_at)}</td>
             <td>
               <div class="btn-group">
-                ${canManageUserRole(u) ? `<button class="btn btn-sm btn-success" onclick="showChangeRoleModal(${u.id}, '${escAttr(u.username)}', '${u.role}')">改角色</button>` : ""}
-                ${canDeleteUser(u) ? `<button class="btn btn-sm btn-danger" onclick="deleteUser(${u.id}, '${escAttr(u.username)}')">删除</button>` : ""}
+                ${canManageUserRole(u) ? `<button class="btn btn-sm btn-success" onclick="showChangeRoleModal(${Number(u.id) || 0}, ${escAttr(JSON.stringify(String(u.username)))}, ${escAttr(JSON.stringify(String(u.role)))})">改角色</button>` : ""}
+                ${canDeleteUser(u) ? `<button class="btn btn-sm btn-danger" onclick="deleteUser(${Number(u.id) || 0}, ${escAttr(JSON.stringify(String(u.username)))})">删除</button>` : ""}
               </div>
             </td>
           </tr>`).join("")}</tbody>
       </table>`;
   } catch (err) {
     document.getElementById("usersList").innerHTML =
-      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -869,9 +899,9 @@ function showCreateUserModal() {
   else if (isAtLeast("SupervisorGeneral")) manageableRoles.push("SupervisorGeneral"); // 可以创建同级
 
   showModal("添加委员", `
-    <div class="form-group"><label>用户名 *</label><input id="newUsername" placeholder="登录用户名" /></div>
-    <div class="form-group"><label>密码 *</label><input id="newPassword" type="password" placeholder="至少6位" /></div>
-    <div class="form-group"><label>角色</label>
+    <div class="form-group"><label for="newUsername">用户名 *</label><input id="newUsername" placeholder="登录用户名" /></div>
+    <div class="form-group"><label for="newPassword">密码 *</label><input id="newPassword" type="password" placeholder="至少6位" /></div>
+    <div class="form-group"><label for="newRole">角色</label>
       <select id="newRole">${manageableRoles.map(r => `<option value="${r}">${roleLabel(r)}</option>`).join("")}</select>
     </div>
   `, async () => {
@@ -894,7 +924,7 @@ function showChangeRoleModal(userId, username, currentRole) {
 
   showModal(`修改角色: ${username}`, `
     <p style="color:var(--admin-muted);margin-bottom:16px">当前角色: ${roleLabel(currentRole)}</p>
-    <div class="form-group"><label>新角色</label>
+    <div class="form-group"><label for="newRole">新角色</label>
       <select id="newRole">${manageableRoles.map(r => `<option value="${r}" ${r===currentRole?"selected":""}>${roleLabel(r)}</option>`).join("")}</select>
     </div>
   `, async () => {
@@ -948,13 +978,13 @@ async function renderSystemLogs(main) {
             <td style="white-space:nowrap">${fmtDate(l.created_at)}</td>
             <td>${escHtml(l.username || "")}</td>
             <td>${actionLabel(l.action)}</td>
-            <td>${escHtml(l.target_type || "")} ${l.target_id ? "#"+l.target_id : ""}</td>
+            <td>${escHtml(l.target_type || "")} ${l.target_id ? "#"+escHtml(l.target_id) : ""}</td>
             <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${escAttr(l.details || "")}">${escHtml(l.details || "")}</td>
           </tr>`).join("")}</tbody>
       </table>`;
   } catch (err) {
     document.getElementById("logsList").innerHTML =
-      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+      `<div class="empty-state"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -965,7 +995,7 @@ function actionLabel(a) {
     "create_character":"创建人物", "update_character":"更新人物", "delete_character":"删除人物",
     "create_material":"上传素材", "update_material":"修改素材", "delete_material":"删除素材",
     "update_config":"更新系统配置" };
-  return map[a] || a;
+  return map[a] || "未知操作";
 }
 
 // ===================== 系统：配置 =====================
@@ -978,9 +1008,9 @@ async function renderSystemConfig(main) {
     const defaultGrade = grades.includes(config.defaultGrade) ? config.defaultGrade : "八上";
     main.innerHTML += `
       <div class="stats-grid">
-        <div class="stat-card"><div class="stat-value">${config.users}</div><div class="stat-label">注册用户</div></div>
-        <div class="stat-card"><div class="stat-value">${config.records}</div><div class="stat-label">史事总数</div></div>
-        <div class="stat-card"><div class="stat-value">${config.materials}</div><div class="stat-label">素材总数</div></div>
+        <div class="stat-card"><div class="stat-value">${escHtml(String(config.users ?? ""))}</div><div class="stat-label">注册用户</div></div>
+        <div class="stat-card"><div class="stat-value">${escHtml(String(config.records ?? ""))}</div><div class="stat-label">史事总数</div></div>
+        <div class="stat-card"><div class="stat-value">${escHtml(String(config.materials ?? ""))}</div><div class="stat-label">素材总数</div></div>
       </div>
       <div class="card">
         <h3>📋 可用角色</h3>
@@ -1014,7 +1044,7 @@ async function renderSystemConfig(main) {
         "<h3>🏫 首页默认年级</h3>",
         "<p class=\"default-grade-setting__hint\">访客打开首页且未指定年级时，将默认进入这里设置的年级。</p>",
         "<div class=\"default-grade-setting__controls\">",
-        "<select id=\"defaultGradeSelect\" class=\"default-grade-setting__select\">",
+        "<select id=\"defaultGradeSelect\" aria-label=\"首页默认学期\" class=\"default-grade-setting__select\">",
         gradeOptions,
         "</select>",
         "<button class=\"btn btn-primary\" id=\"saveDefaultGradeBtn\">保存默认年级</button>",
@@ -1025,7 +1055,7 @@ async function renderSystemConfig(main) {
     );
     document.getElementById("saveDefaultGradeBtn").addEventListener("click", saveDefaultGrade);
   } catch (err) {
-    main.innerHTML += `<div class="card"><p style="color:var(--admin-danger)">加载失败: ${err.message}</p></div>`;
+    main.innerHTML += `<div class="card"><p style="color:var(--admin-danger)">加载失败: ${escHtml(err.message)}</p></div>`;
   }
 }
 
@@ -1057,36 +1087,8 @@ async function saveDefaultGrade() {
 }
 
 // ===================== 工具函数 =====================
-function escHtml(s) {
-  if (!s) return "";
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function escAttr(s) {
-  return escHtml(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-}
-
-function fmtDate(d) {
-  if (!d) return "";
-  try {
-    const date = new Date(d);
-    if (isNaN(date.getTime())) return d;
-    return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")} ${String(date.getHours()).padStart(2,"0")}:${String(date.getMinutes()).padStart(2,"0")}`;
-  } catch { return d; }
-}
-
-function typeLabel(t) {
-  const map = { "zhengshi": "正史", "waishi": "外史", "xishi": "戏史" };
-  return map[t] || t;
-}
-
-function typeIcon(t) {
-  const map = { "text": "📝 文字", "image": "🖼️ 图片", "file": "📎 档案" };
-  return map[t] || t;
-}
-
 function statusBadge(s) {
-  return `<span class="status-badge status-${s}">${statusLabel(s)}</span>`;
+  return `<span class="status-badge status-${escAttr(s)}">${statusLabel(s)}</span>`;
 }
 
 // ===================== 注册 =====================
@@ -1115,7 +1117,7 @@ async function register() {
 }
 
 function switchTab(tab) {
-  document.querySelectorAll(".login-tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tab));
+  document.querySelectorAll(".login-tab").forEach(t => { const active = t.dataset.tab === tab; t.classList.toggle("active", active); t.setAttribute("aria-selected", String(active)); t.tabIndex = active ? 0 : -1; });
   document.getElementById("loginForm").style.display = tab === "login" ? "block" : "none";
   document.getElementById("registerForm").style.display = tab === "register" ? "block" : "none";
   document.getElementById("loginError").textContent = "";
@@ -1139,6 +1141,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   document.querySelectorAll(".login-tab").forEach(tab => {
     tab.addEventListener("click", () => switchTab(tab.dataset.tab));
+    tab.addEventListener("keydown", e => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const next = tab.dataset.tab === "login" ? "register" : "login"; switchTab(next); document.querySelector(`.login-tab[data-tab="${next}"]`).focus(); } });
   });
   checkAutoLogin();
 });
@@ -1146,4 +1149,17 @@ document.addEventListener("DOMContentLoaded", () => {
 // 点击模态框背景关闭
 document.addEventListener("click", (e) => {
   if (e.target.id === "modalOverlay") closeModal();
+});
+
+document.addEventListener("keydown", event => {
+  const overlay = document.getElementById("modalOverlay");
+  if (!overlay || overlay.style.display === "none") return;
+  if (event.key === "Escape") { event.preventDefault(); closeModal(); return; }
+  if (event.key !== "Tab") return;
+  const items = [...overlay.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]')].filter(x => x.getClientRects().length);
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (!overlay.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+  else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 });

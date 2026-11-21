@@ -16,7 +16,7 @@
 /* 搜索高亮 */
 .search-highlight {
     background-color: rgba(201, 169, 89, 0.4);
-    color: #fff;
+    color: #291c12;
     border-radius: 4px;
     padding: 0 2px;
     animation: pulse-glow 0.5s;
@@ -50,6 +50,6 @@
     .timeline::before { left: 18px; }
     .timeline-event-icon { left: 8px; width: 14px; height: 14px; }
     .timeline-event-copy { margin-left: 40px; width: calc(100% - 40px); padding: 16px; }
-    .timeline-event-copy h3 { font-size: 1.4rem; }
+    .timeline-event-copy .timeline-title { font-size: 1.4rem; }
     .hero h1 { letter-spacing: 0.1em; }
 }
