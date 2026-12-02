@@ -2,6 +2,20 @@
 import { jsonResponse, errorResponse, parseBody, getQueryParams, matchRoute } from "../utils.js";
 import { withAuth, requireRole, createAuditLog } from "../middleware.js";
 
+// null 表示自动识别，数组表示手动指定（包括空数组）。
+async function validateRelatedCharacters(db, value) {
+  if (value === null) return { value: null };
+  if (!Array.isArray(value) || value.length > 100 || value.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    return { error: "关联人物必须为有效的人物 ID 列表" };
+  }
+  const ids = [...new Set(value)];
+  if (ids.length) {
+    const { results } = await db.prepare(`SELECT id FROM characters WHERE id IN (${ids.map(() => "?").join(",")})`).bind(...ids).all();
+    if (results.length !== ids.length) return { error: "关联人物不存在，请刷新后重试" };
+  }
+  return { value: JSON.stringify(ids) };
+}
+
 /** GET /api/records —— 查询史事列表 */
 export async function handleListRecords(request, env) {
   const params = getQueryParams(new URL(request.url));
@@ -112,6 +126,12 @@ export async function handleUpdateRecord(request, env, recordId) {
   const body = await parseBody(request);
   if (!body) return errorResponse("请求体无效", 400);
 
+  let relation;
+  if (Object.hasOwn(body, "related_character_ids")) {
+    relation = await validateRelatedCharacters(env.DB, body.related_character_ids);
+    if (relation.error) return errorResponse(relation.error, 400);
+  }
+
   // Reviewer 不可直接编辑正文
   if (auth.user.role === "Reviewer" && body.content && body.content !== record.content) {
     return errorResponse("审定委员不可直接修改正文", 403);
@@ -138,10 +158,15 @@ export async function handleUpdateRecord(request, env, recordId) {
     }
   }
 
-  await env.DB.prepare(
-    `UPDATE records SET title=?, grade=?, content=?, honorific=?, notes=?, date=?, type=?, status=?, updated_at=datetime('now')
-     WHERE id=?`
-  ).bind(title, grade, content, honorific, notes, date, type, status, recordId).run();
+  const fields = [title, grade, content, honorific, notes, date, type, status];
+  let sql = "UPDATE records SET title=?, grade=?, content=?, honorific=?, notes=?, date=?, type=?, status=?";
+  if (relation) {
+    sql += ", related_character_ids=?";
+    fields.push(relation.value);
+  }
+  if (Object.hasOwn(record, "revision")) sql += ", revision=revision+1";
+  sql += ", updated_at=datetime('now') WHERE id=?";
+  await env.DB.prepare(sql).bind(...fields, recordId).run();
 
   await createAuditLog(env.DB, auth.user.id, "update_record", "record", recordId, `更新史事「${title}」`);
   if (status === "pending_review" && status !== record.status) {
