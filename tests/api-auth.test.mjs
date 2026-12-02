@@ -25,3 +25,35 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
     for (const op of operations) assert.equal((await op()).status, 401);
   });
 }
+
+for (const root of ['../worker/src/', '../functions/_lib/']) {
+  test(`${root} only administrators can directly update published records`, async () => {
+    const {handleUpdateRecord} = await import(root + 'routes/records.js');
+    const {signJWT} = await import(root + 'utils.js');
+    const JWT_SECRET = 'test-only';
+    const token = await signJWT({userId:1}, JWT_SECRET);
+    for (const role of ['user','MaterialCollector','DraftWriter','Reviewer','SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair']) {
+      const queries = [];
+      const env = { JWT_SECRET, DB: { prepare(sql) {
+        return { bind() {
+          return {
+            async first() {
+              if (sql.includes('FROM users')) return {id:1,username:'test',role};
+              return {id:71,author_id:1,status:'approved',title:'old',grade:'八上',type:'zhengshi',content:'old'};
+            },
+            async run() { queries.push(sql); return {}; }
+          };
+        } };
+      } } };
+      const request = new Request('https://test.invalid/api/records/71', {
+        method:'PUT',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+        body:JSON.stringify({title:'new'})
+      });
+      const response = await handleUpdateRecord(request,env,71);
+      const allowed = ['SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair'].includes(role);
+      assert.equal(response.status, allowed ? 200 : 403, role);
+      assert.equal(queries.some(sql => sql.includes('UPDATE records')), allowed);
+      assert.equal(queries.some(sql => sql.includes('INSERT INTO audit_logs')), allowed);
+    }
+  });
+}
