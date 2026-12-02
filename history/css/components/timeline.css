@@ -91,6 +91,22 @@
     color: var(--text-primary);
 }
 
+.timeline-event-copy .content {
+    display: block;
+    max-height: 16.2em;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.content-preview-text {
+    display: block;
+}
+
+.timeline-event-copy .content.is-overflowing {
+    -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+}
+
 .timeline-event-copy .honorific {
     margin-top: 20px;
     text-align: right;
