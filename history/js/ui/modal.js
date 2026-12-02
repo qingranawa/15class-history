@@ -13,6 +13,8 @@ import {
     bindModalClose
 } from "../core/common.js?v=20261120-frontend";
 
+import { bindQuickEdit } from "./quick-edit.js?v=20261202-edit";
+
 ensureShortcuts();
 
 // ---------- 史事全屏阅读层 ----------
@@ -28,6 +30,7 @@ export function getRecordModal() {
                 <div class="record-reader__toolbar-inner">
                     <button type="button" class="modal-close-btn record-reader__back" aria-label="返回"><span aria-hidden="true">←</span> 返回</button>
                     <span class="record-reader__label">史事详情</span>
+                    <button type="button" class="quick-edit-trigger" id="recordQuickEdit" hidden>编辑史事</button>
                 </div>
             </header>
             <div class="record-reader__scroll">
@@ -60,6 +63,7 @@ export function getRecordModal() {
 
 export function showRecordModal(record) {
     const modal = getRecordModal();
+    void bindQuickEdit(modal.querySelector("#recordQuickEdit"), "record", record);
     document.getElementById("modalDetailCard").innerHTML = `
         <h2>${escapeHtml(record.title)}</h2>
         ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
@@ -123,6 +127,7 @@ export function getCharacterModal() {
                 <button class="modal-close-btn">✕</button>
                 <div class="modal-content">
                     <div id="characterDetail" class="character-detail"></div>
+                    <button type="button" class="quick-edit-trigger" id="characterQuickEdit" hidden>编辑人物</button>
                     <div class="related-records-section">
                         <h3>📖 出现的史事</h3>
                         <div id="relatedRecordsList" class="related-records-list"></div>
@@ -138,6 +143,7 @@ export function getCharacterModal() {
 
 export function showCharacterModal(character) {
     const modal = getCharacterModal();
+    void bindQuickEdit(modal.querySelector("#characterQuickEdit"), "character", character);
     document.getElementById("characterDetail").innerHTML = `
         <h2>${escapeHtml(character.name)}</h2>
         <div class="char-info"><strong>性别：</strong>${escapeHtml(character.gender || "未知")}</div>
