@@ -1,7 +1,7 @@
 // js/main.js
-import { initControls, initRandomRead, initSearchTrigger } from "./controls.js?v=20261120-frontend";
+import { initControls, initRandomRead, initSearchTrigger } from "./controls.js?v=20261202-home";
 import { initBackToTop, initParallaxHeader } from "../effects/animations.js?v=20261120-frontend";
-import { initStats } from "../features/stats.js?v=20261120-frontend";
+import { initStats } from "../features/stats.js?v=20261202-home";
 import { showGraphModal } from "../features/graph.js?v=20261120-frontend";
 
 function initHistory() {
