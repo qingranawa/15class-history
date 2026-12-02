@@ -15,7 +15,7 @@
     <link rel="stylesheet" href="css/base/base.css?v=20261120-frontend" />
     <link rel="stylesheet" href="css/layout/layout.css?v=20261120-frontend" />
     <link rel="stylesheet" href="css/components/navigation.css?v=20261120-frontend" />
-    <link rel="stylesheet" href="css/components/timeline.css?v=20261120-frontend" />
+    <link rel="stylesheet" href="css/components/timeline.css?v=20261202-home" />
     <link rel="stylesheet" href="css/components/buttons.css?v=20261120-frontend" />
     <link rel="stylesheet" href="css/effects/animations.css?v=20261120-frontend" />
     <link rel="stylesheet" href="css/effects/utilities.css?v=20261120-frontend" />
@@ -26,7 +26,7 @@
     <link rel="preload" href="css/components/modal.css?v=20261120-frontend" as="style" />
     <link rel="preload" href="css/components/characters.css?v=20261120-frontend" as="style" />
     <link rel="preload" href="css/components/random.css?v=20261120-frontend" as="style" />
-    <link rel="preload" href="css/components/stats.css?v=20261120-frontend" as="style" />
+    <link rel="preload" href="css/components/stats.css?v=20261202-home" as="style" />
     <link rel="preload" href="css/components/graph.css?v=20261120-frontend" as="style" />
     <link rel="preload" href="css/components/comments.css?v=20261120-frontend" as="style" />
     <script>
@@ -36,7 +36,7 @@
           "css/components/modal.css?v=20261120-frontend",
           "css/components/characters.css?v=20261120-frontend",
           "css/components/random.css?v=20261120-frontend",
-          "css/components/stats.css?v=20261120-frontend",
+          "css/components/stats.css?v=20261202-home",
           "css/components/graph.css?v=20261120-frontend",
           "css/components/comments.css?v=20261120-frontend",
         ];
@@ -50,12 +50,12 @@
     </script>
     <!-- 首屏主题同步加载，避免初始布局闪动。 -->
     <link rel="stylesheet" href="css/museum-theme.css?v=20261120-frontend" />
-    <link rel="stylesheet" href="css/museum-details.css?v=20261120-frontend" />
+    <link rel="stylesheet" href="css/museum-details.css?v=20261202-home" />
 
     <!-- JavaScript -->
     <script src="data.js" defer></script>
     <script src="auth.js?v=20261120-frontend" defer></script>
-    <script type="module" src="js/core/main.js?v=20261120-frontend" defer></script>
+    <script type="module" src="js/core/main.js?v=20261202-home" defer></script>
   </head>
 
   <body>
@@ -102,14 +102,33 @@
         </div>
       </div>
 
-      <!-- 主类别导航 -->
-      <div class="extra-categories">
-        <button type="button" class="extra-btn active" data-type="zhengshi">📜 正史</button>
-        <button type="button" class="extra-btn" data-type="latest">🆕 最新</button>
-        <button type="button" class="extra-btn" data-type="waishi">📖 外史</button>
-        <button type="button" class="extra-btn" data-type="xishi">🎭 戏史</button>
-        <button type="button" class="extra-btn" data-type="characters">👥 相关人物</button>
-        <button type="button" class="extra-btn" data-type="stats">📊 统计</button>
+      <div class="view-filter-bar">
+        <details class="view-filter" id="viewFilter">
+          <summary id="viewFilterToggle">筛选 <span aria-hidden="true">⌄</span></summary>
+          <div class="view-filter-panel">
+            <!-- 主类别导航 -->
+            <div class="extra-categories">
+              <button type="button" class="extra-btn active" data-type="zhengshi">📜 正史</button>
+              <button type="button" class="extra-btn" data-type="latest">🆕 最新</button>
+              <button type="button" class="extra-btn" data-type="waishi">📖 外史</button>
+              <button type="button" class="extra-btn" data-type="xishi">🎭 戏史</button>
+              <button type="button" class="extra-btn" data-type="characters">👥 相关人物</button>
+              <button type="button" class="extra-btn" data-type="stats">📊 统计</button>
+            </div>
+            <!-- 年级子菜单 -->
+            <div class="grade-submenu" id="gradeSubmenu">
+              <div class="grade-buttons">
+                <button type="button" class="grade-btn" data-grade="七上">七上</button>
+                <button type="button" class="grade-btn" data-grade="七下">七下</button>
+                <button type="button" class="grade-btn" data-grade="八上">八上</button>
+                <button type="button" class="grade-btn" data-grade="八下">八下</button>
+                <button type="button" class="grade-btn" data-grade="九上">九上</button>
+                <button type="button" class="grade-btn" data-grade="九下">九下</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <span class="view-filter-current" id="viewFilterCurrent" aria-live="polite">正史</span>
       </div>
 
       <!-- 人物关联图按钮（人物视图下显示） -->
@@ -129,20 +148,10 @@
           <button type="button" class="stats-tab" data-chart="timeline">📅 时间分布</button>
         </div>
         <div class="stats-charts">
-          <canvas id="statsChart" role="img" aria-label="统计图表，文字数据见下方"></canvas>
+          <div class="stats-chart-frame" id="statsChartFrame">
+            <canvas id="statsChart" role="img" aria-label="统计图表，文字数据见下方"></canvas>
+          </div>
           <div id="statsSummary" aria-live="polite"></div>
-        </div>
-      </div>
-
-      <!-- 年级子菜单 -->
-      <div class="grade-submenu" id="gradeSubmenu">
-        <div class="grade-buttons">
-          <button type="button" class="grade-btn" data-grade="七上">七上</button>
-          <button type="button" class="grade-btn" data-grade="七下">七下</button>
-          <button type="button" class="grade-btn" data-grade="八上">八上</button>
-          <button type="button" class="grade-btn" data-grade="八下">八下</button>
-          <button type="button" class="grade-btn" data-grade="九上">九上</button>
-          <button type="button" class="grade-btn" data-grade="九下">九下</button>
         </div>
       </div>
 

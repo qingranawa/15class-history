@@ -1,6 +1,28 @@
 // js/render.js
-import { escapeHtml, formatContent, formatCalendarDate } from "../utils.js?v=20261120-frontend";
+import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
 import { showRecordModal } from "./modal.js?v=20261120-frontend";
+
+let previewObserver;
+
+export function stopPreviewObservation() {
+    previewObserver?.disconnect();
+    previewObserver = null;
+}
+
+function observePreviews(container) {
+    const previews = container.querySelectorAll(".content-preview-text");
+    const update = text => {
+        const preview = text.parentElement;
+        if (preview) preview.classList.toggle("is-overflowing", text.scrollHeight > preview.clientHeight + 1);
+    };
+    if (typeof ResizeObserver === "function") {
+        previewObserver = new ResizeObserver(entries => {
+            entries.forEach(entry => update(entry.target));
+        });
+        previews.forEach(text => previewObserver.observe(text));
+    }
+    requestAnimationFrame(() => previews.forEach(update));
+}
 
 function showLoading(container) {
     container.innerHTML = `
@@ -21,6 +43,7 @@ function showError(container, message = "加载失败，请刷新重试") {
 }
 
 export function renderCards(records, container) {
+    stopPreviewObservation();
     try {
         if (!Array.isArray(records)) throw new Error("数据格式错误");
 
@@ -55,15 +78,14 @@ export function renderCards(records, container) {
             }
 
             const plainContent = String(record.content || "").replace(/\[\/?(?:b|l|=|poem)\]/g, "");
-            const excerpt = Array.from(plainContent).slice(0, 180).join("");
-            const contentHtml = escapeHtml(excerpt) + (Array.from(plainContent).length > 180 ? "……" : "");
+            const contentHtml = escapeHtml(plainContent);
             const titleHtml = escapeHtml(record.title || "无标题");
             const honorificHtml = escapeHtml(record.honorific || "").replace(/\n/g, "<br>");
 
             copyDiv.innerHTML = `
                 ${dateHtml}
                 <span class="timeline-title" role="heading" aria-level="2">${titleHtml}</span>
-                <span class="content">${contentHtml}</span>
+                <span class="content"><span class="content-preview-text">${contentHtml}</span></span>
                 <span class="honorific">${honorificHtml}</span>
                 <span class="read-more">阅读全文 →</span>
             `;
@@ -76,6 +98,7 @@ export function renderCards(records, container) {
             li.appendChild(copyDiv);
             timeline.appendChild(li);
         });
+        observePreviews(container);
     } catch (error) {
         console.error("渲染卡片失败:", error);
         showError(container);
@@ -83,6 +106,7 @@ export function renderCards(records, container) {
 }
 
 export function renderCharactersGrid(charactersData, container, onClickCallback) {
+    stopPreviewObservation();
     showLoading(container);
     try {
         if (!Array.isArray(charactersData)) throw new Error("人物数据格式错误");
