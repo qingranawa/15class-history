@@ -308,3 +308,101 @@ button.result-item-compact .result-title-compact, button.result-item-compact .re
 
 .admin-entry-link { display: inline-flex; align-items: center; min-height: 44px; margin-left: 12px; padding: 6px 12px; border: 1px solid var(--museum-line-strong); border-radius: var(--radius-md); color: var(--museum-accent); text-decoration: none; }
 .admin-entry-link:hover { background: var(--museum-accent-soft); }
+
+/* 首页分类筛选 */
+.view-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 24px 0 16px;
+    min-width: 0;
+}
+
+.view-filter {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.view-filter summary,
+.view-filter-current {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--museum-line);
+    border-radius: var(--radius-md);
+    color: var(--museum-ink);
+    background: var(--museum-surface);
+    font-size: 0.9rem;
+}
+
+.view-filter summary {
+    list-style: none;
+    cursor: pointer;
+}
+
+.view-filter summary::-webkit-details-marker {
+    display: none;
+}
+
+.view-filter-current {
+    min-width: 0;
+    min-height: 32px;
+    padding: 4px 12px;
+    color: var(--museum-accent);
+    background: var(--museum-accent-soft);
+    border-color: transparent;
+    overflow-wrap: anywhere;
+}
+
+.view-filter-panel {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 8px);
+    left: 0;
+    width: min(340px, calc(100vw - 40px));
+    padding: 12px;
+    border: 1px solid var(--museum-line);
+    border-radius: var(--radius-md);
+    background: var(--museum-surface);
+    box-shadow: var(--shadow-md);
+}
+
+.view-filter-panel .extra-categories {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+}
+
+.view-filter-panel .extra-btn {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 4px;
+    white-space: nowrap;
+}
+
+.view-filter-panel .grade-submenu {
+    margin: 12px 0 0;
+    padding: 8px 0 0;
+}
+
+.view-filter-panel .grade-buttons {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.view-filter-panel .grade-btn {
+    min-height: 44px;
+    padding: 4px;
+}
+
+@media (max-width: 600px) {
+    .view-filter-bar {
+        margin: 16px 0 12px;
+    }
+}
