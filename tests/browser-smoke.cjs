@@ -35,8 +35,19 @@ const browsers = [
       });
       try {
         await page.goto(`${baseURL}/index.html`, { waitUntil: 'domcontentloaded' });
+        const checkSortAlignment = async container => {
+          const geometry = await page.locator(container).evaluate(node => {
+            const select = node.querySelector('select').getBoundingClientRect();
+            const button = node.querySelector('.sort-order-btn').getBoundingClientRect();
+            return { selectHeight: select.height, buttonHeight: button.height, topDelta: Math.abs(select.top - button.top) };
+          });
+          if (Math.abs(geometry.selectHeight - 44) > 1 || Math.abs(geometry.buttonHeight - 44) > 1 || geometry.topDelta > 1) {
+            throw new Error('Sort control alignment: ' + JSON.stringify(geometry));
+          }
+        };
         const card = page.locator('.timeline-event-copy').first();
         await card.waitFor({ timeout: 10000 });
+        await checkSortAlignment('#recordSortContainer');
         const preview = card.locator('.content');
         await page.waitForFunction(() => document.querySelector('.timeline-event-copy .content')?.classList.contains('is-overflowing'));
         if ((await preview.textContent()).endsWith('……')) throw new Error('Artificial ellipsis');
@@ -45,6 +56,21 @@ const browsers = [
         await page.keyboard.press('Enter');
         await page.locator('#recordModal:not(.hidden)').waitFor();
         const backgroundInert = await page.locator('#mainContent').evaluate(node => node.inert);
+        const reader = page.locator('#recordModal');
+        const geometry = await reader.evaluate(node => {
+          const box = node.getBoundingClientRect();
+          const scroll = node.querySelector('.record-reader__scroll');
+          const toolbar = node.querySelector('.record-reader__toolbar');
+          const before = toolbar.getBoundingClientRect().top;
+          scroll.scrollTop = scroll.scrollHeight;
+          return {
+            fullscreen: Math.abs(box.left) < 1 && Math.abs(box.top) < 1 && Math.abs(box.width - innerWidth) < 1 && Math.abs(box.height - innerHeight) < 1,
+            scrollable: scroll.scrollTop > 0,
+            fixedToolbar: Math.abs(toolbar.getBoundingClientRect().top - before) < 1,
+            noOverlay: !node.querySelector('.modal-overlay')
+          };
+        });
+        if (Object.values(geometry).some(value => !value)) throw new Error(JSON.stringify(geometry));
         await page.keyboard.press('Escape');
         const closed = await page.locator('#recordModal').evaluate(node => node.classList.contains('hidden'));
         const focus = await card.evaluate(node => node === document.activeElement);
@@ -53,6 +79,7 @@ const browsers = [
         if (await page.locator('#viewFilter').evaluate(node => node.open)) throw new Error('Filter did not close');
         if (!(await page.locator('#viewFilterCurrent').innerText()).includes('人物')) throw new Error('Filter label did not update');
         await page.locator('.character-card').first().waitFor();
+        await checkSortAlignment('#characterSortContainer');
         await page.goBack();
         await page.locator('.timeline-event-copy').first().waitFor();
         if (overflow || !backgroundInert || !closed || !focus || errors.length) {

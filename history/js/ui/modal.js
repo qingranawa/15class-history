@@ -13,21 +13,30 @@ import {
     bindModalClose
 } from "../core/common.js?v=20261120-frontend";
 
+import { bindQuickEdit } from "./quick-edit.js?v=20261202-relations";
+
+import { recordMatchesCharacter, formatNoteLines } from "../features/graph-data.js?v=20261202-relations";
+
 ensureShortcuts();
 
-// ---------- 纪传模态框 ----------
+// ---------- 史事全屏阅读层 ----------
 export function getRecordModal() {
     const modalId = "recordModal";
     let modal = document.getElementById(modalId);
     if (!modal) {
         modal = document.createElement("div");
         modal.id = modalId;
-        modal.className = "history-modal hidden";
+        modal.className = "history-modal record-reader hidden";
         modal.innerHTML = `
-            <div class="modal-overlay"></div>
-            <div class="modal-container">
-                <button class="modal-close-btn">✕</button>
-                <div class="modal-content">
+            <header class="record-reader__toolbar">
+                <div class="record-reader__toolbar-inner">
+                    <button type="button" class="modal-close-btn record-reader__back" aria-label="返回"><span aria-hidden="true">←</span> 返回</button>
+                    <span class="record-reader__label">史事详情</span>
+                    <button type="button" class="quick-edit-trigger" id="recordQuickEdit" hidden>编辑史事</button>
+                </div>
+            </header>
+            <div class="record-reader__scroll">
+                <div class="record-reader__content">
                     <div id="modalDetailCard" class="detail-card"></div>
                     <div class="notes-section">
                         <h3>📌 史官注释</h3>
@@ -56,6 +65,7 @@ export function getRecordModal() {
 
 export function showRecordModal(record) {
     const modal = getRecordModal();
+    void bindQuickEdit(modal.querySelector("#recordQuickEdit"), "record", record);
     document.getElementById("modalDetailCard").innerHTML = `
         <h2>${escapeHtml(record.title)}</h2>
         ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
@@ -63,7 +73,11 @@ export function showRecordModal(record) {
         <div class="honorific">${escapeHtml(record.honorific).replace(/\n/g, "<br>")}</div>
     `;
     const notesDiv = document.getElementById("modalNotesContent");
-    notesDiv.innerHTML = record.notes ? `<p>${escapeHtml(record.notes)}</p>` : "<p class=\"empty-notes\">暂无注释。</p>";
+    const note = document.createElement("p");
+    const lines = formatNoteLines(record.notes);
+    note.textContent = lines || "暂无注释。";
+    note.className = lines ? "note-lines" : "empty-notes";
+    notesDiv.replaceChildren(note);
     const related = findRelatedCharacters(record);
     const grid = document.getElementById("modalRelatedGrid");
     if (related.length) {
@@ -101,6 +115,8 @@ export function showRecordModal(record) {
 
     modal.classList.remove("hidden");
     onModalOpen("recordModal");
+    modal.querySelector(".record-reader__back").setAttribute("aria-label", "返回");
+    modal.querySelector(".record-reader__scroll").scrollTop = 0;
 }
 
 // ---------- 人物模态框 ----------
@@ -117,6 +133,7 @@ export function getCharacterModal() {
                 <button class="modal-close-btn">✕</button>
                 <div class="modal-content">
                     <div id="characterDetail" class="character-detail"></div>
+                    <button type="button" class="quick-edit-trigger" id="characterQuickEdit" hidden>编辑人物</button>
                     <div class="related-records-section">
                         <h3>📖 出现的史事</h3>
                         <div id="relatedRecordsList" class="related-records-list"></div>
@@ -132,6 +149,7 @@ export function getCharacterModal() {
 
 export function showCharacterModal(character) {
     const modal = getCharacterModal();
+    void bindQuickEdit(modal.querySelector("#characterQuickEdit"), "character", character);
     document.getElementById("characterDetail").innerHTML = `
         <h2>${escapeHtml(character.name)}</h2>
         <div class="char-info"><strong>性别：</strong>${escapeHtml(character.gender || "未知")}</div>
@@ -159,26 +177,13 @@ export function showCharacterModal(character) {
 }
 
 // ---------- 辅助函数 ----------
-// 辅助函数：去除自定义标签提取纯文本
-function stripTags(text) {
-    return text.replace(/\[[a-z=]+\]/g, "").replace(/\[\/[a-z=]+\]/g, "");
-}
-
 function findRelatedRecords(character) {
     const all = [...safeHistoryData.records, ...safeExtraHistory.records, ...safeDramaHistory.records];
-    const name = character.name.toLowerCase();
-    const nicks = (character.nicknames || []).map(n => n.toLowerCase());
-    return all.filter(r => {
-        const text = stripTags(r.title + r.content).toLowerCase();
-        return text.includes(name) || nicks.some(n => text.includes(n));
-    });
+    return all.filter(record => recordMatchesCharacter(record, character));
 }
+
 function findRelatedCharacters(record) {
-    if (!safeCharacters.length) return [];
-    const text = stripTags(record.title + record.content).toLowerCase();
-    return safeCharacters.filter(c => {
-        return text.includes(c.name.toLowerCase()) || (c.nicknames || []).some(n => text.includes(n.toLowerCase()));
-    });
+    return safeCharacters.filter(character => recordMatchesCharacter(record, character));
 }
 
 // ================== 搜索模态框 ==================
@@ -315,11 +320,7 @@ export function showSearchModal() {
                 if (selectedChar) {
                     const charObj = safeCharacters.find(c => c.name === selectedChar);
                     if (charObj) {
-                        const searchNames = [charObj.name.toLowerCase(), ...(charObj.nicknames || []).map(n => n.toLowerCase())];
-                        results = results.filter(r => {
-                            const text = (r.title + r.content).toLowerCase();
-                            return searchNames.some(n => text.includes(n));
-                        });
+                        results = results.filter(r => recordMatchesCharacter(r, charObj));
                     }
                 }
             } else if (currentFilter === "date") {
@@ -513,11 +514,7 @@ export function showRandomModal() {
                 if (!sel) { alert("请选择人物"); return; }
                 const charObj = safeCharacters.find(c => c.name === sel);
                 if (charObj) {
-                    const names = [charObj.name.toLowerCase(), ...(charObj.nicknames || []).map(n => n.toLowerCase())];
-                    pool = pool.filter(r => {
-                        const text = (r.title + r.content).toLowerCase();
-                        return names.some(n => text.includes(n));
-                    });
+                    pool = pool.filter(r => recordMatchesCharacter(r, charObj));
                 }
             } else if (currentRandomFilter === "date") {
                 const start = startDate.value;
