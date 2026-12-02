@@ -1,6 +1,6 @@
 // js/render.js
 import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
-import { showRecordModal } from "./modal.js?v=20261202-edit";
+import { showRecordModal } from "./modal.js?v=20261202-relations";
 
 let previewObserver;
 
