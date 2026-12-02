@@ -25,18 +25,48 @@ const deps = process.env.HISTORY_TEST_DEPS || '/tmp/history-deps';
       return file ? route.fulfill({body:fs.readFileSync(path.join(deps,file)),contentType:'text/javascript'}) : route.abort();
     });
     await page.goto(`${baseURL}/index.html`);
+    await page.locator('#viewFilterToggle').click();
     await page.locator('[data-type="stats"]').click();
     await page.waitForFunction(() => typeof Chart !== 'undefined');
     await page.locator('[data-chart="timeline"]').click();
     if (!count) assert.match(await page.locator('#statsSummary').innerText(), /暂无/);
     await page.locator('[data-chart="characters"]').click();
     assert.equal(await page.evaluate(() => !!Chart.getChart(document.querySelector('#statsChart'))), true);
+    for (const width of [320, 390, 430, 1440]) {
+      await page.setViewportSize({width, height:800});
+      for (const chart of ['characters', 'length', 'timeline']) {
+        await page.locator(`[data-chart="${chart}"]`).click();
+        const layout = await page.evaluate(() => {
+          const frame = document.querySelector('#statsChartFrame');
+          const summary = document.querySelector('#statsSummary');
+          const chartBox = frame.getBoundingClientRect();
+          const summaryBox = summary.getBoundingClientRect();
+          return {
+            overflow: document.documentElement.scrollWidth > innerWidth,
+            frameHidden: frame.hidden,
+            frameHeight: chartBox.height,
+            frameBottom: chartBox.bottom,
+            summaryTop: summaryBox.top,
+            summaryWidth: summaryBox.width
+          };
+        });
+        assert.equal(layout.overflow, false);
+        assert.ok(layout.summaryWidth > 200);
+        if (!layout.frameHidden) {
+          assert.ok(layout.frameHeight <= 450);
+          assert.ok(layout.summaryTop >= layout.frameBottom);
+        }
+      }
+    }
+    await page.setViewportSize({width:320,height:800});
+    await page.locator('#viewFilterToggle').click();
     await page.locator('[data-type="characters"]').click();
     await page.locator('#graphToggleBtn').click();
     if (!count) await page.getByText('暂无人物数据').waitFor();
     else await page.locator('#graphNetwork canvas').waitFor({timeout:20000});
     await page.keyboard.press('Escape');
     if (count === 1) {
+      await page.locator('#viewFilterToggle').click();
       await page.locator('[data-type="zhengshi"]').click();
       await page.locator('.timeline-event-copy').first().click();
       const download = page.waitForEvent('download', {timeout:15000});
