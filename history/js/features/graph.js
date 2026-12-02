@@ -2,7 +2,7 @@
 /* global historyData, extraHistory, dramaHistory, characters, vis */
 import { indexGraph } from "./graph-data.js?v=20261120-frontend";
 import { loadScript, escapeHtml } from "../utils.js?v=20261120-frontend";
-import { showCharacterModal } from "../ui/modal.js?v=20261202-reader";
+import { showCharacterModal } from "../ui/modal.js?v=20261202-edit";
 import { onModalOpen, bindModalClose, closeModal } from "../core/common.js?v=20261120-frontend";
 
 let networkInstance = null;
