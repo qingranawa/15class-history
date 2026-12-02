@@ -261,3 +261,90 @@
         flex-wrap: wrap;
     }
 }
+
+
+/* 首页快捷编辑 */
+.quick-edit-trigger {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--museum-line);
+    border-radius: var(--radius-md);
+    color: var(--museum-accent);
+    background: var(--museum-surface);
+    font-size: 0.9rem;
+    white-space: nowrap;
+}
+
+.quick-edit-trigger[hidden] {
+    display: none;
+}
+
+.record-reader__toolbar-inner .quick-edit-trigger {
+    margin-left: auto;
+}
+
+.quick-edit-modal .modal-container {
+    width: min(92%, 680px);
+    max-height: 85dvh;
+    padding: 24px;
+}
+
+.quick-edit-modal h2 {
+    margin: 0 44px 20px 0;
+    color: var(--museum-ink);
+}
+
+.quick-edit-form {
+    display: grid;
+    gap: 14px;
+}
+
+.quick-edit-form label {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+    color: var(--museum-ink-soft);
+}
+
+.quick-edit-form input,
+.quick-edit-form select,
+.quick-edit-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--museum-line);
+    border-radius: var(--radius-md);
+    color: var(--museum-ink);
+    background: var(--museum-surface-muted);
+    font: inherit;
+    font-size: 1rem;
+}
+
+.quick-edit-form textarea {
+    min-height: 100px;
+    resize: vertical;
+}
+
+.quick-edit-form textarea[name="content"] {
+    min-height: 220px;
+}
+
+.quick-edit-form button[type="submit"] {
+    min-height: 44px;
+}
+
+.quick-edit-form [role="status"]:empty {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .quick-edit-modal .modal-container {
+        width: calc(100% - 24px);
+        padding: 20px 16px;
+    }
+
+    .record-reader__toolbar-inner {
+        gap: 8px;
+    }
+}
