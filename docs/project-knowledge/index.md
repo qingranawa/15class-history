@@ -13,3 +13,4 @@ covers_branch: main@e757c82
 - [conventions.md](conventions.md) — 双引号+分号 ES2022+, REST JSON API, BEM CSS, Conventional Commits。
 - [decisions.md](decisions.md) — 3 条 ADR: Workers+D1 迁移, JWT+PBKDF2 认证, 静态数据回退。
 - [glossary.md](glossary.md) — 15 条领域术语: 正史/外史/戏史, 7角色, status 状态机。
+- [editorial-governance.md](editorial-governance.md) — 班史编纂治理：收录原则、史料真实性、人物尊重、史事撰写风格、排版及审核纪律。
