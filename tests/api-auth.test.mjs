@@ -57,3 +57,41 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
     }
   });
 }
+
+for (const root of ['../worker/src/', '../functions/_lib/']) {
+  test(`${root} validates and persists manual character IDs`, async () => {
+    const {handleUpdateRecord} = await import(root + 'routes/records.js');
+    const {signJWT} = await import(root + 'utils.js');
+    const JWT_SECRET = 'test-only';
+    const token = await signJWT({userId:1}, JWT_SECRET);
+    for (const [ids, expected, stored] of [
+      [[2,2],200,'[2]'], [[],200,'[]'], [null,200,null],
+      [[99],400,undefined], [['2'],400,undefined], ['[2]',400,undefined]
+    ]) {
+      const updates = [];
+      const env = {JWT_SECRET, DB:{prepare(sql) {
+        return {bind(...args) {
+          return {
+            async first() {
+              if (sql.includes('FROM users')) return {id:1,role:'Chairperson'};
+              return {id:71,author_id:1,status:'approved',title:'old',grade:'八上',type:'zhengshi',content:'old',revision:1};
+            },
+            async all() { return {results:args.filter(id => id === 2).map(id => ({id}))}; },
+            async run() { if (sql.startsWith('UPDATE records')) updates.push({sql,args}); return {}; }
+          };
+        }};
+      }}};
+      const request = new Request('https://test.invalid/api/records/71', {
+        method:'PUT',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+        body:JSON.stringify({related_character_ids:ids})
+      });
+      assert.equal((await handleUpdateRecord(request,env,71)).status,expected);
+      if (expected === 200) {
+        assert.equal(updates.length,1);
+        assert.match(updates[0].sql,/related_character_ids=\?/);
+        assert.match(updates[0].sql,/revision=revision\+1/);
+        assert.equal(updates[0].args.at(-2),stored);
+      } else assert.equal(updates.length,0);
+    }
+  });
+}
