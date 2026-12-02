@@ -16,6 +16,7 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
   assert.equal(await page.locator('#layoutToggleBtn').getAttribute('aria-pressed'), 'true');
   await page.reload();
   assert.equal(await page.locator('#layoutToggleBtn').getAttribute('aria-pressed'), 'true');
+  await page.locator('#viewFilterToggle').click();
   await page.locator('[data-type="characters"]').click();
   await page.locator('#characterSortSelect').selectOption('alphabet');
   assert.equal(new URL(page.url()).searchParams.get('sort'), 'alphabet');
