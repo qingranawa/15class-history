@@ -1,5 +1,6 @@
 // js/stats.js — 统计看板
 /* global historyData, extraHistory, dramaHistory, characters, Chart */
+import { recordMatchesCharacter } from "./graph-data.js?v=20261202-relations";
 import { dateParts, loadScript } from "../utils.js?v=20261120-frontend";
 let chartInstance = null;
 
@@ -20,12 +21,7 @@ function getCharacterStats() {
     const records = getAllRecords();
     const chars = getCharacters();
     return chars.map(c => {
-        const name = c.name.toLowerCase();
-        const nicks = (c.nicknames || []).map(n => n.toLowerCase());
-        const count = records.filter(r => {
-            const text = (r.title + r.content).toLowerCase();
-            return text.includes(name) || nicks.some(n => text.includes(n));
-        }).length;
+        const count = records.filter(r => recordMatchesCharacter(r, c)).length;
         return { name: c.name, count, nicknames: c.nicknames };
     }).sort((a, b) => b.count - a.count);
 }
