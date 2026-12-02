@@ -1,8 +1,8 @@
 // js/main.js
-import { initControls, initRandomRead, initSearchTrigger } from "./controls.js?v=20261202-edit";
+import { initControls, initRandomRead, initSearchTrigger } from "./controls.js?v=20261202-relations";
 import { initBackToTop, initParallaxHeader } from "../effects/animations.js?v=20261120-frontend";
-import { initStats } from "../features/stats.js?v=20261202-home";
-import { showGraphModal } from "../features/graph.js?v=20261202-edit";
+import { initStats } from "../features/stats.js?v=20261202-relations";
+import { showGraphModal } from "../features/graph.js?v=20261202-relations";
 
 function initHistory() {
     if (window._historyInitialized) return; // 避免重复执行
