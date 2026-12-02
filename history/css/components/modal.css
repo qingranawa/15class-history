@@ -162,3 +162,99 @@
     font-style: italic;
     padding: 12px 0;
 }
+
+
+/* 史事全屏阅读层 */
+#recordModal.record-reader {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    background: var(--museum-surface);
+    color: var(--museum-ink);
+    overscroll-behavior: none;
+}
+
+.record-reader__toolbar {
+    padding-top: env(safe-area-inset-top, 0px);
+    border-bottom: 1px solid var(--museum-line);
+    background: var(--museum-surface);
+}
+
+.record-reader__toolbar-inner {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    max-width: 960px;
+    min-height: 56px;
+    margin: 0 auto;
+    padding: 4px max(20px, env(safe-area-inset-right, 0px)) 4px max(20px, env(safe-area-inset-left, 0px));
+}
+
+#recordModal .record-reader__back {
+    position: static;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 8px;
+    font-size: 1rem;
+    font-weight: 500;
+    opacity: 1;
+    cursor: pointer;
+}
+
+#recordModal .record-reader__back:hover {
+    background: var(--museum-accent-soft);
+    border-radius: var(--radius-md);
+    transform: none;
+}
+
+.record-reader__label {
+    color: var(--museum-muted);
+    font-size: 0.9rem;
+}
+
+.record-reader__scroll {
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior-y: contain;
+}
+
+.record-reader__content {
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 40px max(32px, env(safe-area-inset-right, 0px)) max(40px, calc(env(safe-area-inset-bottom, 0px) + 24px)) max(32px, env(safe-area-inset-left, 0px));
+    overflow-wrap: anywhere;
+}
+
+.record-reader__content .detail-card h2 {
+    margin-bottom: 16px;
+}
+
+.record-reader__content .detail-card .content {
+    margin-top: 20px;
+}
+
+@media (max-width: 600px) {
+    .record-reader__content {
+        padding-top: 24px;
+        padding-right: max(20px, env(safe-area-inset-right, 0px));
+        padding-left: max(20px, env(safe-area-inset-left, 0px));
+    }
+
+    .record-reader__content .detail-card h2 {
+        font-size: 1.65rem;
+    }
+
+    .record-reader__content .related-chars-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .record-reader__content .footer-links {
+        flex-wrap: wrap;
+    }
+}
