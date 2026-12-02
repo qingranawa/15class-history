@@ -1,8 +1,8 @@
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
 import { calendarDateKey } from "../utils.js?v=20261120-frontend";
-import { renderCards, renderCharactersGrid, stopPreviewObservation } from "../ui/render.js?v=20261202-reader";
-import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261202-reader";
+import { renderCards, renderCharactersGrid, stopPreviewObservation } from "../ui/render.js?v=20261202-edit";
+import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261202-edit";
 import { initCardAnimations, addHonorificEffects, triggerViewEnter } from "../effects/animations.js?v=20261120-frontend";
 
 export let currentDisplay = "zhengshi";
@@ -486,7 +486,7 @@ export function initControls() {
         if (typeof window.showGraphModal === "function") {
             window.showGraphModal();
         } else {
-            import("../features/graph.js?v=20261202-reader").then(m => m.showGraphModal());
+            import("../features/graph.js?v=20261202-edit").then(m => m.showGraphModal());
         }
     });
 
@@ -524,7 +524,7 @@ export function getCurrentDataSource() {
 export function initSearchTrigger() {
     const trigger = document.getElementById("searchTrigger");
     trigger?.addEventListener("click", () => {
-        import("../ui/modal.js?v=20261202-reader").then(m => m.showSearchModal());
+        import("../ui/modal.js?v=20261202-edit").then(m => m.showSearchModal());
     });
     updateSearchTriggerPlaceholder();
 }
@@ -536,6 +536,6 @@ export function initRandomRead() {
             alert("人物视图暂不支持随机品读");
             return;
         }
-        import("../ui/modal.js?v=20261202-reader").then(m => m.showRandomModal());
+        import("../ui/modal.js?v=20261202-edit").then(m => m.showRandomModal());
     });
 }
