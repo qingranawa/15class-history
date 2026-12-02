@@ -15,19 +15,23 @@ import {
 
 ensureShortcuts();
 
-// ---------- 纪传模态框 ----------
+// ---------- 史事全屏阅读层 ----------
 export function getRecordModal() {
     const modalId = "recordModal";
     let modal = document.getElementById(modalId);
     if (!modal) {
         modal = document.createElement("div");
         modal.id = modalId;
-        modal.className = "history-modal hidden";
+        modal.className = "history-modal record-reader hidden";
         modal.innerHTML = `
-            <div class="modal-overlay"></div>
-            <div class="modal-container">
-                <button class="modal-close-btn">✕</button>
-                <div class="modal-content">
+            <header class="record-reader__toolbar">
+                <div class="record-reader__toolbar-inner">
+                    <button type="button" class="modal-close-btn record-reader__back" aria-label="返回"><span aria-hidden="true">←</span> 返回</button>
+                    <span class="record-reader__label">史事详情</span>
+                </div>
+            </header>
+            <div class="record-reader__scroll">
+                <div class="record-reader__content">
                     <div id="modalDetailCard" class="detail-card"></div>
                     <div class="notes-section">
                         <h3>📌 史官注释</h3>
@@ -101,6 +105,8 @@ export function showRecordModal(record) {
 
     modal.classList.remove("hidden");
     onModalOpen("recordModal");
+    modal.querySelector(".record-reader__back").setAttribute("aria-label", "返回");
+    modal.querySelector(".record-reader__scroll").scrollTop = 0;
 }
 
 // ---------- 人物模态框 ----------
