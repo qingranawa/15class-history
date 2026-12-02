@@ -1,7 +1,7 @@
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
 import { calendarDateKey } from "../utils.js?v=20261120-frontend";
-import { renderCards, renderCharactersGrid } from "../ui/render.js?v=20261120-frontend";
+import { renderCards, renderCharactersGrid, stopPreviewObservation } from "../ui/render.js?v=20261202-home";
 import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261120-frontend";
 import { initCardAnimations, addHonorificEffects, triggerViewEnter } from "../effects/animations.js?v=20261120-frontend";
 
@@ -142,6 +142,8 @@ function showGradeSubmenu(show) {
 function refreshUI() {
     const hero = document.getElementById("heroDefaultGrade");
     if (hero) hero.textContent = ({ grade: currentGrade, zhengshi: "全部正史", latest: "最新史事", waishi: "外史", xishi: "戏史", characters: "人物", stats: "统计" })[currentDisplay] || "班史";
+    const filterCurrent = document.getElementById("viewFilterCurrent");
+    if (filterCurrent) filterCurrent.textContent = currentDisplay === "grade" ? `正史 · ${currentGrade}` : hero?.textContent || "班史";
     const random = document.getElementById("randomBtn");
     if (random) random.hidden = currentDisplay === "characters" || currentDisplay === "stats";
     initCardAnimations();
@@ -272,6 +274,7 @@ function hideAllExtra() {
 }
 
 export function switchToStats() {
+    stopPreviewObservation();
     currentDisplay = "stats";
     grid.classList.remove("characters-mode");
     grid.innerHTML = "";
@@ -282,7 +285,7 @@ export function switchToStats() {
         triggerViewEnter(statsContainer);
     }
     // 导入并渲染统计
-    import("../features/stats.js?v=20261120-frontend").then(m => m.renderStats());
+    import("../features/stats.js?v=20261202-home").then(m => m.renderStats());
     updateURLParams();
     refreshUI();
 }
@@ -444,6 +447,25 @@ function initCharacterSortControls() {
 // ---------- 初始化控制 ----------
 export function initControls() {
     initDOMElements();
+    const filter = document.getElementById("viewFilter");
+    const filterToggle = document.getElementById("viewFilterToggle");
+    filter.addEventListener("click", event => {
+        if (event.target.closest(".extra-btn, .grade-btn")) {
+            filter.open = false;
+            filterToggle.focus();
+        }
+    });
+    document.addEventListener("click", event => {
+        if (filter.open && !filter.contains(event.target)) filter.open = false;
+    });
+    filter.addEventListener("keydown", event => {
+        if (event.key === "Escape" && filter.open) {
+            event.preventDefault();
+            event.stopPropagation();
+            filter.open = false;
+            filterToggle.focus();
+        }
+    });
     initCharacterSortControls(); // 初始化人物排序控件
     initRecordSortControls();    // 初始化史事排序控件
     initLayoutToggle();          // 初始化布局切换
