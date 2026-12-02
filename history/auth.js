@@ -5,6 +5,7 @@ window._historyInitialized = false;
 // API 基础路径（部署时修改为实际 Worker 地址）
 const API_BASE = "/api";
 let autoLoginPromise = null;
+let liveData = new WeakSet();
 
 // 令牌管理
 function getToken() {
@@ -93,6 +94,7 @@ async function loadDataFromAPI() {
       firstAge: c.firstAge || c.first_age || "",
       desc: c.desc || c.description || "",
     }));
+    liveData = new WeakSet([...zhengshiRecords, ...waishiRecords, ...xishiRecords, ...mappedChars].filter(item => item && typeof item === "object"));
     historyData.records.length = 0;
     historyData.records.push(...zhengshiRecords);
     if (typeof extraHistory !== "undefined") {
@@ -179,6 +181,7 @@ async function autoLogin() {
 
 window.siteAuth = {
   apiFetch,
+  isLiveData: item => liveData.has(item),
   loginViaAPI,
   registerViaAPI,
   autoLogin,

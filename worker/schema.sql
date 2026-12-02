@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS records (
     content TEXT,
     honorific TEXT,
     notes TEXT DEFAULT '',
+    related_character_ids TEXT DEFAULT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
     date TEXT DEFAULT '',
     type TEXT NOT NULL DEFAULT 'zhengshi'
         CHECK (type IN ('zhengshi', 'waishi', 'xishi')),

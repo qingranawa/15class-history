@@ -297,13 +297,52 @@ button.result-item-compact .result-title-compact, button.result-item-compact .re
     .extra-btn { width: 100%; min-width: 0; min-height: 44px; padding: 6px 2px; font-size: 0.85rem; white-space: nowrap; }
     .grade-buttons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
     .grade-btn { min-width: 0; min-height: 44px; padding: 4px 2px; }
-    .sort-order-btn { min-height: 44px; white-space: nowrap; }
+}
+
+/* 排序控件统一尺寸，避免 iOS 原生选择框与按钮高度不一致。 */
+.record-sort-container select,
+.character-sort-container select,
+.sort-order-btn,
+.layout-toggle-btn {
+    box-sizing: border-box;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: var(--radius-md);
+    font-family: inherit;
+    font-size: 0.9rem;
+    line-height: normal;
+    white-space: nowrap;
+}
+
+.record-sort-container select,
+.character-sort-container select {
+    -webkit-appearance: none;
+    appearance: none;
+    min-width: 0;
+    padding-right: 34px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--museum-muted) 50%), linear-gradient(135deg, var(--museum-muted) 50%, transparent 50%);
+    background-position: right 19px center, right 13px center;
+    background-size: 6px 6px;
+    background-repeat: no-repeat;
+    text-overflow: ellipsis;
+}
+
+.sort-order-btn,
+.layout-toggle-btn {
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+}
+
+.sort-order-btn {
+    display: inline-flex;
 }
 
 @media (max-width: 600px) {
     .record-sort-container, .character-sort-container { gap: 8px; }
     .record-sort-container label, .character-sort-container label { white-space: nowrap; }
-    .record-sort-container select, .character-sort-container select { min-width: 0; min-height: 44px; flex: 1 1 auto; }
+    .record-sort-container select, .character-sort-container select { flex: 1 1 0; }
 }
 
 .admin-entry-link { display: inline-flex; align-items: center; min-height: 44px; margin-left: 12px; padding: 6px 12px; border: 1px solid var(--museum-line-strong); border-radius: var(--radius-md); color: var(--museum-accent); text-decoration: none; }
