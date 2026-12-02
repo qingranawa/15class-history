@@ -97,7 +97,8 @@ function renderCharacterChart() {
         },
         options: {
             responsive: true,
-            maintainAspectRatio: true,
+            maintainAspectRatio: false,
+            indexAxis: "y",
             plugins: {
                 legend: { display: false },
                 tooltip: {
@@ -110,13 +111,13 @@ function renderCharacterChart() {
             },
             scales: {
                 x: {
-                    ticks: { color: "#9aa1af" },
-                    grid: { color: "rgba(255,255,255,0.05)" }
-                },
-                y: {
                     beginAtZero: true,
                     ticks: { color: "#9aa1af", stepSize: 1 },
                     grid: { color: "rgba(255,255,255,0.05)" }
+                },
+                y: {
+                    ticks: { color: "#9aa1af", autoSkip: false },
+                    grid: { display: false }
                 }
             }
         }
@@ -150,7 +151,7 @@ function renderLengthChart() {
         },
         options: {
             responsive: true,
-            maintainAspectRatio: true,
+            maintainAspectRatio: false,
             plugins: {
                 legend: { display: false },
                 tooltip: {
@@ -207,7 +208,7 @@ function renderTimelineChart() {
         },
         options: {
             responsive: true,
-            maintainAspectRatio: true,
+            maintainAspectRatio: false,
             plugins: {
                 legend: { display: false },
                 tooltip: {
@@ -247,6 +248,11 @@ function updateSummary(chart) {
 function renderSelectedChart() {
     const chart = document.querySelector(".stats-tab.active")?.dataset.chart || "characters";
     updateSummary(chart);
+    const frame = document.getElementById("statsChartFrame");
+    if (frame) {
+        frame.dataset.chart = chart;
+        frame.hidden = typeof Chart === "undefined" || (chart === "timeline" && getTimelineStats().length === 0);
+    }
     if (typeof Chart === "undefined") return;
     if (chart === "length") renderLengthChart();
     else if (chart === "timeline") renderTimelineChart();
@@ -271,7 +277,7 @@ export async function renderStats() {
         status = document.createElement("p");
         status.id = "statsLoadStatus";
         status.setAttribute("role", "status");
-        canvas.insertAdjacentElement("afterend", status);
+        document.getElementById("statsChartFrame").insertAdjacentElement("afterend", status);
     }
     try {
         if (typeof Chart === "undefined") {
