@@ -7,7 +7,7 @@ const types = [["zhengshi", "正史"], ["waishi", "外史"], ["xishi", "戏史"]
 
 async function canEdit(item) {
     const auth = window.siteAuth;
-    if (!auth?.isLiveData(item) || !Number.isSafeInteger(Number(item.id)) || Number(item.id) <= 0) return false;
+    if (!auth?.isLiveData?.(item) || !Number.isSafeInteger(Number(item.id)) || Number(item.id) <= 0) return false;
     const user = await auth.autoLogin();
     return editorRoles.has(user?.role);
 }
