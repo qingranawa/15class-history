@@ -1,8 +1,9 @@
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
+import { recordMatchesCharacter } from "../features/graph-data.js?v=20261202-relations";
 import { calendarDateKey } from "../utils.js?v=20261120-frontend";
-import { renderCards, renderCharactersGrid, stopPreviewObservation } from "../ui/render.js?v=20261202-edit";
-import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261202-edit";
+import { renderCards, renderCharactersGrid, stopPreviewObservation } from "../ui/render.js?v=20261202-relations";
+import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261202-relations";
 import { initCardAnimations, addHonorificEffects, triggerViewEnter } from "../effects/animations.js?v=20261120-frontend";
 
 export let currentDisplay = "zhengshi";
@@ -174,14 +175,9 @@ function sortRecords(records) {
             if (valB == null) return -1;
         } else if (type === "characters") {
             const allChars = typeof characters !== "undefined" ? characters : [];
-            const countMatches = (text) => {
-                return allChars.filter(c =>
-                    text.includes(c.name.toLowerCase()) ||
-                    (c.nicknames || []).some(n => text.includes(n.toLowerCase()))
-                ).length;
-            };
-            valA = countMatches((a.title + a.content).toLowerCase());
-            valB = countMatches((b.title + b.content).toLowerCase());
+            const countMatches = record => allChars.filter(c => recordMatchesCharacter(record, c)).length;
+            valA = countMatches(a);
+            valB = countMatches(b);
         } else { // length
             valA = (a.content || "").length;
             valB = (b.content || "").length;
@@ -285,7 +281,7 @@ export function switchToStats() {
         triggerViewEnter(statsContainer);
     }
     // 导入并渲染统计
-    import("../features/stats.js?v=20261202-home").then(m => m.renderStats());
+    import("../features/stats.js?v=20261202-relations").then(m => m.renderStats());
     updateURLParams();
     refreshUI();
 }
@@ -362,12 +358,7 @@ export function getSortedCharacters() {
 
     const getRelatedCount = (char) => {
         const allRecords = [...historyData.records, ...(extraHistory?.records || []), ...(dramaHistory?.records || [])];
-        const name = char.name.toLowerCase();
-        const nicks = (char.nicknames || []).map(n => n.toLowerCase());
-        return allRecords.filter(r => {
-            const text = (r.title + r.content).toLowerCase();
-            return text.includes(name) || nicks.some(n => text.includes(n));
-        }).length;
+        return allRecords.filter(r => recordMatchesCharacter(r, char)).length;
     };
 
     const sorted = chars.sort((a, b) => {
@@ -486,7 +477,7 @@ export function initControls() {
         if (typeof window.showGraphModal === "function") {
             window.showGraphModal();
         } else {
-            import("../features/graph.js?v=20261202-edit").then(m => m.showGraphModal());
+            import("../features/graph.js?v=20261202-relations").then(m => m.showGraphModal());
         }
     });
 
@@ -524,7 +515,7 @@ export function getCurrentDataSource() {
 export function initSearchTrigger() {
     const trigger = document.getElementById("searchTrigger");
     trigger?.addEventListener("click", () => {
-        import("../ui/modal.js?v=20261202-edit").then(m => m.showSearchModal());
+        import("../ui/modal.js?v=20261202-relations").then(m => m.showSearchModal());
     });
     updateSearchTriggerPlaceholder();
 }
@@ -536,6 +527,6 @@ export function initRandomRead() {
             alert("人物视图暂不支持随机品读");
             return;
         }
-        import("../ui/modal.js?v=20261202-edit").then(m => m.showRandomModal());
+        import("../ui/modal.js?v=20261202-relations").then(m => m.showRandomModal());
     });
 }
