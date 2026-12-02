@@ -90,6 +90,12 @@ export async function handleUpdateRecord(request, env, recordId) {
   const record = await env.DB.prepare('SELECT * FROM records WHERE id = ?').bind(recordId).first();
   if (!record) return errorResponse('记录不存在', 404);
 
+  // 已发布史事仅允许具有管理权限的委员直接修改。
+  if (record.status === 'approved') {
+    const editRoleErr = requireRole(auth.user, 'SupervisorGeneral');
+    if (editRoleErr) return errorResponse(editRoleErr.error, editRoleErr.status);
+  }
+
   // 权限检查：作者本人 或 DraftWriter 及以上角色
   const isAuthor = record.author_id === auth.user.id;
   const roleErr = requireRole(auth.user, 'DraftWriter');
