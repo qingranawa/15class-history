@@ -1,5 +1,6 @@
 // 首页已发布数据编辑，复用站点账户和现有 API。
-import { onModalOpen, bindModalClose } from "../core/common.js?v=20261120-frontend";
+import { manualCharacterIds, recordMatchesCharacter } from "../features/graph-data.js?v=20261202-relations";
+import { onModalOpen, bindModalClose, safeCharacters } from "../core/common.js?v=20261120-frontend";
 
 const editorRoles = new Set(["SupervisorGeneral", "DeputySupervisor", "Chairperson", "ExecutiveDeputyChair"]);
 const grades = ["七上", "七下", "八上", "八下", "九上", "九下"];
@@ -42,6 +43,39 @@ function makeField(form, labelText, name, value, options = {}) {
     form.appendChild(label);
 }
 
+function makeRelationPicker(form, record) {
+    const group = document.createElement("fieldset");
+    group.className = "relation-picker";
+    const legend = document.createElement("legend");
+    legend.textContent = "相关人物";
+    group.appendChild(legend);
+    const existing = manualCharacterIds(record);
+    makeField(group, "关联方式", "relationMode", existing === null ? "auto" : "manual", {
+        choices: [["auto", "自动识别姓名和别号"], ["manual", "手动指定人物"]]
+    });
+    const mode = group.querySelector("select");
+    const choices = document.createElement("div");
+    choices.className = "relation-choices";
+    const candidates = safeCharacters.filter(c => Number.isSafeInteger(Number(c.id)) && Number(c.id) > 0);
+    const selected = new Set(existing ?? candidates.filter(c => recordMatchesCharacter(record, c)).map(c => Number(c.id)));
+    for (const person of candidates) {
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.name = "relatedCharacter";
+        checkbox.value = String(person.id);
+        checkbox.checked = selected.has(Number(person.id));
+        label.append(checkbox, document.createTextNode(person.name));
+        choices.appendChild(label);
+    }
+    if (!candidates.length) choices.textContent = "暂无可关联人物";
+    const sync = () => { choices.hidden = mode.value !== "manual"; };
+    mode.addEventListener("change", sync);
+    sync();
+    group.appendChild(choices);
+    form.appendChild(group);
+}
+
 function getEditor() {
     let modal = document.getElementById("quickEditModal");
     if (modal) return modal;
@@ -75,7 +109,8 @@ async function openEditor(kind, item) {
         makeField(form, "日期", "date", item.date, { type: "text" });
         makeField(form, "正文", "content", item.content, { multiline: true });
         makeField(form, "评语", "honorific", item.honorific, { multiline: true });
-        makeField(form, "注释", "notes", item.notes, { multiline: true });
+        makeField(form, "注释（英文逗号分隔各条）", "notes", item.notes, { multiline: true });
+        makeRelationPicker(form, item);
     } else {
         makeField(form, "姓名", "name", item.name, { required: true });
         makeField(form, "别号（逗号分隔）", "nicknames", (item.nicknames || []).join("，"));
@@ -94,7 +129,13 @@ async function openEditor(kind, item) {
     form.onsubmit = async event => {
         event.preventDefault();
         if (save.disabled) return;
-        const body = Object.fromEntries(new FormData(form));
+        const data = new FormData(form);
+        const body = Object.fromEntries(data);
+        if (record) {
+            body.related_character_ids = body.relationMode === "manual" ? data.getAll("relatedCharacter").map(Number) : null;
+            delete body.relationMode;
+            delete body.relatedCharacter;
+        }
         const requiredKey = record ? "title" : "name";
         if (!String(body[requiredKey]).trim()) {
             status.textContent = record ? "标题不能为空" : "姓名不能为空";
