@@ -13,7 +13,9 @@ import {
     bindModalClose
 } from "../core/common.js?v=20261120-frontend";
 
-import { bindQuickEdit } from "./quick-edit.js?v=20261202-edit";
+import { bindQuickEdit } from "./quick-edit.js?v=20261202-relations";
+
+import { recordMatchesCharacter, formatNoteLines } from "../features/graph-data.js?v=20261202-relations";
 
 ensureShortcuts();
 
@@ -71,7 +73,11 @@ export function showRecordModal(record) {
         <div class="honorific">${escapeHtml(record.honorific).replace(/\n/g, "<br>")}</div>
     `;
     const notesDiv = document.getElementById("modalNotesContent");
-    notesDiv.innerHTML = record.notes ? `<p>${escapeHtml(record.notes)}</p>` : "<p class=\"empty-notes\">暂无注释。</p>";
+    const note = document.createElement("p");
+    const lines = formatNoteLines(record.notes);
+    note.textContent = lines || "暂无注释。";
+    note.className = lines ? "note-lines" : "empty-notes";
+    notesDiv.replaceChildren(note);
     const related = findRelatedCharacters(record);
     const grid = document.getElementById("modalRelatedGrid");
     if (related.length) {
@@ -171,26 +177,13 @@ export function showCharacterModal(character) {
 }
 
 // ---------- 辅助函数 ----------
-// 辅助函数：去除自定义标签提取纯文本
-function stripTags(text) {
-    return text.replace(/\[[a-z=]+\]/g, "").replace(/\[\/[a-z=]+\]/g, "");
-}
-
 function findRelatedRecords(character) {
     const all = [...safeHistoryData.records, ...safeExtraHistory.records, ...safeDramaHistory.records];
-    const name = character.name.toLowerCase();
-    const nicks = (character.nicknames || []).map(n => n.toLowerCase());
-    return all.filter(r => {
-        const text = stripTags(r.title + r.content).toLowerCase();
-        return text.includes(name) || nicks.some(n => text.includes(n));
-    });
+    return all.filter(record => recordMatchesCharacter(record, character));
 }
+
 function findRelatedCharacters(record) {
-    if (!safeCharacters.length) return [];
-    const text = stripTags(record.title + record.content).toLowerCase();
-    return safeCharacters.filter(c => {
-        return text.includes(c.name.toLowerCase()) || (c.nicknames || []).some(n => text.includes(n.toLowerCase()));
-    });
+    return safeCharacters.filter(character => recordMatchesCharacter(record, character));
 }
 
 // ================== 搜索模态框 ==================
@@ -327,11 +320,7 @@ export function showSearchModal() {
                 if (selectedChar) {
                     const charObj = safeCharacters.find(c => c.name === selectedChar);
                     if (charObj) {
-                        const searchNames = [charObj.name.toLowerCase(), ...(charObj.nicknames || []).map(n => n.toLowerCase())];
-                        results = results.filter(r => {
-                            const text = (r.title + r.content).toLowerCase();
-                            return searchNames.some(n => text.includes(n));
-                        });
+                        results = results.filter(r => recordMatchesCharacter(r, charObj));
                     }
                 }
             } else if (currentFilter === "date") {
@@ -525,11 +514,7 @@ export function showRandomModal() {
                 if (!sel) { alert("请选择人物"); return; }
                 const charObj = safeCharacters.find(c => c.name === sel);
                 if (charObj) {
-                    const names = [charObj.name.toLowerCase(), ...(charObj.nicknames || []).map(n => n.toLowerCase())];
-                    pool = pool.filter(r => {
-                        const text = (r.title + r.content).toLowerCase();
-                        return names.some(n => text.includes(n));
-                    });
+                    pool = pool.filter(r => recordMatchesCharacter(r, charObj));
                 }
             } else if (currentRandomFilter === "date") {
                 const start = startDate.value;
