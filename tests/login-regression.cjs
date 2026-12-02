@@ -21,7 +21,7 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
   for (const role of ['user', 'ExecutiveDeputyChair']) {
     const editorPage = await browser.newPage({viewport:{width:390,height:844}});
     await editorPage.addInitScript(() => localStorage.setItem('site_token', 'test-token'));
-    let record = {id:71,title:'测试史事',content:'原正文',grade:'八上',type:'zhengshi',status:'approved',date:'2026-11-20'};
+    let record = {id:71,title:'测试史事',content:'原正文',notes:'第一条，说明,第二条',related_character_ids:null,grade:'八上',type:'zhengshi',status:'approved',date:'2026-11-20'};
     let character = {id:83,name:'测试人物',nicknames:[],description:'原描述'};
     let rejected = true;
     const writes = [];
@@ -50,12 +50,15 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
     await editorPage.goto(`${baseURL}/index.html?view=grade&grade=八上`);
     await editorPage.locator('.welcome-message').waitFor();
     await editorPage.locator('.timeline-event-copy').first().click();
+    assert.equal(await editorPage.locator('#modalNotesContent p').textContent(), '第一条，说明\n第二条');
     if (role === 'user') {
       assert.equal(await editorPage.locator('#recordQuickEdit').isVisible(), false);
       await editorPage.keyboard.press('Escape');
     } else {
       await editorPage.locator('#recordQuickEdit').click();
       await editorPage.locator('#quickEditForm [name="title"]').fill('修改后的史事');
+      await editorPage.locator('#quickEditForm [name="relationMode"]').selectOption('manual');
+      await editorPage.locator('#quickEditForm [name="relatedCharacter"][value="83"]').check();
       await editorPage.locator('#quickEditForm button[type="submit"]').click();
       await editorPage.getByText('测试拒绝').waitFor();
       assert.equal(await editorPage.locator('#quickEditForm [name="title"]').inputValue(), '修改后的史事');
@@ -64,6 +67,10 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
       assert.equal(writes[1].pathname, '/api/records/71');
       assert.equal(writes[1].authorization, 'Bearer test-token');
       assert.equal(Object.hasOwn(writes[1].body, 'status'), false);
+      assert.deepEqual(writes[1].body.related_character_ids, [83]);
+      await editorPage.locator('.timeline-event-copy').first().click();
+      await editorPage.locator('#modalRelatedGrid .character-card').filter({hasText:'测试人物'}).waitFor();
+      await editorPage.keyboard.press('Escape');
       assert.equal(new URL(editorPage.url()).searchParams.get('grade'), '八上');
     }
     await editorPage.locator('#viewFilterToggle').click();
