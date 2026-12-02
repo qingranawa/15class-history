@@ -45,6 +45,21 @@ const browsers = [
         await page.keyboard.press('Enter');
         await page.locator('#recordModal:not(.hidden)').waitFor();
         const backgroundInert = await page.locator('#mainContent').evaluate(node => node.inert);
+        const reader = page.locator('#recordModal');
+        const geometry = await reader.evaluate(node => {
+          const box = node.getBoundingClientRect();
+          const scroll = node.querySelector('.record-reader__scroll');
+          const toolbar = node.querySelector('.record-reader__toolbar');
+          const before = toolbar.getBoundingClientRect().top;
+          scroll.scrollTop = scroll.scrollHeight;
+          return {
+            fullscreen: Math.abs(box.left) < 1 && Math.abs(box.top) < 1 && Math.abs(box.width - innerWidth) < 1 && Math.abs(box.height - innerHeight) < 1,
+            scrollable: scroll.scrollTop > 0,
+            fixedToolbar: Math.abs(toolbar.getBoundingClientRect().top - before) < 1,
+            noOverlay: !node.querySelector('.modal-overlay')
+          };
+        });
+        if (Object.values(geometry).some(value => !value)) throw new Error(JSON.stringify(geometry));
         await page.keyboard.press('Escape');
         const closed = await page.locator('#recordModal').evaluate(node => node.classList.contains('hidden'));
         const focus = await card.evaluate(node => node === document.activeElement);
