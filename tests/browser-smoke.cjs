@@ -26,7 +26,7 @@ const browsers = [
       page.on('pageerror', error => errors.push(error.message));
       await page.route('**/api/**', route => {
         const url = route.request().url();
-        const record = { id: 1, title: '测试史事', content: '[b]正文[/b]', date: '2026-11-20', grade: '八上' };
+        const record = { id: 1, title: '测试史事', content: '[b]正文[/b]' + '长篇正文测试'.repeat(250), date: '2026-11-20', grade: '八上' };
         const character = { name: '测试人物', nicknames: [], desc: '档案' };
         const body = url.includes('/records?type=zhengshi') ? [record]
           : url.includes('/characters') ? [character]
@@ -37,6 +37,9 @@ const browsers = [
         await page.goto(`${baseURL}/index.html`, { waitUntil: 'domcontentloaded' });
         const card = page.locator('.timeline-event-copy').first();
         await card.waitFor({ timeout: 10000 });
+        const preview = card.locator('.content');
+        await page.waitForFunction(() => document.querySelector('.timeline-event-copy .content')?.classList.contains('is-overflowing'));
+        if ((await preview.textContent()).endsWith('……')) throw new Error('Artificial ellipsis');
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
         await card.focus();
         await page.keyboard.press('Enter');
@@ -45,7 +48,10 @@ const browsers = [
         await page.keyboard.press('Escape');
         const closed = await page.locator('#recordModal').evaluate(node => node.classList.contains('hidden'));
         const focus = await card.evaluate(node => node === document.activeElement);
+        await page.locator('#viewFilterToggle').click();
         await page.locator('[data-type="characters"]').click();
+        if (await page.locator('#viewFilter').evaluate(node => node.open)) throw new Error('Filter did not close');
+        if (!(await page.locator('#viewFilterCurrent').innerText()).includes('人物')) throw new Error('Filter label did not update');
         await page.locator('.character-card').first().waitFor();
         await page.goBack();
         await page.locator('.timeline-event-copy').first().waitFor();
