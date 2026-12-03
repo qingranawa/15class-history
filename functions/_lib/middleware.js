@@ -18,10 +18,10 @@ export async function withAuth(request, env) {
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no FROM users WHERE id = ?"
+    "SELECT id, username, role, access_level, roster_exam_no, is_active FROM users WHERE id = ?"
   ).bind(payload.userId).first();
 
-  if (!user) return { error: "用户不存在", status: 401 };
+  if (!user || user.is_active === 0) return { error: "用户不存在或已停用", status: 401 };
 
   return { user };
 }
