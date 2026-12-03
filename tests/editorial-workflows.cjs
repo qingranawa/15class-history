@@ -101,6 +101,16 @@ function apiFixture() {
   return { log, state, handler };
 }
 
+async function waitForLog(fixture, predicate, description) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    const match = fixture.log.find(predicate);
+    if (match) return match;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  throw new Error(`Timed out waiting for synthetic API request: ${description}`);
+}
+
 (async () => {
   const executableEnv = `${browserName.toUpperCase()}_PATH`;
   const executable = process.env[executableEnv] || (browserName === 'chromium' && process.env.CHROMIUM_PATH) ||
@@ -129,20 +139,20 @@ function apiFixture() {
       await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       await page.getByText('Synthetic committee created').waitFor();
-      const committeePost = fixture.log.find(item => item.endpoint === '/committee-history' && item.method === 'POST');
+      const committeePost = await waitForLog(fixture, item => item.endpoint === '/committee-history' && item.method === 'POST', 'POST /committee-history');
       assert.equal(committeePost.body.relatedRecordIds[0], 10);
       assert.equal(committeePost.body.status, 'published');
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee updated');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      const committeeUpdate = fixture.log.find(item => item.endpoint === '/committee-history/1' && item.method === 'PUT');
+      const committeeUpdate = await waitForLog(fixture, item => item.endpoint === '/committee-history/1' && item.method === 'PUT', 'PUT /committee-history/1');
       assert.equal(committeeUpdate.ifMatch, '"1"');
 
       await page.locator('[data-tab="biography"]').click();
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic biography revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.find(item => item.endpoint === '/biographies/1' && item.method === 'PUT').ifMatch, '"1"');
+      assert.equal((await waitForLog(fixture, item => item.endpoint === '/biographies/1' && item.method === 'PUT', 'PUT /biographies/1')).ifMatch, '"1"');
 
       await page.locator('[data-tab="timeline"]').click();
       await page.locator('#timelineFilter input[name="year"]').fill('2026');
@@ -152,7 +162,7 @@ function apiFixture() {
       await page.locator('#workspace form#editorForm input[name="sourceId"]').fill('10');
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic timeline summary');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      const timelineWrite = fixture.log.find(item => item.endpoint === '/timeline' && item.method === 'POST' && item.body.sourceId === 10);
+      const timelineWrite = await waitForLog(fixture, item => item.endpoint === '/timeline' && item.method === 'POST' && item.body.sourceId === 10, 'POST /timeline');
       assert.equal(timelineWrite.ifMatch, '"1"');
       assert.equal(fixture.log.some(item => item.endpoint.startsWith('/timeline?year=2026')), true);
 
@@ -163,25 +173,27 @@ function apiFixture() {
       await versionForm.locator('[name="body"]').fill('synthetic version body');
       await versionForm.locator('[name="accessLevel"]').fill('0');
       await versionForm.locator('button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/records/10/versions' && item.method === 'POST'), true);
+      await waitForLog(fixture, item => item.endpoint === '/records/10/versions' && item.method === 'POST', 'POST /records/10/versions');
       const relationForm = page.locator('#workspace form#editorForm').nth(1);
       await relationForm.locator('[name="relationSource"]').fill('10');
       await relationForm.locator('[name="targetRecordId"]').fill('11');
       await relationForm.locator('[name="relationType"]').fill('synthetic correction');
       await relationForm.locator('button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/records/10/relations' && item.method === 'POST'), true);
+      await waitForLog(fixture, item => item.endpoint === '/records/10/relations' && item.method === 'POST', 'POST /records/10/relations');
       await page.locator('#readVersions input[name="recordId"]').fill('10');
       await page.locator('#readVersions button[type="submit"]').click();
       await page.locator('#relatedList').getByText('Synthetic related event').waitFor();
       await page.locator('#relatedList [data-edit-version="2"]').click();
       await page.locator('#workspace form#editorForm').nth(0).locator('[name="sortOrder"]').fill('4');
       await page.locator('#workspace form#editorForm').nth(0).locator('button[type="submit"]').click();
-      assert.equal(fixture.log.find(item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4).ifMatch, '"1"');
+      assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
+        'PUT /record-versions/2')).ifMatch, '"1"');
       await page.locator('#relatedList [data-delete-version="2"]').click();
-      assert.equal(fixture.log.find(item => item.endpoint === '/record-versions/2' && item.method === 'DELETE').ifMatch, '"2"',
+      assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'DELETE',
+        'DELETE /record-versions/2')).ifMatch, '"2"',
         'deletion uses the revised version returned after the preceding update');
       await page.locator('#relatedList [data-unlink-relation="1"]').click();
-      assert.equal(fixture.log.find(item => item.endpoint === '/relations/1' && item.method === 'DELETE').ifMatch, '"1"');
+      assert.equal((await waitForLog(fixture, item => item.endpoint === '/relations/1' && item.method === 'DELETE', 'DELETE /relations/1')).ifMatch, '"1"');
 
       await page.locator('[data-tab="topics"]').click();
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic topic created');
@@ -189,11 +201,11 @@ function apiFixture() {
       await page.locator('#workspace form#editorForm input[name="recordIds"]').fill('10');
       await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/topics' && item.method === 'POST'), true);
+      await waitForLog(fixture, item => item.endpoint === '/topics' && item.method === 'POST', 'POST /topics');
       await page.locator('#workspace button[data-edit="2"]').click();
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.find(item => item.endpoint === '/topics/2' && item.method === 'PUT').ifMatch, '"1"');
+      assert.equal((await waitForLog(fixture, item => item.endpoint === '/topics/2' && item.method === 'PUT', 'PUT /topics/2')).ifMatch, '"1"');
 
       await page.locator('[data-tab="commemorations"]').click();
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic commemoration created');
@@ -204,11 +216,11 @@ function apiFixture() {
       await page.locator('#workspace form#editorForm input[name="relatedTopicIds"]').fill('1');
       await page.locator('#workspace form#editorForm input[name="enabled"]').check();
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/commemorations' && item.method === 'POST' && item.body.enabled), true);
+      await waitForLog(fixture, item => item.endpoint === '/commemorations' && item.method === 'POST' && item.body.enabled, 'POST /commemorations');
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm textarea[name="description"]').fill('synthetic revised description');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.find(item => item.endpoint === '/commemorations/1' && item.method === 'PUT').ifMatch, '"1"');
+      assert.equal((await waitForLog(fixture, item => item.endpoint === '/commemorations/1' && item.method === 'PUT', 'PUT /commemorations/1')).ifMatch, '"1"');
 
       await page.locator('[data-tab="roster"]').click();
       await page.locator('#workspace form#editorForm textarea[name="entries"]').fill('{"entries":[{"examNo":"0424251557","legalName":"Synthetic Student"}]}');
@@ -220,12 +232,12 @@ function apiFixture() {
       await page.locator('[data-tab="access"]').click();
       await page.locator('[data-level="2"]').selectOption('2');
       await page.locator('[data-save-level="2"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/users/2/access-level' && item.method === 'PUT'), true);
+      await waitForLog(fixture, item => item.endpoint === '/users/2/access-level' && item.method === 'PUT', 'PUT /users/2/access-level');
       await page.locator('#recordLevelFilter').selectOption('0');
       await page.locator('#selectAllRecords').click();
       await page.locator('#bulkLevelForm select[name="accessLevel"]').selectOption('2');
       await page.locator('#bulkLevelForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/records/access-level' && item.method === 'PUT'), true);
+      await waitForLog(fixture, item => item.endpoint === '/records/access-level' && item.method === 'PUT', 'PUT /records/access-level');
 
       const mutations = fixture.log.filter(item => item.idempotencyKey);
       assert.ok(mutations.length >= 12, `editorial forms use idempotency keys at ${width}px`);
