@@ -12,6 +12,7 @@
 
 .record-reader__version-tab {
   flex: 0 0 auto;
+  max-width: 78vw;
   border: 1px solid var(--border-light);
   border-radius: 999px;
   padding: 8px 14px;
@@ -19,6 +20,9 @@
   background: var(--surface-card, rgba(255, 255, 255, 0.06));
   font: inherit;
   cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
 }
 
 .record-reader__version-tab[aria-selected="true"] {

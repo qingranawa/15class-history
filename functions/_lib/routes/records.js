@@ -13,21 +13,48 @@ function restrictedRecordAccessError(env, accessLevel) {
     : null;
 }
 
-async function attachReadableVersion(db, record, user) {
+async function attachReadableVersions(db, records, user) {
+  for (const record of records) {
+    record.content = "";
+    record.notes = "";
+    record.honorific = "";
+  }
+  if (!records.length) return records;
+
   const level = getAccessLevel(user);
-  const canReadUnpublished = !requireRole(user, "Reviewer") ||
-    (record.author_id !== undefined && record.author_id !== null && record.author_id === user?.id);
-  const version = await db.prepare(`SELECT v.id, v.name, v.body, v.notes, v.commentary FROM record_versions v
-    JOIN records r ON r.id=v.record_id
-    LEFT JOIN record_default_versions d ON d.record_id=v.record_id
-    WHERE v.record_id=? AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
-      ${canReadUnpublished ? "" : "AND r.status='approved' AND v.status='published'"}
-    ORDER BY CASE WHEN v.id=d.version_id THEN 0 ELSE 1 END, v.sort_order, v.id LIMIT 1`)
-    .bind(record.id, level, level).first();
-  record.content = version?.body || "";
-  record.notes = version?.notes || "";
-  record.honorific = version?.commentary || "";
-  return record;
+  const canReadAllUnpublished = !requireRole(user, "Reviewer");
+  const versionsByRecord = new Map();
+  // Keep below SQLite/D1 bind limits while replacing the former per-record query.
+  for (let offset = 0; offset < records.length; offset += 400) {
+    const ids = records.slice(offset, offset + 400).map(record => record.id);
+    const { results } = await db.prepare(`WITH ranked_versions AS (
+      SELECT r.id AS record_id, v.body, v.notes, v.commentary,
+        ROW_NUMBER() OVER (PARTITION BY r.id
+          ORDER BY CASE WHEN v.id=d.version_id THEN 0 ELSE 1 END, v.sort_order, v.id) AS version_rank
+      FROM records r
+      JOIN record_versions v ON v.record_id=r.id
+      LEFT JOIN record_default_versions d ON d.record_id=r.id
+      WHERE r.id IN (${ids.map(() => "?").join(",")})
+        AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
+        AND (?=1 OR r.author_id=? OR (r.status='approved' AND v.status='published'))
+    )
+    SELECT record_id, body, notes, commentary FROM ranked_versions WHERE version_rank=1`)
+      .bind(...ids, level, level, canReadAllUnpublished ? 1 : 0, user?.id ?? null).all();
+    for (const version of results) versionsByRecord.set(version.record_id, version);
+  }
+
+  for (const record of records) {
+    const version = versionsByRecord.get(record.id);
+    record.content = version?.body || "";
+    record.notes = version?.notes || "";
+    record.honorific = version?.commentary || "";
+  }
+  return records;
+}
+
+async function attachReadableVersion(db, record, user) {
+  const [attached] = await attachReadableVersions(db, [record], user);
+  return attached;
 }
 
 // null 表示自动识别，数组表示手动指定（包括空数组）。
@@ -95,7 +122,7 @@ export async function handleListRecords(request, env) {
   sql += " ORDER BY r.date DESC, r.created_at DESC";
 
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
-  for (const record of results) await attachReadableVersion(env.DB, record, auth.error ? { access_level: 0, role: "user" } : auth.user);
+  await attachReadableVersions(env.DB, results, auth.error ? { access_level: 0, role: "user" } : auth.user);
   return jsonResponse(results);
 }
 

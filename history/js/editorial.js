@@ -72,13 +72,25 @@ const tabs = [
 
 function drawTabs() {
   const allowed = tabs.filter(([, , minimumRole]) => (roleLevels[currentUser?.role] || 0) >= minimumRole);
-  $("#tabs").innerHTML = allowed.map(([id, label]) => `<button type="button" data-tab="${id}" aria-selected="${activeTab === id}">${label}</button>`).join("");
-  $("#tabs").querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+  const nav = $("#tabs");
+  const focusedId = document.activeElement?.closest("#tabs [data-tab]")?.dataset.tab;
+  const buttons = [...nav.querySelectorAll("button[data-tab]")];
+  if (buttons.map(button => button.dataset.tab).join(",") !== allowed.map(([id]) => id).join(",")) {
+    nav.innerHTML = allowed.map(([id, label]) => `<button type="button" data-tab="${id}">${label}</button>`).join("");
+    if (focusedId) nav.querySelector(`[data-tab="${focusedId}"]`)?.focus();
+  }
+  nav.querySelectorAll("button[data-tab]").forEach(button => {
+    if (activeTab === button.dataset.tab) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+    if (button.dataset.bound === "true") return;
+    button.dataset.bound = "true";
+    button.addEventListener("click", () => {
     activeTab = button.dataset.tab;
     notice("");
     drawTabs();
     render();
-  }));
+    });
+  });
 }
 
 function card(title, description, actions = "") {
@@ -104,6 +116,59 @@ function formData(form) {
   return Object.fromEntries(new FormData(form).entries());
 }
 
+function csvIds(value) {
+  return String(value || "").split(",").map(Number).filter(Number.isSafeInteger);
+}
+
+function associationPicker(label, name, items, kind = "records") {
+  const sorted = [...items].sort((left, right) =>
+    String(left.title || "").localeCompare(String(right.title || ""), "zh-CN") ||
+    String(left.date || "").localeCompare(String(right.date || "")) || Number(left.id) - Number(right.id));
+  const options = sorted.map(item => {
+    const detail = kind === "records" ? ` · ${item.date || "日期未录"}` : "";
+    return `<option value="${Number(item.id)}">${esc(item.title)}${esc(detail)}</option>`;
+  }).join("");
+  return `<label class="association-picker">${esc(label)}（可多选）<select data-association-picker="${esc(name)}" aria-label="${esc(label)}（可多选）" aria-describedby="${esc(name)}PickerHint" multiple size="6">${options}</select><span class="hint" id="${esc(name)}PickerHint">仅列出当前账户可访问的${kind === "records" ? "史事" : "专题"}；选择会同步到下方 ID 字段。</span></label>`;
+}
+
+function bindAssociationPickers(form = $("#editorForm")) {
+  if (!form) return;
+  form.querySelectorAll("[data-association-picker]").forEach(select => {
+    const name = select.dataset.associationPicker;
+    const input = form.elements.namedItem(name);
+    if (!input) return;
+    select.addEventListener("change", () => {
+      input.value = [...select.selectedOptions].map(option => option.value).join(",");
+      select.dataset.mode = "picker";
+    });
+    input.addEventListener("input", () => {
+      const selected = new Set(csvIds(input.value).map(String));
+      for (const option of select.options) option.selected = selected.has(option.value);
+      select.dataset.mode = "csv";
+    });
+  });
+}
+
+function setAssociationValue(form, name, value) {
+  const ids = Array.isArray(value) ? value.map(String) : csvIds(value).map(String);
+  const input = form.elements.namedItem(name);
+  const select = form.querySelector(`[data-association-picker="${name}"]`);
+  if (input) input.value = ids.join(",");
+  if (select) {
+    const selected = new Set(ids);
+    for (const option of select.options) option.selected = selected.has(option.value);
+    select.dataset.mode = "";
+  }
+}
+
+function associationIds(values, form, name) {
+  const select = form.querySelector(`[data-association-picker="${name}"]`);
+  if (select?.dataset.mode === "picker") {
+    return [...select.selectedOptions].map(option => Number(option.value)).filter(Number.isSafeInteger);
+  }
+  return csvIds(values[name]);
+}
+
 function bindForm(save) {
   $("#editorForm")?.addEventListener("submit", async event => {
     event.preventDefault();
@@ -116,13 +181,16 @@ function bindForm(save) {
 }
 
 async function renderCommittee() {
-  const items = await api("/committee-history");
+  const [items, records] = manager()
+    ? await Promise.all([api("/committee-history"), api("/records")])
+    : [await api("/committee-history"), []];
   const rows = items.map(item => card(`${item.event_date || "未定日期"} · ${item.title}`,
     `${item.status} · Lv.${item.access_level}\n${item.body}`,
     manager() ? `<button type="button" data-edit="${item.id}">编辑</button>` : "")).join("") || `<p class="empty">暂无委员会史。</p>`;
   const main = `<section class="panel"><h1>委员会史</h1><div class="list">${rows}</div></section>`;
-  const fields = `${field("标题", "title")}${field("日期", "eventDate", "", "date")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("关联史事 ID（逗号分隔）", "relatedRecordIds")}${field("关联人物 ID（逗号分隔）", "relatedCharacterIds")}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label>`;
+  const fields = `${field("标题", "title")}${field("日期", "eventDate", "", "date")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${field("关联史事 ID（逗号分隔，兼容字段）", "relatedRecordIds")}${field("关联人物 ID（逗号分隔）", "relatedCharacterIds")}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label>`;
   $("#workspace").innerHTML = main + (manager() ? formPanel("新增 / 编辑委员会史", fields) : "");
+  bindAssociationPickers();
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", async () => {
     const item = items.find(row => row.id === Number(button.dataset.edit));
     const form = $("#editorForm");
@@ -132,12 +200,13 @@ async function renderCommittee() {
       const node = form.elements.namedItem(key);
       if (node) node.value = value ?? "";
     }
+    setAssociationValue(form, "relatedRecordIds", item.related_record_ids || []);
     form.dataset.id = item.id;
     form.dataset.revision = item.revision;
   }));
   bindForm(async values => {
     values.accessLevel = Number(values.accessLevel);
-    values.relatedRecordIds = values.relatedRecordIds ? values.relatedRecordIds.split(",").map(Number).filter(Number.isInteger) : [];
+    values.relatedRecordIds = associationIds(values, $("#editorForm"), "relatedRecordIds");
     values.relatedCharacterIds = values.relatedCharacterIds ? values.relatedCharacterIds.split(",").map(Number).filter(Number.isInteger) : [];
     const form = $("#editorForm");
     const id = form.dataset.id;
@@ -153,12 +222,16 @@ async function renderBiography() {
     $("#workspace").innerHTML = `<section class="panel"><h1>本人列传</h1><p class="hint">请先 <a href="login.html">登录</a>。完成班级身份认证后，可创建并维护本人列传。</p></section>`;
     return;
   }
-  const items = manager() ? await api("/biographies") : [await api("/biographies/me")].filter(Boolean);
+  const [items, records] = await Promise.all([
+    manager() ? api("/biographies") : api("/biographies/me").then(value => [value].filter(Boolean)),
+    api("/records"),
+  ]);
   const item = manager() ? null : items[0];
   const rows = manager() ? items.map(row => card(row.title, `${row.status} · Lv.${row.access_level}\n${row.body}`,
     `<button type="button" data-edit="${row.id}">编辑</button><button type="button" data-revisions="${row.id}">查看修订历史</button>`)).join("") : "";
-  const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${field("关联史事 ID（逗号分隔）", "relatedRecordIds", (item?.related_record_ids || []).join(","))}${field("人物档案 ID（可选）", "characterId", item?.character_id || "", "number")}${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
+  const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${field("关联史事 ID（逗号分隔，兼容字段）", "relatedRecordIds", (item?.related_record_ids || []).join(","))}${field("人物档案 ID（可选）", "characterId", item?.character_id || "", "number")}${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
   $("#workspace").innerHTML = `<section class="panel"><h1>${manager() ? "列传管理" : "本人列传"}</h1><p class="hint">已认证用户保存本人列传后直接发布；委员会修改保留独立修订记录。</p><div class="list">${rows}</div>${!manager() && item ? `<button type="button" id="showMyBiographyRevisions">查看修订历史</button>` : ""}</section>${manager() || !item ? formPanel(manager() ? "编辑列传" : "创建列传", fields) : formPanel("列传正文", fields)}<div id="biographyRevisions"></div>`;
+  bindAssociationPickers();
   const showRevisions = async id => {
     try {
       const revisions = await api(`/biographies/${id}/revisions`);
@@ -181,11 +254,12 @@ async function renderBiography() {
       characterId: row.character_id || "", accessLevel: row.access_level, status: row.status })) {
       if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
     }
+    setAssociationValue(form, "relatedRecordIds", row.related_record_ids || []);
     form.dataset.id = row.id;
     form.dataset.revision = row.revision;
   }));
   bindForm(async values => {
-    values.relatedRecordIds = values.relatedRecordIds ? values.relatedRecordIds.split(",").map(Number).filter(Number.isInteger) : [];
+    values.relatedRecordIds = associationIds(values, $("#editorForm"), "relatedRecordIds");
     values.characterId = values.characterId ? Number(values.characterId) : null;
     if (manager()) values.accessLevel = Number(values.accessLevel);
     const form = $("#editorForm");
@@ -335,17 +409,24 @@ async function renderVersions() {
     const id = Number(values.relationSource);
     delete values.relationSource;
     values.targetRecordId = Number(values.targetRecordId);
-    try { await api(`/records/${id}/relations`, values); notice("史事关联已保存", "success"); }
+    try {
+      await api(`/records/${id}/relations`, values);
+      if (activeRecordId === id) await loadRelated(id);
+      notice("史事关联已保存", "success");
+    }
     catch (error) { notice(error.message, "error"); }
   });
 }
 
 async function renderTopics() {
-  const items = await api("/topics");
+  const [items, records] = manager()
+    ? await Promise.all([api("/topics"), api("/records")])
+    : [await api("/topics"), []];
   const rows = items.map(item => card(item.title, `Lv.${item.access_level} · ${item.status}\n${item.summary}\n史事 ${item.records.map(record => record.id).join(", ")}`,
     manager() ? `<button type="button" data-edit="${item.id}">编辑</button>` : "")).join("") || `<p class="empty">暂无专题史。</p>`;
-  const fields = `${field("标题", "title")}${field("简介", "summary", "", "textarea")}${field("封面图 URL", "coverImage")}${field("关联史事 ID（逗号分隔）", "recordIds")}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label><label>展示排序<select name="sortMode"><option value="chronology">按时间</option><option value="custom">指定顺序</option></select></label>${field("专题顺序", "displayOrder", 0, "number")}`;
+  const fields = `${field("标题", "title")}${field("简介", "summary", "", "textarea")}${field("封面图 URL", "coverImage")}${associationPicker("关联史事", "recordIds", records)}${field("关联史事 ID（逗号分隔，兼容字段）", "recordIds")}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label><label>展示排序<select name="sortMode"><option value="chronology">按时间</option><option value="custom">指定顺序</option></select></label>${field("专题顺序", "displayOrder", 0, "number")}`;
   $("#workspace").innerHTML = `<section class="panel"><h1>专题史</h1><div class="list">${rows}</div></section>${manager() ? formPanel("新增 / 编辑专题", fields) : ""}`;
+  bindAssociationPickers();
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
     const topic = items.find(item => item.id === Number(button.dataset.edit));
     const form = $("#editorForm");
@@ -353,14 +434,15 @@ async function renderTopics() {
       displayOrder: topic.display_order, sortMode: topic.sort_mode, recordIds: topic.records.map(record => record.id).join(",") })) {
       if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
     }
+    setAssociationValue(form, "recordIds", topic.records.map(record => record.id));
     form.dataset.id = topic.id;
     form.dataset.revision = topic.revision;
   }));
   bindForm(async values => {
     values.accessLevel = Number(values.accessLevel);
     values.displayOrder = Number(values.displayOrder);
-    values.recordIds = values.recordIds ? values.recordIds.split(",").map(Number).filter(Number.isInteger) : [];
     const form = $("#editorForm");
+    values.recordIds = associationIds(values, form, "recordIds");
     const id = form.dataset.id;
     values.sortMode = values.sortMode || "chronology";
     await api(`/topics${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST", id ? Number(form.dataset.revision) : undefined);
@@ -371,11 +453,14 @@ async function renderTopics() {
 
 async function renderCommemorations() {
   const date = new Date().toISOString().slice(0, 10);
-  const items = await api(manager() ? "/commemorations?all=1" : `/commemorations?date=${date}`);
+  const [items, records, topics] = manager()
+    ? await Promise.all([api("/commemorations?all=1"), api("/records"), api("/topics")])
+    : [await api(`/commemorations?date=${date}`), [], []];
   const rows = items.map(item => card(item.title, `${item.month} 月 ${item.day} 日 · ${item.yearsSince === null ? "周年待设" : `${item.yearsSince} 周年`}\nLv.${item.access_level} · ${item.enabled ? "启用" : "停用"} · 关联史事 ${item.related_record_ids.join(", ")}`,
     manager() ? `<button type="button" data-edit="${item.id}">编辑</button>` : "")).join("") || `<p class="empty">今天没有启用的纪念日。</p>`;
-  const fields = `${field("标题", "title")}${field("月份", "month", 4, "number")}${field("日期", "day", 2, "number")}${field("成立年份", "eventYear", 2026, "number")}${field("说明", "description", "", "textarea")}${field("关联史事 ID（逗号分隔）", "relatedRecordIds")}${field("专题 ID（逗号分隔）", "relatedTopicIds")}${levelSelect()}${field("展示开始日期", "displayFrom", "", "date")}${field("展示结束日期", "displayUntil", "", "date")}<label><input type="checkbox" name="enabled" /> 启用首页横幅</label>`;
+  const fields = `${field("标题", "title")}${field("月份", "month", 4, "number")}${field("日期", "day", 2, "number")}${field("成立年份", "eventYear", 2026, "number")}${field("说明", "description", "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${field("关联史事 ID（逗号分隔，兼容字段）", "relatedRecordIds")}${associationPicker("关联专题", "relatedTopicIds", topics, "topics")}${field("专题 ID（逗号分隔，兼容字段）", "relatedTopicIds")}${levelSelect()}${field("展示开始日期", "displayFrom", "", "date")}${field("展示结束日期", "displayUntil", "", "date")}<label class="checkbox-label"><input type="checkbox" name="enabled" /> 启用首页横幅</label>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>今日纪念</h1><div class="list">${rows}</div></section>${manager() ? formPanel("新增 / 编辑纪念日", fields) : ""}`;
+  bindAssociationPickers();
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
     const item = items.find(value => value.id === Number(button.dataset.edit));
     const form = $("#editorForm");
@@ -384,6 +469,8 @@ async function renderCommemorations() {
       relatedTopicIds: item.related_topic_ids.join(",") })) {
       if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
     }
+    setAssociationValue(form, "relatedRecordIds", item.related_record_ids || []);
+    setAssociationValue(form, "relatedTopicIds", item.related_topic_ids || []);
     form.elements.namedItem("enabled").checked = Boolean(item.enabled);
     form.dataset.id = item.id;
     form.dataset.revision = item.revision;
@@ -392,9 +479,9 @@ async function renderCommemorations() {
     values.month = Number(values.month); values.day = Number(values.day); values.eventYear = values.eventYear ? Number(values.eventYear) : null;
     values.enabled = $("#editorForm").elements.namedItem("enabled").checked;
     values.accessLevel = Number(values.accessLevel);
-    values.relatedRecordIds = values.relatedRecordIds ? values.relatedRecordIds.split(",").map(Number).filter(Number.isInteger) : [];
-    values.relatedTopicIds = values.relatedTopicIds ? values.relatedTopicIds.split(",").map(Number).filter(Number.isInteger) : [];
     const form = $("#editorForm");
+    values.relatedRecordIds = associationIds(values, form, "relatedRecordIds");
+    values.relatedTopicIds = associationIds(values, form, "relatedTopicIds");
     const id = form.dataset.id;
     await api(`/commemorations${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST", id ? Number(form.dataset.revision) : undefined);
     delete form.dataset.id;
@@ -428,7 +515,7 @@ async function renderAccess() {
   const records = await api("/records");
   const list = users.map(user => card(`${user.username} · ${user.role}`, `当前访问等级 Lv.${user.access_level || 0} · ${user.roster_exam_no || "未认证"}`,
     `<label>调整到 <select data-level="${user.id}">${[0, 1, 2, 3, 4, 5].map(level => `<option value="${level}" ${Number(user.access_level || 0) === level ? "selected" : ""}>Lv.${level}</option>`).join("")}</select></label><button type="button" data-save-level="${user.id}" data-revision="${user.revision}">保存等级</button>`)).join("");
-  const recordList = records.map(record => `<label class="card"><input type="checkbox" data-record-check value="${record.id}" /> ${esc(record.title)} <span>· ${record.date || "日期未录"} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">当前访问等级内没有史事。</p>`;
+  const recordList = records.map(record => `<label class="card checkbox-card"><input type="checkbox" data-record-check value="${record.id}" /><span>${esc(record.title)} · ${esc(record.date || "日期未录")} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">当前访问等级内没有史事。</p>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>访问等级</h1><p class="hint">内容等级与管理角色分开校验。Lv.1 需完成身份认证；委员会可授予 Lv.2–5。每次变更写入审计日志。</p><div class="list">${list}</div></section><section class="panel"><h2>批量调整史事等级</h2><div class="toolbar"><label>筛选<select id="recordLevelFilter"><option value="all">全部可访问</option>${[0, 1, 2, 3, 4, 5].map(level => `<option value="${level}">Lv.${level}</option>`).join("")}</select></label><button type="button" id="selectAllRecords">全选当前结果</button></div><form id="bulkLevelForm"><div class="list">${recordList}</div>${levelSelect()}<button class="primary" type="submit">调整所选史事</button></form></section>`;
   $("#workspace").querySelectorAll("[data-save-level]").forEach(button => button.addEventListener("click", async () => {
     const id = button.dataset.saveLevel;
@@ -442,7 +529,7 @@ async function renderAccess() {
     const query = value === "all" ? "" : `?accessLevel=${value}`;
     const filtered = await api(`/records${query}`);
     const host = $("#bulkLevelForm .list");
-    host.innerHTML = filtered.map(record => `<label class="card"><input type="checkbox" data-record-check value="${record.id}" /> ${esc(record.title)} <span>· ${record.date || "日期未录"} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">没有匹配史事。</p>`;
+    host.innerHTML = filtered.map(record => `<label class="card checkbox-card"><input type="checkbox" data-record-check value="${record.id}" /><span>${esc(record.title)} · ${esc(record.date || "日期未录")} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">没有匹配史事。</p>`;
   });
   $("#bulkLevelForm").addEventListener("submit", async event => {
     event.preventDefault();
