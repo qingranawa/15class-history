@@ -38,15 +38,16 @@ async function readRecord(db, id, user) {
   return record;
 }
 
-async function readableRecordIds(db, values, level, includeDrafts = false) {
+async function readableRecordIds(db, values, level, includeDrafts = false, requireAll = false) {
   const ids = parseIdList(values);
   if (ids.error) return ids;
   if (ids.value === undefined || !ids.value.length) return { value: ids.value || [] };
   const { results } = await db.prepare(`SELECT id FROM records WHERE id IN (${ids.value.map(() => "?").join(",")})
     AND access_level <= ? ${includeDrafts ? "" : "AND status='approved'"}`)
     .bind(...ids.value, level).all();
-  if (results.length !== ids.value.length) return { error: "关联史事不存在或当前不可访问" };
-  return { value: ids.value };
+  if (requireAll && results.length !== ids.value.length) return { error: "关联史事不存在或当前不可访问" };
+  const readableIds = new Set(results.map(record => record.id));
+  return { value: ids.value.filter(id => readableIds.has(id)) };
 }
 
 async function committeeHistoryRoute(request, env, path) {
@@ -84,7 +85,7 @@ async function committeeHistoryRoute(request, env, path) {
     if (!body || typeof body.title !== "string" || !body.title.trim() || body.title.length > 200) return errorResponse("标题无效", 400);
     const access = checkedLevel(body.accessLevel, 0);
     if (access.error) return errorResponse(access.error, 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds, level, true);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds, level, true, true);
     const characters = parseIdList(body.relatedCharacterIds);
     if (related.error || characters.error) return errorResponse(related.error || characters.error, 400);
     const status = body.status || "draft";
@@ -111,7 +112,7 @@ async function committeeHistoryRoute(request, env, path) {
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error) return errorResponse(access.error, 400);
     const related = await readableRecordIds(env.DB,
-      body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, true);
+      body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, true, true);
     const characters = parseIdList(body.relatedCharacterIds === undefined ? safeJson(old.related_character_ids) : body.relatedCharacterIds);
     if (related.error || characters.error) return errorResponse(related.error || characters.error, 400);
     const status = body.status === undefined ? old.status : body.status;
@@ -304,7 +305,7 @@ async function biographiesRoute(request, env, path) {
     if (!user.roster_exam_no || level < 1) return errorResponse("仅完成班级身份认证的用户可维护本人列传", 403);
     const body = await parseBody(request);
     if (!body || typeof body.body !== "string") return errorResponse("列传正文无效", 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true, true);
     if (related.error) return errorResponse(related.error, 400);
     let characterId = body.characterId ?? null;
     if (characterId !== null) {
@@ -341,7 +342,7 @@ async function biographiesRoute(request, env, path) {
     if (requireAccessLevel(user, Number(old.access_level || 0))) return errorResponse("列传当前不可访问", 403);
     const body = await parseBody(request);
     if (!body || (body.body !== undefined && typeof body.body !== "string")) return errorResponse("请求体无效", 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, manager);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, manager, true);
     if (related.error) return errorResponse(related.error, 400);
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error || (owner && access.value !== old.access_level)) return errorResponse("仅委员会可调整列传访问等级", 403);
@@ -398,7 +399,7 @@ async function topicsRoute(request, env, path) {
     if (access.error) return errorResponse(access.error, 400);
     const sortMode = body.sortMode || "chronology";
     if (!['chronology', 'custom'].includes(sortMode)) return errorResponse("专题排序方式无效", 400);
-    const ids = await readableRecordIds(env.DB, body.recordIds || [], level, true);
+    const ids = await readableRecordIds(env.DB, body.recordIds || [], level, true, true);
     if (ids.error) return errorResponse(ids.error, 400);
     const status = body.status || "draft";
     if (!['draft', 'published', 'withdrawn'].includes(status)) return errorResponse("专题状态无效", 400);
@@ -436,7 +437,7 @@ async function topicsRoute(request, env, path) {
       body.title ?? old.title, body.summary ?? old.summary, body.coverImage ?? old.cover_image, access.value, status,
       sortMode, Number.isInteger(body.displayOrder) ? body.displayOrder : old.display_order, id)];
     if (body.recordIds !== undefined) {
-      const ids = await readableRecordIds(env.DB, body.recordIds, level, true);
+      const ids = await readableRecordIds(env.DB, body.recordIds, level, true, true);
       if (ids.error) return errorResponse(ids.error, 400);
       statements.push(env.DB.prepare("DELETE FROM topic_records WHERE topic_id=?").bind(id));
       for (const [order, recordId] of (ids.value || []).entries()) {
@@ -477,7 +478,7 @@ async function timelineRoute(request, env, path) {
       h.title, h.event_date, '' AS grade, 'committee' AS type, h.access_level
       FROM timeline_entries t JOIN committee_history h ON t.source_type='committee_history' AND h.id=t.source_id
       WHERE h.access_level<=? ${historyStatus} ${yearHistory}
-      ORDER BY event_date, display_order, id`;
+      ORDER BY 8, 6, 1`;
     const binds = [level];
     if (year) binds.push(year);
     if (semester) binds.push(semester);
@@ -557,7 +558,7 @@ async function commemorationsRoute(request, env, path) {
     if (access.error) return errorResponse(access.error, 400);
     if (!validDate(body.displayFrom) || !validDate(body.displayUntil) ||
         (body.displayFrom && body.displayUntil && body.displayFrom > body.displayUntil)) return errorResponse("纪念展示时段无效", 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true, true);
     const topics = parseIdList(body.relatedTopicIds || []);
     if (related.error || topics.error) return errorResponse(related.error || topics.error, 400);
     if (topics.value.length) {
