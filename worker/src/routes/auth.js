@@ -162,7 +162,7 @@ export async function handleActivate(request, env) {
   const examNo = body.examNo.trim();
   const legalName = body.legalName.trim();
   const username = body.username.trim();
-  if (!/^04242515(?:[0-5][0-9])$/.test(examNo) || legalName.length < 1 || legalName.length > 80 ||
+  if (!/^04242515(?:0[1-9]|[1-5][0-9]|60)$/.test(examNo) || legalName.length < 1 || legalName.length > 80 ||
       username.length < 2 || username.length > 50 || /[一-鿿㐀-䶿]/.test(username) || body.password.length < 8 ||
       body.activationCredential.length < 24 || body.activationCredential.length > 200) return genericError();
 

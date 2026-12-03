@@ -17,6 +17,12 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
   assert.equal(await page.evaluate(() => 'loginFallback' in window.siteAuth), false);
   assert.equal(await page.evaluate(() => localStorage.getItem('site_user')), null);
   assert.match(page.url(), /login\.html/);
+  await page.locator('#activationTab').click();
+  const examNoInput = page.locator('#activationExamNo');
+  for (const [examNo, valid] of [['0424251500', false], ['0424251501', true], ['0424251560', true], ['0424251561', false]]) {
+    await examNoInput.fill(examNo);
+    assert.equal(await examNoInput.evaluate(input => input.checkValidity()), valid, `${examNo} client-side validity`);
+  }
   // 首页快捷编辑：验证真实角色、对应 ID、保存失败保留输入、保存成功重新读取。
   for (const role of ['user', 'ExecutiveDeputyChair']) {
     const editorPage = await browser.newPage({viewport:{width:390,height:844}});

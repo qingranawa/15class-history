@@ -174,6 +174,29 @@ for (const root of roots) {
     };
     const call = (method, path, userId, body) => appCall(implementation, env, method, path, userId, body);
     try {
+      for (const examNo of ['0424251500', '0424251561']) {
+        const outOfRange = await call('POST', '/roster', 5, {
+          entries: [{ examNo, legalName: 'Synthetic Invalid Range' }],
+        });
+        assert.equal(outOfRange.status, 400, `${examNo} falls outside the candidate interval`);
+      }
+      const boundaryImport = await call('POST', '/roster', 5, {
+        entries: [
+          { examNo: '0424251501', legalName: 'Synthetic Lower Boundary' },
+          { examNo: '0424251560', legalName: 'Synthetic Upper Boundary' },
+        ],
+      });
+      assert.equal(boundaryImport.status, 200);
+      const boundaryCredentials = (await boundaryImport.json()).issued;
+      assert.equal(boundaryCredentials.length, 2, 'both candidate interval endpoints are accepted');
+      for (const [index, entry] of boundaryCredentials.entries()) {
+        const boundaryActivation = await call('POST', '/auth/activate', null, {
+          examNo: entry.examNo, legalName: entry.examNo === '0424251501' ? 'Synthetic Lower Boundary' : 'Synthetic Upper Boundary',
+          activationCredential: entry.activationCredential, username: `synthetic-boundary-${index}`, password: 'synthetic-boundary-password',
+        });
+        assert.equal(boundaryActivation.status, 201, `${entry.examNo} passes exact activation validation`);
+      }
+
       const importResponse = await call('POST', '/roster', 5, {
         entries: [{ examNo: '0424251557', legalName: 'Synthetic Student' }],
       });
@@ -238,6 +261,27 @@ for (const root of roots) {
       assert.equal(ownerView.status, 'hidden', 'committee can hide the biography after owner publication');
       assert.deepEqual(await (await call('GET', '/biographies', 4)).json(), [],
         'hidden biography does not appear in the published reader list');
+
+      const revoke = await call('POST', '/roster/0424251557/revoke', 5, {});
+      assert.equal(revoke.status, 200);
+      const revokedUser = adapter.database.prepare('SELECT access_level, roster_exam_no FROM users WHERE id=?').get(activatedUserId);
+      assert.equal(revokedUser.access_level, 0);
+      assert.equal(revokedUser.roster_exam_no, null);
+      const revokedEntry = adapter.database.prepare("SELECT bound_at, revoked_at FROM class_roster WHERE exam_no='0424251557'").get();
+      assert.equal(revokedEntry.bound_at, null);
+      assert.ok(revokedEntry.revoked_at);
+
+      const reissueResponse = await call('POST', '/roster', 5, {
+        entries: [{ examNo: '0424251557', legalName: 'Synthetic Student' }],
+      });
+      assert.equal(reissueResponse.status, 200, 'an explicitly revoked unbound entry can be reissued by an administrator');
+      const reissuedCredential = (await reissueResponse.json()).issued[0].activationCredential;
+      assert.notEqual(reissuedCredential, activationCredential);
+      const rebound = await call('POST', '/auth/activate', null, {
+        ...activation, activationCredential: reissuedCredential, username: 'synthetic-rebound',
+      });
+      assert.equal(rebound.status, 201);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM users WHERE roster_exam_no='0424251557'").get().count, 1);
     } finally {
       adapter.close();
     }
