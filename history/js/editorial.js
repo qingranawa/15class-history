@@ -312,7 +312,7 @@ async function renderRoster() {
   const rows = await api("/roster");
   const list = rows.map(row => card(`${row.exam_no} · ${row.legal_name}`, `${row.username ? `已绑定账户 ${row.username}` : "未绑定"} · 激活尝试 ${row.activation_attempts}`,
     row.bound_at ? `<button type="button" data-revoke="${row.exam_no}">撤销绑定</button>` : "")).join("") || `<p class="empty">名册为空；请先由管理员录入经核对的考号和姓名映射。</p>`;
-  const fields = `${field("名册 JSON（entries: [{examNo, legalName}]）", "entries", "", "textarea", '[{"examNo":"0424251501","legalName":""}]')}<p class="hint">保存后仅显示一次激活凭据。此示例考号只是格式示意，系统不会预录入任何姓名或发放凭据。</p>`;
+  const fields = `${field("名册 JSON（entries: [{examNo, legalName}]）", "entries", "", "textarea", '{"entries":[{"examNo":"0424251501","legalName":""}]}')}<p class="hint">候选考号为 0424251501–0424251560。保存后仅显示一次激活凭据；系统不会预录入任何姓名或发放凭据。</p>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>名册与身份绑定</h1><div class="list">${list}</div></section>${formPanel("批量导入 / 更新未绑定条目", fields)}`;
   $("#workspace").querySelectorAll("[data-revoke]").forEach(button => button.addEventListener("click", async () => {
     if (!confirm(`撤销 ${button.dataset.revoke} 的身份绑定？`)) return;

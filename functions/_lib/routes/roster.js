@@ -37,7 +37,7 @@ export async function handleRosterRoute(request, env, path) {
     }
     const seen = new Set();
     for (const entry of body.entries) {
-      if (!entry || typeof entry.examNo !== "string" || !/^04242515(?:[0-5][0-9])$/.test(entry.examNo) ||
+      if (!entry || typeof entry.examNo !== "string" || !/^04242515(?:0[1-9]|[1-5][0-9]|60)$/.test(entry.examNo) ||
           typeof entry.legalName !== "string" || !entry.legalName.trim() || entry.legalName.trim().length > 80 ||
           seen.has(entry.examNo)) return errorResponse("名册条目无效或考号重复", 400);
       seen.add(entry.examNo);
@@ -76,7 +76,7 @@ export async function handleRosterRoute(request, env, path) {
     return jsonResponse({ issued, skipped });
   }
 
-  const revokeMatch = path.match(/^\/api\/roster\/(04242515[0-5][0-9])\/revoke$/);
+  const revokeMatch = path.match(/^\/api\/roster\/(04242515(?:0[1-9]|[1-5][0-9]|60))\/revoke$/);
   if (request.method === "POST" && revokeMatch) {
     const examNo = revokeMatch[1];
     const roster = await env.DB.prepare("SELECT exam_no, bound_at FROM class_roster WHERE exam_no = ?").bind(examNo).first();
@@ -84,7 +84,7 @@ export async function handleRosterRoute(request, env, path) {
     await env.DB.batch([
       env.DB.prepare("UPDATE users SET roster_exam_no=NULL, access_level=0, updated_at=datetime('now') WHERE roster_exam_no=?").bind(examNo),
       env.DB.prepare(`UPDATE class_roster SET activation_token_hash=NULL, activation_expires_at=NULL,
-        activation_attempts=5, revoked_at=datetime('now'), updated_at=datetime('now') WHERE exam_no=?`).bind(examNo),
+        activation_attempts=5, bound_at=NULL, revoked_at=datetime('now'), updated_at=datetime('now') WHERE exam_no=?`).bind(examNo),
     ]);
     await createAuditLog(env.DB, auth.user.id, "roster_revoke", "roster", null, `撤销考号 ${examNo} 的身份绑定`);
     return jsonResponse({ message: "身份绑定已撤销" });

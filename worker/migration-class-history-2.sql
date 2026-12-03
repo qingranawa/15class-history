@@ -12,7 +12,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at);
 
 -- ===================== 班级身份名册（由管理员显式录入，初始为空） =====================
 CREATE TABLE IF NOT EXISTS class_roster (
-    exam_no TEXT PRIMARY KEY CHECK (exam_no GLOB '04242515[0-5][0-9]'),
+    exam_no TEXT PRIMARY KEY CHECK (
+      exam_no GLOB '042425150[1-9]' OR exam_no GLOB '04242515[1-5][0-9]' OR exam_no='0424251560'
+    ),
     legal_name TEXT NOT NULL,
     activation_token_hash TEXT,
     activation_expires_at TEXT,
