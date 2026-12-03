@@ -583,4 +583,4 @@ async function start() {
   }
 }
 
-start();
+if (window.editorialEntryAllowed) start();

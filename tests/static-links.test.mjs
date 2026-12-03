@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { access, readdir, readFile } from 'node:fs/promises';
+import { runInNewContext } from 'node:vm';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,4 +20,24 @@ test('local HTML links and scripts point to files', async () => {
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('editorial workbench redirects bare URLs while retaining authenticated entry modes', async () => {
+  const entry = await readFile(resolve(root, 'js/editorial-entry.js'), 'utf8');
+  const evaluateEntry = search => {
+    let destination = null;
+    const window = { location: { search, replace: value => { destination = value; } } };
+    runInNewContext(entry, { URLSearchParams, window });
+    return { allowed: window.editorialEntryAllowed, destination };
+  };
+  assert.deepEqual(evaluateEntry(''), { allowed: false, destination: 'index.html' });
+  assert.deepEqual(evaluateEntry('?tab=committee'), { allowed: false, destination: 'index.html' });
+  assert.deepEqual(evaluateEntry('?embedded=1&tab=committee'), { allowed: true, destination: null });
+  assert.deepEqual(evaluateEntry('?own=1&tab=biography'), { allowed: true, destination: null });
+
+  const editorial = await readFile(resolve(root, 'js/editorial.js'), 'utf8');
+  assert.match(editorial, /if \(window\.editorialEntryAllowed\) start\(\);/);
+  assert.match(editorial, /if \(!token\)/, 'own mode still requires an authenticated token');
+  assert.match(editorial, /currentUser = await api\("\/auth\/me"\)/,
+    'embedded mode still resolves the current server-side role');
 });
