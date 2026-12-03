@@ -37,6 +37,7 @@ export function getRecordModal() {
             </header>
             <div class="record-reader__scroll">
                 <div class="record-reader__content">
+                    <div id="readerVersions" class="record-reader__versions" role="tablist" aria-label="史事阅读版本" hidden></div>
                     <div id="modalDetailCard" class="detail-card"></div>
                     <div class="notes-section">
                         <h3>📌 史官注释</h3>
@@ -45,6 +46,10 @@ export function getRecordModal() {
                     <div class="related-chars-section">
                         <h3>👥 本卷相关人物</h3>
                         <div id="modalRelatedGrid" class="related-chars-grid"></div>
+                    </div>
+                    <div id="modalRelationsSection" class="related-chars-section" hidden>
+                        <h3>🔗 相关史事</h3>
+                        <div id="modalRelationsGrid" class="related-chars-grid"></div>
                     </div>
                     <div id="modalShareSection" style="text-align:center;margin-top:24px;">
                         <button id="shareRecordBtn" class="search-action-btn primary" style="display:inline-block;">📤 分享此篇</button>
@@ -72,6 +77,12 @@ export function showRecordModal(record) {
         <div class="content">${formatContent(record.content)}</div>
         <div class="honorific">${escapeHtml(record.honorific).replace(/\n/g, "<br>")}</div>
     `;
+    modal.dataset.recordId = String(record.id || "");
+    const versionsBar = modal.querySelector("#readerVersions");
+    if (versionsBar) { versionsBar.replaceChildren(); versionsBar.hidden = true; }
+    const relationSection = modal.querySelector("#modalRelationsSection");
+    if (relationSection) { relationSection.hidden = true; modal.querySelector("#modalRelationsGrid").replaceChildren(); }
+    if (Number.isSafeInteger(Number(record.id)) && Number(record.id) > 0) void loadRecordAdditions(modal, record);
     const notesDiv = document.getElementById("modalNotesContent");
     const note = document.createElement("p");
     const lines = formatNoteLines(record.notes);
@@ -117,6 +128,88 @@ export function showRecordModal(record) {
     onModalOpen("recordModal");
     modal.querySelector(".record-reader__back").setAttribute("aria-label", "返回");
     modal.querySelector(".record-reader__scroll").scrollTop = 0;
+}
+
+async function loadRecordAdditions(modal, record) {
+    const api = window.siteAuth?.apiFetch;
+    if (!api) return;
+    const recordId = Number(record.id);
+    try {
+        const [versions, relations] = await Promise.all([
+            api(`/records/${recordId}/versions`),
+            api(`/records/${recordId}/relations`)
+        ]);
+        if (modal.dataset.recordId !== String(recordId)) return;
+        if (Array.isArray(versions) && versions.length >= 1) {
+            const bar = modal.querySelector("#readerVersions");
+            const defaultVersionIndex = Math.max(0, versions.findIndex(version => version.is_default));
+            const renderVersion = version => {
+                const detail = modal.querySelector("#modalDetailCard");
+                detail.innerHTML = `<h2>${escapeHtml(record.title)}${version.name === "原文" ? "" : ` · ${escapeHtml(version.name)}`}</h2>
+                    ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
+                    <div class="content">${formatContent(version.body)}</div>
+                    ${version.commentary ? `<div class="honorific">${escapeHtml(version.commentary).replace(/\n/g, "<br>")}</div>` : ""}`;
+                const notes = modal.querySelector("#modalNotesContent");
+                const noteText = formatNoteLines(version.notes);
+                const note = document.createElement("p");
+                note.textContent = noteText || "暂无注释。";
+                note.className = noteText ? "note-lines" : "empty-notes";
+                notes.replaceChildren(note);
+            };
+            versions.forEach((version, index) => {
+                const tab = document.createElement("button");
+                tab.type = "button";
+                tab.className = "record-reader__version-tab";
+                tab.id = `readerVersionTab-${version.id}`;
+                tab.setAttribute("role", "tab");
+                tab.setAttribute("aria-controls", "modalDetailCard");
+                tab.setAttribute("aria-selected", String(index === defaultVersionIndex));
+                tab.tabIndex = index === defaultVersionIndex ? 0 : -1;
+                tab.textContent = version.name;
+                tab.addEventListener("click", () => {
+                    bar.querySelectorAll('[role="tab"]').forEach(button => {
+                        const active = button === tab;
+                        button.setAttribute("aria-selected", String(active));
+                        button.tabIndex = active ? 0 : -1;
+                    });
+                    renderVersion(version);
+                });
+                tab.addEventListener("keydown", event => {
+                    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+                    event.preventDefault();
+                    const direction = event.key === "ArrowRight" ? 1 : -1;
+                    const next = (index + direction + versions.length) % versions.length;
+                    bar.querySelectorAll('[role="tab"]')[next]?.click();
+                    bar.querySelectorAll('[role="tab"]')[next]?.focus();
+                });
+                bar.appendChild(tab);
+            });
+            bar.hidden = versions.length <= 1;
+            renderVersion(versions[defaultVersionIndex]);
+        }
+        if (Array.isArray(relations) && relations.length) {
+            const section = modal.querySelector("#modalRelationsSection");
+            const grid = modal.querySelector("#modalRelationsGrid");
+            relations.forEach(relation => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className = "character-card";
+                const title = document.createElement("span");
+                title.className = "char-name";
+                title.textContent = `${relation.relation_type} · ${relation.title}`;
+                button.append(title);
+                button.addEventListener("click", async () => {
+                    try {
+                        const target = await api(`/records/${relation.target_record_id}`);
+                        closeModal("recordModal");
+                        showRecordModal(target);
+                    } catch { /* 目标可能刚被撤回；不显示隐藏内容 */ }
+                });
+                grid.appendChild(button);
+            });
+            section.hidden = false;
+        }
+    } catch { /* 公共静态回退记录没有数据库 ID，不影响旧阅读体验。 */ }
 }
 
 // ---------- 人物模态框 ----------

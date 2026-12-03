@@ -55,6 +55,15 @@
               aria-selected="false"
               tabindex="-1"
             >注册</button>
+            <button
+              class="login-tab"
+              type="button"
+              id="activationTab"
+              role="tab"
+              aria-controls="activationPanel"
+              aria-selected="false"
+              tabindex="-1"
+            >班级身份激活</button>
           </div>
 
           <section id="loginPanel" class="login-panel" role="tabpanel" aria-labelledby="loginTab">
@@ -76,6 +85,23 @@
               <input type="password" id="registerPassword" autocomplete="new-password" minlength="6" required />
               <button type="submit">注册账户</button>
               <p class="login-form__hint">用户名不能包含中文，密码至少 6 位。</p>
+            </form>
+          </section>
+
+          <section id="activationPanel" class="login-panel" role="tabpanel" aria-labelledby="activationTab" hidden>
+            <form id="activationForm" class="login-form">
+              <label for="activationExamNo">考号</label>
+              <input type="text" id="activationExamNo" inputmode="numeric" pattern="04242515(0[1-9]|[1-5][0-9]|60)" autocomplete="off" required />
+              <label for="activationLegalName">名册登记姓名</label>
+              <input type="text" id="activationLegalName" autocomplete="name" required />
+              <label for="activationCredential">一次性激活凭据</label>
+              <input type="password" id="activationCredential" autocomplete="new-password" minlength="24" required />
+              <label for="activationUsername">账户名（英文或拼音）</label>
+              <input type="text" id="activationUsername" autocomplete="username" minlength="2" maxlength="50" required />
+              <label for="activationPassword">账户密码（至少 8 位）</label>
+              <input type="password" id="activationPassword" autocomplete="new-password" minlength="8" required />
+              <button type="submit">验证并激活班级身份</button>
+              <p class="login-form__hint">激活凭据由编纂委员会单独发放；考号与姓名须和名册严格匹配，成功后获得 Lv.1。</p>
             </form>
           </section>
 

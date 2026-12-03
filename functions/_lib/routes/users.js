@@ -1,19 +1,20 @@
 // ===================== 用户管理路由 =====================
-import { jsonResponse, errorResponse, parseBody } from '../utils.js';
-import { withAuth, requireRole, canManageUser, createAuditLog } from '../middleware.js';
+import { jsonResponse, errorResponse, parseBody } from "../utils.js";
+import { withAuth, requireRole, canManageUser, createAuditLog } from "../middleware.js";
+import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
 
 const ADMIN_ROLES = [
-  'MaterialCollector', 'DraftWriter', 'Reviewer',
-  'SupervisorGeneral', 'DeputySupervisor',
-  'Chairperson', 'ExecutiveDeputyChair',
+  "MaterialCollector", "DraftWriter", "Reviewer",
+  "SupervisorGeneral", "DeputySupervisor",
+  "Chairperson", "ExecutiveDeputyChair",
 ];
-const DEFAULT_GRADE = '八上';
-const VALID_GRADES = ['七上', '七下', '八上', '八下', '九上', '九下'];
+const DEFAULT_GRADE = "八上";
+const VALID_GRADES = ["七上", "七下", "八上", "八下", "九上", "九下"];
 
 async function getDefaultGrade(env) {
   try {
     const config = await env.DB.prepare(
-      `SELECT config_value FROM system_config WHERE config_key = 'default_grade'`
+      "SELECT config_value FROM system_config WHERE config_key = 'default_grade'"
     ).first();
     return VALID_GRADES.includes(config?.config_value) ? config.config_value : DEFAULT_GRADE;
   } catch {
@@ -26,11 +27,11 @@ export async function handleListUsers(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  const roleErr = requireRole(auth.user, 'SupervisorGeneral');
+  const roleErr = requireRole(auth.user, "SupervisorGeneral");
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
   const { results } = await env.DB.prepare(
-    'SELECT id, username, role, created_at, updated_at FROM users ORDER BY id ASC'
+    "SELECT id, username, role, access_level, roster_exam_no, revision, created_at, updated_at FROM users WHERE is_active=1 ORDER BY id ASC"
   ).all();
 
   return jsonResponse(results);
@@ -41,38 +42,50 @@ export async function handleUpdateUserRole(request, env, userId) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  const roleErr = requireRole(auth.user, 'SupervisorGeneral');
+  const roleErr = requireRole(auth.user, "SupervisorGeneral");
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
   const target = await env.DB.prepare(
-    'SELECT id, username, role FROM users WHERE id = ?'
+    "SELECT id, username, role, revision, roster_exam_no FROM users WHERE id = ?"
   ).bind(userId).first();
-  if (!target) return errorResponse('用户不存在', 404);
+  if (!target) return errorResponse("用户不存在", 404);
 
   // 检查管理权限
   if (!canManageUser(auth.user, target)) {
-    return errorResponse('无权管理此用户', 403);
+    return errorResponse("无权管理此用户", 403);
   }
 
-  const body = await parseBody(request);
-  if (!body || !body.role) return errorResponse('请指定新角色', 400);
-  if (!ADMIN_ROLES.includes(body.role) && body.role !== 'user') {
-    return errorResponse('无效的角色', 400);
+  const body = await parseBody(request.clone());
+  if (!body || !body.role) return errorResponse("请指定新角色", 400);
+  if (!ADMIN_ROLES.includes(body.role) && body.role !== "user") {
+    return errorResponse("无效的角色", 400);
   }
 
   // 不能将用户提升到自己的级别或更高
   if (!canManageUser(auth.user, { role: body.role })) {
-    return errorResponse('不能设置高于或等于自己的角色', 403);
+    return errorResponse("不能设置高于或等于自己的角色", 403);
   }
-
-  await env.DB.prepare(
-    `UPDATE users SET role=?, updated_at=datetime('now') WHERE id=?`
-  ).bind(body.role, userId).run();
-
-  await createAuditLog(env.DB, auth.user.id, 'change_role', 'user', userId,
-    `将 ${target.username} 的角色从 ${target.role} 改为 ${body.role}`);
-
-  return jsonResponse({ message: `已将 ${target.username} 的角色更新为 ${body.role}` });
+  if (Object.keys(body).some(key => key !== "role")) return errorResponse("角色参数无效", 400);
+  const expected = expectedRevision(request);
+  if (expected.response) return expected.response;
+  return executeIdempotentMutation(request, env, auth.user, async () => {
+    if (expected.value !== Number(target.revision)) return revisionConflict(target.revision);
+    const key = request.headers.get("Idempotency-Key");
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE users SET role=?, revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+        WHERE id=? AND role=? AND revision=?`).bind(body.role, key, userId, target.role, expected.value),
+      env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+        SELECT ?, 'change_role', 'user', ?, '更新账号管理角色'
+        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`)
+        .bind(auth.user.id, userId, userId, expected.value + 1, key),
+    ]);
+    if (Number(results[0]?.meta?.changes || 0) !== 1) {
+      const latest = await env.DB.prepare("SELECT revision FROM users WHERE id=?").bind(userId).first();
+      return revisionConflict(latest?.revision);
+    }
+    return jsonResponse({ id: userId, message: "账号角色已更新", role: body.role, revision: expected.value + 1 }, 200,
+      { "Cache-Control": "private, no-store" });
+  });
 }
 
 /** DELETE /api/users/:id —— 删除用户 */
@@ -80,23 +93,39 @@ export async function handleDeleteUser(request, env, userId) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  const roleErr = requireRole(auth.user, 'SupervisorGeneral');
+  const roleErr = requireRole(auth.user, "SupervisorGeneral");
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
   const target = await env.DB.prepare(
-    'SELECT id, username, role FROM users WHERE id = ?'
+    "SELECT id, role, roster_exam_no, revision FROM users WHERE id = ?"
   ).bind(userId).first();
-  if (!target) return errorResponse('用户不存在', 404);
+  if (!target) return errorResponse("用户不存在", 404);
 
   if (!canManageUser(auth.user, target)) {
-    return errorResponse('无权删除此用户', 403);
+    return errorResponse("无权删除此用户", 403);
   }
-
-  await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(userId).run();
-  await createAuditLog(env.DB, auth.user.id, 'delete_user', 'user', userId,
-    `删除用户 ${target.username}（原角色 ${target.role}）`);
-
-  return jsonResponse({ message: `已删除用户 ${target.username}` });
+  if (target.roster_exam_no) return errorResponse("请先在名册安全表单撤销班级身份绑定", 409);
+  const expected = expectedRevision(request);
+  if (expected.response) return expected.response;
+  return executeIdempotentMutation(request, env, auth.user, async () => {
+    if (expected.value !== Number(target.revision)) return revisionConflict(target.revision);
+    const key = request.headers.get("Idempotency-Key");
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE users SET is_active=0, deleted_at=datetime('now'), revision=revision+1,
+        last_mutation_token=?, updated_at=datetime('now')
+        WHERE id=? AND role=? AND revision=? AND roster_exam_no IS NULL AND is_active=1`).bind(key, userId, target.role, expected.value),
+      env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+        SELECT ?, 'delete_user', 'user', ?, '删除账号'
+        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`)
+        .bind(auth.user.id, userId, userId, expected.value + 1, key),
+    ]);
+    if (Number(results[0]?.meta?.changes || 0) !== 1) {
+      const latest = await env.DB.prepare("SELECT revision FROM users WHERE id=?").bind(userId).first();
+      return revisionConflict(latest?.revision);
+    }
+    return jsonResponse({ message: "账号已停用", id: userId, deleted: true, revision: expected.value + 1 }, 200,
+      { "Cache-Control": "private, no-store" });
+  });
 }
 
 /** GET /api/logs —— 操作日志（仅 Chairperson / ExecutiveDeputyChair） */
@@ -104,13 +133,13 @@ export async function handleListLogs(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  if (auth.user.role !== 'Chairperson' && auth.user.role !== 'ExecutiveDeputyChair') {
-    return errorResponse('权限不足，仅主任委员和常务副主任委员可查看操作日志', 403);
+  if (auth.user.role !== "Chairperson" && auth.user.role !== "ExecutiveDeputyChair") {
+    return errorResponse("权限不足，仅主任委员和常务副主任委员可查看操作日志", 403);
   }
 
   const url = new URL(request.url);
-  const limit = parseInt(url.searchParams.get('limit') || '100');
-  const offset = parseInt(url.searchParams.get('offset') || '0');
+  const limit = parseInt(url.searchParams.get("limit") || "100");
+  const offset = parseInt(url.searchParams.get("offset") || "0");
 
   const { results } = await env.DB.prepare(
     `SELECT al.*, u.username FROM audit_logs al
@@ -131,41 +160,73 @@ export async function handleGetConfig(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  if (auth.user.role !== 'Chairperson' && auth.user.role !== 'ExecutiveDeputyChair') {
-    return errorResponse('权限不足', 403);
+  if (auth.user.role !== "Chairperson" && auth.user.role !== "ExecutiveDeputyChair") {
+    return errorResponse("权限不足", 403);
   }
 
   // 返回系统统计信息
-  const userCount = await env.DB.prepare('SELECT COUNT(*) as count FROM users').first();
-  const recordCount = await env.DB.prepare('SELECT COUNT(*) as count FROM records').first();
-  const materialCount = await env.DB.prepare('SELECT COUNT(*) as count FROM materials').first();
+  const userCount = await env.DB.prepare("SELECT COUNT(*) as count FROM users").first();
+  const recordCount = await env.DB.prepare("SELECT COUNT(*) as count FROM records WHERE access_level <= ?").bind(Math.max(0, Math.min(5, Number(auth.user.access_level) || 0))).first();
+  const materialCount = await env.DB.prepare("SELECT COUNT(*) as count FROM materials").first();
 
   return jsonResponse({
     users: userCount.count,
     records: recordCount.count,
     materials: materialCount.count,
     roles: ADMIN_ROLES,
+    defaultGrade: await getDefaultGrade(env),
   });
+}
+
+/** PUT /api/config —— 更新系统配置（Chairperson / ExecutiveDeputyChair） */
+export async function handleUpdateConfig(request, env) {
+  const auth = await withAuth(request, env);
+  if (auth.error) return errorResponse(auth.error, auth.status);
+
+  if (auth.user.role !== "Chairperson" && auth.user.role !== "ExecutiveDeputyChair") {
+    return errorResponse("权限不足", 403);
+  }
+
+  const body = await parseBody(request);
+  if (!body || !VALID_GRADES.includes(body.defaultGrade)) {
+    return errorResponse("默认年级无效", 400);
+  }
+
+  await env.DB.prepare(
+    "INSERT OR REPLACE INTO system_config (config_key, config_value, updated_at) VALUES ('default_grade', ?, datetime('now'))"
+  ).bind(body.defaultGrade).run();
+
+  await createAuditLog(
+    env.DB,
+    auth.user.id,
+    "update_config",
+    "config",
+    null,
+    `将首页默认年级更新为 ${body.defaultGrade}`
+  );
+
+  return jsonResponse({ message: "首页默认年级已更新", defaultGrade: body.defaultGrade });
 }
 
 /** 路由分发 */
 export async function handleUsersRoute(request, env, path) {
   const method = request.method;
 
-  if (method === 'GET' && path === '/api/users') return handleListUsers(request, env);
-  if (method === 'GET' && path === '/api/logs') return handleListLogs(request, env);
-  if (method === 'GET' && path === '/api/config/public') return handleGetPublicConfig(request, env);
-  if (method === 'GET' && path === '/api/config') return handleGetConfig(request, env);
+  if (method === "GET" && path === "/api/config/public") return handleGetPublicConfig(request, env);
+  if (method === "GET" && path === "/api/users") return handleListUsers(request, env);
+  if (method === "GET" && path === "/api/logs") return handleListLogs(request, env);
+  if (method === "GET" && path === "/api/config") return handleGetConfig(request, env);
+  if (method === "PUT" && path === "/api/config") return handleUpdateConfig(request, env);
 
   const roleMatch = path.match(/^\/api\/users\/(\d+)\/role$/);
-  if (roleMatch && method === 'PUT') {
+  if (roleMatch && method === "PUT") {
     return handleUpdateUserRole(request, env, parseInt(roleMatch[1]));
   }
 
   const idMatch = path.match(/^\/api\/users\/(\d+)$/);
-  if (idMatch && method === 'DELETE') {
+  if (idMatch && method === "DELETE") {
     return handleDeleteUser(request, env, parseInt(idMatch[1]));
   }
 
-  return errorResponse('路由不存在', 404);
+  return errorResponse("路由不存在", 404);
 }

@@ -62,6 +62,11 @@ function showWelcomeMessage(username, role) {
   const greeting = document.createElement("span");
   greeting.textContent = `✨ 欢迎！${username}${roleLabel ? " · " + roleLabel : ""} ✨`;
   welcomeDiv.appendChild(greeting);
+  const editorialLink = document.createElement("a");
+  editorialLink.href = "editorial.html";
+  editorialLink.className = "admin-entry-link";
+  editorialLink.textContent = "📚 班史 2.0 工作台";
+  welcomeDiv.appendChild(editorialLink);
   if (role && role !== "user") {
     const adminLink = document.createElement("a");
     adminLink.href = "admin.html";
@@ -113,7 +118,15 @@ async function loadDataFromAPI() {
     }
     return true;
   } catch (err) {
-    console.warn("API 数据加载失败，使用静态数据回退:", err.message);
+    // A static copy can be stale after an administrator raises a record's
+    // access level. Fail closed instead of rendering that copy during an API
+    // outage.
+    if (typeof historyData !== "undefined") historyData.records.length = 0;
+    if (typeof extraHistory !== "undefined") extraHistory.records.length = 0;
+    if (typeof dramaHistory !== "undefined") dramaHistory.records.length = 0;
+    if (typeof characters !== "undefined") characters.length = 0;
+    window.characters = typeof characters === "undefined" ? [] : characters;
+    console.warn("API 数据加载失败，已清空静态回退数据:", err.message);
     return false;
   }
 }
@@ -127,6 +140,26 @@ async function loadSiteConfig() {
     if (heroDefaultGrade) heroDefaultGrade.textContent = config.defaultGrade;
   } catch (err) {
     console.warn("首页配置加载失败，使用本地默认值:", err.message);
+  }
+}
+
+async function loadCommemorationBanner() {
+  const host = document.getElementById("commemorationBanner");
+  if (!host) return;
+  try {
+    const items = await apiFetch("/commemorations/today");
+    if (!Array.isArray(items) || !items.length) { host.hidden = true; return; }
+    const item = items[0];
+    const title = document.createElement("strong");
+    title.textContent = item.title;
+    const description = document.createElement("span");
+    const years = item.yearsSince;
+    description.textContent = years === null ? item.description :
+      (years === 0 ? "今日为成立纪念日" : `今天是第 ${years} 周年${item.description ? ` · ${item.description}` : ""}`);
+    host.replaceChildren(title, description);
+    host.hidden = false;
+  } catch {
+    host.hidden = true;
   }
 }
 
@@ -201,12 +234,12 @@ document.addEventListener("DOMContentLoaded", () => {
   /** 初始化网站（加载数据 + 启动应用） */
   async function initSite() {
     mainContent.classList.remove("hidden");
-    // 优先从 API 加载数据，失败则使用静态数据。
-    const [dataLoaded] = await Promise.all([loadDataFromAPI(), loadSiteConfig()]);
+    // API failure clears legacy data.js copies so stale records cannot bypass current access levels.
+    const [dataLoaded] = await Promise.all([loadDataFromAPI(), loadSiteConfig(), loadCommemorationBanner()]);
     if (!dataLoaded) {
       const notice = document.createElement("p");
       notice.setAttribute("role", "status");
-      notice.textContent = "最新数据暂时不可用，当前显示本地备用资料，内容可能不是最新。";
+      notice.textContent = "班史服务暂不可用；为保护受限史事，已停止展示本地过期资料。";
       mainContent.querySelector(".hero")?.insertAdjacentElement("afterend", notice);
     }
 

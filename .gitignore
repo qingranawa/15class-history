@@ -1,6 +1,7 @@
 .vscode/
 eslint.config.mjs
 node_modules/
+dist/
 package-lock.json
 package.json
 !worker/package.json

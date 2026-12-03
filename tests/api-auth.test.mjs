@@ -26,6 +26,83 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
   });
 }
 
+for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
+  test(`${root} prevents a reading version from being more public than its parent record`, async () => {
+    const { handleEditorialRoute } = await import(root + 'editorial.js');
+    const { signJWT } = await import(root.replace('routes/', '') + 'utils.js');
+    const JWT_SECRET = 'test-only';
+    const token = await signJWT({ userId: 1 }, JWT_SECRET);
+    const inserts = [];
+    const env = { JWT_SECRET, DB: { prepare(sql) {
+      return { bind(...args) { return {
+        async first() {
+          if (sql.includes('FROM users')) return { id: 1, username: 'editor', role: 'Chairperson', access_level: 5 };
+          if (sql.includes('FROM records')) return { id: 9, access_level: 2, status: 'approved', title: 'parent', date: '2026-04-02' };
+          return null;
+        },
+        async run() { inserts.push({ sql, args }); return { meta: { last_row_id: 10 } }; },
+      }; } };
+    } } };
+    const response = await handleEditorialRoute(new Request('https://test.invalid/api/records/9/versions', {
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '更公开版本', accessLevel: 1, body: 'content' }),
+    }), env, '/api/records/9/versions');
+    assert.equal(response.status, 400);
+    assert.equal(inserts.length, 0);
+  });
+}
+
+for (const root of ['../worker/src/', '../functions/_lib/']) {
+  test(`${root} enforces the Lv.0–5 access matrix independently from management roles`, async () => {
+    const { canReadLevel } = await import(root + 'middleware.js');
+    for (let viewer = 0; viewer <= 5; viewer++) {
+      for (let required = 0; required <= 5; required++) {
+        assert.equal(canReadLevel({ access_level: viewer, role: 'user' }, required), viewer >= required,
+          `viewer Lv.${viewer}, content Lv.${required}`);
+      }
+    }
+    assert.equal(canReadLevel({ access_level: 0, role: 'Chairperson' }, 1), false,
+      'managerial role alone must not grant content access');
+    assert.equal(canReadLevel({ access_level: 5, role: 'user' }, 5), true,
+      'content access does not grant management authority');
+    assert.equal(canReadLevel({ access_level: 6 }, 1), false);
+  });
+
+  test(`${root} filters record lists by current access level, regardless of role`, async () => {
+    const { handleListRecords } = await import(root + 'routes/records.js');
+    const { signJWT } = await import(root + 'utils.js');
+    const JWT_SECRET = 'test-only';
+    const token = await signJWT({ userId: 1 }, JWT_SECRET);
+    for (const accessLevel of [0, 1, 3, 5]) {
+      let listQuery;
+      const env = { JWT_SECRET, DB: { batch(statements) { return Promise.all(statements.map(statement => statement.run())); }, prepare(sql) {
+        return { bind(...args) { return {
+          async first() { return { id: 1, username: 'test', role: 'Chairperson', access_level: accessLevel }; },
+          async all() { listQuery = { sql, args }; return { results: [] }; },
+        }; } };
+      } } };
+      const request = new Request('https://test.invalid/api/records', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      assert.equal((await handleListRecords(request, env)).status, 200);
+      assert.match(listQuery.sql, /r\.access_level <= \?/);
+      assert.equal(listQuery.args[0], accessLevel);
+    }
+  });
+}
+
+for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
+  test(`${root} keeps roster management and activation authenticated`, async () => {
+    const roster = await import(root + 'roster.js');
+    const auth = await import(root + 'auth.js');
+    const env = { DB: { prepare() { throw new Error('unauthenticated request accessed database'); } }, JWT_SECRET: 'test-only' };
+    const request = new Request('https://test.invalid/api/roster', { method: 'POST', body: '{}' });
+    assert.equal((await roster.handleRosterRoute(request, env, '/api/roster')).status, 401);
+    assert.equal((await roster.handleUpdateAccessLevel(request, env, 1)).status, 401);
+    assert.equal((await auth.handleActivate(request, env)).status, 400);
+  });
+}
+
 for (const root of ['../worker/src/', '../functions/_lib/']) {
   test(`${root} only administrators can directly update published records`, async () => {
     const {handleUpdateRecord} = await import(root + 'routes/records.js');
@@ -34,7 +111,7 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
     const token = await signJWT({userId:1}, JWT_SECRET);
     for (const role of ['user','MaterialCollector','DraftWriter','Reviewer','SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair']) {
       const queries = [];
-      const env = { JWT_SECRET, DB: { prepare(sql) {
+      const env = { JWT_SECRET, DB: { batch(statements) { return Promise.all(statements.map(statement => statement.run())); }, prepare(sql) {
         return { bind() {
           return {
             async first() {
@@ -69,7 +146,7 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
       [[99],400,undefined], [['2'],400,undefined], ['[2]',400,undefined]
     ]) {
       const updates = [];
-      const env = {JWT_SECRET, DB:{prepare(sql) {
+      const env = {JWT_SECRET, DB:{batch(statements) { return Promise.all(statements.map(statement => statement.run())); }, prepare(sql) {
         return {bind(...args) {
           return {
             async first() {
@@ -93,5 +170,65 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
         assert.equal(updates[0].args.at(-2),stored);
       } else assert.equal(updates.length,0);
     }
+  });
+}
+
+for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
+  test(`${root} keeps DraftWriter lists and detail reads within the author's drafts`, async () => {
+    const records = await import(root + 'records.js');
+    const { signJWT } = await import(root.replace('routes/', '') + 'utils.js');
+    const JWT_SECRET = 'test-only';
+    const token = await signJWT({ userId: 1 }, JWT_SECRET);
+    let listQuery;
+    const listEnv = { JWT_SECRET, DB: { prepare(sql) {
+      return { bind(...args) { return {
+        async first() {
+          if (sql.includes('FROM users')) return { id: 1, username: 'writer', role: 'DraftWriter', access_level: 0 };
+          return null;
+        },
+        async all() { listQuery = { sql, args }; return { results: [] }; },
+      }; } };
+    } } };
+    const listResponse = await records.handleListRecords(new Request('https://test.invalid/api/records', {
+      headers: { Authorization: `Bearer ${token}` },
+    }), listEnv);
+    assert.equal(listResponse.status, 200);
+    assert.match(listQuery.sql, /r\.status = 'approved' OR r\.author_id = \?/);
+    assert.equal(listQuery.args.includes(1), true);
+
+    const detail = async authorId => {
+      const env = { JWT_SECRET, DB: { prepare(sql) {
+        return { bind() { return { async first() {
+          if (sql.includes('FROM users')) return { id: 1, username: 'writer', role: 'DraftWriter', access_level: 0 };
+          if (sql.includes('FROM records')) return { id: 9, author_id: authorId, access_level: 0, status: 'draft', content: 'raw' };
+          return { body: 'draft body', notes: '', commentary: '' };
+        } }; } };
+      } } };
+      return records.handleGetRecord(new Request('https://test.invalid/api/records/9', {
+        headers: { Authorization: `Bearer ${token}` },
+      }), env, 9);
+    };
+    assert.equal((await detail(1)).status, 200);
+    assert.equal((await detail(2)).status, 404);
+  });
+
+  test(`${root} does not return raw record content when no readable version exists`, async () => {
+    const records = await import(root + 'records.js');
+    let versionQuery = '';
+    const env = { DB: { prepare(sql) {
+      return { bind() { return { async first() {
+        if (sql.includes('FROM records')) return { id: 9, access_level: 0, status: 'approved', content: 'raw restricted version', notes: 'raw note', honorific: 'raw comment' };
+        versionQuery = sql;
+        return null;
+      } }; } };
+    } } };
+    const response = await records.handleGetRecord(new Request('https://test.invalid/api/records/9'), env, 9);
+    assert.equal(response.status, 200);
+    const record = await response.json();
+    assert.equal(record.content, '');
+    assert.equal(record.notes, '');
+    assert.equal(record.honorific, '');
+    assert.match(versionQuery, /access_level>=\?/);
+    assert.match(versionQuery, /status='published'/);
   });
 }
