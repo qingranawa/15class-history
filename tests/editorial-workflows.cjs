@@ -21,7 +21,8 @@ function apiFixture() {
     commemorations: [{ id: 1, revision: 1, title: 'Synthetic commemoration', month: 4, day: 2, event_year: 2026, description: '',
       related_record_ids: [10], related_topic_ids: [1], access_level: 0, enabled: 1, yearsSince: 0 }],
     roster: [],
-    users: [{ id: 2, username: 'synthetic-user', role: 'user', access_level: 0, roster_exam_no: null }],
+    rosterRevision: 1,
+    users: [{ id: 2, revision: 1, username: 'synthetic-user', role: 'user', access_level: 0, roster_exam_no: null }],
     records: [{ id: 10, title: 'SYNTHETIC-PUBLIC-RECORD', date: '2026-04-02', access_level: 0 }],
   };
   const respond = async (route, status, body) => {
@@ -94,13 +95,37 @@ function apiFixture() {
       return respond(route, 201, { id: 2 });
     }
     if (endpoint.startsWith('/commemorations/') && method === 'PUT') return respond(route, 200, { message: 'saved' });
+    if (endpoint === '/roster/meta' && method === 'GET') {
+      return respond(route, 200, { revision: state.rosterRevision, count: state.roster.length });
+    }
     if (endpoint === '/roster' && method === 'GET') return respond(route, 200, state.roster);
     if (endpoint === '/roster' && method === 'POST') {
-      state.roster = body.entries.map(entry => ({ exam_no: entry.examNo, legal_name: entry.legalName, activation_attempts: 0, bound_at: null }));
-      return respond(route, 200, { issued: body.entries.map(entry => ({ examNo: entry.examNo, activationCredential: 'synthetic-one-time-credential' })), skipped: [] });
+      if (request.headers()['if-match'] !== `"${state.rosterRevision}"`) {
+        return respond(route, 409, { error: 'roster revision conflict', currentRevision: state.rosterRevision });
+      }
+      state.roster = body.entries.map(entry => ({ exam_no: entry.examNo, legal_name: entry.legalName,
+        activation_attempts: 0, bound_at: null, revision: 1 }));
+      state.rosterRevision += 1;
+      return respond(route, 200, {
+        issuedCount: body.entries.length,
+        skippedCount: 0,
+        revision: state.rosterRevision,
+        issued: body.entries.map(entry => ({ examNo: entry.examNo, legalName: entry.legalName,
+          activationCredential: 'synthetic-one-time-credential' })),
+      });
     }
     if (endpoint === '/users' && method === 'GET') return respond(route, 200, state.users);
-    if (/^\/users\/\d+\/access-level$/.test(endpoint) && method === 'PUT') return respond(route, 200, { message: 'saved' });
+    if (/^\/users\/\d+\/access-level$/.test(endpoint) && method === 'PUT') {
+      const id = Number(endpoint.split('/')[2]);
+      const user = state.users.find(row => row.id === id);
+      if (!user) return respond(route, 404, { error: 'user not found' });
+      if (request.headers()['if-match'] !== `"${user.revision}"`) {
+        return respond(route, 409, { error: 'user revision conflict', currentRevision: user.revision });
+      }
+      user.access_level = body.accessLevel;
+      user.revision += 1;
+      return respond(route, 200, { id, message: 'saved', accessLevel: user.access_level, revision: user.revision });
+    }
     if (endpoint.startsWith('/records') && method === 'GET') return respond(route, 200, state.records);
     if (endpoint === '/records/access-level' && method === 'PUT') return respond(route, 200, { updated: body.recordIds.length });
     return respond(route, 404, { error: `Unexpected synthetic route: ${method} ${endpoint}` });
@@ -234,12 +259,18 @@ async function waitForLog(fixture, predicate, description) {
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       await page.locator('#notice.success').waitFor();
       assert.match(activationDialog, /synthetic-one-time-credential/);
-      assert.equal(fixture.log.some(item => item.endpoint === '/roster' && item.method === 'POST'), true);
+      const rosterImport = await waitForLog(fixture, item => item.endpoint === '/roster' && item.method === 'POST', 'POST /roster');
+      assert.equal(rosterImport.ifMatch, '"1"', 'roster import uses the metadata revision shown at load');
+      assert.match(rosterImport.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
 
       await page.locator('[data-tab="access"]').click();
       await page.locator('[data-level="2"]').selectOption('2');
       await page.locator('[data-save-level="2"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/users/2/access-level' && item.method === 'PUT', 'PUT /users/2/access-level');
+      const accessUpdate = await waitForLog(fixture, item => item.endpoint === '/users/2/access-level' && item.method === 'PUT', 'PUT /users/2/access-level');
+      assert.equal(accessUpdate.ifMatch, '"1"', 'user access change uses the revision returned in the user list');
+      assert.match(accessUpdate.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
+      assert.equal(fixture.state.users.find(user => user.id === 2).revision, 2,
+        'the fixture advances the user revision after a successful access-level update');
       await page.locator('#recordLevelFilter').selectOption('0');
       await page.locator('#selectAllRecords').click();
       await page.locator('#bulkLevelForm select[name="accessLevel"]').selectOption('2');
