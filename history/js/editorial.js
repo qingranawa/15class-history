@@ -1,8 +1,11 @@
-const token = localStorage.getItem("site_token") || localStorage.getItem("admin_token");
+const params = new URLSearchParams(location.search);
+const embedded = params.get("embedded") === "1";
+const ownMode = params.get("own") === "1";
+const token = embedded ? localStorage.getItem("admin_token") : (localStorage.getItem("site_token") || localStorage.getItem("admin_token"));
 const $ = selector => document.querySelector(selector);
 const roleLevels = { user: 0, MaterialCollector: 1, DraftWriter: 2, Reviewer: 3, SupervisorGeneral: 4, DeputySupervisor: 4, Chairperson: 5, ExecutiveDeputyChair: 5 };
 let currentUser;
-let activeTab = "committee";
+let activeTab = params.get("tab") || "committee";
 const pendingMutationKeys = new Map();
 
 function esc(value) {
@@ -62,7 +65,7 @@ function notice(message, kind = "") {
   node.className = `notice ${kind}`;
 }
 
-function manager() { return (roleLevels[currentUser?.role] || 0) >= roleLevels.DraftWriter; }
+function manager() { return !ownMode && (roleLevels[currentUser?.role] || 0) >= roleLevels.DraftWriter; }
 
 const tabs = [
   ["committee", "委员会史", 0], ["biography", "本人列传", 0], ["timeline", "大事年表", 0],
@@ -71,7 +74,8 @@ const tabs = [
 ];
 
 function drawTabs() {
-  const allowed = tabs.filter(([, , minimumRole]) => (roleLevels[currentUser?.role] || 0) >= minimumRole);
+  const allowed = tabs.filter(([id, , minimumRole]) => (ownMode || !manager()) ? id === "biography" : (roleLevels[currentUser?.role] || 0) >= minimumRole);
+  if (!allowed.some(([id]) => id === activeTab)) activeTab = allowed[0]?.[0] || "biography";
   const nav = $("#tabs");
   const focusedId = document.activeElement?.closest("#tabs [data-tab]")?.dataset.tab;
   const buttons = [...nav.querySelectorAll("button[data-tab]")];
@@ -559,15 +563,14 @@ async function render() {
 
 async function start() {
   if (!token) {
-    currentUser = { role: "user", accessLevel: 0 };
-    $("#identity").textContent = "公开阅览 · 未登录";
-    drawTabs();
-    await render();
+    $("#identity").textContent = "请先登录";
+    $("#workspace").innerHTML = `<section class="panel"><p>请先 <a href="login.html">登录</a>。</p></section>`;
     return;
   }
   try {
     currentUser = await api("/auth/me");
     $("#identity").textContent = `${currentUser.username} · ${currentUser.role} · Lv.${currentUser.accessLevel || 0}`;
+    if (embedded) document.querySelector(".topbar").hidden = true;
     drawTabs();
     await render();
   } catch {

@@ -48,7 +48,7 @@ async function apiFetch(path, options = {}) {
 }
 
 
-function showWelcomeMessage(username, role) {
+function showWelcomeMessage(username, role, rosterVerified) {
   const hero = document.querySelector(".hero");
   if (!hero) return;
   const welcomeDiv = document.createElement("div");
@@ -62,11 +62,13 @@ function showWelcomeMessage(username, role) {
   const greeting = document.createElement("span");
   greeting.textContent = `✨ 欢迎！${username}${roleLabel ? " · " + roleLabel : ""} ✨`;
   welcomeDiv.appendChild(greeting);
+  if (rosterVerified) {
   const editorialLink = document.createElement("a");
-  editorialLink.href = "editorial.html";
+  editorialLink.href = "editorial.html?tab=biography&own=1";
   editorialLink.className = "admin-entry-link";
-  editorialLink.textContent = "📚 班史 2.0 工作台";
+  editorialLink.textContent = "编辑本人列传";
   welcomeDiv.appendChild(editorialLink);
+  }
   if (role && role !== "user") {
     const adminLink = document.createElement("a");
     adminLink.href = "admin.html";
@@ -255,7 +257,7 @@ document.addEventListener("DOMContentLoaded", () => {
   autoLogin().then((user) => {
     if (user) {
       syncAccountNav(user);
-      showWelcomeMessage(user.username, user.role);
+      showWelcomeMessage(user.username, user.role, user.rosterVerified);
     }
   });
 });
