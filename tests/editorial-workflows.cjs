@@ -24,7 +24,14 @@ function apiFixture() {
     users: [{ id: 2, username: 'synthetic-user', role: 'user', access_level: 0, roster_exam_no: null }],
     records: [{ id: 10, title: 'SYNTHETIC-PUBLIC-RECORD', date: '2026-04-02', access_level: 0 }],
   };
-  const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  const respond = async (route, status, body) => {
+    const requestLog = log.at(-1);
+    await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (requestLog) {
+      requestLog.responseStatus = status;
+      requestLog.responseCompleted = true;
+    }
+  };
   const handler = async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -104,7 +111,7 @@ function apiFixture() {
 async function waitForLog(fixture, predicate, description) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    const match = fixture.log.find(predicate);
+    const match = fixture.log.find(item => item.responseCompleted && item.responseStatus >= 200 && item.responseStatus < 300 && predicate(item));
     if (match) return match;
     await new Promise(resolve => setTimeout(resolve, 20));
   }
