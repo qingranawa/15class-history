@@ -3,18 +3,52 @@ const $ = selector => document.querySelector(selector);
 const roleLevels = { user: 0, MaterialCollector: 1, DraftWriter: 2, Reviewer: 3, SupervisorGeneral: 4, DeputySupervisor: 4, Chairperson: 5, ExecutiveDeputyChair: 5 };
 let currentUser;
 let activeTab = "committee";
+const pendingMutationKeys = new Map();
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 }
 
-async function api(path, data, method = data ? "POST" : "GET") {
-  const response = await fetch(`/api${path}`, {
-    method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    ...(data ? { body: JSON.stringify(data) } : {}),
-  });
-  const result = await response.json();
+function isEditorialMutation(path, method) {
+  const route = path.split("?")[0];
+  return (method === "POST" && /^\/(?:committee-history|topics|timeline|commemorations)$/.test(route)) ||
+    (method === "POST" && /^\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(route)) ||
+    ((method === "PUT" || method === "POST") && /^\/(?:committee-history|topics|commemorations)\/\d+$/.test(route)) ||
+    (method === "PUT" && /^\/biographies\/\d+$/.test(route)) ||
+    ((method === "PUT" || method === "DELETE") && /^\/(?:record-versions|relations)\/\d+$/.test(route));
+}
+
+function settleMutationKey(signature, pending, completed) {
+  pending.inFlight -= 1;
+  if (completed && pending.inFlight === 0 && pendingMutationKeys.get(signature) === pending) pendingMutationKeys.delete(signature);
+}
+
+async function api(path, data, method = data ? "POST" : "GET", revision) {
+  const body = data === undefined ? undefined : JSON.stringify(data);
+  const headers = new Headers({ "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) });
+  let mutation;
+  if (isEditorialMutation(path, method)) {
+    const signature = `${method}\n${path}\n${revision ?? ""}\n${body ?? ""}`;
+    let pending = pendingMutationKeys.get(signature);
+    if (!pending) {
+      pending = { key: crypto.randomUUID(), inFlight: 0 };
+      pendingMutationKeys.set(signature, pending);
+    }
+    pending.inFlight += 1;
+    headers.set("Idempotency-Key", pending.key);
+    if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
+    mutation = { signature, pending };
+  }
+  let response;
+  let result;
+  try {
+    response = await fetch(`/api${path}`, { method, headers, ...(body !== undefined ? { body } : {}) });
+    result = await response.json();
+  } catch (error) {
+    if (mutation) settleMutationKey(mutation.signature, mutation.pending, false);
+    throw error;
+  }
+  if (mutation) settleMutationKey(mutation.signature, mutation.pending, true);
   if (!response.ok) throw new Error(result.error || "请求失败");
   return result;
 }
@@ -94,14 +128,17 @@ async function renderCommittee() {
       if (node) node.value = value ?? "";
     }
     form.dataset.id = item.id;
+    form.dataset.revision = item.revision;
   }));
   bindForm(async values => {
     values.accessLevel = Number(values.accessLevel);
     values.relatedRecordIds = values.relatedRecordIds ? values.relatedRecordIds.split(",").map(Number).filter(Number.isInteger) : [];
-    const id = $("#editorForm").dataset.id;
-    await api(`/committee-history${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST");
-    $("#editorForm").reset();
-    delete $("#editorForm").dataset.id;
+    const form = $("#editorForm");
+    const id = form.dataset.id;
+    await api(`/committee-history${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST", id ? Number(form.dataset.revision) : undefined);
+    form.reset();
+    delete form.dataset.id;
+    delete form.dataset.revision;
   });
 }
 
@@ -124,15 +161,18 @@ async function renderBiography() {
       if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
     }
     form.dataset.id = row.id;
+    form.dataset.revision = row.revision;
   }));
   bindForm(async values => {
     values.relatedRecordIds = values.relatedRecordIds ? values.relatedRecordIds.split(",").map(Number).filter(Number.isInteger) : [];
     values.characterId = values.characterId ? Number(values.characterId) : null;
     if (manager()) values.accessLevel = Number(values.accessLevel);
-    const id = $("#editorForm").dataset.id || item?.id;
+    const form = $("#editorForm");
+    const id = form.dataset.id || item?.id;
     await api(manager() ? `/biographies/${id}` : (item ? `/biographies/${item.id}` : "/biographies/me"), values,
-      manager() || item ? "PUT" : "POST");
-    delete $("#editorForm").dataset.id;
+      manager() || item ? "PUT" : "POST", manager() || item ? Number(form.dataset.revision || item?.revision) : undefined);
+    delete form.dataset.id;
+    delete form.dataset.revision;
   });
 }
 
@@ -142,6 +182,7 @@ async function renderTimeline() {
   const semester = query.get("semester") || "";
   const suffix = year || semester ? `?${new URLSearchParams({ ...(year ? { year } : {}), ...(semester ? { semester } : {}) })}` : "";
   const items = await api(`/timeline${suffix}`);
+  const allItems = suffix ? await api("/timeline") : items;
   const rows = items.map(item => card(`${item.event_date || "日期未录"} · ${item.title}`,
     `${item.source_type} #${item.source_id} · 重要程度 ${item.importance}\n${item.summary}`)).join("") || `<p class="empty">暂无年表条目。</p>`;
   const fields = `<label>来源类型<select name="sourceType"><option value="record">史事</option><option value="committee_history">委员会史</option></select></label>${field("来源 ID", "sourceId", "", "number")}${field("摘要", "summary", "", "textarea")}${field("重要程度（0–5）", "importance", 0, "number")}${field("排序", "displayOrder", 0, "number")}`;
@@ -163,7 +204,8 @@ async function renderTimeline() {
     values.sourceId = Number(values.sourceId);
     values.importance = Number(values.importance);
     values.displayOrder = Number(values.displayOrder);
-    await api("/timeline", values);
+    const existing = allItems.find(item => item.source_type === values.sourceType && item.source_id === values.sourceId);
+    await api("/timeline", values, "POST", existing?.revision ?? 0);
   });
 }
 
@@ -208,18 +250,20 @@ async function renderVersions() {
         if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
       }
       form.dataset.id = row.id;
+      form.dataset.revision = row.revision;
       notice(`正在编辑阅读版本「${row.name}」`);
       return;
     }
     if (deleteButton) {
       const row = loadedVersions.find(version => version.id === Number(deleteButton.dataset.deleteVersion));
       if (row?.is_original || !confirm(`删除阅读版本「${row?.name || ""}」？`)) return;
-      try { await api(`/record-versions/${row.id}`, {}, "DELETE"); await loadRelated(activeRecordId); notice("阅读版本已删除", "success"); }
+      try { await api(`/record-versions/${row.id}`, {}, "DELETE", Number(row.revision)); await loadRelated(activeRecordId); notice("阅读版本已删除", "success"); }
       catch (error) { notice(error.message, "error"); }
       return;
     }
     if (unlinkButton && confirm("解除这条史事关联？")) {
-      try { await api(`/relations/${Number(unlinkButton.dataset.unlinkRelation)}`, {}, "DELETE"); await loadRelated(activeRecordId); notice("史事关联已解除", "success"); }
+      const row = loadedRelations.find(relation => relation.id === Number(unlinkButton.dataset.unlinkRelation));
+      try { await api(`/relations/${Number(unlinkButton.dataset.unlinkRelation)}`, {}, "DELETE", Number(row?.revision)); await loadRelated(activeRecordId); notice("史事关联已解除", "success"); }
       catch (error) { notice(error.message, "error"); }
     }
   });
@@ -233,9 +277,11 @@ async function renderVersions() {
     values.sortOrder = Number(values.sortOrder);
     const versionId = form.dataset.id;
     try {
-      await api(versionId ? `/record-versions/${versionId}` : `/records/${id}/versions`, values, versionId ? "PUT" : "POST");
+      await api(versionId ? `/record-versions/${versionId}` : `/records/${id}/versions`, values,
+        versionId ? "PUT" : "POST", versionId ? Number(form.dataset.revision) : undefined);
       form.reset();
       delete form.dataset.id;
+      delete form.dataset.revision;
       notice("阅读版本已保存", "success");
       if (activeRecordId === id) await loadRelated(id);
     }
@@ -266,15 +312,18 @@ async function renderTopics() {
       if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
     }
     form.dataset.id = topic.id;
+    form.dataset.revision = topic.revision;
   }));
   bindForm(async values => {
     values.accessLevel = Number(values.accessLevel);
     values.displayOrder = Number(values.displayOrder);
     values.recordIds = values.recordIds ? values.recordIds.split(",").map(Number).filter(Number.isInteger) : [];
-    const id = $("#editorForm").dataset.id;
+    const form = $("#editorForm");
+    const id = form.dataset.id;
     values.sortMode = values.sortMode || "chronology";
-    await api(`/topics${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST");
-    delete $("#editorForm").dataset.id;
+    await api(`/topics${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST", id ? Number(form.dataset.revision) : undefined);
+    delete form.dataset.id;
+    delete form.dataset.revision;
   });
 }
 
@@ -295,6 +344,7 @@ async function renderCommemorations() {
     }
     form.elements.namedItem("enabled").checked = Boolean(item.enabled);
     form.dataset.id = item.id;
+    form.dataset.revision = item.revision;
   }));
   bindForm(async values => {
     values.month = Number(values.month); values.day = Number(values.day); values.eventYear = values.eventYear ? Number(values.eventYear) : null;
@@ -302,9 +352,11 @@ async function renderCommemorations() {
     values.accessLevel = Number(values.accessLevel);
     values.relatedRecordIds = values.relatedRecordIds ? values.relatedRecordIds.split(",").map(Number).filter(Number.isInteger) : [];
     values.relatedTopicIds = values.relatedTopicIds ? values.relatedTopicIds.split(",").map(Number).filter(Number.isInteger) : [];
-    const id = $("#editorForm").dataset.id;
-    await api(`/commemorations${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST");
-    delete $("#editorForm").dataset.id;
+    const form = $("#editorForm");
+    const id = form.dataset.id;
+    await api(`/commemorations${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST", id ? Number(form.dataset.revision) : undefined);
+    delete form.dataset.id;
+    delete form.dataset.revision;
   });
 }
 

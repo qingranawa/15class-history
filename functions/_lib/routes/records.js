@@ -4,10 +4,12 @@ import { withAuth, requireRole, requireAccessLevel, getAccessLevel, createAuditL
 
 // history/data.js remains part of the public Pages tree until operators verify
 // D1 parity and remove it from the built artifact. Restricted record levels
-// therefore stay unavailable unless deployment explicitly enables this gate.
+// therefore stay unavailable unless a release-profile artifact has passed its
+// scanner and deployment explicitly enables both gates.
 function restrictedRecordAccessError(env, accessLevel) {
-  return accessLevel > 0 && env.ALLOW_RESTRICTED_RECORD_ACCESS !== "true"
-    ? errorResponse("旧版静态史料尚未完成发布核对，暂不能设置非公开等级", 409)
+  return accessLevel > 0 && (env.ALLOW_RESTRICTED_RECORD_ACCESS !== "true" ||
+    env.PUBLIC_ARTIFACT_RELEASE_APPROVED !== "true")
+    ? errorResponse("发布产物尚未获准，暂不能设置非公开等级", 409)
     : null;
 }
 
