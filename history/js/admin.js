@@ -134,7 +134,7 @@ function buildNav() {
   if (isAtLeast("SupervisorGeneral")) {
     items.push({ id: "characters", icon: "👥", label: "全部人物" });
     items.push({ id: "users", icon: "👤", label: "职员管理" });
-    items.push({ id: "editorial", icon: "📚", label: "班史 2.0" });
+    items.push({ id: "editorial", icon: "📚", label: "编纂管理" });
   }
   if (currentUser.role === "Chairperson" || currentUser.role === "ExecutiveDeputyChair") {
     items.push({ id: "system", icon: "⚙️", label: "系统" });
@@ -168,7 +168,7 @@ function navigate(view) {
     case "characters": renderCharacters(main); break;
     case "users": renderUsers(main); break;
     case "system": renderSystem(main); break;
-    case "editorial": window.location.href = "editorial.html"; break;
+    case "editorial": window.location.href = "editorial.html?embedded=1"; break;
   }
 }
 

@@ -1,4 +1,7 @@
-const token = localStorage.getItem("site_token") || localStorage.getItem("admin_token");
+const embedded = Boolean(window.editorialEmbedded);
+const ownMode = Boolean(window.editorialOwnMode);
+const token = embedded ? localStorage.getItem("admin_token")
+  : (localStorage.getItem("site_token") || localStorage.getItem("admin_token"));
 const $ = selector => document.querySelector(selector);
 const roleLevels = { user: 0, MaterialCollector: 1, DraftWriter: 2, Reviewer: 3, SupervisorGeneral: 4, DeputySupervisor: 4, Chairperson: 5, ExecutiveDeputyChair: 5 };
 let currentUser;
@@ -62,7 +65,7 @@ function notice(message, kind = "") {
   node.className = `notice ${kind}`;
 }
 
-function manager() { return (roleLevels[currentUser?.role] || 0) >= roleLevels.DraftWriter; }
+function manager() { return !ownMode && (roleLevels[currentUser?.role] || 0) >= roleLevels.DraftWriter; }
 
 const tabs = [
   ["committee", "委员会史", 0], ["biography", "本人列传", 0], ["timeline", "大事年表", 0],
@@ -71,7 +74,8 @@ const tabs = [
 ];
 
 function drawTabs() {
-  const allowed = tabs.filter(([, , minimumRole]) => (roleLevels[currentUser?.role] || 0) >= minimumRole);
+  const allowed = tabs.filter(([id, , minimumRole]) => ownMode ? id === "biography"
+    : (roleLevels[currentUser?.role] || 0) >= minimumRole);
   const nav = $("#tabs");
   const focusedId = document.activeElement?.closest("#tabs [data-tab]")?.dataset.tab;
   const buttons = [...nav.querySelectorAll("button[data-tab]")];
@@ -558,7 +562,7 @@ async function render() {
 }
 
 async function start() {
-  if (!token) {
+    if (!token) {
     currentUser = { role: "user", accessLevel: 0 };
     $("#identity").textContent = "公开阅览 · 未登录";
     drawTabs();
@@ -577,4 +581,4 @@ async function start() {
   }
 }
 
-start();
+if (window.editorialEntryAllowed) start();
