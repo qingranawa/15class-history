@@ -1,10 +1,12 @@
 // ===================== 15class-history Worker 入口 =====================
 import { corsHeaders, handleCORS, errorResponse, jsonResponse } from "./utils.js";
-import { handleLogin, handleRegister, handleChangePassword, handleMe } from "./routes/auth.js";
+import { handleLogin, handleRegister, handleChangePassword, handleMe, handleActivate } from "./routes/auth.js";
 import { handleRecordsRoute } from "./routes/records.js";
+import { handleEditorialRoute } from "./routes/editorial.js";
 import { handleCharactersRoute } from "./routes/characters.js";
 import { handleMaterialsRoute } from "./routes/materials.js";
 import { handleUsersRoute } from "./routes/users.js";
+import { handleRosterRoute, handleUpdateAccessLevel } from "./routes/roster.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -27,6 +29,17 @@ export default {
         response = await handleChangePassword(request, env);
       } else if (path === "/api/auth/me" && method === "GET") {
         response = await handleMe(request, env);
+      } else if (path === "/api/auth/activate" && method === "POST") {
+        response = await handleActivate(request, env);
+      } else if (path.startsWith("/api/committee-history") || path.startsWith("/api/biographies") ||
+        path.startsWith("/api/topics") || path.startsWith("/api/timeline") || path.startsWith("/api/commemorations") ||
+        /^\/api\/(?:records\/\d+\/(?:versions|relations)|record-versions\/\d+|relations\/\d+)$/.test(path)) {
+        response = await handleEditorialRoute(request, env, path);
+      } else if (path.startsWith("/api/roster")) {
+        response = await handleRosterRoute(request, env, path);
+      } else if (path.startsWith("/api/users") && /\/access-level$/.test(path) && method === "PUT") {
+        const accessMatch = path.match(/^\/api\/users\/(\d+)\/access-level$/);
+        response = accessMatch ? await handleUpdateAccessLevel(request, env, Number(accessMatch[1])) : errorResponse("路由不存在", 404);
       } else if (path.startsWith("/api/records")) {
         response = await handleRecordsRoute(request, env, path);
       } else if (path.startsWith("/api/characters")) {
