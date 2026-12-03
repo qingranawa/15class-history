@@ -11,6 +11,16 @@ const roots = [
   { name: 'Worker', load: () => import('../worker/src/index.js') },
   { name: 'Pages Functions', load: () => import('../functions/api/[[path]].js') },
 ];
+let nextSyntheticMutation = 0;
+
+function isEditorialWrite(method, apiPath) {
+  const path = apiPath.split('?')[0];
+  return (method === 'POST' && /^\/(?:committee-history|topics|timeline|commemorations)$/.test(path)) ||
+    (method === 'POST' && /^\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(path)) ||
+    (method === 'PUT' && /^\/(?:committee-history|topics|biographies|commemorations)\/\d+$/.test(path)) ||
+    (method === 'POST' && /^\/commemorations\/\d+$/.test(path)) ||
+    ((method === 'PUT' || method === 'DELETE') && /^\/(?:record-versions|relations)\/\d+$/.test(path));
+}
 
 function initializeDatabase() {
   const adapter = new IsolatedD1();
@@ -49,10 +59,18 @@ function initializeDatabase() {
   return adapter;
 }
 
-async function appCall(implementation, env, method, apiPath, userId, body) {
+async function appCall(implementation, env, method, apiPath, userId, body, options = {}) {
   const headers = new Headers();
   if (userId !== null) headers.set('Authorization', `Bearer ${implementation.tokens[userId]}`);
   if (body !== undefined) headers.set('Content-Type', 'application/json');
+  if (isEditorialWrite(method, apiPath)) {
+    if (options.idempotencyKey !== null) {
+      headers.set('Idempotency-Key', options.idempotencyKey || `synthetic-mutation-${++nextSyntheticMutation}`);
+    }
+    if (options.ifMatch !== undefined) headers.set('If-Match', `"${options.ifMatch}"`);
+    else if (method === 'POST' && apiPath.split('?')[0] === '/timeline') headers.set('If-Match', '"0"');
+    else if (method === 'PUT' || method === 'DELETE') headers.set('If-Match', '"1"');
+  }
   const request = new Request(`https://test.invalid/api${apiPath}`, {
     method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -74,7 +92,7 @@ for (const root of roots) {
       kind: root.name === 'Worker' ? 'worker' : 'pages',
       tokens,
     };
-    const call = (method, path, userId, body) => appCall(implementation, env, method, path, userId, body);
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
     try {
       for (const userId of [1, 2]) {
         const listResponse = await call('GET', '/records', userId);
@@ -132,6 +150,12 @@ for (const root of roots) {
         'the opt-in must be the exact lowercase string true');
 
       env.ALLOW_RESTRICTED_RECORD_ACCESS = 'true';
+      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+        'the runtime write switch alone cannot bypass release artifact approval');
+      env.PUBLIC_ARTIFACT_RELEASE_APPROVED = 'TRUE';
+      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+        'release artifact approval also requires exact lowercase true');
+      env.PUBLIC_ARTIFACT_RELEASE_APPROVED = 'true';
       const createdResponse = await call('POST', '/records', 1, restrictedRecord);
       assert.equal(createdResponse.status, 201);
       assert.ok((await createdResponse.json()).id > 0);
@@ -172,7 +196,7 @@ for (const root of roots) {
       kind: root.name === 'Worker' ? 'worker' : 'pages',
       tokens,
     };
-    const call = (method, path, userId, body) => appCall(implementation, env, method, path, userId, body);
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
     try {
       for (const examNo of ['0424251500', '0424251561']) {
         const outOfRange = await call('POST', '/roster', 5, {
@@ -254,7 +278,7 @@ for (const root of roots) {
       assert.equal((await ownEdit.json()).status, 'published', 'owner edits publish directly and cannot hide their biography');
       assert.equal((await call('PUT', `/biographies/${biographyId}`, 5, {
         body: 'synthetic committee revision', status: 'hidden',
-      })).status, 200);
+      }, { ifMatch: 2 })).status, 200);
       const revisions = await (await call('GET', `/biographies/${biographyId}/revisions`, 5)).json();
       assert.deepEqual(revisions.map(revision => revision.editor_kind).sort(), ['committee', 'owner', 'owner']);
       const ownerView = await (await call('GET', '/biographies/me', activatedUserId)).json();
@@ -282,6 +306,85 @@ for (const root of roots) {
       });
       assert.equal(rebound.status, 201);
       assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM users WHERE roster_exam_no='0424251557'").get().count, 1);
+    } finally {
+      adapter.close();
+    }
+  });
+
+  test(`${root.name} scopes idempotent editorial writes and rejects stale revisions`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      const createKey = 'synthetic-editor-create-key-001';
+      const createBody = { title: 'SYNTHETIC-IDEMPOTENT-CREATE', body: 'synthetic body', accessLevel: 0 };
+      const first = await call('POST', '/committee-history', 5, createBody, { idempotencyKey: createKey });
+      const firstJson = await first.json();
+      assert.equal(first.status, 201);
+      const replay = await call('POST', '/committee-history', 5, createBody, { idempotencyKey: createKey });
+      assert.equal(replay.status, 201);
+      assert.equal(replay.headers.get('Idempotency-Replayed'), 'true');
+      assert.deepEqual(await replay.json(), firstJson);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM committee_history WHERE title='SYNTHETIC-IDEMPOTENT-CREATE'").get().count, 1);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='create_committee_history'").get().count, 1,
+        'same-key replay does not create a second audit record');
+
+      assert.equal((await call('POST', '/committee-history', 5,
+        { ...createBody, title: 'SYNTHETIC-DIFFERENT-BODY' }, { idempotencyKey: createKey })).status, 409,
+      'one key cannot be reused for a different request body');
+      assert.equal((await call('POST', '/topics', 5, { title: 'SYNTHETIC-CROSS-SCOPE' }, { idempotencyKey: createKey })).status, 409,
+        'the path and operation are part of the idempotency scope');
+      assert.equal((await call('POST', '/committee-history', 5, createBody, { idempotencyKey: null })).status, 428,
+        'editorial writes require a caller-supplied idempotency key');
+
+      const otherActor = await call('POST', '/committee-history', 6, createBody, { idempotencyKey: createKey });
+      assert.equal(otherActor.status, 201, 'the same key is isolated by authenticated actor');
+      assert.notEqual((await otherActor.json()).id, firstJson.id);
+
+      const concurrentTarget = await call('POST', '/committee-history', 5,
+        { title: 'SYNTHETIC-CONCURRENT-TARGET', body: 'before', accessLevel: 0 },
+        { idempotencyKey: 'synthetic-concurrent-create-key' });
+      const concurrentId = (await concurrentTarget.json()).id;
+      const concurrentWrites = [
+        { key: 'synthetic-concurrent-update-key-a', body: { title: 'SYNTHETIC-CONCURRENT-A' } },
+        { key: 'synthetic-concurrent-update-key-b', body: { title: 'SYNTHETIC-CONCURRENT-B' } },
+      ];
+      const concurrentResponses = await Promise.all(concurrentWrites.map(write => call('PUT', `/committee-history/${concurrentId}`, 5,
+        write.body, { idempotencyKey: write.key, ifMatch: 1 })));
+      assert.deepEqual(concurrentResponses.map(response => response.status).sort(), [200, 409],
+        'two different writes using one revision cannot both commit');
+      const winnerIndex = concurrentResponses.findIndex(response => response.status === 200);
+      const winnerResponseBody = await concurrentResponses[winnerIndex].json();
+      const winner = concurrentWrites[winnerIndex];
+      const updateAudits = adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='update_committee_history'").get().count;
+      assert.equal(updateAudits, 1, 'a stale concurrent write does not add an audit record');
+      const winnerReplay = await call('PUT', `/committee-history/${concurrentId}`, 5, winner.body,
+        { idempotencyKey: winner.key, ifMatch: 1 });
+      assert.equal(winnerReplay.status, 200, 'same-key retry is replayed before the now-stale revision check');
+      assert.deepEqual(await winnerReplay.json(), winnerResponseBody);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='update_committee_history'").get().count, 1,
+        'same-key retry does not duplicate update audit rows');
+
+      const levelTarget = await call('POST', '/committee-history', 5,
+        { title: 'SYNTHETIC-LEVEL-RETRY', body: 'public', accessLevel: 0 }, { idempotencyKey: 'synthetic-level-create-key' });
+      const levelId = (await levelTarget.json()).id;
+      const levelChange = { accessLevel: 2, title: 'SYNTHETIC-LEVEL-CHANGED' };
+      assert.equal((await call('PUT', `/committee-history/${levelId}`, 5, levelChange,
+        { idempotencyKey: 'synthetic-level-change-key', ifMatch: 1 })).status, 200);
+      assert.equal((await call('PUT', `/committee-history/${levelId}`, 5, levelChange,
+        { idempotencyKey: 'synthetic-level-change-key', ifMatch: 1 })).status, 404,
+      'a retry cannot return a cached result after the actor loses access to the target');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='change_access_level' AND target_type='committee_history'").get().count, 1,
+        'authorization-failing replay creates no second audit event');
     } finally {
       adapter.close();
     }

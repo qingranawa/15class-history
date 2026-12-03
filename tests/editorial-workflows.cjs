@@ -1,21 +1,24 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { chromium, firefox, webkit } = require('playwright');
+const browserName = process.env.PLAYWRIGHT_BROWSER || 'chromium';
+const browserType = { chromium, firefox, webkit }[browserName];
+if (!browserType) throw new Error(`Unsupported PLAYWRIGHT_BROWSER: ${browserName}`);
 const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
 
 function apiFixture() {
   const log = [];
   const state = {
-    committee: [{ id: 1, title: 'Synthetic committee record', event_date: '2026-04-02', body: 'synthetic body', notes: '', commentary: '',
+    committee: [{ id: 1, revision: 1, title: 'Synthetic committee record', event_date: '2026-04-02', body: 'synthetic body', notes: '', commentary: '',
       related_record_ids: [], related_character_ids: [], access_level: 0, status: 'draft' }],
-    biographies: [{ id: 1, title: 'Synthetic biography', body: 'synthetic biography body', related_record_ids: [10], character_id: null,
+    biographies: [{ id: 1, revision: 1, title: 'Synthetic biography', body: 'synthetic biography body', related_record_ids: [10], character_id: null,
       access_level: 0, status: 'published' }],
-    timeline: [{ id: 1, source_type: 'record', source_id: 10, title: 'Synthetic event', event_date: '2026-04-02', importance: 2, summary: 'synthetic summary' }],
-    versions: [{ id: 1, name: '原文', body: 'synthetic original', notes: '', commentary: '', access_level: 0, status: 'published' }],
+    timeline: [{ id: 1, revision: 1, source_type: 'record', source_id: 10, title: 'Synthetic event', event_date: '2026-04-02', importance: 2, summary: 'synthetic summary' }],
+    versions: [{ id: 1, revision: 1, name: '原文', body: 'synthetic original', notes: '', commentary: '', access_level: 0, status: 'published' }],
     relations: [],
-    topics: [{ id: 1, title: 'Synthetic topic', summary: 'synthetic summary', cover_image: '', access_level: 0, status: 'published',
+    topics: [{ id: 1, revision: 1, title: 'Synthetic topic', summary: 'synthetic summary', cover_image: '', access_level: 0, status: 'published',
       sort_mode: 'chronology', display_order: 0, records: [{ id: 10 }] }],
-    commemorations: [{ id: 1, title: 'Synthetic commemoration', month: 4, day: 2, event_year: 2026, description: '',
+    commemorations: [{ id: 1, revision: 1, title: 'Synthetic commemoration', month: 4, day: 2, event_year: 2026, description: '',
       related_record_ids: [10], related_topic_ids: [1], access_level: 0, enabled: 1, yearsSince: 0 }],
     roster: [],
     users: [{ id: 2, username: 'synthetic-user', role: 'user', access_level: 0, roster_exam_no: null }],
@@ -28,19 +31,20 @@ function apiFixture() {
     const endpoint = url.pathname.replace(/^\/api/, '');
     const method = request.method();
     const body = request.postDataJSON?.() || {};
-    log.push({ method, endpoint: `${endpoint}${url.search}`, body });
+    log.push({ method, endpoint: `${endpoint}${url.search}`, body,
+      idempotencyKey: request.headers()['idempotency-key'], ifMatch: request.headers()['if-match'] });
 
     if (endpoint === '/auth/me' && method === 'GET') return respond(route, 200,
       { id: 1, username: 'synthetic-chair', role: 'Chairperson', accessLevel: 0 });
     if (endpoint === '/committee-history' && method === 'GET') return respond(route, 200, state.committee);
     if (endpoint === '/committee-history' && method === 'POST') {
-      state.committee.push({ id: 2, ...body, event_date: body.eventDate, related_record_ids: body.relatedRecordIds,
+      state.committee.push({ id: 2, revision: 1, ...body, event_date: body.eventDate, related_record_ids: body.relatedRecordIds,
         related_character_ids: [], access_level: body.accessLevel, status: body.status });
       return respond(route, 201, { id: 2 });
     }
     if (endpoint.startsWith('/committee-history/') && method === 'PUT') {
       const id = Number(endpoint.split('/').at(-1));
-      state.committee = state.committee.map(item => item.id === id ? { ...item, ...body, event_date: body.eventDate,
+      state.committee = state.committee.map(item => item.id === id ? { ...item, revision: item.revision + 1, ...body, event_date: body.eventDate,
         related_record_ids: body.relatedRecordIds, access_level: body.accessLevel } : item);
       return respond(route, 200, { message: 'saved' });
     }
@@ -50,11 +54,11 @@ function apiFixture() {
     if (endpoint === '/timeline' && method === 'POST') return respond(route, 201, { message: 'saved' });
     if (endpoint === '/records/10/versions' && method === 'GET') return respond(route, 200, state.versions);
     if (endpoint === '/records/10/versions' && method === 'POST') {
-      state.versions.push({ id: 2, record_id: 10, ...body, access_level: body.accessLevel, sort_order: body.sortOrder, is_original: 0 });
+      state.versions.push({ id: 2, revision: 1, record_id: 10, ...body, access_level: body.accessLevel, sort_order: body.sortOrder, is_original: 0 });
       return respond(route, 201, { id: 2 });
     }
     if (endpoint === '/record-versions/2' && method === 'PUT') {
-      state.versions = state.versions.map(version => version.id === 2 ? { ...version, ...body, sort_order: body.sortOrder } : version);
+      state.versions = state.versions.map(version => version.id === 2 ? { ...version, revision: version.revision + 1, ...body, sort_order: body.sortOrder } : version);
       return respond(route, 200, { message: 'saved' });
     }
     if (endpoint === '/record-versions/2' && method === 'DELETE') {
@@ -63,7 +67,7 @@ function apiFixture() {
     }
     if (endpoint === '/records/10/relations' && method === 'GET') return respond(route, 200, state.relations);
     if (endpoint === '/records/10/relations' && method === 'POST') {
-      state.relations.push({ id: 1, target_record_id: body.targetRecordId, relation_type: body.relationType, title: 'Synthetic related event' });
+      state.relations.push({ id: 1, revision: 1, target_record_id: body.targetRecordId, relation_type: body.relationType, title: 'Synthetic related event' });
       return respond(route, 201, { message: 'saved' });
     }
     if (endpoint === '/relations/1' && method === 'DELETE') {
@@ -72,13 +76,13 @@ function apiFixture() {
     }
     if (endpoint === '/topics' && method === 'GET') return respond(route, 200, state.topics);
     if (endpoint === '/topics' && method === 'POST') {
-      state.topics.push({ id: 2, ...body, access_level: body.accessLevel, records: body.recordIds.map(id => ({ id })) });
+      state.topics.push({ id: 2, revision: 1, ...body, access_level: body.accessLevel, records: body.recordIds.map(id => ({ id })) });
       return respond(route, 201, { id: 2 });
     }
     if (endpoint.startsWith('/topics/') && method === 'PUT') return respond(route, 200, { message: 'saved' });
     if (endpoint === '/commemorations' && method === 'GET') return respond(route, 200, state.commemorations);
     if (endpoint === '/commemorations' && method === 'POST') {
-      state.commemorations.push({ id: 2, ...body, event_year: body.eventYear, related_record_ids: body.relatedRecordIds,
+      state.commemorations.push({ id: 2, revision: 1, ...body, event_year: body.eventYear, related_record_ids: body.relatedRecordIds,
         related_topic_ids: body.relatedTopicIds, access_level: body.accessLevel, yearsSince: 0 });
       return respond(route, 201, { id: 2 });
     }
@@ -98,8 +102,11 @@ function apiFixture() {
 }
 
 (async () => {
-  const executable = process.env.CHROMIUM_PATH || (process.platform === 'linux' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
-  const browser = await chromium.launch({ headless: true, ...(executable ? { executablePath: executable } : {}), args: ['--no-sandbox'] });
+  const executableEnv = `${browserName.toUpperCase()}_PATH`;
+  const executable = process.env[executableEnv] || (browserName === 'chromium' && process.env.CHROMIUM_PATH) ||
+    (browserName === 'chromium' && process.platform === 'linux' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
+  const browser = await browserType.launch({ headless: true, ...(executable ? { executablePath: executable } : {}),
+    ...(browserName === 'chromium' ? { args: ['--no-sandbox'] } : {}) });
   try {
     for (const width of [390, 1440]) {
       const fixture = apiFixture();
@@ -128,13 +135,14 @@ function apiFixture() {
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee updated');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/committee-history/1' && item.method === 'PUT'), true);
+      const committeeUpdate = fixture.log.find(item => item.endpoint === '/committee-history/1' && item.method === 'PUT');
+      assert.equal(committeeUpdate.ifMatch, '"1"');
 
       await page.locator('[data-tab="biography"]').click();
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic biography revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/biographies/1' && item.method === 'PUT'), true);
+      assert.equal(fixture.log.find(item => item.endpoint === '/biographies/1' && item.method === 'PUT').ifMatch, '"1"');
 
       await page.locator('[data-tab="timeline"]').click();
       await page.locator('#timelineFilter input[name="year"]').fill('2026');
@@ -144,7 +152,8 @@ function apiFixture() {
       await page.locator('#workspace form#editorForm input[name="sourceId"]').fill('10');
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic timeline summary');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/timeline' && item.method === 'POST' && item.body.sourceId === 10), true);
+      const timelineWrite = fixture.log.find(item => item.endpoint === '/timeline' && item.method === 'POST' && item.body.sourceId === 10);
+      assert.equal(timelineWrite.ifMatch, '"1"');
       assert.equal(fixture.log.some(item => item.endpoint.startsWith('/timeline?year=2026')), true);
 
       await page.locator('[data-tab="versions"]').click();
@@ -167,11 +176,12 @@ function apiFixture() {
       await page.locator('#relatedList [data-edit-version="2"]').click();
       await page.locator('#workspace form#editorForm').nth(0).locator('[name="sortOrder"]').fill('4');
       await page.locator('#workspace form#editorForm').nth(0).locator('button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4), true);
+      assert.equal(fixture.log.find(item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4).ifMatch, '"1"');
       await page.locator('#relatedList [data-delete-version="2"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/record-versions/2' && item.method === 'DELETE'), true);
+      assert.equal(fixture.log.find(item => item.endpoint === '/record-versions/2' && item.method === 'DELETE').ifMatch, '"2"',
+        'deletion uses the revised version returned after the preceding update');
       await page.locator('#relatedList [data-unlink-relation="1"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/relations/1' && item.method === 'DELETE'), true);
+      assert.equal(fixture.log.find(item => item.endpoint === '/relations/1' && item.method === 'DELETE').ifMatch, '"1"');
 
       await page.locator('[data-tab="topics"]').click();
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic topic created');
@@ -183,7 +193,7 @@ function apiFixture() {
       await page.locator('#workspace button[data-edit="2"]').click();
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/topics/2' && item.method === 'PUT'), true);
+      assert.equal(fixture.log.find(item => item.endpoint === '/topics/2' && item.method === 'PUT').ifMatch, '"1"');
 
       await page.locator('[data-tab="commemorations"]').click();
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic commemoration created');
@@ -198,7 +208,7 @@ function apiFixture() {
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm textarea[name="description"]').fill('synthetic revised description');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal(fixture.log.some(item => item.endpoint === '/commemorations/1' && item.method === 'PUT'), true);
+      assert.equal(fixture.log.find(item => item.endpoint === '/commemorations/1' && item.method === 'PUT').ifMatch, '"1"');
 
       await page.locator('[data-tab="roster"]').click();
       await page.locator('#workspace form#editorForm textarea[name="entries"]').fill('{"entries":[{"examNo":"0424251557","legalName":"Synthetic Student"}]}');
@@ -217,9 +227,16 @@ function apiFixture() {
       await page.locator('#bulkLevelForm button[type="submit"]').click();
       assert.equal(fixture.log.some(item => item.endpoint === '/records/access-level' && item.method === 'PUT'), true);
 
+      const mutations = fixture.log.filter(item => item.idempotencyKey);
+      assert.ok(mutations.length >= 12, `editorial forms use idempotency keys at ${width}px`);
+      assert.equal(mutations.every(item => /^[A-Za-z0-9._~-]{16,128}$/.test(item.idempotencyKey)), true);
+      assert.equal(mutations.filter(item => item.method === 'PUT' || item.method === 'DELETE')
+        .every(item => /^"[1-9]\d*"$/.test(item.ifMatch)), true,
+      'editorial updates and deletes send the revision displayed by the API');
+
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `editorial workflow horizontal overflow at ${width}px`);
       assert.deepEqual(errors, []);
-      console.log(`editorial workflows ${width}px: passed (${fixture.log.length} API requests)`);
+      console.log(`${browserName} editorial workflows ${width}px: passed (${fixture.log.length} API requests)`);
       await page.close();
     }
   } finally {

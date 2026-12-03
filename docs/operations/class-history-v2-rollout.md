@@ -24,8 +24,18 @@ Worker 运行环境应通过 Cloudflare secret binding 提供 `JWT_SECRET`，不
 
 ## 静态资料边界
 
-主站在 API 加载失败时会清空内存中的静态回退数据，但仓库中的 `history/data.js` 仍含 16 条正史旧档案，并作为静态文件进入 Pages 根目录；直接请求 `/data.js` 仍可读取它。它不能随 D1 访问等级变更自动净化。Worker 与 Pages Functions 的记录创建、编辑和批量等级接口现在都要求 `ALLOW_RESTRICTED_RECORD_ACCESS` 精确等于字符串 `true` 才允许记录等级大于 0；缺失或其他值一律返回 409。该开关默认关闭，两个后端部署均须分别显式配置。
+仓库 `history/data.js` 仍含 16 条公开旧档案，不能直接把 `history/` 当 Pages 发布目录。现在提供两个明确分离的构建配置：
 
-启用此开关前，生产维护人必须在隔离副本和生产变更窗口内完成以下核对：备份 D1；确认全部 16 条静态旧档案及生产 D1 原有史事均已完整迁移，逐条比对正文、注释、评语和总数；确认迁移后原文版本完整且名册为空；从 Pages 部署产物中移除 `data.js` 并再次扫描产物；确认历史页面在 API 失败时没有静态内容回退；再分别验证 Worker 与 Pages Functions 的 Lv.0 列表、详情、搜索/筛选、关系列表、年表、专题、纪念、统计和导出不会返回受限记录或其计数。任一行数、正文、版本、关系或产物检查不一致，或 API 故障时仍显示旧副本，都必须保持开关关闭且不得发布非零记录等级。当前工作没有访问生产 D1/Pages；因此不能确认上述条件，也不能启用该开关。
+- `npm run build:pages:development` 输出 `dist/development/`，保留 16 条公开档案，供本地开发使用。不得作为已启用非零记录等级的生产 Pages 产物。
+- `npm run build:pages:release` 输出 `dist/release/`，复制 Pages 文件时将 `data.js` 替换为空数组壳，旧档案计数必须为 0；输出发布清单和 `RELEASE-ARTIFACT-APPROVAL.txt`。构建期间会扫描最终目录，扫描失败或静态档案不为空时命令失败。SQL、SQLite、导入材料在 `history/` 之外，不会复制进 Pages 输出。
+- Cloudflare Pages 的发布构建命令必须使用 `npm run build:pages:release`，产物目录设为 `dist/release`；继续直接发布仓库根或 `history/` 会暴露旧 `data.js`，不算完成整改。
 
-Pages 公开目录禁止放入 SQL/SQLite/数据库转储、CSV 名册、激活凭据或导入备份。`npm run check:public-artifact` 扫描 `history/` 构建根，拒绝此类文件，并校验旧静态记录没有非零访问等级。它不会访问线上，也不能证明生产 D1 与静态档案相符；开关启用仍须维护人按上述步骤人工核验。
+Worker 与 Pages Functions 写入史事非零访问等级必须同时满足 `ALLOW_RESTRICTED_RECORD_ACCESS="true"` 和 `PUBLIC_ARTIFACT_RELEASE_APPROVED="true"`；缺失/其他值一律返回 409。两项运行时门槛默认均关闭。本次开发不改生产绑定。发布前应核对 Pages 已部署的 `dist/release`，比对 `RELEASE-ARTIFACT-APPROVAL.txt` 的清单摘要，再由维护人分别显式设置两项门槛；发布标记不证明 D1 已迁移。
+
+启用门槛前，生产维护人仍须在隔离副本和生产变更窗口内完成以下核对：备份 D1；确认全部 16 条旧档案及生产 D1 原有史事均已完整迁移，逐条比对正文、注释、评语和总数；确认迁移后原文版本完整且名册为空；用 release 构建发布空回退壳并再次扫描部署产物；确认历史页面在 API 失败时没有旧静态内容回退；再分别验证 Worker 与 Pages Functions 的 Lv.0 列表、详情、搜索/筛选、关系列表、年表、专题、纪念、统计和导出不会返回受限记录或其计数。任一行数、正文、版本、关系或产物检查不一致，或 API 故障时仍显示旧副本，都必须保持两项门槛关闭且不得发布非零记录等级。当前工作没有访问生产 D1/Pages；因此不能确认上述条件，也不能启用运行时门槛。
+
+Pages 公开目录禁止放入 SQL/SQLite/数据库转储、CSV 名册、激活凭据或导入备份。`npm run check:public-artifact` 检查当前源码目录并在临时目录重复构建 development/release 产物；release 必须保留空回退壳、无旧档案且发布清单可重复。该检查不会访问线上，也不能证明生产 D1 或已部署 Pages 与清单相符；运行时门槛启用仍须维护人按上述步骤人工核验。
+
+## 编纂工作台浏览器验收
+
+本地先用 `python3 -m http.server 8765 --directory history --bind 127.0.0.1` 提供静态文件，再运行 `npm run test:editorial-workflow` 做 Chromium 工作流验收。安装 Playwright 浏览器后，`npm run test:editorial-cross-engine` 会用同一套合成 API 工作流依次运行 Chromium 与 Firefox。仓库的 `Editorial browser engines` GitHub Actions 工作流也会在相关 PR 文件变更时安装两种浏览器并执行该命令。本地当前环境的 Firefox 尚未验证通过；CI 路径提供可复现的跨引擎验收，不代表本地 Firefox 已通过。
