@@ -1,0 +1,245 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { webcrypto } from 'node:crypto';
+import { IsolatedD1 } from './helpers/d1-adapter.mjs';
+
+globalThis.crypto ??= webcrypto;
+
+const JWT_SECRET = 'synthetic-isolated-test-secret';
+const roots = [
+  { name: 'Worker', load: () => import('../worker/src/index.js') },
+  { name: 'Pages Functions', load: () => import('../functions/api/[[path]].js') },
+];
+
+function initializeDatabase() {
+  const adapter = new IsolatedD1();
+  adapter.database.exec(fs.readFileSync(new URL('../worker/schema.sql', import.meta.url), 'utf8'));
+  const insertUser = adapter.database.prepare(`INSERT INTO users (id, username, password_hash, role, access_level, roster_exam_no)
+    VALUES (?, ?, 'synthetic-only', ?, ?, ?)`);
+  insertUser.run(1, 'synthetic-chair', 'Chairperson', 0, null);
+  insertUser.run(2, 'synthetic-public', 'user', 0, null);
+  insertUser.run(3, 'synthetic-lv2', 'user', 2, '0424251559');
+  insertUser.run(4, 'synthetic-lv1', 'user', 1, '0424251558');
+  insertUser.run(5, 'synthetic-supervisor', 'SupervisorGeneral', 0, null);
+  insertUser.run(6, 'synthetic-lv2-supervisor', 'SupervisorGeneral', 2, null);
+
+  const insertRecord = adapter.database.prepare(`INSERT INTO records
+    (id, title, grade, content, honorific, notes, date, type, status, access_level, author_id)
+    VALUES (?, ?, '八上', ?, '', '', '2026-04-02', 'zhengshi', 'approved', ?, 5)`);
+  insertRecord.run(10, 'SYNTHETIC-PUBLIC-RECORD', 'SYNTHETIC-PUBLIC-BODY', 0);
+  insertRecord.run(11, 'SYNTHETIC-RESTRICTED-RECORD', 'SYNTHETIC-RESTRICTED-BODY', 2);
+  const insertVersion = adapter.database.prepare(`INSERT INTO record_versions
+    (record_id, name, body, access_level, status, is_original) VALUES (?, ?, ?, ?, 'published', ?)`);
+  insertVersion.run(10, '原文', 'SYNTHETIC-PUBLIC-BODY', 0, 1);
+  insertVersion.run(10, 'SYNTHETIC-RESTRICTED-VERSION', 'SYNTHETIC-RESTRICTED-VERSION-BODY', 2, 0);
+  insertVersion.run(11, '原文', 'SYNTHETIC-RESTRICTED-BODY', 2, 1);
+  adapter.database.prepare(`INSERT INTO record_relations (source_record_id, target_record_id, relation_type, created_by)
+    VALUES (10, 11, 'synthetic-related', 5), (11, 10, 'synthetic-related', 5)`).run();
+  adapter.database.prepare(`INSERT INTO timeline_entries (source_type, source_id, summary, created_by)
+    VALUES ('record', 10, 'SYNTHETIC-PUBLIC-SUMMARY', 5), ('record', 11, 'SYNTHETIC-RESTRICTED-SUMMARY', 5)`).run();
+  adapter.database.prepare(`INSERT INTO topics (id, title, summary, access_level, status, created_by)
+    VALUES (20, 'SYNTHETIC-PUBLIC-TOPIC', '', 0, 'published', 5), (21, 'SYNTHETIC-RESTRICTED-TOPIC', '', 2, 'published', 5)`).run();
+  adapter.database.prepare(`INSERT INTO topic_records (topic_id, record_id, display_order)
+    VALUES (20, 10, 0), (20, 11, 1), (21, 11, 0)`).run();
+  adapter.database.prepare(`INSERT INTO commemorations
+    (id, title, month, day, event_year, description, related_record_ids, related_topic_ids, access_level, enabled)
+    VALUES (30, 'SYNTHETIC-PUBLIC-COMMEMORATION', 4, 2, 2026, '', '[10,11]', '[20,21]', 0, 1),
+      (31, 'SYNTHETIC-RESTRICTED-COMMEMORATION', 4, 2, 2026, '', '[11]', '[21]', 2, 1)`).run();
+  return adapter;
+}
+
+async function appCall(implementation, env, method, apiPath, userId, body) {
+  const headers = new Headers();
+  if (userId !== null) headers.set('Authorization', `Bearer ${implementation.tokens[userId]}`);
+  if (body !== undefined) headers.set('Content-Type', 'application/json');
+  const request = new Request(`https://test.invalid/api${apiPath}`, {
+    method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  if (implementation.kind === 'worker') return implementation.app.fetch(request, env, {});
+  const path = apiPath.split('?')[0].replace(/^\//, '').split('/').filter(Boolean);
+  return implementation.app.onRequest({ request, env, params: { path } });
+}
+
+for (const root of roots) {
+  test(`${root.name} API filters every derived read by access level and gates restricted record writes`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, userId, body) => appCall(implementation, env, method, path, userId, body);
+    try {
+      for (const userId of [1, 2]) {
+        const listResponse = await call('GET', '/records', userId);
+        assert.equal(listResponse.status, 200);
+        assert.equal(listResponse.headers.get('Cache-Control'), 'private, no-store');
+        const list = await listResponse.json();
+        assert.deepEqual(list.map(row => row.id), [10], `Lv.0 user ${userId} sees only the public record`);
+        assert.equal(JSON.stringify(list).includes('SYNTHETIC-RESTRICTED'), false);
+        assert.equal((await call('GET', '/records/11', userId)).status, 404,
+          'management role alone cannot open a restricted record');
+        const versions = await (await call('GET', '/records/10/versions', userId)).json();
+        assert.deepEqual(versions.map(version => version.name), ['原文']);
+        assert.equal(JSON.stringify(versions).includes('SYNTHETIC-RESTRICTED'), false);
+        assert.deepEqual(await (await call('GET', '/records/10/relations', userId)).json(), [],
+          'a relation is hidden when its other endpoint is restricted');
+        assert.equal((await call('GET', '/records/11/relations', userId)).status, 404);
+
+        const timeline = await (await call('GET', '/timeline', userId)).json();
+        assert.deepEqual(timeline.map(row => row.source_id), [10]);
+        assert.equal(JSON.stringify(timeline).includes('SYNTHETIC-RESTRICTED'), false);
+
+        const topics = await (await call('GET', '/topics', userId)).json();
+        assert.deepEqual(topics.map(topic => topic.id), [20]);
+        assert.deepEqual(topics[0].records.map(record => record.id), [10],
+          'topic membership omits restricted records even if the stored association is stale');
+
+        const commemorations = await (await call('GET', '/commemorations?date=2026-04-02', userId)).json();
+        assert.deepEqual(commemorations.map(item => item.id), [1, 30], 'built-in committee anniversary and synthetic public anniversary are visible');
+        const syntheticCommemoration = commemorations.find(item => item.id === 30);
+        assert.deepEqual(syntheticCommemoration.related_record_ids, [10]);
+        assert.deepEqual(syntheticCommemoration.related_topic_ids, [20]);
+      }
+
+      const managerStats = await (await call('GET', '/config', 1)).json();
+      assert.equal(managerStats.records, 1, 'role-based statistics are still limited to the actor’s content level');
+      const lv1 = await (await call('GET', '/records', 4)).json();
+      assert.deepEqual(lv1.map(record => record.id), [10], 'Lv.1 cannot inherit access to Lv.2 records');
+      const lv2 = await (await call('GET', '/records', 3)).json();
+      assert.deepEqual(lv2.map(record => record.id).sort((left, right) => left - right), [10, 11]);
+      assert.equal((await call('GET', '/records/11', 3)).status, 200);
+
+      const restrictedRecord = { title: 'SYNTHETIC-GATED-CREATE', grade: '八上', content: 'test-only', accessLevel: 2 };
+      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+        'nonzero record levels remain disabled with the binding absent');
+      assert.equal((await call('PUT', '/records/10', 1, { accessLevel: 2 })).status, 409);
+      assert.equal((await call('PUT', '/records/access-level', 1, { recordIds: [10], accessLevel: 2 })).status, 409);
+      assert.equal((await call('POST', '/records/10/relations', 1,
+        { targetRecordId: 11, relationType: 'synthetic-hidden-link' })).status, 404,
+      'role alone cannot create a relation to an inaccessible record');
+      assert.equal((await call('POST', '/topics', 1,
+        { title: 'SYNTHETIC-INVALID-TOPIC', recordIds: [10, 11], status: 'published' })).status, 400,
+      'topic writes reject inaccessible record references');
+      env.ALLOW_RESTRICTED_RECORD_ACCESS = 'TRUE';
+      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+        'the opt-in must be the exact lowercase string true');
+
+      env.ALLOW_RESTRICTED_RECORD_ACCESS = 'true';
+      const createdResponse = await call('POST', '/records', 1, restrictedRecord);
+      assert.equal(createdResponse.status, 201);
+      assert.ok((await createdResponse.json()).id > 0);
+      const updatedResponse = await call('PUT', '/records/10', 1, { accessLevel: 2 });
+      assert.equal(updatedResponse.status, 200);
+      const bulkTargetResponse = await call('POST', '/records', 1, {
+        title: 'SYNTHETIC-BULK-TARGET', grade: '八上', content: 'test-only', accessLevel: 0,
+      });
+      assert.equal(bulkTargetResponse.status, 201);
+      const bulkTarget = await bulkTargetResponse.json();
+      const bulkResponse = await call('PUT', '/records/access-level', 1, { recordIds: [bulkTarget.id], accessLevel: 2 });
+      assert.equal(bulkResponse.status, 200);
+      assert.equal((await call('GET', '/records/10', 1)).status, 404,
+        'a high management role at Lv.0 cannot read after it raises a record level');
+      assert.equal((await call('GET', '/records/10', 4)).status, 404);
+      assert.equal((await call('GET', '/records/10', 3)).status, 200);
+      assert.equal((await call('GET', '/records/10', 6)).status, 200,
+        'management permission does not substitute for the required access level');
+      assert.equal((await call('POST', '/records/10/versions', 6,
+        { name: 'SYNTHETIC-TOO-PUBLIC', body: 'test-only', accessLevel: 1, status: 'published' })).status, 400,
+      'a child reading version cannot be more public than its parent');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='change_access_level'").get().count, 2,
+        'single and bulk level changes create audit rows');
+    } finally {
+      adapter.close();
+    }
+  });
+
+  test(`${root.name} protects roster activation and biography ownership using isolated D1`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, userId, body) => appCall(implementation, env, method, path, userId, body);
+    try {
+      const importResponse = await call('POST', '/roster', 5, {
+        entries: [{ examNo: '0424251557', legalName: 'Synthetic Student' }],
+      });
+      assert.equal(importResponse.status, 200);
+      const issuance = await importResponse.json();
+      assert.equal(issuance.issued.length, 1);
+      const activationCredential = issuance.issued[0].activationCredential;
+      assert.equal(typeof activationCredential, 'string');
+      const roster = await (await call('GET', '/roster', 5)).json();
+      assert.equal(JSON.stringify(roster).includes(activationCredential), false, 'credential is returned once and never from roster reads');
+      assert.equal(JSON.stringify(roster).includes('activation_token_hash'), false);
+
+      const activation = {
+        examNo: '0424251557', legalName: 'Synthetic Student', activationCredential,
+        username: 'synthetic-activated', password: 'synthetic-test-password',
+      };
+      const activationAttempts = await Promise.all([
+        call('POST', '/auth/activate', null, activation),
+        call('POST', '/auth/activate', null, { ...activation, username: 'synthetic-racing-account' }),
+      ]);
+      assert.deepEqual(activationAttempts.map(response => response.status).sort(), [201, 400],
+        'concurrent activation attempts atomically consume the one-time credential once');
+      const activatedResponse = activationAttempts.find(response => response.status === 201);
+      const failedRace = activationAttempts.find(response => response.status === 400);
+      assert.equal((await activatedResponse.json()).user.accessLevel, 1);
+      const genericActivationError = (await failedRace.json()).error;
+      const boundUser = adapter.database.prepare("SELECT id, access_level, roster_exam_no FROM users WHERE roster_exam_no='0424251557'").get();
+      assert.equal(boundUser.access_level, 1);
+      assert.equal(boundUser.roster_exam_no, '0424251557');
+      const activatedUserId = boundUser.id;
+
+      const reuse = await call('POST', '/auth/activate', null, { ...activation, username: 'synthetic-replay' });
+      const unknown = await call('POST', '/auth/activate', null, { ...activation, examNo: '0424251556', username: 'synthetic-unknown' });
+      assert.equal(reuse.status, 400);
+      assert.equal(unknown.status, 400);
+      const reuseError = (await reuse.json()).error;
+      const unknownError = (await unknown.json()).error;
+      assert.equal(reuseError, unknownError,
+        'invalid, unknown and already-consumed activation attempts share one error');
+      assert.equal(genericActivationError, unknownError,
+        'concurrent replay failure uses the same non-enumerating error');
+      tokens[activatedUserId] = await tokenModule.signJWT({ userId: activatedUserId }, JWT_SECRET);
+
+      const createBio = await call('POST', '/biographies/me', activatedUserId, {
+        title: 'Synthetic Biography', body: 'synthetic-only biography body', relatedRecordIds: [10],
+      });
+      assert.equal(createBio.status, 201);
+      const biographyId = (await createBio.json()).id;
+      assert.equal((await call('POST', '/biographies/me', activatedUserId, { body: 'duplicate' })).status, 409,
+        'one authenticated account can create at most one biography');
+      assert.equal((await call('PUT', `/biographies/${biographyId}`, 4, { body: 'wrong-owner-write' })).status, 403);
+      const ownEdit = await call('PUT', `/biographies/${biographyId}`, activatedUserId,
+        { body: 'synthetic owner revision', status: 'hidden' });
+      assert.equal(ownEdit.status, 200);
+      assert.equal((await ownEdit.json()).status, 'published', 'owner edits publish directly and cannot hide their biography');
+      assert.equal((await call('PUT', `/biographies/${biographyId}`, 5, {
+        body: 'synthetic committee revision', status: 'hidden',
+      })).status, 200);
+      const revisions = await (await call('GET', `/biographies/${biographyId}/revisions`, 5)).json();
+      assert.deepEqual(revisions.map(revision => revision.editor_kind).sort(), ['committee', 'owner', 'owner']);
+      const ownerView = await (await call('GET', '/biographies/me', activatedUserId)).json();
+      assert.equal(ownerView.status, 'hidden', 'committee can hide the biography after owner publication');
+      assert.deepEqual(await (await call('GET', '/biographies', 4)).json(), [],
+        'hidden biography does not appear in the published reader list');
+    } finally {
+      adapter.close();
+    }
+  });
+}

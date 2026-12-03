@@ -2,6 +2,15 @@
 import { jsonResponse, errorResponse, parseBody, getQueryParams, matchRoute } from "../utils.js";
 import { withAuth, requireRole, requireAccessLevel, getAccessLevel, createAuditLog } from "../middleware.js";
 
+// history/data.js remains part of the public Pages tree until operators verify
+// D1 parity and remove it from the built artifact. Restricted record levels
+// therefore stay unavailable unless deployment explicitly enables this gate.
+function restrictedRecordAccessError(env, accessLevel) {
+  return accessLevel > 0 && env.ALLOW_RESTRICTED_RECORD_ACCESS !== "true"
+    ? errorResponse("旧版静态史料尚未完成发布核对，暂不能设置非公开等级", 409)
+    : null;
+}
+
 async function attachReadableVersion(db, record, user) {
   const level = getAccessLevel(user);
   const canReadUnpublished = !requireRole(user, "Reviewer") ||
@@ -118,6 +127,8 @@ export async function handleCreateRecord(request, env) {
 
   const accessLevel = body.accessLevel === undefined ? 0 : Number(body.accessLevel);
   if (!Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 5) return errorResponse("访问等级无效", 400);
+  const restrictedAccessError = restrictedRecordAccessError(env, accessLevel);
+  if (restrictedAccessError) return restrictedAccessError;
   if (accessLevel > 0 && requireRole(auth.user, "SupervisorGeneral")) return errorResponse("无权设置访问等级", 403);
 
   const status = body.status || "draft";
@@ -200,6 +211,8 @@ export async function handleUpdateRecord(request, env, recordId) {
   const type = body.type !== undefined ? body.type : record.type;
   const accessLevel = body.accessLevel !== undefined ? Number(body.accessLevel) : Number(record.access_level || 0);
   if (!Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 5) return errorResponse("访问等级无效", 400);
+  const restrictedAccessError = restrictedRecordAccessError(env, accessLevel);
+  if (restrictedAccessError) return restrictedAccessError;
   if (accessLevel !== Number(record.access_level || 0) && requireRole(auth.user, "SupervisorGeneral")) return errorResponse("无权调整访问等级", 403);
 
   const status = body.status !== undefined ? body.status : record.status;
@@ -348,6 +361,8 @@ export async function handleBulkAccessLevel(request, env) {
       !Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 5) {
     return errorResponse("批量访问等级参数无效", 400);
   }
+  const restrictedAccessError = restrictedRecordAccessError(env, accessLevel);
+  if (restrictedAccessError) return restrictedAccessError;
   const { results } = await env.DB.prepare(`SELECT id, title, access_level FROM records
     WHERE id IN (${ids.map(() => "?").join(",")}) AND access_level<=?`)
     .bind(...ids, getAccessLevel(auth.user)).all();

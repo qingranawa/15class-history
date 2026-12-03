@@ -6,8 +6,10 @@
     "check:css": "stylelint 'history/css/**/*.css'",
     "check:html": "html-validate 'history/*.html'",
     "test:unit": "node --test tests/history-utils.test.mjs tests/api-auth.test.mjs tests/static-links.test.mjs tests/admin-utils.test.mjs tests/graph-data.test.mjs",
-    "check": "npm run check:js && npm run check:css && npm run check:html && npm run test:unit",
-    "test:browser": "node tests/browser-smoke.cjs && node tests/interaction-regression.cjs && node tests/url-regression.cjs && node tests/login-regression.cjs && node tests/failure-regression.cjs && node tests/editorial-smoke.cjs",
+    "check:public-artifact": "node --test tests/public-artifact.test.mjs",
+    "test:integration": "node --test tests/migration-rehearsal.test.mjs tests/api-backend-integration.test.mjs",
+    "check": "npm run check:js && npm run check:css && npm run check:html && npm run test:unit && npm run test:integration && npm run check:public-artifact",
+    "test:browser": "node tests/browser-smoke.cjs && node tests/interaction-regression.cjs && node tests/url-regression.cjs && node tests/login-regression.cjs && node tests/failure-regression.cjs && node tests/editorial-smoke.cjs && node tests/editorial-workflows.cjs",
     "test:components": "node tests/component-regression.cjs",
     "test:visual": "node tests/visual-compare.cjs"
   },

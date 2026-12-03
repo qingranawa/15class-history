@@ -1,0 +1,228 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
+
+function apiFixture() {
+  const log = [];
+  const state = {
+    committee: [{ id: 1, title: 'Synthetic committee record', event_date: '2026-04-02', body: 'synthetic body', notes: '', commentary: '',
+      related_record_ids: [], related_character_ids: [], access_level: 0, status: 'draft' }],
+    biographies: [{ id: 1, title: 'Synthetic biography', body: 'synthetic biography body', related_record_ids: [10], character_id: null,
+      access_level: 0, status: 'published' }],
+    timeline: [{ id: 1, source_type: 'record', source_id: 10, title: 'Synthetic event', event_date: '2026-04-02', importance: 2, summary: 'synthetic summary' }],
+    versions: [{ id: 1, name: '原文', body: 'synthetic original', notes: '', commentary: '', access_level: 0, status: 'published' }],
+    relations: [],
+    topics: [{ id: 1, title: 'Synthetic topic', summary: 'synthetic summary', cover_image: '', access_level: 0, status: 'published',
+      sort_mode: 'chronology', display_order: 0, records: [{ id: 10 }] }],
+    commemorations: [{ id: 1, title: 'Synthetic commemoration', month: 4, day: 2, event_year: 2026, description: '',
+      related_record_ids: [10], related_topic_ids: [1], access_level: 0, enabled: 1, yearsSince: 0 }],
+    roster: [],
+    users: [{ id: 2, username: 'synthetic-user', role: 'user', access_level: 0, roster_exam_no: null }],
+    records: [{ id: 10, title: 'SYNTHETIC-PUBLIC-RECORD', date: '2026-04-02', access_level: 0 }],
+  };
+  const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  const handler = async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const endpoint = url.pathname.replace(/^\/api/, '');
+    const method = request.method();
+    const body = request.postDataJSON?.() || {};
+    log.push({ method, endpoint: `${endpoint}${url.search}`, body });
+
+    if (endpoint === '/auth/me' && method === 'GET') return respond(route, 200,
+      { id: 1, username: 'synthetic-chair', role: 'Chairperson', accessLevel: 0 });
+    if (endpoint === '/committee-history' && method === 'GET') return respond(route, 200, state.committee);
+    if (endpoint === '/committee-history' && method === 'POST') {
+      state.committee.push({ id: 2, ...body, event_date: body.eventDate, related_record_ids: body.relatedRecordIds,
+        related_character_ids: [], access_level: body.accessLevel, status: body.status });
+      return respond(route, 201, { id: 2 });
+    }
+    if (endpoint.startsWith('/committee-history/') && method === 'PUT') {
+      const id = Number(endpoint.split('/').at(-1));
+      state.committee = state.committee.map(item => item.id === id ? { ...item, ...body, event_date: body.eventDate,
+        related_record_ids: body.relatedRecordIds, access_level: body.accessLevel } : item);
+      return respond(route, 200, { message: 'saved' });
+    }
+    if (endpoint === '/biographies' && method === 'GET') return respond(route, 200, state.biographies);
+    if (endpoint.startsWith('/biographies/') && method === 'PUT') return respond(route, 200, { message: 'saved' });
+    if (endpoint.startsWith('/timeline') && method === 'GET') return respond(route, 200, state.timeline);
+    if (endpoint === '/timeline' && method === 'POST') return respond(route, 201, { message: 'saved' });
+    if (endpoint === '/records/10/versions' && method === 'GET') return respond(route, 200, state.versions);
+    if (endpoint === '/records/10/versions' && method === 'POST') {
+      state.versions.push({ id: 2, record_id: 10, ...body, access_level: body.accessLevel, sort_order: body.sortOrder, is_original: 0 });
+      return respond(route, 201, { id: 2 });
+    }
+    if (endpoint === '/record-versions/2' && method === 'PUT') {
+      state.versions = state.versions.map(version => version.id === 2 ? { ...version, ...body, sort_order: body.sortOrder } : version);
+      return respond(route, 200, { message: 'saved' });
+    }
+    if (endpoint === '/record-versions/2' && method === 'DELETE') {
+      state.versions = state.versions.filter(version => version.id !== 2);
+      return respond(route, 200, { message: 'deleted' });
+    }
+    if (endpoint === '/records/10/relations' && method === 'GET') return respond(route, 200, state.relations);
+    if (endpoint === '/records/10/relations' && method === 'POST') {
+      state.relations.push({ id: 1, target_record_id: body.targetRecordId, relation_type: body.relationType, title: 'Synthetic related event' });
+      return respond(route, 201, { message: 'saved' });
+    }
+    if (endpoint === '/relations/1' && method === 'DELETE') {
+      state.relations = [];
+      return respond(route, 200, { message: 'deleted' });
+    }
+    if (endpoint === '/topics' && method === 'GET') return respond(route, 200, state.topics);
+    if (endpoint === '/topics' && method === 'POST') {
+      state.topics.push({ id: 2, ...body, access_level: body.accessLevel, records: body.recordIds.map(id => ({ id })) });
+      return respond(route, 201, { id: 2 });
+    }
+    if (endpoint.startsWith('/topics/') && method === 'PUT') return respond(route, 200, { message: 'saved' });
+    if (endpoint === '/commemorations' && method === 'GET') return respond(route, 200, state.commemorations);
+    if (endpoint === '/commemorations' && method === 'POST') {
+      state.commemorations.push({ id: 2, ...body, event_year: body.eventYear, related_record_ids: body.relatedRecordIds,
+        related_topic_ids: body.relatedTopicIds, access_level: body.accessLevel, yearsSince: 0 });
+      return respond(route, 201, { id: 2 });
+    }
+    if (endpoint.startsWith('/commemorations/') && method === 'PUT') return respond(route, 200, { message: 'saved' });
+    if (endpoint === '/roster' && method === 'GET') return respond(route, 200, state.roster);
+    if (endpoint === '/roster' && method === 'POST') {
+      state.roster = body.entries.map(entry => ({ exam_no: entry.examNo, legal_name: entry.legalName, activation_attempts: 0, bound_at: null }));
+      return respond(route, 200, { issued: body.entries.map(entry => ({ examNo: entry.examNo, activationCredential: 'synthetic-one-time-credential' })), skipped: [] });
+    }
+    if (endpoint === '/users' && method === 'GET') return respond(route, 200, state.users);
+    if (/^\/users\/\d+\/access-level$/.test(endpoint) && method === 'PUT') return respond(route, 200, { message: 'saved' });
+    if (endpoint.startsWith('/records') && method === 'GET') return respond(route, 200, state.records);
+    if (endpoint === '/records/access-level' && method === 'PUT') return respond(route, 200, { updated: body.recordIds.length });
+    return respond(route, 404, { error: `Unexpected synthetic route: ${method} ${endpoint}` });
+  };
+  return { log, state, handler };
+}
+
+(async () => {
+  const executable = process.env.CHROMIUM_PATH || (process.platform === 'linux' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
+  const browser = await chromium.launch({ headless: true, ...(executable ? { executablePath: executable } : {}), args: ['--no-sandbox'] });
+  try {
+    for (const width of [390, 1440]) {
+      const fixture = apiFixture();
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      page.setDefaultTimeout(8000);
+      await page.addInitScript(() => localStorage.setItem('site_token', 'synthetic-only'));
+      const errors = [];
+      let activationDialog = '';
+      page.on('pageerror', error => errors.push(error.message));
+      page.on('dialog', async dialog => { activationDialog = dialog.message(); await dialog.accept(); });
+      await page.route('**/api/**', fixture.handler);
+      await page.goto(`${baseURL}/editorial.html`);
+
+      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee created');
+      await page.locator('#workspace form#editorForm input[name="eventDate"]').fill('2026-04-02');
+      await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic committee text');
+      await page.locator('#workspace form#editorForm textarea[name="notes"]').fill('synthetic note');
+      await page.locator('#workspace form#editorForm textarea[name="commentary"]').fill('synthetic review');
+      await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').fill('10');
+      await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      await page.getByText('Synthetic committee created').waitFor();
+      const committeePost = fixture.log.find(item => item.endpoint === '/committee-history' && item.method === 'POST');
+      assert.equal(committeePost.body.relatedRecordIds[0], 10);
+      assert.equal(committeePost.body.status, 'published');
+      await page.locator('#workspace button[data-edit="1"]').click();
+      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee updated');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/committee-history/1' && item.method === 'PUT'), true);
+
+      await page.locator('[data-tab="biography"]').click();
+      await page.locator('#workspace button[data-edit="1"]').click();
+      await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic biography revised');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/biographies/1' && item.method === 'PUT'), true);
+
+      await page.locator('[data-tab="timeline"]').click();
+      await page.locator('#timelineFilter input[name="year"]').fill('2026');
+      await page.locator('#timelineFilter select[name="semester"]').selectOption('八上');
+      await page.locator('#timelineFilter button[type="submit"]').click();
+      await page.waitForFunction(() => location.search.includes('year=2026') && location.search.includes('semester='));
+      await page.locator('#workspace form#editorForm input[name="sourceId"]').fill('10');
+      await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic timeline summary');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/timeline' && item.method === 'POST' && item.body.sourceId === 10), true);
+      assert.equal(fixture.log.some(item => item.endpoint.startsWith('/timeline?year=2026')), true);
+
+      await page.locator('[data-tab="versions"]').click();
+      const versionForm = page.locator('#workspace form#editorForm').nth(0);
+      await versionForm.locator('[name="recordId"]').fill('10');
+      await versionForm.locator('[name="name"]').fill('Synthetic alternate version');
+      await versionForm.locator('[name="body"]').fill('synthetic version body');
+      await versionForm.locator('[name="accessLevel"]').fill('0');
+      await versionForm.locator('button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/records/10/versions' && item.method === 'POST'), true);
+      const relationForm = page.locator('#workspace form#editorForm').nth(1);
+      await relationForm.locator('[name="relationSource"]').fill('10');
+      await relationForm.locator('[name="targetRecordId"]').fill('11');
+      await relationForm.locator('[name="relationType"]').fill('synthetic correction');
+      await relationForm.locator('button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/records/10/relations' && item.method === 'POST'), true);
+      await page.locator('#readVersions input[name="recordId"]').fill('10');
+      await page.locator('#readVersions button[type="submit"]').click();
+      await page.locator('#relatedList').getByText('Synthetic related event').waitFor();
+      await page.locator('#relatedList [data-edit-version="2"]').click();
+      await page.locator('#workspace form#editorForm').nth(0).locator('[name="sortOrder"]').fill('4');
+      await page.locator('#workspace form#editorForm').nth(0).locator('button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4), true);
+      await page.locator('#relatedList [data-delete-version="2"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/record-versions/2' && item.method === 'DELETE'), true);
+      await page.locator('#relatedList [data-unlink-relation="1"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/relations/1' && item.method === 'DELETE'), true);
+
+      await page.locator('[data-tab="topics"]').click();
+      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic topic created');
+      await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic overview');
+      await page.locator('#workspace form#editorForm input[name="recordIds"]').fill('10');
+      await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/topics' && item.method === 'POST'), true);
+      await page.locator('#workspace button[data-edit="2"]').click();
+      await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic revised');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/topics/2' && item.method === 'PUT'), true);
+
+      await page.locator('[data-tab="commemorations"]').click();
+      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic commemoration created');
+      await page.locator('#workspace form#editorForm input[name="month"]').fill('4');
+      await page.locator('#workspace form#editorForm input[name="day"]').fill('2');
+      await page.locator('#workspace form#editorForm input[name="eventYear"]').fill('2026');
+      await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').fill('10');
+      await page.locator('#workspace form#editorForm input[name="relatedTopicIds"]').fill('1');
+      await page.locator('#workspace form#editorForm input[name="enabled"]').check();
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/commemorations' && item.method === 'POST' && item.body.enabled), true);
+      await page.locator('#workspace button[data-edit="1"]').click();
+      await page.locator('#workspace form#editorForm textarea[name="description"]').fill('synthetic revised description');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/commemorations/1' && item.method === 'PUT'), true);
+
+      await page.locator('[data-tab="roster"]').click();
+      await page.locator('#workspace form#editorForm textarea[name="entries"]').fill('{"entries":[{"examNo":"0424251557","legalName":"Synthetic Student"}]}');
+      await page.locator('#workspace form#editorForm button[type="submit"]').click();
+      await page.locator('#notice.success').waitFor();
+      assert.match(activationDialog, /synthetic-one-time-credential/);
+      assert.equal(fixture.log.some(item => item.endpoint === '/roster' && item.method === 'POST'), true);
+
+      await page.locator('[data-tab="access"]').click();
+      await page.locator('[data-level="2"]').selectOption('2');
+      await page.locator('[data-save-level="2"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/users/2/access-level' && item.method === 'PUT'), true);
+      await page.locator('#recordLevelFilter').selectOption('0');
+      await page.locator('#selectAllRecords').click();
+      await page.locator('#bulkLevelForm select[name="accessLevel"]').selectOption('2');
+      await page.locator('#bulkLevelForm button[type="submit"]').click();
+      assert.equal(fixture.log.some(item => item.endpoint === '/records/access-level' && item.method === 'PUT'), true);
+
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `editorial workflow horizontal overflow at ${width}px`);
+      assert.deepEqual(errors, []);
+      console.log(`editorial workflows ${width}px: passed (${fixture.log.length} API requests)`);
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
