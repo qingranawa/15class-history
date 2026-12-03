@@ -206,6 +206,7 @@ async function waitForLog(fixture, predicate, description) {
       assert.equal(await committeeTab.getAttribute('aria-selected'), null, 'navigation buttons are not exposed as incomplete tabs');
       assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), 'committee', 'redrawing navigation preserves keyboard focus');
       const committeePicker = page.locator('#editorForm [data-association-picker="relatedRecordIds"]');
+      await committeePicker.waitFor();
       assert.equal(await committeePicker.locator('option').count(), fixture.state.records.length,
         'association options come only from the permission-filtered records API response');
       const committeeOptions = await committeePicker.locator('option').evaluateAll(options => options.map(option => option.textContent));
