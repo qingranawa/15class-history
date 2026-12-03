@@ -199,12 +199,28 @@ async function waitForLog(fixture, predicate, description) {
       await page.route('**/api/**', fixture.handler);
       await page.goto(`${baseURL}/editorial.html`);
 
+      const committeeTab = page.locator('[data-tab="committee"]');
+      await committeeTab.focus();
+      await page.keyboard.press('Enter');
+      assert.equal(await committeeTab.getAttribute('aria-current'), 'page', 'current nav uses aria-current semantics');
+      assert.equal(await committeeTab.getAttribute('aria-selected'), null, 'navigation buttons are not exposed as incomplete tabs');
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), 'committee', 'redrawing navigation preserves keyboard focus');
+      const committeePicker = page.locator('#editorForm [data-association-picker="relatedRecordIds"]');
+      assert.equal(await committeePicker.locator('option').count(), fixture.state.records.length,
+        'association options come only from the permission-filtered records API response');
+      const committeeOptions = await committeePicker.locator('option').evaluateAll(options => options.map(option => option.textContent));
+      assert.deepEqual(committeeOptions, [...committeeOptions].sort((left, right) => left.localeCompare(right, 'zh-CN')),
+        'history choices are ordered by title, then date');
+      assert.equal(committeeOptions.some(label => label.includes('RESTRICTED-ONLY')), false,
+        'the picker does not add records outside the API response');
+      await committeePicker.selectOption('10');
+      assert.equal(await page.locator('#editorForm input[name="relatedRecordIds"]').inputValue(), '10',
+        'the accessible picker remains compatible with the CSV field');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee created');
       await page.locator('#workspace form#editorForm input[name="eventDate"]').fill('2026-04-02');
       await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic committee text');
       await page.locator('#workspace form#editorForm textarea[name="notes"]').fill('synthetic note');
       await page.locator('#workspace form#editorForm textarea[name="commentary"]').fill('synthetic review');
-      await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').fill('10');
       await page.locator('#workspace form#editorForm input[name="relatedCharacterIds"]').fill('7');
       await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
@@ -215,6 +231,8 @@ async function waitForLog(fixture, predicate, description) {
       assert.equal(committeePost.body.status, 'published');
       await page.locator('#workspace button[data-edit="1"]').click();
       assert.equal(await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').inputValue(), '10');
+      assert.equal(await page.locator('#workspace form#editorForm [data-association-picker="relatedRecordIds"] option:checked').count(), 1,
+        'editing prefills the permission-filtered picker');
       assert.equal(await page.locator('#workspace form#editorForm input[name="relatedCharacterIds"]').inputValue(), '7');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee updated');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
@@ -258,11 +276,14 @@ async function waitForLog(fixture, predicate, description) {
       await relationForm.locator('[name="relationSource"]').fill('10');
       await relationForm.locator('[name="targetRecordId"]').fill('11');
       await relationForm.locator('[name="relationType"]').fill('synthetic correction');
-      await relationForm.locator('button[type="submit"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/records/10/relations' && item.method === 'POST', 'POST /records/10/relations');
       await page.locator('#readVersions input[name="recordId"]').fill('10');
       await page.locator('#readVersions button[type="submit"]').click();
+      await page.locator('#relatedList').waitFor();
+      await relationForm.locator('button[type="submit"]').click();
+      await waitForLog(fixture, item => item.endpoint === '/records/10/relations' && item.method === 'POST', 'POST /records/10/relations');
       await page.locator('#relatedList').getByText('Synthetic related event').waitFor();
+      assert.equal(fixture.log.filter(item => item.endpoint === '/records/10/relations' && item.method === 'GET').length, 2,
+        'saving a relation reloads an already displayed history immediately');
       const defaultAction = page.locator('#relatedList [data-default-version="2"]');
       await defaultAction.click();
       const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
@@ -283,9 +304,13 @@ async function waitForLog(fixture, predicate, description) {
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/relations/1' && item.method === 'DELETE', 'DELETE /relations/1')).ifMatch, '"1"');
 
       await page.locator('[data-tab="topics"]').click();
+      const topicPicker = page.locator('#workspace [data-association-picker="recordIds"]');
+      await topicPicker.waitFor();
+      assert.equal(await topicPicker.locator('option').count(), fixture.state.records.length);
+      await topicPicker.selectOption('10');
+      assert.equal(await page.locator('#workspace input[name="recordIds"]').inputValue(), '10');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic topic created');
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic overview');
-      await page.locator('#workspace form#editorForm input[name="recordIds"]').fill('10');
       await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       await waitForLog(fixture, item => item.endpoint === '/topics' && item.method === 'POST', 'POST /topics');
@@ -295,15 +320,17 @@ async function waitForLog(fixture, predicate, description) {
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/topics/2' && item.method === 'PUT', 'PUT /topics/2')).ifMatch, '"1"');
 
       await page.locator('[data-tab="commemorations"]').click();
+      await page.locator('#workspace [data-association-picker="relatedRecordIds"]').selectOption('10');
+      await page.locator('#workspace [data-association-picker="relatedTopicIds"]').selectOption('1');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic commemoration created');
       await page.locator('#workspace form#editorForm input[name="month"]').fill('4');
       await page.locator('#workspace form#editorForm input[name="day"]').fill('2');
       await page.locator('#workspace form#editorForm input[name="eventYear"]').fill('2026');
-      await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').fill('10');
-      await page.locator('#workspace form#editorForm input[name="relatedTopicIds"]').fill('1');
       await page.locator('#workspace form#editorForm input[name="enabled"]').check();
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/commemorations' && item.method === 'POST' && item.body.enabled, 'POST /commemorations');
+      const commemorationPost = await waitForLog(fixture, item => item.endpoint === '/commemorations' && item.method === 'POST' && item.body.enabled, 'POST /commemorations');
+      assert.deepEqual(commemorationPost.body.relatedRecordIds, [10]);
+      assert.deepEqual(commemorationPost.body.relatedTopicIds, [1]);
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm textarea[name="description"]').fill('synthetic revised description');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
@@ -371,6 +398,52 @@ async function waitForLog(fixture, predicate, description) {
       console.log(`${browserName} editorial workflows ${width}px: passed (${fixture.log.length} API requests)`);
       await page.close();
     }
+
+    const readerPage = await browser.newPage({ viewport: { width: 320, height: 850 } });
+    readerPage.setDefaultTimeout(8000);
+    const readerErrors = [];
+    readerPage.on('pageerror', error => readerErrors.push(error.message));
+    await readerPage.route('**/api/**', route => route.fulfill({ json: [] }));
+    await readerPage.goto(`${baseURL}/editorial.html`);
+    await readerPage.addStyleTag({ url: `${baseURL}/css/components/modal.css` });
+    await readerPage.addStyleTag({ url: `${baseURL}/css/components/reader-versions.css` });
+    await readerPage.evaluate(() => {
+      const versions = [
+        { id: 1, name: '第一条合成阅读版本标签很长需要在手机窗口内滚动阅读', body: 'synthetic-first-body', is_default: 0 },
+        { id: 2, name: '当前默认合成阅读版本标签很长', body: 'synthetic-default-body', is_default: 1 },
+        ...Array.from({ length: 5 }, (_, index) => ({ id: index + 3,
+          name: `后续合成版本 ${index + 1}：这是一个较长的版本标签，用于检查横向滚动`,
+          body: `synthetic-body-${index + 3}`, is_default: 0 })),
+      ];
+      window.siteAuth = { apiFetch: async path => path.endsWith('/versions') ? versions : [] };
+    });
+    await readerPage.evaluate(async baseURL => {
+      const { showRecordModal } = await import(`${baseURL}/js/ui/modal.js?v=20261203-mobile-reader`);
+      showRecordModal({ id: 999, title: 'Synthetic reader record', content: 'synthetic initial body',
+        notes: '', honorific: '', date: '2026-04-02' });
+    }, baseURL);
+    const versionBar = readerPage.locator('#readerVersions');
+    await versionBar.locator('[role="tab"]').nth(6).waitFor();
+    assert.equal(await versionBar.locator('[aria-selected="true"]').textContent(), '当前默认合成阅读版本标签很长',
+      'the reader opens the explicitly selected default version');
+    const scrollState = await versionBar.evaluate(node => {
+      node.scrollLeft = node.scrollWidth;
+      const bar = node.getBoundingClientRect();
+      const last = node.querySelectorAll('[role="tab"]')[6].getBoundingClientRect();
+      return { clientWidth: node.clientWidth, scrollWidth: node.scrollWidth,
+        lastVisible: last.left >= bar.left && last.right <= bar.right,
+        pageOverflow: document.documentElement.scrollWidth > innerWidth };
+    });
+    assert.ok(scrollState.scrollWidth > scrollState.clientWidth, 'long version labels are horizontally scrollable inside the tab list');
+    assert.equal(scrollState.lastVisible, true, 'a later version can be brought into the mobile tab viewport');
+    assert.equal(scrollState.pageOverflow, false, 'reading-version labels do not make the page scroll horizontally');
+    await versionBar.locator('[role="tab"]').nth(6).click();
+    assert.equal(await versionBar.locator('[aria-selected="true"]').textContent(),
+      '后续合成版本 5：这是一个较长的版本标签，用于检查横向滚动');
+    assert.match(await readerPage.locator('#modalDetailCard .content').textContent(), /synthetic-body-7/);
+    assert.deepEqual(readerErrors, []);
+    console.log(`${browserName} reader versions 320px: passed`);
+    await readerPage.close();
   } finally {
     await browser.close();
   }

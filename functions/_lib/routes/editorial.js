@@ -243,6 +243,39 @@ async function readableRecordIds(db, values, level, includeDrafts = false, requi
   return { value: ids.value.filter(id => readableIds.has(id)) };
 }
 
+async function filterRecordIdLists(db, rows, column, level, includeDrafts = false) {
+  const parsedLists = rows.map(row => parseIdList(safeJson(row[column])));
+  const ids = [...new Set(parsedLists.flatMap(list => list.error ? [] : list.value))];
+  const readable = new Set();
+  for (let offset = 0; offset < ids.length; offset += 400) {
+    const chunk = ids.slice(offset, offset + 400);
+    const { results } = await db.prepare(`SELECT id FROM records WHERE id IN (${chunk.map(() => "?").join(",")})
+      AND access_level<=? ${includeDrafts ? "" : "AND status='approved'"}`)
+      .bind(...chunk, level).all();
+    for (const record of results) readable.add(record.id);
+  }
+  rows.forEach((row, index) => {
+    const parsed = parsedLists[index];
+    row[column] = parsed.error ? [] : parsed.value.filter(id => readable.has(id));
+  });
+}
+
+async function filterPublishedTopicIdLists(db, rows, column, level) {
+  const parsedLists = rows.map(row => parseIdList(safeJson(row[column])));
+  const ids = [...new Set(parsedLists.flatMap(list => list.error ? [] : list.value))];
+  const readable = new Set();
+  for (let offset = 0; offset < ids.length; offset += 400) {
+    const chunk = ids.slice(offset, offset + 400);
+    const { results } = await db.prepare(`SELECT id FROM topics WHERE id IN (${chunk.map(() => "?").join(",")})
+      AND access_level<=? AND status='published'`).bind(...chunk, level).all();
+    for (const topic of results) readable.add(topic.id);
+  }
+  rows.forEach((row, index) => {
+    const parsed = parsedLists[index];
+    row[column] = parsed.error ? [] : parsed.value.filter(id => readable.has(id));
+  });
+}
+
 async function committeeHistoryRoute(request, env, path) {
   const auth = await withAuth(request, env);
   const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
@@ -254,10 +287,7 @@ async function committeeHistoryRoute(request, env, path) {
     const sql = `SELECT * FROM committee_history WHERE access_level <= ? ${manager ? "" : "AND status='published'"}
       ORDER BY event_date DESC, id DESC`;
     const { results } = await env.DB.prepare(sql).bind(level).all();
-    for (const row of results) {
-      const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, manager);
-      row.related_record_ids = related.value || [];
-    }
+    await filterRecordIdLists(env.DB, results, "related_record_ids", level, manager);
     return jsonResponse(results);
   }
 
@@ -573,10 +603,7 @@ async function biographiesRoute(request, env, path) {
     const { results } = await env.DB.prepare(`SELECT id, character_id, title, body, related_record_ids,
       access_level, revision, status, created_at, updated_at FROM biographies
       WHERE access_level <= ? ${manager ? "" : "AND status='published'"} ORDER BY title`).bind(level).all();
-    for (const row of results) {
-      const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level);
-      row.related_record_ids = related.value || [];
-    }
+    await filterRecordIdLists(env.DB, results, "related_record_ids", level);
     return jsonResponse(results);
   }
   if (request.method === "GET" && me) {
@@ -675,13 +702,22 @@ async function topicsRoute(request, env, path) {
   if (request.method === "GET" && path === "/api/topics") {
     const { results } = await env.DB.prepare(`SELECT * FROM topics WHERE access_level<=?
       ${manager ? "" : "AND status='published'"} ORDER BY display_order, id`).bind(level).all();
-    for (const topic of results) {
-      const recordOrder = topic.sort_mode === "custom" ? "tr.display_order, r.id" : "r.date, r.id";
-      const { results: records } = await env.DB.prepare(`SELECT r.id, r.title, r.date, r.grade, r.type, tr.display_order
-        FROM topic_records tr JOIN records r ON r.id=tr.record_id
-        WHERE tr.topic_id=? AND r.access_level<=? ${manager ? "" : "AND r.status='approved'"}
-        ORDER BY ${recordOrder}`).bind(topic.id, level).all();
-      topic.records = records;
+    if (results.length) {
+      const { results: records } = await env.DB.prepare(`SELECT tr.topic_id, r.id, r.title, r.date, r.grade, r.type, tr.display_order
+        FROM topic_records tr JOIN topics t ON t.id=tr.topic_id JOIN records r ON r.id=tr.record_id
+        WHERE t.access_level<=? ${manager ? "" : "AND t.status='published'"}
+          AND r.access_level<=? ${manager ? "" : "AND r.status='approved'"}
+        ORDER BY tr.topic_id,
+          CASE WHEN t.sort_mode='custom' THEN tr.display_order END,
+          CASE WHEN t.sort_mode!='custom' THEN r.date END, r.id`).bind(level, level).all();
+      const recordsByTopic = new Map();
+      for (const record of records) {
+        const topicRecords = recordsByTopic.get(record.topic_id) || [];
+        topicRecords.push({ id: record.id, title: record.title, date: record.date, grade: record.grade,
+          type: record.type, display_order: record.display_order });
+        recordsByTopic.set(record.topic_id, topicRecords);
+      }
+      for (const topic of results) topic.records = recordsByTopic.get(topic.id) || [];
     }
     return jsonResponse(results);
   }
@@ -905,15 +941,11 @@ async function commemorationsRoute(request, env, path) {
         WHERE enabled=1 AND access_level<=? AND month=? AND day=?
         AND (display_from IS NULL OR display_from<=?) AND (display_until IS NULL OR display_until>=?)
         ORDER BY id`).bind(level, date.getUTCMonth() + 1, date.getUTCDate(), dateText, dateText).all();
+    await Promise.all([
+      filterRecordIdLists(env.DB, results, "related_record_ids", level, manager),
+      filterPublishedTopicIdLists(env.DB, results, "related_topic_ids", level),
+    ]);
     for (const item of results) {
-      const ids = await readableRecordIds(env.DB, safeJson(item.related_record_ids), level, manager);
-      item.related_record_ids = ids.value || [];
-      const topicIds = parseIdList(safeJson(item.related_topic_ids));
-      if (!topicIds.error && topicIds.value.length) {
-        const topics = await env.DB.prepare(`SELECT id FROM topics WHERE id IN (${topicIds.value.map(() => "?").join(",")})
-          AND access_level<=? AND status='published'`).bind(...topicIds.value, level).all();
-        item.related_topic_ids = topics.results.map(topic => topic.id);
-      } else item.related_topic_ids = [];
       item.yearsSince = item.event_year === null ? null : Math.max(0, date.getUTCFullYear() - item.event_year);
     }
     return jsonResponse(results);

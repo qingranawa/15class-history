@@ -183,6 +183,91 @@ for (const root of roots) {
 }
 
 for (const root of roots) {
+  test(`${root.name} batches readable versions for multi-row record lists`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    const insertRecord = adapter.database.prepare(`INSERT INTO records
+      (id, title, grade, content, honorific, notes, date, type, status, access_level, author_id)
+      VALUES (?, ?, '八上', '', '', '', '2026-04-02', 'zhengshi', 'approved', 0, 5)`);
+    const insertVersion = adapter.database.prepare(`INSERT INTO record_versions
+      (record_id, name, body, access_level, status, is_original) VALUES (?, ?, ?, ?, ?, ?)`);
+    const insertCommittee = adapter.database.prepare(`INSERT INTO committee_history
+      (title, body, event_date, related_record_ids, access_level, status, author_id)
+      VALUES (?, '', '2026-04-02', '[10,11]', 0, 'published', 5)`);
+    const insertTopic = adapter.database.prepare(`INSERT INTO topics
+      (id, title, summary, access_level, status, sort_mode, created_by)
+      VALUES (?, ?, '', 0, 'published', 'chronology', 5)`);
+    const insertTopicRecord = adapter.database.prepare(`INSERT INTO topic_records (topic_id, record_id, display_order) VALUES (?, ?, ?)`);
+    try {
+      for (let id = 100; id < 120; id++) {
+        insertRecord.run(id, `SYNTHETIC-LIST-${id}`);
+        insertVersion.run(id, '原文', `SYNTHETIC-ORIGINAL-${id}`, 0, 'published', 1);
+        insertCommittee.run(`SYNTHETIC-COMMITTEE-${id}`);
+        insertTopic.run(id, `SYNTHETIC-TOPIC-${id}`);
+        insertTopicRecord.run(id, 10, 0);
+        insertTopicRecord.run(id, 11, 1);
+        if (id === 100 || id === 101 || id === 102) {
+          const level = id === 101 ? 2 : 0;
+          const status = id === 102 ? 'withdrawn' : 'published';
+          const body = id === 101 ? 'SYNTHETIC-RESTRICTED-DEFAULT' : `SYNTHETIC-ALTERNATE-${id}`;
+          const inserted = insertVersion.run(id, `alternate-${id}`, body, level, status, 0);
+          adapter.database.prepare(`UPDATE record_default_versions SET version_id=? WHERE record_id=?`)
+            .run(Number(inserted.lastInsertRowid), id);
+        }
+      }
+
+      let prepareCalls = 0;
+      const originalPrepare = adapter.prepare.bind(adapter);
+      adapter.prepare = sql => { prepareCalls++; return originalPrepare(sql); };
+      const response = await call('GET', '/records', 2);
+      const rows = await response.json();
+      assert.equal(response.status, 200);
+      assert.equal(prepareCalls, 3, 'auth, list, and one batched version query replace per-row reads');
+      assert.deepEqual(rows.filter(row => row.id >= 100).map(row => row.id).sort((a, b) => a - b),
+        Array.from({ length: 20 }, (_, index) => index + 100));
+      assert.equal(rows.find(row => row.id === 100).content, 'SYNTHETIC-ALTERNATE-100',
+        'the selected default is retained in the list response');
+      assert.equal(rows.find(row => row.id === 101).content, 'SYNTHETIC-ORIGINAL-101',
+        'an inaccessible default falls back to a readable original');
+      assert.equal(rows.find(row => row.id === 102).content, 'SYNTHETIC-ORIGINAL-102',
+        'a withdrawn default falls back to a readable original');
+      assert.equal(JSON.stringify(rows).includes('SYNTHETIC-RESTRICTED-DEFAULT'), false,
+        'the batch path does not expose a restricted version body');
+
+      prepareCalls = 0;
+      const committeeResponse = await call('GET', '/committee-history', 2);
+      const committeeRows = await committeeResponse.json();
+      assert.equal(prepareCalls, 3, 'many committee-history relations use one visibility query, not one query per row');
+      assert.equal(committeeRows.length, 20);
+      assert.equal(committeeRows.every(row => row.related_record_ids.length === 1 && row.related_record_ids[0] === 10), true,
+        'committee history keeps visible relations and filters restricted records');
+
+      prepareCalls = 0;
+      const topicsResponse = await call('GET', '/topics', 2);
+      const topicRows = await topicsResponse.json();
+      assert.equal(prepareCalls, 3, 'all topic memberships use one joined read, not one query per topic');
+      const syntheticTopics = topicRows.filter(topic => topic.id >= 100 && topic.id < 120);
+      assert.equal(syntheticTopics.length, 20);
+      assert.equal(syntheticTopics.every(topic => topic.records.length === 1 && topic.records[0].id === 10), true,
+        'topic ordering and public visibility remain correct while restricted memberships are omitted');
+      assert.equal(JSON.stringify(topicRows).includes('SYNTHETIC-RESTRICTED-RECORD'), false);
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
   test(`${root.name} API filters every derived read by access level and gates restricted record writes`, async () => {
     const module = await root.load();
     const adapter = initializeDatabase();

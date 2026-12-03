@@ -142,6 +142,7 @@ async function loadRecordAdditions(modal, record) {
         if (modal.dataset.recordId !== String(recordId)) return;
         if (Array.isArray(versions) && versions.length >= 1) {
             const bar = modal.querySelector("#readerVersions");
+            const defaultVersionIndex = Math.max(0, versions.findIndex(version => version.is_default));
             const renderVersion = version => {
                 const detail = modal.querySelector("#modalDetailCard");
                 detail.innerHTML = `<h2>${escapeHtml(record.title)}${version.name === "原文" ? "" : ` · ${escapeHtml(version.name)}`}</h2>
@@ -162,8 +163,8 @@ async function loadRecordAdditions(modal, record) {
                 tab.id = `readerVersionTab-${version.id}`;
                 tab.setAttribute("role", "tab");
                 tab.setAttribute("aria-controls", "modalDetailCard");
-                tab.setAttribute("aria-selected", String(index === 0));
-                tab.tabIndex = index === 0 ? 0 : -1;
+                tab.setAttribute("aria-selected", String(index === defaultVersionIndex));
+                tab.tabIndex = index === defaultVersionIndex ? 0 : -1;
                 tab.textContent = version.name;
                 tab.addEventListener("click", () => {
                     bar.querySelectorAll('[role="tab"]').forEach(button => {
@@ -184,7 +185,7 @@ async function loadRecordAdditions(modal, record) {
                 bar.appendChild(tab);
             });
             bar.hidden = versions.length <= 1;
-            renderVersion(versions[0]);
+            renderVersion(versions[defaultVersionIndex]);
         }
         if (Array.isArray(relations) && relations.length) {
             const section = modal.querySelector("#modalRelationsSection");
