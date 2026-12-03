@@ -18,7 +18,7 @@ export async function withAuth(request, env) {
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role FROM users WHERE id = ?"
+    "SELECT id, username, role, access_level, roster_exam_no FROM users WHERE id = ?"
   ).bind(payload.userId).first();
 
   if (!user) return { error: "用户不存在", status: 401 };
@@ -56,4 +56,21 @@ export async function createAuditLog(db, userId, action, targetType = null, targ
   await db.prepare(
     "INSERT INTO audit_logs (user_id, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)"
   ).bind(userId, action, targetType, targetId, details).run();
+}
+
+/** 读取等级字段时限定在有效域；异常值按公开级别处理，避免越界授权。 */
+export function getAccessLevel(user) {
+  return Number.isInteger(user?.access_level) && user.access_level >= 0 && user.access_level <= 5
+    ? user.access_level : 0;
+}
+
+/** 内容访问等级与管理角色分离；等级 0 为公开，等级 1–5 向下继承。 */
+export function canReadLevel(user, requiredLevel = 0) {
+  const level = user?.access_level === undefined ? 0 : user.access_level;
+  return Number.isInteger(level) && level >= 0 && level <= 5 &&
+    Number.isInteger(requiredLevel) && requiredLevel >= 0 && requiredLevel <= 5 && level >= requiredLevel;
+}
+
+export function requireAccessLevel(user, requiredLevel) {
+  return canReadLevel(user, requiredLevel) ? null : { error: "权限不足，无法访问此内容", status: 403 };
 }

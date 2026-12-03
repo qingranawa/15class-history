@@ -1,0 +1,614 @@
+import { errorResponse, jsonResponse, parseBody } from "../utils.js";
+import { withAuth, requireRole, requireAccessLevel, createAuditLog } from "../middleware.js";
+
+const MANAGE_ROLE = "DraftWriter";
+function hasManageRole(user) {
+  return !requireRole(user, MANAGE_ROLE);
+}
+
+function levelOf(user) {
+  return Number.isInteger(user?.access_level) && user.access_level >= 0 && user.access_level <= 5
+    ? user.access_level : 0;
+}
+
+function parseIdList(value, max = 500) {
+  if (value === undefined) return { value: undefined };
+  if (!Array.isArray(value) || value.length > max || value.some(id => !Number.isSafeInteger(id) || id < 1)) {
+    return { error: "关联 ID 列表无效" };
+  }
+  return { value: [...new Set(value)] };
+}
+
+function checkedLevel(value, fallback = 0) {
+  const level = value === undefined ? fallback : Number(value);
+  return Number.isInteger(level) && level >= 0 && level <= 5 ? { value: level } : { error: "访问等级须为 0–5" };
+}
+
+function validDate(value) {
+  if (value === undefined || value === null || value === "") return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+async function readRecord(db, id, user) {
+  const record = await db.prepare("SELECT id, access_level, status, title, date FROM records WHERE id=?").bind(id).first();
+  if (!record || requireAccessLevel(user, Number(record.access_level || 0)) ||
+      (!hasManageRole(user) && record.status !== "approved")) return null;
+  return record;
+}
+
+async function readableRecordIds(db, values, level, includeDrafts = false) {
+  const ids = parseIdList(values);
+  if (ids.error) return ids;
+  if (ids.value === undefined || !ids.value.length) return { value: ids.value || [] };
+  const { results } = await db.prepare(`SELECT id FROM records WHERE id IN (${ids.value.map(() => "?").join(",")})
+    AND access_level <= ? ${includeDrafts ? "" : "AND status='approved'"}`)
+    .bind(...ids.value, level).all();
+  if (results.length !== ids.value.length) return { error: "关联史事不存在或当前不可访问" };
+  return { value: ids.value };
+}
+
+async function committeeHistoryRoute(request, env, path) {
+  const auth = await withAuth(request, env);
+  const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
+  const manager = hasManageRole(user);
+  const level = levelOf(user);
+  const idMatch = path.match(/^\/api\/committee-history\/(\d+)$/);
+
+  if (request.method === "GET" && path === "/api/committee-history") {
+    const sql = `SELECT * FROM committee_history WHERE access_level <= ? ${manager ? "" : "AND status='published'"}
+      ORDER BY event_date DESC, id DESC`;
+    const { results } = await env.DB.prepare(sql).bind(level).all();
+    for (const row of results) {
+      const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, manager);
+      row.related_record_ids = related.value || [];
+    }
+    return jsonResponse(results);
+  }
+
+  if (request.method === "GET" && idMatch) {
+    const row = await env.DB.prepare(`SELECT * FROM committee_history WHERE id=? AND access_level <= ?
+      ${manager ? "" : "AND status='published'"}`).bind(Number(idMatch[1]), level).first();
+    if (!row) return errorResponse("内容不存在", 404);
+    const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, manager);
+    row.related_record_ids = related.value || [];
+    return jsonResponse(row);
+  }
+
+  if (request.method === "POST" && path === "/api/committee-history") {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(auth.user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const body = await parseBody(request);
+    if (!body || typeof body.title !== "string" || !body.title.trim() || body.title.length > 200) return errorResponse("标题无效", 400);
+    const access = checkedLevel(body.accessLevel, 0);
+    if (access.error) return errorResponse(access.error, 400);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds, level, true);
+    const characters = parseIdList(body.relatedCharacterIds);
+    if (related.error || characters.error) return errorResponse(related.error || characters.error, 400);
+    const status = body.status || "draft";
+    if (!['draft', 'published', 'withdrawn'].includes(status)) return errorResponse("发布状态无效", 400);
+    const result = await env.DB.prepare(`INSERT INTO committee_history
+      (title, body, event_date, notes, commentary, related_character_ids, related_record_ids, access_level, status, author_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(body.title.trim(), body.body || "", body.eventDate || "", body.notes || "", body.commentary || "",
+        JSON.stringify(characters.value || []), JSON.stringify(related.value || []), access.value, status, auth.user.id).run();
+    await createAuditLog(env.DB, auth.user.id, "create_committee_history", "committee_history", result.meta.last_row_id, "创建委员会史");
+    return jsonResponse({ id: result.meta.last_row_id }, 201);
+  }
+
+  if (request.method === "PUT" && idMatch) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(auth.user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const id = Number(idMatch[1]);
+    const old = await env.DB.prepare("SELECT * FROM committee_history WHERE id=?").bind(id).first();
+    if (!old) return errorResponse("内容不存在", 404);
+    if (requireAccessLevel(auth.user, Number(old.access_level || 0))) return errorResponse("内容当前不可访问", 404);
+    const body = await parseBody(request);
+    if (!body) return errorResponse("请求体无效", 400);
+    const access = checkedLevel(body.accessLevel, old.access_level);
+    if (access.error) return errorResponse(access.error, 400);
+    const related = await readableRecordIds(env.DB,
+      body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, true);
+    const characters = parseIdList(body.relatedCharacterIds === undefined ? safeJson(old.related_character_ids) : body.relatedCharacterIds);
+    if (related.error || characters.error) return errorResponse(related.error || characters.error, 400);
+    const status = body.status === undefined ? old.status : body.status;
+    if (!['draft', 'published', 'withdrawn'].includes(status)) return errorResponse("发布状态无效", 400);
+    await env.DB.prepare(`UPDATE committee_history SET title=?, body=?, event_date=?, notes=?, commentary=?,
+      related_character_ids=?, related_record_ids=?, access_level=?, status=?, updated_at=datetime('now') WHERE id=?`)
+      .bind(body.title ?? old.title, body.body ?? old.body, body.eventDate ?? old.event_date, body.notes ?? old.notes,
+        body.commentary ?? old.commentary, JSON.stringify(characters.value || []), JSON.stringify(related.value || []),
+        access.value, status, id).run();
+    await createAuditLog(env.DB, auth.user.id, access.value !== old.access_level ? "change_access_level" : "update_committee_history",
+      "committee_history", id, access.value !== old.access_level ? `访问等级 ${old.access_level} → ${access.value}` : "更新委员会史");
+    return jsonResponse({ message: "已更新" });
+  }
+  return errorResponse("路由不存在", 404);
+}
+
+async function recordRelatedRoute(request, env, path) {
+  const auth = await withAuth(request, env);
+  const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
+  const versionMatch = path.match(/^\/api\/records\/(\d+)\/versions$/);
+  const relationMatch = path.match(/^\/api\/records\/(\d+)\/relations$/);
+  const versionIdMatch = path.match(/^\/api\/record-versions\/(\d+)$/);
+  const relationIdMatch = path.match(/^\/api\/relations\/(\d+)$/);
+
+  if (versionMatch) {
+    const recordId = Number(versionMatch[1]);
+    const parent = await readRecord(env.DB, recordId, user);
+    if (!parent) return errorResponse("史事不存在", 404);
+    if (request.method === "GET") {
+      const sql = `SELECT id, record_id, name, body, notes, commentary, sort_order, access_level, status, is_original
+        FROM record_versions WHERE record_id=? AND access_level >= ? AND access_level <= ?
+        ${hasManageRole(user) ? "" : "AND status='published'"} ORDER BY sort_order, id`;
+      const { results } = await env.DB.prepare(sql).bind(recordId, parent.access_level || 0, levelOf(user)).all();
+      return jsonResponse(results);
+    }
+    if (request.method === "POST") {
+      if (auth.error) return errorResponse(auth.error, auth.status);
+      const roleError = requireRole(auth.user, MANAGE_ROLE);
+      if (roleError) return errorResponse(roleError.error, roleError.status);
+      const body = await parseBody(request);
+      if (!body || typeof body.name !== "string" || !body.name.trim() || body.name.length > 100) return errorResponse("版本名称无效", 400);
+      const access = checkedLevel(body.accessLevel, parent.access_level || 0);
+      if (access.error || access.value < (parent.access_level || 0)) return errorResponse("子版本不得比母史事更公开", 400);
+      const status = body.status || "draft";
+      if (!['draft', 'published', 'withdrawn'].includes(status)) return errorResponse("发布状态无效", 400);
+      const result = await env.DB.prepare(`INSERT INTO record_versions
+        (record_id, name, body, notes, commentary, sort_order, access_level, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .bind(recordId, body.name.trim(), body.body || "", body.notes || "", body.commentary || "",
+          Number.isInteger(body.sortOrder) ? body.sortOrder : 0, access.value, status).run();
+      await createAuditLog(env.DB, auth.user.id, "create_record_version", "record_version", result.meta.last_row_id, `为史事 ${recordId} 创建阅读版本`);
+      return jsonResponse({ id: result.meta.last_row_id }, 201);
+    }
+  }
+
+  if (relationMatch) {
+    const sourceId = Number(relationMatch[1]);
+    const source = await readRecord(env.DB, sourceId, user);
+    if (!source) return errorResponse("史事不存在", 404);
+    if (request.method === "GET") {
+      const statusFilter = hasManageRole(user) ? "" : "AND source.status='approved' AND target.status='approved'";
+      const { results } = await env.DB.prepare(`SELECT rel.id, rel.relation_type,
+        CASE WHEN rel.source_record_id=? THEN target.id ELSE source.id END AS target_record_id,
+        CASE WHEN rel.source_record_id=? THEN target.title ELSE source.title END AS title,
+        CASE WHEN rel.source_record_id=? THEN target.date ELSE source.date END AS date,
+        CASE WHEN rel.source_record_id=? THEN target.type ELSE source.type END AS type,
+        CASE WHEN rel.source_record_id=? THEN target.access_level ELSE source.access_level END AS access_level
+        FROM record_relations rel
+        JOIN records source ON source.id=rel.source_record_id
+        JOIN records target ON target.id=rel.target_record_id
+        WHERE (rel.source_record_id=? OR rel.target_record_id=?)
+          AND source.access_level<=? AND target.access_level<=? ${statusFilter}
+        ORDER BY date, rel.id`).bind(sourceId, sourceId, sourceId, sourceId, sourceId, sourceId, sourceId,
+        levelOf(user), levelOf(user)).all();
+      return jsonResponse(results);
+    }
+    if (request.method === "POST") {
+      if (auth.error) return errorResponse(auth.error, auth.status);
+      const roleError = requireRole(auth.user, MANAGE_ROLE);
+      if (roleError) return errorResponse(roleError.error, roleError.status);
+      const body = await parseBody(request);
+      if (!body || !Number.isSafeInteger(body.targetRecordId) || typeof body.relationType !== "string" ||
+          !body.relationType.trim() || body.relationType.length > 80 || body.targetRecordId === sourceId) return errorResponse("关联信息无效", 400);
+      const target = await readRecord(env.DB, body.targetRecordId, auth.user);
+      if (!target) return errorResponse("目标史事不存在或不可访问", 404);
+      const result = await env.DB.prepare(`INSERT OR IGNORE INTO record_relations
+        (source_record_id, target_record_id, relation_type, created_by) VALUES (?, ?, ?, ?)`)
+        .bind(sourceId, body.targetRecordId, body.relationType.trim(), auth.user.id).run();
+      await createAuditLog(env.DB, auth.user.id, "link_records", "record_relation", result.meta?.last_row_id || null, "建立史事关联");
+      return jsonResponse({ message: "关联已保存" }, 201);
+    }
+  }
+
+  if (versionIdMatch && ["PUT", "DELETE"].includes(request.method)) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(auth.user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const id = Number(versionIdMatch[1]);
+    const version = await env.DB.prepare("SELECT * FROM record_versions WHERE id=?").bind(id).first();
+    if (!version) return errorResponse("阅读版本不存在", 404);
+    const parent = await readRecord(env.DB, version.record_id, auth.user);
+    if (!parent) return errorResponse("史事不存在", 404);
+    if (request.method === "DELETE") {
+      if (version.is_original) return errorResponse("原文版本不可删除", 409);
+      await env.DB.prepare("DELETE FROM record_versions WHERE id=?").bind(id).run();
+      await createAuditLog(env.DB, auth.user.id, "delete_record_version", "record_version", id, "删除史事阅读版本");
+      return jsonResponse({ message: "版本已删除" });
+    }
+    const body = await parseBody(request);
+    if (!body) return errorResponse("请求体无效", 400);
+    const access = checkedLevel(body.accessLevel, version.access_level);
+    if (access.error || access.value < Number(parent.access_level || 0)) return errorResponse("子版本不得比母史事更公开", 400);
+    const status = body.status === undefined ? version.status : body.status;
+    if (!['draft', 'published', 'withdrawn'].includes(status)) return errorResponse("发布状态无效", 400);
+    await env.DB.prepare(`UPDATE record_versions SET name=?, body=?, notes=?, commentary=?, sort_order=?,
+      access_level=?, status=?, updated_at=datetime('now') WHERE id=?`)
+      .bind(body.name ?? version.name, body.body ?? version.body, body.notes ?? version.notes,
+        body.commentary ?? version.commentary, Number.isInteger(body.sortOrder) ? body.sortOrder : version.sort_order,
+        access.value, status, id).run();
+    await createAuditLog(env.DB, auth.user.id, "update_record_version", "record_version", id,
+      `更新史事 ${version.record_id} 的阅读版本`);
+    if (access.value !== Number(version.access_level || 0)) {
+      await createAuditLog(env.DB, auth.user.id, "change_access_level", "record_version", id,
+        `访问等级 ${version.access_level} → ${access.value}`);
+    }
+    return jsonResponse({ message: "版本已更新" });
+  }
+
+  if (relationIdMatch && request.method === "DELETE") {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(auth.user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const id = Number(relationIdMatch[1]);
+    const relation = await env.DB.prepare("SELECT source_record_id, target_record_id FROM record_relations WHERE id=?").bind(id).first();
+    if (!relation) return errorResponse("关联不存在", 404);
+    if (!await readRecord(env.DB, relation.source_record_id, auth.user) || !await readRecord(env.DB, relation.target_record_id, auth.user)) {
+      return errorResponse("关联不存在", 404);
+    }
+    await env.DB.prepare("DELETE FROM record_relations WHERE id=?").bind(id).run();
+    await createAuditLog(env.DB, auth.user.id, "unlink_records", "record_relation", id, "解除史事关联");
+    return jsonResponse({ message: "关联已解除" });
+  }
+
+  return null;
+}
+
+async function biographiesRoute(request, env, path) {
+  const auth = await withAuth(request, env);
+  const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
+  const manager = hasManageRole(user);
+  const level = levelOf(user);
+  const me = path === "/api/biographies/me";
+  const idMatch = path.match(/^\/api\/biographies\/(\d+)$/);
+  const revisionMatch = path.match(/^\/api\/biographies\/(\d+)\/revisions$/);
+  if (request.method === "GET" && revisionMatch) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const id = Number(revisionMatch[1]);
+    const biography = await env.DB.prepare("SELECT owner_user_id, access_level FROM biographies WHERE id=?").bind(id).first();
+    if (!biography || (biography.owner_user_id !== user.id && !manager) || requireAccessLevel(user, Number(biography.access_level || 0))) {
+      return errorResponse("列传不存在", 404);
+    }
+    const { results } = await env.DB.prepare(`SELECT br.id, br.editor_user_id, br.editor_kind, br.snapshot,
+      br.created_at, u.username AS editor_name FROM biography_revisions br
+      LEFT JOIN users u ON u.id=br.editor_user_id WHERE br.biography_id=? ORDER BY br.id DESC LIMIT 100`)
+      .bind(id).all();
+    return jsonResponse(results);
+  }
+  if (request.method === "GET" && path === "/api/biographies") {
+    const { results } = await env.DB.prepare(`SELECT id, character_id, title, body, related_record_ids,
+      access_level, status, created_at, updated_at FROM biographies
+      WHERE access_level <= ? ${manager ? "" : "AND status='published'"} ORDER BY title`).bind(level).all();
+    for (const row of results) {
+      const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level);
+      row.related_record_ids = related.value || [];
+    }
+    return jsonResponse(results);
+  }
+  if (request.method === "GET" && me) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const row = await env.DB.prepare(`SELECT id, character_id, title, body, related_record_ids, access_level,
+      status, created_at, updated_at FROM biographies WHERE owner_user_id=? AND access_level<=?`)
+      .bind(user.id, level).first();
+    if (!row) return jsonResponse(null);
+    const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, true);
+    row.related_record_ids = related.value || [];
+    return jsonResponse(row);
+  }
+  if (request.method === "POST" && me) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    if (!user.roster_exam_no || level < 1) return errorResponse("仅完成班级身份认证的用户可维护本人列传", 403);
+    const body = await parseBody(request);
+    if (!body || typeof body.body !== "string") return errorResponse("列传正文无效", 400);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true);
+    if (related.error) return errorResponse(related.error, 400);
+    let characterId = body.characterId ?? null;
+    if (characterId !== null) {
+      if (!Number.isSafeInteger(characterId) || !await env.DB.prepare("SELECT id FROM characters WHERE id=?").bind(characterId).first()) {
+        return errorResponse("人物档案不存在", 400);
+      }
+    }
+    const title = (body.title || "列传").trim().slice(0, 120);
+    try {
+      const snapshot = JSON.stringify({ characterId, title, body: body.body, relatedRecordIds: related.value, accessLevel: 0, status: "published" });
+      const results = await env.DB.batch([
+        env.DB.prepare(`INSERT INTO biographies
+          (character_id, owner_user_id, title, body, related_record_ids, access_level, status)
+          VALUES (?, ?, ?, ?, ?, 0, 'published')`)
+          .bind(characterId, user.id, title, body.body, JSON.stringify(related.value)),
+        env.DB.prepare(`INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
+          VALUES (last_insert_rowid(), ?, 'owner', ?)` ).bind(user.id, snapshot),
+      ]);
+      const result = results[0];
+      await createAuditLog(env.DB, user.id, "create_biography", "biography", result.meta.last_row_id, "创建本人列传");
+      return jsonResponse({ id: result.meta.last_row_id, status: "published" }, 201);
+    } catch {
+      return errorResponse("列传已存在或无法保存", 409);
+    }
+  }
+  if (request.method === "PUT" && idMatch) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const id = Number(idMatch[1]);
+    const old = await env.DB.prepare("SELECT * FROM biographies WHERE id=?").bind(id).first();
+    if (!old) return errorResponse("列传不存在", 404);
+    const owner = old.owner_user_id === user.id;
+    if (!owner && !manager) return errorResponse("无权修改此列传", 403);
+    if (owner && (!user.roster_exam_no || level < 1)) return errorResponse("班级身份未激活", 403);
+    if (requireAccessLevel(user, Number(old.access_level || 0))) return errorResponse("列传当前不可访问", 403);
+    const body = await parseBody(request);
+    if (!body || (body.body !== undefined && typeof body.body !== "string")) return errorResponse("请求体无效", 400);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, manager);
+    if (related.error) return errorResponse(related.error, 400);
+    const access = checkedLevel(body.accessLevel, old.access_level);
+    if (access.error || (owner && access.value !== old.access_level)) return errorResponse("仅委员会可调整列传访问等级", 403);
+    const status = owner ? "published" : (body.status || old.status);
+    if (!['published', 'hidden', 'withdrawn'].includes(status)) return errorResponse("列传状态无效", 400);
+    const next = { characterId: old.character_id, title: body.title ?? old.title, body: body.body ?? old.body,
+      relatedRecordIds: related.value || [], accessLevel: access.value, status };
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
+        VALUES (?, ?, ?, ?)` ).bind(id, user.id, owner ? "owner" : "committee", JSON.stringify({
+        characterId: old.character_id, title: old.title, body: old.body, relatedRecordIds: safeJson(old.related_record_ids),
+        accessLevel: old.access_level, status: old.status,
+      })),
+      env.DB.prepare(`UPDATE biographies SET title=?, body=?, related_record_ids=?, access_level=?, status=?,
+        updated_at=datetime('now') WHERE id=?`)
+        .bind(next.title, next.body, JSON.stringify(next.relatedRecordIds), next.accessLevel, next.status, id),
+    ]);
+    await createAuditLog(env.DB, user.id, owner ? "edit_own_biography" : "committee_edit_biography", "biography", id, "更新列传");
+    if (access.value !== Number(old.access_level || 0)) {
+      await createAuditLog(env.DB, user.id, "change_access_level", "biography", id,
+        `访问等级 ${old.access_level} → ${access.value}`);
+    }
+    return jsonResponse({ message: "列传已保存", status: next.status });
+  }
+  return errorResponse("路由不存在", 404);
+}
+
+async function topicsRoute(request, env, path) {
+  const auth = await withAuth(request, env);
+  const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
+  const manager = hasManageRole(user);
+  const level = levelOf(user);
+  const idMatch = path.match(/^\/api\/topics\/(\d+)$/);
+  if (request.method === "GET" && path === "/api/topics") {
+    const { results } = await env.DB.prepare(`SELECT * FROM topics WHERE access_level<=?
+      ${manager ? "" : "AND status='published'"} ORDER BY display_order, id`).bind(level).all();
+    for (const topic of results) {
+      const recordOrder = topic.sort_mode === "custom" ? "tr.display_order, r.id" : "r.date, r.id";
+      const { results: records } = await env.DB.prepare(`SELECT r.id, r.title, r.date, r.grade, r.type, tr.display_order
+        FROM topic_records tr JOIN records r ON r.id=tr.record_id
+        WHERE tr.topic_id=? AND r.access_level<=? ${manager ? "" : "AND r.status='approved'"}
+        ORDER BY ${recordOrder}`).bind(topic.id, level).all();
+      topic.records = records;
+    }
+    return jsonResponse(results);
+  }
+  if (request.method === "POST" && path === "/api/topics") {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const body = await parseBody(request);
+    if (!body || typeof body.title !== "string" || !body.title.trim()) return errorResponse("专题标题无效", 400);
+    const access = checkedLevel(body.accessLevel, 0);
+    if (access.error) return errorResponse(access.error, 400);
+    const sortMode = body.sortMode || "chronology";
+    if (!['chronology', 'custom'].includes(sortMode)) return errorResponse("专题排序方式无效", 400);
+    const ids = await readableRecordIds(env.DB, body.recordIds || [], level, true);
+    if (ids.error) return errorResponse(ids.error, 400);
+    const status = body.status || "draft";
+    if (!['draft', 'published', 'withdrawn'].includes(status)) return errorResponse("专题状态无效", 400);
+    const statements = [env.DB.prepare(`INSERT INTO topics (title, summary, cover_image, access_level, status, sort_mode, display_order, created_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(body.title.trim(), body.summary || "", body.coverImage || "", access.value, status, sortMode,
+        Number.isInteger(body.displayOrder) ? body.displayOrder : 0, user.id)];
+    for (const [order, recordId] of (ids.value || []).entries()) {
+      statements.push(env.DB.prepare(`INSERT INTO topic_records (topic_id, record_id, display_order)
+        SELECT last_insert_rowid(), ?, ?`).bind(recordId, order));
+    }
+    const results = await env.DB.batch(statements);
+    const insert = results[0];
+    await createAuditLog(env.DB, user.id, "create_topic", "topic", insert.meta.last_row_id, "创建专题史");
+    return jsonResponse({ id: insert.meta.last_row_id }, 201);
+  }
+  if (request.method === "PUT" && idMatch) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const id = Number(idMatch[1]);
+    const old = await env.DB.prepare("SELECT * FROM topics WHERE id=?").bind(id).first();
+    if (!old) return errorResponse("专题不存在", 404);
+    if (requireAccessLevel(user, Number(old.access_level || 0))) return errorResponse("专题当前不可访问", 404);
+    const body = await parseBody(request);
+    if (!body) return errorResponse("请求体无效", 400);
+    const access = checkedLevel(body.accessLevel, old.access_level);
+    if (access.error) return errorResponse(access.error, 400);
+    const status = body.status === undefined ? old.status : body.status;
+    if (!['draft', 'published', 'withdrawn'].includes(status)) return errorResponse("专题状态无效", 400);
+    const sortMode = body.sortMode === undefined ? old.sort_mode : body.sortMode;
+    if (!['chronology', 'custom'].includes(sortMode)) return errorResponse("专题排序方式无效", 400);
+    const statements = [env.DB.prepare(`UPDATE topics SET title=?, summary=?, cover_image=?, access_level=?,
+      status=?, sort_mode=?, display_order=?, updated_at=datetime('now') WHERE id=?`).bind(
+      body.title ?? old.title, body.summary ?? old.summary, body.coverImage ?? old.cover_image, access.value, status,
+      sortMode, Number.isInteger(body.displayOrder) ? body.displayOrder : old.display_order, id)];
+    if (body.recordIds !== undefined) {
+      const ids = await readableRecordIds(env.DB, body.recordIds, level, true);
+      if (ids.error) return errorResponse(ids.error, 400);
+      statements.push(env.DB.prepare("DELETE FROM topic_records WHERE topic_id=?").bind(id));
+      for (const [order, recordId] of (ids.value || []).entries()) {
+        statements.push(env.DB.prepare("INSERT INTO topic_records (topic_id, record_id, display_order) VALUES (?, ?, ?)").bind(id, recordId, order));
+      }
+    }
+    await env.DB.batch(statements);
+    await createAuditLog(env.DB, user.id, access.value !== Number(old.access_level || 0) ? "change_access_level" : "update_topic",
+      "topic", id, access.value !== Number(old.access_level || 0)
+        ? `访问等级 ${old.access_level} → ${access.value}` : "更新专题史");
+    return jsonResponse({ message: "专题已更新" });
+  }
+  return errorResponse("路由不存在", 404);
+}
+
+async function timelineRoute(request, env, path) {
+  const auth = await withAuth(request, env);
+  const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
+  const manager = hasManageRole(user);
+  const level = levelOf(user);
+  if (request.method === "GET" && path === "/api/timeline") {
+    const year = new URL(request.url).searchParams.get("year");
+    const semester = new URL(request.url).searchParams.get("semester");
+    if (year && !/^\d{4}$/.test(year)) return errorResponse("年份无效", 400);
+    const validSemesters = ["七上", "七下", "八上", "八下", "九上", "九下"];
+    if (semester && !validSemesters.includes(semester)) return errorResponse("学期无效", 400);
+    const yearRecords = year ? "AND substr(r.date, 1, 4)=?" : "";
+    const yearHistory = year ? "AND substr(h.event_date, 1, 4)=?" : "";
+    const semesterRecords = semester ? "AND r.grade=?" : "";
+    const managerStatus = manager ? "" : "AND r.status='approved'";
+    const historyStatus = manager ? "" : "AND h.status='published'";
+    const sql = `SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order,
+      r.title, r.date AS event_date, r.grade, r.type, r.access_level
+      FROM timeline_entries t JOIN records r ON t.source_type='record' AND r.id=t.source_id
+      WHERE r.access_level<=? ${managerStatus} ${yearRecords} ${semesterRecords}
+      UNION ALL
+      SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order,
+      h.title, h.event_date, '' AS grade, 'committee' AS type, h.access_level
+      FROM timeline_entries t JOIN committee_history h ON t.source_type='committee_history' AND h.id=t.source_id
+      WHERE h.access_level<=? ${historyStatus} ${yearHistory}
+      ORDER BY event_date, display_order, id`;
+    const binds = [level];
+    if (year) binds.push(year);
+    if (semester) binds.push(semester);
+    binds.push(level);
+    if (year) binds.push(year);
+    const { results } = await env.DB.prepare(sql).bind(...binds).all();
+    return jsonResponse(results);
+  }
+  if (request.method === "POST" && path === "/api/timeline") {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const body = await parseBody(request);
+    if (!body || !['record', 'committee_history'].includes(body.sourceType) || !Number.isSafeInteger(body.sourceId)) {
+      return errorResponse("年表来源无效", 400);
+    }
+    let source;
+    if (body.sourceType === "record") source = await readRecord(env.DB, body.sourceId, user);
+    else source = await env.DB.prepare(`SELECT id, access_level, status FROM committee_history
+      WHERE id=? AND access_level<=? ${manager ? "" : "AND status='published'"}`).bind(body.sourceId, level).first();
+    if (!source) return errorResponse("年表来源不存在或不可访问", 404);
+    const result = await env.DB.prepare(`INSERT INTO timeline_entries
+      (source_type, source_id, summary, importance, display_order, created_by) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(source_type, source_id) DO UPDATE SET summary=excluded.summary,
+        importance=excluded.importance, display_order=excluded.display_order`)
+      .bind(body.sourceType, body.sourceId, body.summary || "", Number.isInteger(body.importance) ? Math.min(5, Math.max(0, body.importance)) : 0,
+        Number.isInteger(body.displayOrder) ? body.displayOrder : 0, user.id).run();
+    await createAuditLog(env.DB, user.id, "upsert_timeline_entry", "timeline_entry", result.meta?.last_row_id || null, "更新年表条目");
+    return jsonResponse({ message: "年表条目已保存" }, 201);
+  }
+  return errorResponse("路由不存在", 404);
+}
+
+async function commemorationsRoute(request, env, path) {
+  const auth = await withAuth(request, env);
+  const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
+  const manager = hasManageRole(user);
+  const level = levelOf(user);
+  const idMatch = path.match(/^\/api\/commemorations\/(\d+)$/);
+  if (request.method === "GET" && ["/api/commemorations", "/api/commemorations/today"].includes(path)) {
+    const searchParams = new URL(request.url).searchParams;
+    const showAll = manager && searchParams.get("all") === "1";
+    const dateText = searchParams.get("date") || new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText) || Number.isNaN(Date.parse(`${dateText}T00:00:00Z`))) return errorResponse("日期无效", 400);
+    const date = new Date(`${dateText}T00:00:00Z`);
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateText) return errorResponse("日期无效", 400);
+    const { results } = showAll
+      ? await env.DB.prepare("SELECT * FROM commemorations WHERE access_level<=? ORDER BY month, day, id").bind(level).all()
+      : await env.DB.prepare(`SELECT * FROM commemorations
+        WHERE enabled=1 AND access_level<=? AND month=? AND day=?
+        AND (display_from IS NULL OR display_from<=?) AND (display_until IS NULL OR display_until>=?)
+        ORDER BY id`).bind(level, date.getUTCMonth() + 1, date.getUTCDate(), dateText, dateText).all();
+    for (const item of results) {
+      const ids = await readableRecordIds(env.DB, safeJson(item.related_record_ids), level, manager);
+      item.related_record_ids = ids.value || [];
+      const topicIds = parseIdList(safeJson(item.related_topic_ids));
+      if (!topicIds.error && topicIds.value.length) {
+        const topics = await env.DB.prepare(`SELECT id FROM topics WHERE id IN (${topicIds.value.map(() => "?").join(",")})
+          AND access_level<=? AND status='published'`).bind(...topicIds.value, level).all();
+        item.related_topic_ids = topics.results.map(topic => topic.id);
+      } else item.related_topic_ids = [];
+      item.yearsSince = item.event_year === null ? null : Math.max(0, date.getUTCFullYear() - item.event_year);
+    }
+    return jsonResponse(results);
+  }
+  if (["POST", "PUT"].includes(request.method) && (path === "/api/commemorations" || idMatch)) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const body = await parseBody(request);
+    if (!body || typeof body.title !== "string" || !body.title.trim() ||
+        !Number.isInteger(Number(body.month)) || Number(body.month) < 1 || Number(body.month) > 12 ||
+        !Number.isInteger(Number(body.day)) || Number(body.day) < 1 || Number(body.day) > 31) return errorResponse("纪念日信息无效", 400);
+    const monthDay = new Date(Date.UTC(2000, Number(body.month) - 1, Number(body.day)));
+    if (monthDay.getUTCMonth() + 1 !== Number(body.month) || monthDay.getUTCDate() !== Number(body.day)) return errorResponse("纪念日日期无效", 400);
+    const access = checkedLevel(body.accessLevel, 0);
+    if (access.error) return errorResponse(access.error, 400);
+    if (!validDate(body.displayFrom) || !validDate(body.displayUntil) ||
+        (body.displayFrom && body.displayUntil && body.displayFrom > body.displayUntil)) return errorResponse("纪念展示时段无效", 400);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true);
+    const topics = parseIdList(body.relatedTopicIds || []);
+    if (related.error || topics.error) return errorResponse(related.error || topics.error, 400);
+    if (topics.value.length) {
+      const found = await env.DB.prepare(`SELECT id FROM topics WHERE id IN (${topics.value.map(() => "?").join(",")}) AND access_level<=?`)
+        .bind(...topics.value, level).all();
+      if (found.results.length !== topics.value.length) return errorResponse("关联专题不存在或不可访问", 400);
+    }
+    const eventYear = body.eventYear === undefined || body.eventYear === null || body.eventYear === "" ? null : Number(body.eventYear);
+    if (eventYear !== null && (!Number.isInteger(eventYear) || eventYear < 1900 || eventYear > 9999)) return errorResponse("纪念年份无效", 400);
+    const fields = [body.title.trim(), Number(body.month), Number(body.day), eventYear, body.description || "",
+      JSON.stringify(related.value || []), JSON.stringify(topics.value || []), access.value, body.displayFrom || null,
+      body.displayUntil || null, body.enabled ? 1 : 0];
+    if (idMatch) {
+      const id = Number(idMatch[1]);
+      const existing = await env.DB.prepare("SELECT access_level FROM commemorations WHERE id=?").bind(id).first();
+      if (!existing || requireAccessLevel(user, Number(existing.access_level || 0))) return errorResponse("纪念日不存在", 404);
+      await env.DB.prepare(`UPDATE commemorations SET title=?, month=?, day=?, event_year=?, description=?,
+        related_record_ids=?, related_topic_ids=?, access_level=?, display_from=?, display_until=?, enabled=?,
+        updated_at=datetime('now') WHERE id=?`).bind(...fields, id).run();
+      await createAuditLog(env.DB, user.id, access.value !== Number(existing.access_level || 0) ? "change_access_level" : "update_commemoration",
+        "commemoration", id, access.value !== Number(existing.access_level || 0)
+          ? `访问等级 ${existing.access_level} → ${access.value}` : "更新纪念日");
+      return jsonResponse({ message: "纪念日已更新" });
+    }
+    const result = await env.DB.prepare(`INSERT INTO commemorations
+      (title, month, day, event_year, description, related_record_ids, related_topic_ids, access_level,
+       display_from, display_until, enabled, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(...fields, user.id).run();
+    await createAuditLog(env.DB, user.id, "create_commemoration", "commemoration", result.meta.last_row_id, "创建纪念日");
+    return jsonResponse({ id: result.meta.last_row_id }, 201);
+  }
+  return errorResponse("路由不存在", 404);
+}
+
+function safeJson(value) {
+  try { return JSON.parse(value || "[]"); } catch { return []; }
+}
+
+export async function handleEditorialRoute(request, env, path) {
+  if (path.startsWith("/api/committee-history")) return committeeHistoryRoute(request, env, path);
+  if (path.startsWith("/api/biographies")) return biographiesRoute(request, env, path);
+  if (path.startsWith("/api/topics")) return topicsRoute(request, env, path);
+  if (path.startsWith("/api/timeline")) return timelineRoute(request, env, path);
+  if (path.startsWith("/api/commemorations")) return commemorationsRoute(request, env, path);
+  if (/^\/api\/records\/\d+\/(?:versions|relations)$/.test(path)) {
+    const result = await recordRelatedRoute(request, env, path);
+    if (result) return result;
+  }
+  if (/^\/api\/(?:record-versions|relations)\/\d+$/.test(path)) {
+    const result = await recordRelatedRoute(request, env, path);
+    if (result) return result;
+  }
+  return errorResponse("路由不存在", 404);
+}

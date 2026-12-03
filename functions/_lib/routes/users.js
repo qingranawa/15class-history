@@ -30,7 +30,7 @@ export async function handleListUsers(request, env) {
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
   const { results } = await env.DB.prepare(
-    'SELECT id, username, role, created_at, updated_at FROM users ORDER BY id ASC'
+    'SELECT id, username, role, access_level, roster_exam_no, created_at, updated_at FROM users ORDER BY id ASC'
   ).all();
 
   return jsonResponse(results);
@@ -137,7 +137,7 @@ export async function handleGetConfig(request, env) {
 
   // 返回系统统计信息
   const userCount = await env.DB.prepare('SELECT COUNT(*) as count FROM users').first();
-  const recordCount = await env.DB.prepare('SELECT COUNT(*) as count FROM records').first();
+  const recordCount = await env.DB.prepare('SELECT COUNT(*) as count FROM records WHERE access_level <= ?').bind(Math.max(0, Math.min(5, Number(auth.user.access_level) || 0))).first();
   const materialCount = await env.DB.prepare('SELECT COUNT(*) as count FROM materials').first();
 
   return jsonResponse({

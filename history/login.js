@@ -2,16 +2,19 @@ document.addEventListener("DOMContentLoaded", () => {
   const auth = window.siteAuth;
   const loginForm = document.getElementById("loginForm");
   const registerForm = document.getElementById("registerForm");
+  const activationForm = document.getElementById("activationForm");
   const message = document.getElementById("loginMessage");
   if (!auth || !loginForm || !registerForm || !message) return;
 
   const tabs = {
     login: document.getElementById("loginTab"),
     register: document.getElementById("registerTab"),
+    activation: document.getElementById("activationTab"),
   };
   const panels = {
     login: document.getElementById("loginPanel"),
     register: document.getElementById("registerPanel"),
+    activation: document.getElementById("activationPanel"),
   };
 
   function showMessage(text, type = "") {
@@ -88,12 +91,46 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  async function handleActivation(event) {
+    event.preventDefault();
+    const submitButton = activationForm.querySelector('button[type="submit"]');
+    if (submitButton.disabled) return;
+    submitButton.disabled = true;
+    showMessage("正在核验名册身份…");
+    const username = document.getElementById("activationUsername").value.trim();
+    const password = document.getElementById("activationPassword").value;
+    try {
+      await auth.apiFetch("/auth/activate", {
+        method: "POST",
+        body: JSON.stringify({
+          examNo: document.getElementById("activationExamNo").value.trim(),
+          legalName: document.getElementById("activationLegalName").value,
+          activationCredential: document.getElementById("activationCredential").value,
+          username,
+          password,
+        }),
+      });
+      document.getElementById("loginUsername").value = username;
+      document.getElementById("loginPassword").value = password;
+      document.getElementById("activationCredential").value = "";
+      activationForm.reset();
+      switchTab("login");
+      showMessage("身份激活成功，请登录。", "success");
+    } catch (error) {
+      showMessage(error.message || "无法完成身份激活，请核对资料或联系管理员", "error");
+    } finally {
+      submitButton.disabled = false;
+    }
+  }
+
   Object.entries(tabs).forEach(([name, tab]) => {
     tab.addEventListener("click", () => switchTab(name));
     tab.addEventListener("keydown", (event) => {
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault();
-        const nextTab = name === "login" ? "register" : "login";
+        const names = Object.keys(tabs);
+        const current = names.indexOf(name);
+        const nextTab = event.key === "ArrowRight" ? names[(current + 1) % names.length] : names[(current + names.length - 1) % names.length];
         tabs[nextTab].focus();
         switchTab(nextTab);
       }
@@ -101,4 +138,5 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   loginForm.addEventListener("submit", handleLogin);
   registerForm.addEventListener("submit", handleRegister);
+  activationForm.addEventListener("submit", handleActivation);
 });
