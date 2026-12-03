@@ -30,12 +30,12 @@ const deps = process.env.HISTORY_TEST_DEPS || '/tmp/history-deps';
     await page.waitForFunction(() => typeof Chart !== 'undefined');
     await page.locator('[data-chart="timeline"]').click();
     if (!count) assert.match(await page.locator('#statsSummary').innerText(), /暂无/);
-    await page.locator('[data-chart="characters"]').click();
+    await page.locator('.stats-tab[data-chart="characters"]').click();
     assert.equal(await page.evaluate(() => !!Chart.getChart(document.querySelector('#statsChart'))), true);
     for (const width of [320, 390, 430, 1440]) {
       await page.setViewportSize({width, height:800});
       for (const chart of ['characters', 'length', 'timeline']) {
-        await page.locator(`[data-chart="${chart}"]`).click();
+        await page.locator(`.stats-tab[data-chart="${chart}"]`).click();
         const layout = await page.evaluate(() => {
           const frame = document.querySelector('#statsChartFrame');
           const summary = document.querySelector('#statsSummary');

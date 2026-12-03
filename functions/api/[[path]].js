@@ -1,11 +1,13 @@
 // ===================== 15class-history Pages Functions API 入口 =====================
 // 匹配 /api/* 的所有请求
 import { corsHeaders, errorResponse, jsonResponse } from '../_lib/utils.js';
-import { handleLogin, handleRegister, handleChangePassword, handleMe } from '../_lib/routes/auth.js';
+import { handleLogin, handleRegister, handleChangePassword, handleMe, handleActivate } from '../_lib/routes/auth.js';
 import { handleRecordsRoute } from '../_lib/routes/records.js';
+import { handleEditorialRoute } from '../_lib/routes/editorial.js';
 import { handleCharactersRoute } from '../_lib/routes/characters.js';
 import { handleMaterialsRoute } from '../_lib/routes/materials.js';
 import { handleUsersRoute } from '../_lib/routes/users.js';
+import { handleRosterRoute, handleUpdateAccessLevel } from '../_lib/routes/roster.js';
 
 export async function onRequest(context) {
   const { request, env, params } = context;
@@ -34,6 +36,17 @@ export async function onRequest(context) {
       response = await handleChangePassword(request, env);
     } else if (path === '/api/auth/me' && method === 'GET') {
       response = await handleMe(request, env);
+    } else if (path === '/api/auth/activate' && method === 'POST') {
+      response = await handleActivate(request, env);
+    } else if (path.startsWith('/api/committee-history') || path.startsWith('/api/biographies') ||
+      path.startsWith('/api/topics') || path.startsWith('/api/timeline') || path.startsWith('/api/commemorations') ||
+      /^\/api\/(?:records\/\d+\/(?:versions|relations|default-version)|record-versions\/\d+|relations\/\d+)$/.test(path)) {
+      response = await handleEditorialRoute(request, env, path);
+    } else if (path.startsWith('/api/roster')) {
+      response = await handleRosterRoute(request, env, path);
+    } else if (path.startsWith('/api/users') && /\/access-level$/.test(path) && method === 'PUT') {
+      const accessMatch = path.match(/^\/api\/users\/(\d+)\/access-level$/);
+      response = accessMatch ? await handleUpdateAccessLevel(request, env, Number(accessMatch[1])) : errorResponse('路由不存在', 404);
     } else if (path.startsWith('/api/records')) {
       response = await handleRecordsRoute(request, env, path);
     } else if (path.startsWith('/api/characters')) {
@@ -56,7 +69,7 @@ export async function onRequest(context) {
   const headers = new Headers(response.headers);
   headers.set('Access-Control-Allow-Origin', origin);
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, If-Match, Idempotency-Key');
 
   return new Response(response.body, {
     status: response.status,

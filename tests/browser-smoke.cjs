@@ -2,11 +2,15 @@ const fs = require('node:fs');
 // Start a local static server rooted at history/ before running this test.
 const { chromium, firefox, webkit } = require('playwright');
 const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
-const browsers = [
+const availableBrowsers = [
   ['chromium', chromium, { ...(process.env.CHROMIUM_PATH || (process.platform === 'linux' && fs.existsSync('/usr/bin/chromium')) ? { executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' } : {}), args: ['--no-sandbox'] }],
   ['firefox', firefox, {}],
   ['webkit', webkit, {}],
 ];
+const requestedEngines = process.env.HISTORY_TEST_ENGINES?.split(',').map(name => name.trim()).filter(Boolean);
+const browsers = requestedEngines
+  ? availableBrowsers.filter(([name]) => requestedEngines.includes(name))
+  : availableBrowsers;
 
 (async () => {
   let failures = 0;
@@ -95,8 +99,9 @@ const browsers = [
     }
     await browser.close();
   }
-  if (testedEngines < 2) {
-    console.error(`Only ${testedEngines} browser engine(s) available; two are required.`);
+  const minimumEngines = requestedEngines ? new Set(requestedEngines).size : 2;
+  if (testedEngines < minimumEngines) {
+    console.error(`Only ${testedEngines} browser engine(s) available; ${minimumEngines} were requested.`);
     failures++;
   }
   if (failures) process.exitCode = 1;
