@@ -7,9 +7,10 @@
 1. 在隔离的 D1 数据库建立当前 `main` 的旧版 schema，并放入合成记录。
 2. 备份该隔离数据库，然后运行 `worker/migration-class-history-2.sql`。
 3. 再备份一次并运行 `worker/migration-roster-management-safety.sql`，增加账号/名册修订号、幂等写入字段、集合版本表和年表映射软移除标记。此迁移只适用于已完成 2.0 迁移的旧 schema；不要在已含这些列的新 schema 上重跑。
-4. 核验旧史事和用户的 `access_level` 均为 0；原正文、注释和评语应完整复制到名为“原文”的阅读版本。
-5. 检查 `class_roster` 为空，委员会成立纪念为 2026-04-02 且已启用。
-6. 对错误输入或迁移失败做恢复演练：保留失败前快照；检查 `PRAGMA table_info(...)` 与 `sqlite_master` 确认哪些 DDL 已完成；从快照恢复，或仅补跑尚未执行的语句。迁移含 `ALTER TABLE`，不得盲目整份重跑。
+4. 再备份一次并运行 `worker/migration-default-reading-version.sql`，为每条已迁移史事将“原文”设为显式默认版本；后续新建原文时由触发器初始化默认值。
+5. 核验旧史事和用户的 `access_level` 均为 0；原正文、注释和评语应完整复制到名为“原文”的阅读版本，且 `record_default_versions` 指向该原文。
+6. 检查 `class_roster` 为空，委员会成立纪念为 2026-04-02 且已启用。
+7. 对错误输入或迁移失败做恢复演练：保留失败前快照；检查 `PRAGMA table_info(...)` 与 `sqlite_master` 确认哪些 DDL 已完成；从快照恢复，或仅补跑尚未执行的语句。迁移含 `ALTER TABLE`，不得盲目整份重跑。
 
 ## 密钥注入
 

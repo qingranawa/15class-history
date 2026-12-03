@@ -194,6 +194,23 @@ CREATE TABLE IF NOT EXISTS record_versions (
     UNIQUE(record_id, name)
 );
 
+-- The current default reading version is explicit. Existing/new records start
+-- on the preserved original version; consumers still filter the target by
+-- access level and publication status before applying this preference.
+CREATE TABLE IF NOT EXISTS record_default_versions (
+    record_id INTEGER PRIMARY KEY REFERENCES records(id) ON DELETE CASCADE,
+    version_id INTEGER NOT NULL REFERENCES record_versions(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT OR IGNORE INTO record_default_versions (record_id, version_id)
+SELECT record_id, id FROM record_versions WHERE is_original=1;
+CREATE TRIGGER IF NOT EXISTS trg_record_versions_default_original
+AFTER INSERT ON record_versions WHEN NEW.is_original=1
+BEGIN
+    INSERT OR IGNORE INTO record_default_versions (record_id, version_id) VALUES (NEW.record_id, NEW.id);
+END;
+
 CREATE TABLE IF NOT EXISTS record_relations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_record_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,

@@ -17,9 +17,13 @@ async function attachReadableVersion(db, record, user) {
   const level = getAccessLevel(user);
   const canReadUnpublished = !requireRole(user, "Reviewer") ||
     (record.author_id !== undefined && record.author_id !== null && record.author_id === user?.id);
-  const version = await db.prepare(`SELECT id, name, body, notes, commentary FROM record_versions
-    WHERE record_id=? AND access_level>=? AND access_level<=? ${canReadUnpublished ? "" : "AND status='published'"}
-    ORDER BY sort_order, id LIMIT 1`).bind(record.id, Number(record.access_level || 0), level).first();
+  const version = await db.prepare(`SELECT v.id, v.name, v.body, v.notes, v.commentary FROM record_versions v
+    JOIN records r ON r.id=v.record_id
+    LEFT JOIN record_default_versions d ON d.record_id=v.record_id
+    WHERE v.record_id=? AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
+      ${canReadUnpublished ? "" : "AND r.status='approved' AND v.status='published'"}
+    ORDER BY CASE WHEN v.id=d.version_id THEN 0 ELSE 1 END, v.sort_order, v.id LIMIT 1`)
+    .bind(record.id, level, level).first();
   record.content = version?.body || "";
   record.notes = version?.notes || "";
   record.honorific = version?.commentary || "";
