@@ -37,6 +37,7 @@ function isEditorialMutation(method, path) {
     (method === "PUT" && /^\/api\/(?:committee-history|topics|biographies|commemorations)\/\d+$/.test(path)) ||
     (method === "POST" && /^\/api\/commemorations\/\d+$/.test(path)) ||
     ((method === "PUT" || method === "DELETE") && /^\/api\/(?:record-versions|relations)\/\d+$/.test(path)) ||
+    (method === "PUT" && /^\/api\/records\/\d+\/default-version$/.test(path)) ||
     (method === "DELETE" && /^\/api\/timeline\/\d+$/.test(path));
 }
 
@@ -79,6 +80,23 @@ async function authorizeEditorialMutation(request, env, path) {
       const target = await readRecord(env.DB, body.targetRecordId, user);
       if (!target) return mutationError("目标史事不存在或不可访问", 404);
     }
+    return { user };
+  }
+  if ((match = path.match(/^\/api\/records\/(\d+)\/default-version$/)) && method === "PUT") {
+    const role = managerError();
+    if (role) return { response: role };
+    const parent = await readRecord(env.DB, Number(match[1]), user);
+    if (!parent) return mutationError("史事不存在或不可访问", 404);
+    const targetId = Number(body?.versionId);
+    const targetRevision = Number(body?.versionRevision);
+    if (!Number.isSafeInteger(targetId) || targetId < 1 || !Number.isSafeInteger(targetRevision) || targetRevision < 1) {
+      return mutationError("默认版本信息无效", 400);
+    }
+    const version = await env.DB.prepare(`SELECT v.id FROM record_versions v JOIN records r ON r.id=v.record_id
+      WHERE v.id=? AND v.record_id=? AND v.access_level>=r.access_level AND v.access_level<=?
+        AND r.access_level<=? AND v.status='published'`)
+      .bind(targetId, Number(match[1]), levelOf(user), levelOf(user)).first();
+    if (!version) return mutationError("阅读版本不存在或当前不可设为默认", 404);
     return { user };
   }
   if ((match = path.match(/^\/api\/record-versions\/(\d+)$/)) && (method === "PUT" || method === "DELETE")) {
@@ -316,6 +334,7 @@ async function recordRelatedRoute(request, env, path) {
   const auth = await withAuth(request, env);
   const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
   const versionMatch = path.match(/^\/api\/records\/(\d+)\/versions$/);
+  const defaultVersionMatch = path.match(/^\/api\/records\/(\d+)\/default-version$/);
   const relationMatch = path.match(/^\/api\/records\/(\d+)\/relations$/);
   const versionIdMatch = path.match(/^\/api\/record-versions\/(\d+)$/);
   const relationIdMatch = path.match(/^\/api\/relations\/(\d+)$/);
@@ -325,10 +344,15 @@ async function recordRelatedRoute(request, env, path) {
     const parent = await readRecord(env.DB, recordId, user);
     if (!parent) return errorResponse("史事不存在", 404);
     if (request.method === "GET") {
-      const sql = `SELECT id, record_id, name, body, notes, commentary, sort_order, access_level, revision, status, is_original
-        FROM record_versions WHERE record_id=? AND access_level >= ? AND access_level <= ?
-        ${hasManageRole(user) ? "" : "AND status='published'"} ORDER BY sort_order, id`;
-      const { results } = await env.DB.prepare(sql).bind(recordId, parent.access_level || 0, levelOf(user)).all();
+      const sql = `SELECT v.id, v.record_id, v.name, v.body, v.notes, v.commentary, v.sort_order,
+        v.access_level, v.revision, v.status, v.is_original,
+        CASE WHEN v.id=d.version_id THEN 1 ELSE 0 END AS is_default,
+        ${hasManageRole(user) ? "d.revision" : "NULL"} AS default_revision
+        FROM record_versions v JOIN records r ON r.id=v.record_id
+        LEFT JOIN record_default_versions d ON d.record_id=v.record_id
+        WHERE v.record_id=? AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
+        ${hasManageRole(user) ? "" : "AND r.status='approved' AND v.status='published'"} ORDER BY v.sort_order, v.id`;
+      const { results } = await env.DB.prepare(sql).bind(recordId, levelOf(user), levelOf(user)).all();
       return jsonResponse(results);
     }
     if (request.method === "POST") {
@@ -349,6 +373,56 @@ async function recordRelatedRoute(request, env, path) {
       await createAuditLog(env.DB, auth.user.id, "create_record_version", "record_version", result.meta.last_row_id, `为史事 ${recordId} 创建阅读版本`);
       return jsonResponse({ id: result.meta.last_row_id }, 201);
     }
+  }
+
+  if (defaultVersionMatch && request.method === "PUT") {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(auth.user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const recordId = Number(defaultVersionMatch[1]);
+    const parent = await readRecord(env.DB, recordId, auth.user);
+    if (!parent) return errorResponse("史事不存在或不可访问", 404);
+    const body = await parseBody(request);
+    if (!body || !Number.isSafeInteger(body.versionId) || body.versionId < 1 ||
+        !Number.isSafeInteger(body.versionRevision) || body.versionRevision < 1) return errorResponse("默认版本信息无效", 400);
+    const expected = expectedRevision(request);
+    if (expected.response) return expected.response;
+    const current = await env.DB.prepare("SELECT version_id, revision FROM record_default_versions WHERE record_id=?")
+      .bind(recordId).first();
+    if (!current) return errorResponse("该史事尚无可设为默认的原文版本", 409);
+    if (expected.value !== Number(current.revision)) return revisionConflict(current.revision);
+    const target = await env.DB.prepare(`SELECT v.id, v.revision FROM record_versions v JOIN records r ON r.id=v.record_id
+      WHERE v.id=? AND v.record_id=? AND v.access_level>=r.access_level AND v.access_level<=?
+        AND r.access_level<=? AND v.status='published'`)
+      .bind(body.versionId, recordId, levelOf(auth.user), levelOf(auth.user)).first();
+    if (!target) return errorResponse("阅读版本不存在或当前不可设为默认", 404);
+    if (body.versionRevision !== Number(target.revision)) return revisionConflict(target.revision);
+    if (Number(current.version_id) === Number(target.id)) {
+      return jsonResponse({ recordId, versionId: target.id, revision: Number(current.revision) });
+    }
+    const result = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+        SELECT ?, 'set_default_record_version', 'record', ?, '设置默认阅读版本'
+        WHERE EXISTS (SELECT 1 FROM record_default_versions d WHERE d.record_id=? AND d.revision=?
+          AND d.version_id<>?)
+          AND EXISTS (SELECT 1 FROM record_versions v JOIN records r ON r.id=v.record_id
+            WHERE v.id=? AND v.record_id=? AND v.revision=? AND v.access_level>=r.access_level
+              AND v.access_level<=? AND r.access_level<=? AND v.status='published')`)
+        .bind(auth.user.id, recordId, recordId, expected.value, body.versionId, body.versionId, recordId,
+          body.versionRevision, levelOf(auth.user), levelOf(auth.user)),
+      env.DB.prepare(`UPDATE record_default_versions SET version_id=?, revision=revision+1, updated_at=datetime('now')
+        WHERE record_id=? AND revision=? AND version_id<>?
+          AND EXISTS (SELECT 1 FROM record_versions v JOIN records r ON r.id=v.record_id
+            WHERE v.id=? AND v.record_id=? AND v.revision=? AND v.access_level>=r.access_level
+              AND v.access_level<=? AND r.access_level<=? AND v.status='published')`)
+        .bind(body.versionId, recordId, expected.value, body.versionId, body.versionId, recordId, body.versionRevision,
+          levelOf(auth.user), levelOf(auth.user)),
+    ]);
+    if (Number(result[1]?.meta?.changes || 0) !== 1) {
+      const latest = await env.DB.prepare("SELECT revision FROM record_default_versions WHERE record_id=?").bind(recordId).first();
+      return revisionConflict(latest?.revision);
+    }
+    return jsonResponse({ recordId, versionId: target.id, revision: expected.value + 1 });
   }
 
   if (relationMatch) {
@@ -398,6 +472,7 @@ async function recordRelatedRoute(request, env, path) {
     const id = Number(versionIdMatch[1]);
     const version = await env.DB.prepare("SELECT * FROM record_versions WHERE id=?").bind(id).first();
     if (!version) return errorResponse("阅读版本不存在", 404);
+    if (requireAccessLevel(auth.user, Number(version.access_level || 0))) return errorResponse("阅读版本当前不可访问", 404);
     const parent = await readRecord(env.DB, version.record_id, auth.user);
     if (!parent) return errorResponse("史事不存在", 404);
     if (request.method === "DELETE") {
@@ -405,9 +480,25 @@ async function recordRelatedRoute(request, env, path) {
       const expected = expectedRevision(request);
       if (expected.response) return expected.response;
       if (expected.value !== Number(version.revision)) return revisionConflict(version.revision);
-      const deleted = await env.DB.prepare("DELETE FROM record_versions WHERE id=? AND revision=?").bind(id, expected.value).run();
-      if (Number(deleted.meta?.changes || 0) !== 1) return databaseRevisionConflict(env.DB, "record_versions", id);
-      await createAuditLog(env.DB, auth.user.id, "delete_record_version", "record_version", id, "删除史事阅读版本");
+      const original = await env.DB.prepare("SELECT id FROM record_versions WHERE record_id=? AND is_original=1")
+        .bind(version.record_id).first();
+      if (!original) return errorResponse("原文版本缺失，无法安全移除当前版本", 409);
+      const deleted = await env.DB.batch([
+        env.DB.prepare(`UPDATE record_default_versions SET version_id=?, revision=revision+1, updated_at=datetime('now')
+          WHERE record_id=? AND version_id=? AND EXISTS (SELECT 1 FROM records r WHERE r.id=? AND r.access_level<=?)`)
+          .bind(original.id, version.record_id, id, version.record_id, levelOf(auth.user)),
+        env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+          SELECT ?, 'delete_record_version', 'record_version', ?, '删除史事阅读版本'
+          WHERE EXISTS (SELECT 1 FROM record_versions v WHERE v.id=? AND v.revision=? AND v.access_level<=?)
+            AND EXISTS (SELECT 1 FROM records r WHERE r.id=? AND r.access_level<=?)
+            AND NOT EXISTS (SELECT 1 FROM record_default_versions WHERE record_id=? AND version_id=?)`)
+          .bind(auth.user.id, id, id, expected.value, levelOf(auth.user), version.record_id, levelOf(auth.user), version.record_id, id),
+        env.DB.prepare(`DELETE FROM record_versions WHERE id=? AND revision=? AND access_level<=?
+          AND EXISTS (SELECT 1 FROM records r WHERE r.id=? AND r.access_level<=?)
+          AND NOT EXISTS (SELECT 1 FROM record_default_versions WHERE record_id=? AND version_id=?)`)
+          .bind(id, expected.value, levelOf(auth.user), version.record_id, levelOf(auth.user), version.record_id, id),
+      ]);
+      if (Number(deleted[2]?.meta?.changes || 0) !== 1) return databaseRevisionConflict(env.DB, "record_versions", id);
       return jsonResponse({ message: "版本已删除" });
     }
     const body = await parseBody(request);
@@ -890,7 +981,7 @@ async function dispatchEditorialRoute(request, env, path) {
   if (path.startsWith("/api/topics")) return topicsRoute(request, env, path);
   if (path.startsWith("/api/timeline")) return timelineRoute(request, env, path);
   if (path.startsWith("/api/commemorations")) return commemorationsRoute(request, env, path);
-  if (/^\/api\/records\/\d+\/(?:versions|relations)$/.test(path)) {
+  if (/^\/api\/records\/\d+\/(?:versions|relations|default-version)$/.test(path)) {
     const result = await recordRelatedRoute(request, env, path);
     if (result) return result;
   }

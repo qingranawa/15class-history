@@ -10,11 +10,14 @@ function apiFixture() {
   const log = [];
   const state = {
     committee: [{ id: 1, revision: 1, title: 'Synthetic committee record', event_date: '2026-04-02', body: 'synthetic body', notes: '', commentary: '',
-      related_record_ids: [], related_character_ids: [], access_level: 0, status: 'draft' }],
+      related_record_ids: [10], related_character_ids: [7], access_level: 0, status: 'draft' }],
     biographies: [{ id: 1, revision: 1, title: 'Synthetic biography', body: 'synthetic biography body', related_record_ids: [10], character_id: null,
       access_level: 0, status: 'published' }],
+    biographyRevisions: [{ id: 1, editor_kind: 'owner', editor_name: 'Synthetic author', created_at: '2026-04-02',
+      snapshot: JSON.stringify({ title: 'Synthetic biography revision', body: 'synthetic biography history' }) }],
     timeline: [{ id: 1, revision: 1, source_type: 'record', source_id: 10, title: 'Synthetic event', event_date: '2026-04-02', importance: 2, summary: 'synthetic summary' }],
-    versions: [{ id: 1, revision: 1, name: '原文', body: 'synthetic original', notes: '', commentary: '', access_level: 0, status: 'published' }],
+    versions: [{ id: 1, revision: 1, record_id: 10, name: '原文', body: 'synthetic original', notes: '', commentary: '',
+      access_level: 0, status: 'published', is_default: 1, default_revision: 1, sort_order: 0 }],
     relations: [],
     topics: [{ id: 1, revision: 1, title: 'Synthetic topic', summary: 'synthetic summary', cover_image: '', access_level: 0, status: 'published',
       sort_mode: 'chronology', display_order: 0, records: [{ id: 10 }] }],
@@ -22,8 +25,14 @@ function apiFixture() {
       related_record_ids: [10], related_topic_ids: [1], access_level: 0, enabled: 1, yearsSince: 0 }],
     roster: [],
     rosterRevision: 1,
+    defaultVersionId: 1,
+    defaultVersionRevision: 1,
     users: [{ id: 2, revision: 1, username: 'synthetic-user', role: 'user', access_level: 0, roster_exam_no: null }],
-    records: [{ id: 10, title: 'SYNTHETIC-PUBLIC-RECORD', date: '2026-04-02', access_level: 0 }],
+    records: [
+      { id: 10, title: 'SYNTHETIC-PUBLIC-RECORD', date: '2026-04-02', access_level: 0 },
+      { id: 12, title: 'Synthetic draft to edit', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'draft',
+        author_id: 1, access_level: 2, content: 'synthetic draft body', honorific: '', notes: '' },
+    ],
   };
   const respond = async (route, status, body) => {
     const requestLog = log.at(-1);
@@ -47,22 +56,24 @@ function apiFixture() {
     if (endpoint === '/committee-history' && method === 'GET') return respond(route, 200, state.committee);
     if (endpoint === '/committee-history' && method === 'POST') {
       state.committee.push({ id: 2, revision: 1, ...body, event_date: body.eventDate, related_record_ids: body.relatedRecordIds,
-        related_character_ids: [], access_level: body.accessLevel, status: body.status });
+        related_character_ids: body.relatedCharacterIds, access_level: body.accessLevel, status: body.status });
       return respond(route, 201, { id: 2 });
     }
     if (endpoint.startsWith('/committee-history/') && method === 'PUT') {
       const id = Number(endpoint.split('/').at(-1));
       state.committee = state.committee.map(item => item.id === id ? { ...item, revision: item.revision + 1, ...body, event_date: body.eventDate,
-        related_record_ids: body.relatedRecordIds, access_level: body.accessLevel } : item);
+        related_record_ids: body.relatedRecordIds, related_character_ids: body.relatedCharacterIds, access_level: body.accessLevel } : item);
       return respond(route, 200, { message: 'saved' });
     }
     if (endpoint === '/biographies' && method === 'GET') return respond(route, 200, state.biographies);
+    if (endpoint === '/biographies/1/revisions' && method === 'GET') return respond(route, 200, state.biographyRevisions);
     if (endpoint.startsWith('/biographies/') && method === 'PUT') return respond(route, 200, { message: 'saved' });
     if (endpoint.startsWith('/timeline') && method === 'GET') return respond(route, 200, state.timeline);
     if (endpoint === '/timeline' && method === 'POST') return respond(route, 201, { message: 'saved' });
     if (endpoint === '/records/10/versions' && method === 'GET') return respond(route, 200, state.versions);
     if (endpoint === '/records/10/versions' && method === 'POST') {
-      state.versions.push({ id: 2, revision: 1, record_id: 10, ...body, access_level: body.accessLevel, sort_order: body.sortOrder, is_original: 0 });
+      state.versions.push({ id: 2, revision: 1, record_id: 10, ...body, access_level: body.accessLevel,
+        sort_order: body.sortOrder, is_original: 0, is_default: 0, default_revision: state.defaultVersionRevision });
       return respond(route, 201, { id: 2 });
     }
     if (endpoint === '/record-versions/2' && method === 'PUT') {
@@ -71,7 +82,23 @@ function apiFixture() {
     }
     if (endpoint === '/record-versions/2' && method === 'DELETE') {
       state.versions = state.versions.filter(version => version.id !== 2);
+      if (state.defaultVersionId === 2) {
+        state.defaultVersionId = 1;
+        state.defaultVersionRevision += 1;
+      }
+      state.versions = state.versions.map(version => ({ ...version, is_default: version.id === state.defaultVersionId ? 1 : 0,
+        default_revision: state.defaultVersionRevision }));
       return respond(route, 200, { message: 'deleted' });
+    }
+    if (endpoint === '/records/10/default-version' && method === 'PUT') {
+      if (request.headers()['if-match'] !== `"${state.defaultVersionRevision}"`) {
+        return respond(route, 409, { error: 'default version revision conflict', currentRevision: state.defaultVersionRevision });
+      }
+      state.defaultVersionId = body.versionId;
+      state.defaultVersionRevision += 1;
+      state.versions = state.versions.map(version => ({ ...version, is_default: version.id === state.defaultVersionId ? 1 : 0,
+        default_revision: state.defaultVersionRevision }));
+      return respond(route, 200, { recordId: 10, versionId: state.defaultVersionId, revision: state.defaultVersionRevision });
     }
     if (endpoint === '/records/10/relations' && method === 'GET') return respond(route, 200, state.relations);
     if (endpoint === '/records/10/relations' && method === 'POST') {
@@ -127,6 +154,16 @@ function apiFixture() {
       return respond(route, 200, { id, message: 'saved', accessLevel: user.access_level, revision: user.revision });
     }
     if (endpoint.startsWith('/records') && method === 'GET') return respond(route, 200, state.records);
+    if (endpoint === '/records' && method === 'POST') {
+      const id = 13;
+      state.records.push({ id, ...body, status: body.status || 'draft', author_id: 1, access_level: body.accessLevel || 0 });
+      return respond(route, 201, { id, message: 'saved' });
+    }
+    if (/^\/records\/\d+$/.test(endpoint) && method === 'PUT') {
+      const id = Number(endpoint.split('/')[2]);
+      state.records = state.records.map(row => row.id === id ? { ...row, ...body, access_level: body.accessLevel ?? row.access_level } : row);
+      return respond(route, 200, { message: 'saved' });
+    }
     if (endpoint === '/records/access-level' && method === 'PUT') return respond(route, 200, { updated: body.recordIds.length });
     return respond(route, 404, { error: `Unexpected synthetic route: ${method} ${endpoint}` });
   };
@@ -168,19 +205,28 @@ async function waitForLog(fixture, predicate, description) {
       await page.locator('#workspace form#editorForm textarea[name="notes"]').fill('synthetic note');
       await page.locator('#workspace form#editorForm textarea[name="commentary"]').fill('synthetic review');
       await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').fill('10');
+      await page.locator('#workspace form#editorForm input[name="relatedCharacterIds"]').fill('7');
       await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       await page.getByText('Synthetic committee created').waitFor();
       const committeePost = await waitForLog(fixture, item => item.endpoint === '/committee-history' && item.method === 'POST', 'POST /committee-history');
       assert.equal(committeePost.body.relatedRecordIds[0], 10);
+      assert.equal(committeePost.body.relatedCharacterIds[0], 7);
       assert.equal(committeePost.body.status, 'published');
       await page.locator('#workspace button[data-edit="1"]').click();
+      assert.equal(await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').inputValue(), '10');
+      assert.equal(await page.locator('#workspace form#editorForm input[name="relatedCharacterIds"]').inputValue(), '7');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee updated');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       const committeeUpdate = await waitForLog(fixture, item => item.endpoint === '/committee-history/1' && item.method === 'PUT', 'PUT /committee-history/1');
       assert.equal(committeeUpdate.ifMatch, '"1"');
+      assert.deepEqual(committeeUpdate.body.relatedRecordIds, [10]);
+      assert.deepEqual(committeeUpdate.body.relatedCharacterIds, [7]);
 
       await page.locator('[data-tab="biography"]').click();
+      await page.locator('#workspace button[data-revisions="1"]').click();
+      await page.locator('#biographyRevisions').getByText('Synthetic biography revision').waitFor();
+      assert.equal(fixture.log.some(item => item.endpoint === '/biographies/1/revisions' && item.method === 'GET'), true);
       await page.locator('#workspace button[data-edit="1"]').click();
       await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic biography revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
@@ -207,6 +253,8 @@ async function waitForLog(fixture, predicate, description) {
       await versionForm.locator('button[type="submit"]').click();
       await waitForLog(fixture, item => item.endpoint === '/records/10/versions' && item.method === 'POST', 'POST /records/10/versions');
       const relationForm = page.locator('#workspace form#editorForm').nth(1);
+      assert.equal(await relationForm.locator('datalist#relationTypePresets option').count(), 5,
+        'relationship editor offers presets and leaves the input editable');
       await relationForm.locator('[name="relationSource"]').fill('10');
       await relationForm.locator('[name="targetRecordId"]').fill('11');
       await relationForm.locator('[name="relationType"]').fill('synthetic correction');
@@ -215,6 +263,13 @@ async function waitForLog(fixture, predicate, description) {
       await page.locator('#readVersions input[name="recordId"]').fill('10');
       await page.locator('#readVersions button[type="submit"]').click();
       await page.locator('#relatedList').getByText('Synthetic related event').waitFor();
+      const defaultAction = page.locator('#relatedList [data-default-version="2"]');
+      await defaultAction.click();
+      const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
+      assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
+      assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
+      assert.match(setDefault.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
+      await page.locator('#relatedList').getByText('Synthetic alternate version · 默认阅读版本').waitFor();
       await page.locator('#relatedList [data-edit-version="2"]').click();
       await page.locator('#workspace form#editorForm').nth(0).locator('[name="sortOrder"]').fill('4');
       await page.locator('#workspace form#editorForm').nth(0).locator('button[type="submit"]').click();
@@ -276,6 +331,33 @@ async function waitForLog(fixture, predicate, description) {
       await page.locator('#bulkLevelForm select[name="accessLevel"]').selectOption('2');
       await page.locator('#bulkLevelForm button[type="submit"]').click();
       await waitForLog(fixture, item => item.endpoint === '/records/access-level' && item.method === 'PUT', 'PUT /records/access-level');
+
+      if (width === 390) {
+        const admin = await browser.newPage({ viewport: { width, height: 900 } });
+        admin.setDefaultTimeout(8000);
+        await admin.addInitScript(() => localStorage.setItem('admin_token', 'synthetic-only'));
+        await admin.route('**/api/**', fixture.handler);
+        await admin.goto(`${baseURL}/admin.html`);
+        await admin.locator('#sidebarNav [data-nav="drafts"]').waitFor();
+        await admin.locator('#sidebarNav [data-nav="drafts"]').click();
+        await admin.locator('button[onclick="showCreateDraftModal()"]').click();
+        assert.equal(await admin.locator('#draftAccessLevel').count(), 1,
+          'the normal create editor exposes access level to SupervisorGeneral+');
+        await admin.locator('#draftTitle').fill('Synthetic access-level draft');
+        await admin.locator('#draftContent').fill('synthetic body');
+        await admin.locator('#draftAccessLevel').selectOption('2');
+        await admin.locator('#modalSaveBtn').click();
+        const createdRecord = await waitForLog(fixture, item => item.endpoint === '/records' && item.method === 'POST' && item.body.title === 'Synthetic access-level draft', 'POST /records');
+        assert.equal(createdRecord.body.accessLevel, 2);
+        await admin.locator('button[onclick="editDraft(12)"]').click();
+        assert.equal(await admin.locator('#draftAccessLevel').inputValue(), '2',
+          'the normal edit editor prefills the existing access level');
+        await admin.locator('#draftAccessLevel').selectOption('3');
+        await admin.locator('#modalSaveBtn').click();
+        const updatedRecord = await waitForLog(fixture, item => item.endpoint === '/records/12' && item.method === 'PUT', 'PUT /records/12');
+        assert.equal(updatedRecord.body.accessLevel, 3);
+        await admin.close();
+      }
 
       const mutations = fixture.log.filter(item => item.idempotencyKey);
       assert.ok(mutations.length >= 12, `editorial forms use idempotency keys at ${width}px`);

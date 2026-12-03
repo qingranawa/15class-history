@@ -222,6 +222,15 @@ function formValue(id) {
   return el ? el.value : "";
 }
 
+function recordAccessLevelField(value = 0) {
+  if (!isAtLeast("SupervisorGeneral")) return "";
+  const selected = Number(value || 0);
+  return `<div class="form-group"><label for="draftAccessLevel">访问等级</label>
+    <select id="draftAccessLevel">${[0, 1, 2, 3, 4, 5].map(level =>
+      `<option value="${level}" ${selected === level ? "selected" : ""}>Lv.${level}</option>`).join("")}</select>
+  </div>`;
+}
+
 // ===================== 异步加载指示 =====================
 async function updateReviewBadge() {
   try {
@@ -544,6 +553,7 @@ function showCreateDraftModal() {
     <div class="form-group"><label for="draftContent">正文 *</label><textarea id="draftContent" placeholder="史事正文，支持 [b]粗体[/b]、[=]居中[/=]、[poem]诗歌[/poem] 等标签" style="min-height:200px"></textarea></div>
     <div class="form-group"><label for="draftHonorific">评语</label><input id="draftHonorific" placeholder="如：—— 史称XXX，为15班XXX之始。" /></div>
     <div class="form-group"><label for="draftNotes">注释</label><input id="draftNotes" placeholder="补充说明（可选）" /></div>
+    ${recordAccessLevelField()}
     <div class="form-group" style="margin-top:8px">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#f59e0b">
         <input type="checkbox" id="draftAutoSubmit" style="width:auto;accent-color:#f59e0b" />
@@ -557,6 +567,7 @@ function showCreateDraftModal() {
       content: formValue("draftContent"), honorific: formValue("draftHonorific"),
       notes: formValue("draftNotes"),
     };
+    if (isAtLeast("SupervisorGeneral")) body.accessLevel = Number(formValue("draftAccessLevel"));
     if (!body.title || !body.grade) throw new Error("标题和学期为必填项");
     // 勾选了"创建后直接提交审核" → 直接以 pending_review 状态创建，跳过草稿阶段喵
     if (document.getElementById("draftAutoSubmit").checked) {
@@ -603,6 +614,7 @@ async function editDraft(id) {
     <div class="form-group"><label for="draftContent">正文</label><textarea id="draftContent" style="min-height:200px">${escHtml(r.content)}</textarea></div>
     <div class="form-group"><label for="draftHonorific">评语</label><input id="draftHonorific" value="${escAttr(r.honorific || "")}" /></div>
     <div class="form-group"><label for="draftNotes">注释</label><input id="draftNotes" value="${escAttr(r.notes || "")}" /></div>
+    ${recordAccessLevelField(r.access_level)}
     <div class="form-group" style="margin-top:8px">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#f59e0b">
         <input type="checkbox" id="draftAutoSubmit" style="width:auto;accent-color:#f59e0b" />
@@ -616,6 +628,7 @@ async function editDraft(id) {
       content: formValue("draftContent"), honorific: formValue("draftHonorific"),
       notes: formValue("draftNotes"),
     };
+    if (isAtLeast("SupervisorGeneral")) body.accessLevel = Number(formValue("draftAccessLevel"));
     if (document.getElementById("draftAutoSubmit").checked) {
       body.status = "pending_review";
     }

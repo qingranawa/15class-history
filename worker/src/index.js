@@ -33,7 +33,7 @@ export default {
         response = await handleActivate(request, env);
       } else if (path.startsWith("/api/committee-history") || path.startsWith("/api/biographies") ||
         path.startsWith("/api/topics") || path.startsWith("/api/timeline") || path.startsWith("/api/commemorations") ||
-        /^\/api\/(?:records\/\d+\/(?:versions|relations)|record-versions\/\d+|relations\/\d+)$/.test(path)) {
+        /^\/api\/(?:records\/\d+\/(?:versions|relations|default-version)|record-versions\/\d+|relations\/\d+)$/.test(path)) {
         response = await handleEditorialRoute(request, env, path);
       } else if (path.startsWith("/api/roster")) {
         response = await handleRosterRoute(request, env, path);

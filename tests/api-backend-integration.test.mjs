@@ -21,6 +21,7 @@ function isEditorialWrite(method, apiPath) {
     (method === 'POST' && /^\/commemorations\/\d+$/.test(path)) ||
     (method === 'POST' && /^\/roster(?:\/\d+\/revoke)?$/.test(path)) ||
     ((method === 'PUT' || method === 'DELETE') && /^\/(?:record-versions|relations|timeline)\/\d+$/.test(path)) ||
+    (method === 'PUT' && /^\/records\/\d+\/default-version$/.test(path)) ||
     ((method === 'PUT' || method === 'DELETE') && /^\/users\/\d+(?:\/(?:role|access-level))?$/.test(path));
 }
 
@@ -91,6 +92,94 @@ async function appCall(implementation, env, method, apiPath, userId, body, optio
   if (implementation.kind === 'worker') return implementation.app.fetch(request, env, {});
   const path = apiPath.split('?')[0].replace(/^\//, '').split('/').filter(Boolean);
   return implementation.app.onRequest({ request, env, params: { path } });
+}
+
+for (const root of roots) {
+  test(`${root.name} selects only an accessible explicit default reading version`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      const alternate = adapter.database.prepare(`INSERT INTO record_versions
+        (record_id, name, body, sort_order, access_level, status) VALUES (10, ?, ?, -1, 0, 'published')`)
+        .run('SYNTHETIC-PUBLIC-ALTERNATE', 'SYNTHETIC-PUBLIC-ALTERNATE-BODY');
+      const alternateId = Number(alternate.lastInsertRowid);
+      const versionsBefore = await (await call('GET', '/records/10/versions', 2)).json();
+      assert.deepEqual(versionsBefore.map(row => row.name).sort(), ['SYNTHETIC-PUBLIC-ALTERNATE', '原文']);
+      assert.equal(versionsBefore.find(row => row.is_default).name, '原文', 'migration/default trigger selects the original initially');
+      assert.equal(JSON.stringify(versionsBefore).includes('SYNTHETIC-RESTRICTED-VERSION'), false,
+        'the version list never returns an inaccessible version');
+
+      const setBody = { versionId: alternateId, versionRevision: 1 };
+      const first = await call('PUT', '/records/10/default-version', 5, setBody,
+        { idempotencyKey: 'synthetic-default-version-operation-001', ifMatch: 1 });
+      assert.equal(first.status, 200);
+      assert.deepEqual(await first.json(), { recordId: 10, versionId: alternateId, revision: 2 });
+      const replay = await call('PUT', '/records/10/default-version', 5, setBody,
+        { idempotencyKey: 'synthetic-default-version-operation-001', ifMatch: 1 });
+      assert.equal(replay.status, 200);
+      assert.equal(replay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='set_default_record_version'").get().count, 1,
+        'a same-key retry creates one audit row');
+
+      const stale = await call('PUT', '/records/10/default-version', 5, { versionId: 1, versionRevision: 1 },
+        { idempotencyKey: 'synthetic-default-version-stale-001', ifMatch: 1 });
+      assert.equal(stale.status, 409, 'a competing default selection cannot reuse a stale mapping revision');
+      assert.equal((await stale.json()).currentRevision, 2);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='set_default_record_version'").get().count, 1);
+
+      const restrictedVersion = adapter.database.prepare("SELECT id, revision FROM record_versions WHERE record_id=10 AND name='SYNTHETIC-RESTRICTED-VERSION'").get();
+      const restrictedDefault = await call('PUT', '/records/10/default-version', 6,
+        { versionId: restrictedVersion.id, versionRevision: restrictedVersion.revision },
+        { idempotencyKey: 'synthetic-default-version-restricted-001', ifMatch: 2 });
+      assert.equal(restrictedDefault.status, 200, 'an authorized higher-level manager can select the restricted version');
+
+      const publicVersions = await (await call('GET', '/records/10/versions', 2)).json();
+      assert.deepEqual(publicVersions.map(row => row.name).sort(), ['SYNTHETIC-PUBLIC-ALTERNATE', '原文']);
+      assert.equal(publicVersions.some(row => row.is_default), false,
+        'a hidden default is not identified to an account that cannot read it');
+      const publicRecord = await (await call('GET', '/records/10', 2)).json();
+      assert.equal(publicRecord.content, 'SYNTHETIC-PUBLIC-ALTERNATE-BODY',
+        'a restricted default falls back to a readable version');
+      assert.equal(JSON.stringify(publicRecord).includes('SYNTHETIC-RESTRICTED-VERSION'), false);
+
+      const withdraw = await call('PUT', `/record-versions/${restrictedVersion.id}`, 6,
+        { status: 'withdrawn' }, { idempotencyKey: 'synthetic-default-withdraw-001', ifMatch: 1 });
+      assert.equal(withdraw.status, 200);
+      const level2Record = await (await call('GET', '/records/10', 3)).json();
+      assert.equal(level2Record.content, 'SYNTHETIC-PUBLIC-ALTERNATE-BODY',
+        'a withdrawn default also falls back without exposing the withdrawn body');
+      assert.equal(JSON.stringify(level2Record).includes('SYNTHETIC-RESTRICTED-VERSION'), false);
+
+      const setVisibleDefault = await call('PUT', '/records/10/default-version', 5, setBody,
+        { idempotencyKey: 'synthetic-default-visible-002', ifMatch: 3 });
+      assert.equal(setVisibleDefault.status, 200);
+      const deletingDefault = await call('DELETE', `/record-versions/${alternateId}`, 5, undefined,
+        { idempotencyKey: 'synthetic-delete-default-001', ifMatch: 1 });
+      assert.equal(deletingDefault.status, 200, 'deleting the selected version atomically restores original as default');
+      const restoredDefault = adapter.database.prepare("SELECT d.version_id, d.revision, v.is_original FROM record_default_versions d JOIN record_versions v ON v.id=d.version_id WHERE d.record_id=10").get();
+      assert.equal(restoredDefault.is_original, 1);
+      assert.equal(restoredDefault.revision, 5);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='delete_record_version'").get().count, 1);
+
+      const denied = await call('PUT', '/records/10/default-version', 2, { versionId: 1, versionRevision: 1 },
+        { idempotencyKey: 'synthetic-default-version-denied-001', ifMatch: 5 });
+      assert.equal(denied.status, 403, 'a non-manager cannot set the default');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='set_default_record_version'").get().count, 3,
+        'authorization failures and stale writes do not create audit rows');
+    } finally {
+      adapter.close();
+    }
+  });
 }
 
 for (const root of roots) {

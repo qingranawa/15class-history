@@ -15,6 +15,7 @@ function isEditorialMutation(path, method) {
     (method === "POST" && /^\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(route)) ||
     ((method === "PUT" || method === "POST") && /^\/(?:committee-history|topics|commemorations)\/\d+$/.test(route)) ||
     (method === "PUT" && /^\/biographies\/\d+$/.test(route)) ||
+    (method === "PUT" && /^\/records\/\d+\/default-version$/.test(route)) ||
     ((method === "PUT" || method === "DELETE") && /^\/(?:record-versions|relations|timeline)\/\d+$/.test(route)) ||
     (method === "POST" && /^\/roster(?:\/\d+\/revoke)?$/.test(route)) ||
     ((method === "PUT" || method === "DELETE") && /^\/users\/\d+(?:\/(?:role|access-level))?$/.test(route));
@@ -120,12 +121,14 @@ async function renderCommittee() {
     `${item.status} · Lv.${item.access_level}\n${item.body}`,
     manager() ? `<button type="button" data-edit="${item.id}">编辑</button>` : "")).join("") || `<p class="empty">暂无委员会史。</p>`;
   const main = `<section class="panel"><h1>委员会史</h1><div class="list">${rows}</div></section>`;
-  const fields = `${field("标题", "title")}${field("日期", "eventDate", "", "date")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("关联史事 ID（逗号分隔）", "relatedRecordIds")}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label>`;
+  const fields = `${field("标题", "title")}${field("日期", "eventDate", "", "date")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("关联史事 ID（逗号分隔）", "relatedRecordIds")}${field("关联人物 ID（逗号分隔）", "relatedCharacterIds")}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label>`;
   $("#workspace").innerHTML = main + (manager() ? formPanel("新增 / 编辑委员会史", fields) : "");
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", async () => {
     const item = items.find(row => row.id === Number(button.dataset.edit));
     const form = $("#editorForm");
-    for (const [key, value] of Object.entries({ ...item, eventDate: item.event_date, accessLevel: item.access_level })) {
+    for (const [key, value] of Object.entries({ ...item, eventDate: item.event_date,
+      relatedRecordIds: (item.related_record_ids || []).join(","),
+      relatedCharacterIds: (item.related_character_ids || []).join(","), accessLevel: item.access_level })) {
       const node = form.elements.namedItem(key);
       if (node) node.value = value ?? "";
     }
@@ -135,6 +138,7 @@ async function renderCommittee() {
   bindForm(async values => {
     values.accessLevel = Number(values.accessLevel);
     values.relatedRecordIds = values.relatedRecordIds ? values.relatedRecordIds.split(",").map(Number).filter(Number.isInteger) : [];
+    values.relatedCharacterIds = values.relatedCharacterIds ? values.relatedCharacterIds.split(",").map(Number).filter(Number.isInteger) : [];
     const form = $("#editorForm");
     const id = form.dataset.id;
     await api(`/committee-history${id ? `/${id}` : ""}`, values, id ? "PUT" : "POST", id ? Number(form.dataset.revision) : undefined);
@@ -152,9 +156,24 @@ async function renderBiography() {
   const items = manager() ? await api("/biographies") : [await api("/biographies/me")].filter(Boolean);
   const item = manager() ? null : items[0];
   const rows = manager() ? items.map(row => card(row.title, `${row.status} · Lv.${row.access_level}\n${row.body}`,
-    `<button type="button" data-edit="${row.id}">编辑</button>`)).join("") : "";
+    `<button type="button" data-edit="${row.id}">编辑</button><button type="button" data-revisions="${row.id}">查看修订历史</button>`)).join("") : "";
   const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${field("关联史事 ID（逗号分隔）", "relatedRecordIds", (item?.related_record_ids || []).join(","))}${field("人物档案 ID（可选）", "characterId", item?.character_id || "", "number")}${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
-  $("#workspace").innerHTML = `<section class="panel"><h1>${manager() ? "列传管理" : "本人列传"}</h1><p class="hint">已认证用户保存本人列传后直接发布；委员会修改保留独立修订记录。</p><div class="list">${rows}</div></section>${manager() || !item ? formPanel(manager() ? "编辑列传" : "创建列传", fields) : formPanel("列传正文", fields)}`;
+  $("#workspace").innerHTML = `<section class="panel"><h1>${manager() ? "列传管理" : "本人列传"}</h1><p class="hint">已认证用户保存本人列传后直接发布；委员会修改保留独立修订记录。</p><div class="list">${rows}</div>${!manager() && item ? `<button type="button" id="showMyBiographyRevisions">查看修订历史</button>` : ""}</section>${manager() || !item ? formPanel(manager() ? "编辑列传" : "创建列传", fields) : formPanel("列传正文", fields)}<div id="biographyRevisions"></div>`;
+  const showRevisions = async id => {
+    try {
+      const revisions = await api(`/biographies/${id}/revisions`);
+      const historyRows = revisions.map(revision => {
+        let snapshot;
+        try { snapshot = JSON.parse(revision.snapshot); } catch { snapshot = { body: revision.snapshot }; }
+        const editor = revision.editor_name || (revision.editor_kind === "committee" ? "委员会" : "本人");
+        return card(`${revision.created_at || "修订"} · ${editor}`, `${snapshot.title || ""}\n${snapshot.body || ""}`);
+      }).join("") || `<p class="empty">暂无修订记录。</p>`;
+      $("#biographyRevisions").innerHTML = `<section class="panel"><h2>列传修订历史</h2><div class="list">${historyRows}</div></section>`;
+    } catch (error) { notice(error.message, "error"); }
+  };
+  $("#showMyBiographyRevisions")?.addEventListener("click", () => showRevisions(item.id));
+  $("#workspace").querySelectorAll("[data-revisions]").forEach(button =>
+    button.addEventListener("click", () => showRevisions(Number(button.dataset.revisions))));
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
     const row = items.find(value => value.id === Number(button.dataset.edit));
     const form = $("#editorForm");
@@ -222,14 +241,14 @@ async function renderTimeline() {
 
 async function renderVersions() {
   const fields = `${field("史事 ID", "recordId", "", "number")}${field("阅读版本", "name", "原文")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("访问等级", "accessLevel", 0, "number")}${field("排序", "sortOrder", 0, "number")}<label>状态<select name="status"><option value="published">发布</option><option value="draft">草稿</option><option value="withdrawn">撤回</option></select></label>`;
-  const relationFields = `${field("史事 ID", "relationSource", "", "number")}${field("关联目标史事 ID", "targetRecordId", "", "number")}${field("关联类型（可自定义）", "relationType", "前因")}`;
+  const relationFields = `${field("史事 ID", "relationSource", "", "number")}${field("关联目标史事 ID", "targetRecordId", "", "number")}<label>关联类型（可自定义）<input name="relationType" value="前因" list="relationTypePresets" /><datalist id="relationTypePresets"><option value="前因"></option><option value="后果"></option><option value="人物关联"></option><option value="地点关联"></option><option value="同期事件"></option></datalist></label>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>阅读版本与结构化关联</h1><p class="hint">版本等级不得比母史事更公开。查询版本时，仅返回当前用户可访问的正文。关联目标也由服务端逐条校验。</p><form id="readVersions">${field("史事 ID", "recordId", "", "number")}<button type="submit">查看版本与关联</button></form><div id="relatedList" class="list"></div></section>${manager() ? formPanel("添加阅读版本", fields) + formPanel("建立史事关联", relationFields) : ""}`;
   let activeRecordId = null;
   let loadedVersions = [];
   let loadedRelations = [];
   const renderRelated = () => {
-    const versions = loadedVersions.map(row => card(`${row.name} · 顺序 ${row.sort_order}`, `Lv.${row.access_level} · ${row.status}\n${row.body}`,
-      manager() ? `<button type="button" data-edit-version="${row.id}">编辑版本</button><button type="button" data-delete-version="${row.id}" ${row.is_original ? "disabled" : ""}>删除版本</button>` : "")).join("");
+    const versions = loadedVersions.map(row => card(`${row.name}${row.is_default ? " · 默认阅读版本" : ""} · 顺序 ${row.sort_order}`, `Lv.${row.access_level} · ${row.status}\n${row.body}`,
+      manager() ? `<button type="button" data-edit-version="${row.id}">编辑版本</button>${row.status === "published" && !row.is_default ? `<button type="button" data-default-version="${row.id}">设为默认</button>` : ""}<button type="button" data-delete-version="${row.id}" ${row.is_original ? "disabled" : ""}>删除版本</button>` : "")).join("");
     const relations = loadedRelations.map(row => card(`${row.relation_type} · ${row.title}`,
       `史事 #${row.target_record_id} · ${row.date || ""}`,
       manager() ? `<button type="button" data-unlink-relation="${row.id}">解除关联</button>` : "")).join("");
@@ -251,6 +270,7 @@ async function renderVersions() {
   const forms = $("#workspace").querySelectorAll("#editorForm");
   $("#relatedList").addEventListener("click", async event => {
     const editButton = event.target.closest("[data-edit-version]");
+    const defaultButton = event.target.closest("[data-default-version]");
     const deleteButton = event.target.closest("[data-delete-version]");
     const unlinkButton = event.target.closest("[data-unlink-relation]");
     if (editButton) {
@@ -263,6 +283,17 @@ async function renderVersions() {
       form.dataset.id = row.id;
       form.dataset.revision = row.revision;
       notice(`正在编辑阅读版本「${row.name}」`);
+      return;
+    }
+    if (defaultButton) {
+      const row = loadedVersions.find(version => version.id === Number(defaultButton.dataset.defaultVersion));
+      if (!row) return;
+      try {
+        await api(`/records/${activeRecordId}/default-version`, { versionId: row.id, versionRevision: row.revision },
+          "PUT", Number(row.default_revision));
+        await loadRelated(activeRecordId);
+        notice(`已将「${row.name}」设为默认阅读版本`, "success");
+      } catch (error) { notice(error.message, "error"); }
       return;
     }
     if (deleteButton) {
