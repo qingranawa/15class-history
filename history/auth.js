@@ -63,9 +63,9 @@ function showWelcomeMessage(username, role) {
   greeting.textContent = `✨ 欢迎！${username}${roleLabel ? " · " + roleLabel : ""} ✨`;
   welcomeDiv.appendChild(greeting);
   const editorialLink = document.createElement("a");
-  editorialLink.href = "editorial.html";
+  editorialLink.href = "editorial.html?own=1&tab=biography";
   editorialLink.className = "admin-entry-link";
-  editorialLink.textContent = "📚 班史 2.0 工作台";
+  editorialLink.textContent = "📖 本人列传";
   welcomeDiv.appendChild(editorialLink);
   if (role && role !== "user") {
     const adminLink = document.createElement("a");
