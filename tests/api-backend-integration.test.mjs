@@ -19,7 +19,9 @@ function isEditorialWrite(method, apiPath) {
     (method === 'POST' && /^\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(path)) ||
     (method === 'PUT' && /^\/(?:committee-history|topics|biographies|commemorations)\/\d+$/.test(path)) ||
     (method === 'POST' && /^\/commemorations\/\d+$/.test(path)) ||
-    ((method === 'PUT' || method === 'DELETE') && /^\/(?:record-versions|relations)\/\d+$/.test(path));
+    (method === 'POST' && /^\/roster(?:\/\d+\/revoke)?$/.test(path)) ||
+    ((method === 'PUT' || method === 'DELETE') && /^\/(?:record-versions|relations|timeline)\/\d+$/.test(path)) ||
+    ((method === 'PUT' || method === 'DELETE') && /^\/users\/\d+(?:\/(?:role|access-level))?$/.test(path));
 }
 
 function initializeDatabase() {
@@ -69,6 +71,18 @@ async function appCall(implementation, env, method, apiPath, userId, body, optio
     }
     if (options.ifMatch !== undefined) headers.set('If-Match', `"${options.ifMatch}"`);
     else if (method === 'POST' && apiPath.split('?')[0] === '/timeline') headers.set('If-Match', '"0"');
+    else if (method === 'POST' && apiPath.split('?')[0] === '/roster') {
+      const state = await env.DB.prepare('SELECT revision FROM roster_state WHERE id=1').first();
+      headers.set('If-Match', `"${state.revision}"`);
+    } else if (method === 'POST' && /^\/roster\/\d+\/revoke$/.test(apiPath.split('?')[0])) {
+      const examNo = apiPath.split('/')[2];
+      const roster = await env.DB.prepare('SELECT revision FROM class_roster WHERE exam_no=?').bind(examNo).first();
+      headers.set('If-Match', `"${roster.revision}"`);
+    } else if (/^\/users\/\d+\/(?:role|access-level)$/.test(apiPath.split('?')[0])) {
+      const id = Number(apiPath.split('/')[2]);
+      const user = await env.DB.prepare('SELECT revision FROM users WHERE id=?').bind(id).first();
+      headers.set('If-Match', `"${user.revision}"`);
+    }
     else if (method === 'PUT' || method === 'DELETE') headers.set('If-Match', '"1"');
   }
   const request = new Request(`https://test.invalid/api${apiPath}`, {
@@ -83,7 +97,7 @@ for (const root of roots) {
   test(`${root.name} API filters every derived read by access level and gates restricted record writes`, async () => {
     const module = await root.load();
     const adapter = initializeDatabase();
-    const env = { DB: adapter, JWT_SECRET };
+    const env = { DB: adapter, JWT_SECRET, ROSTER_CREDENTIAL_SECRET: 'synthetic-only-roster-credential-secret-32-bytes-minimum' };
     const tokenModule = await import('../worker/src/utils.js');
     const tokens = {};
     for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
@@ -187,7 +201,7 @@ for (const root of roots) {
   test(`${root.name} protects roster activation and biography ownership using isolated D1`, async () => {
     const module = await root.load();
     const adapter = initializeDatabase();
-    const env = { DB: adapter, JWT_SECRET };
+    const env = { DB: adapter, JWT_SECRET, ROSTER_CREDENTIAL_SECRET: 'synthetic-only-roster-credential-secret-32-bytes-minimum' };
     const tokenModule = await import('../worker/src/utils.js');
     const tokens = {};
     for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
@@ -252,6 +266,25 @@ for (const root of roots) {
       assert.equal(boundUser.roster_exam_no, '0424251557');
       const activatedUserId = boundUser.id;
 
+      const accessRevision = adapter.database.prepare('SELECT revision FROM users WHERE id=?').get(activatedUserId).revision;
+      const accessMutation = { idempotencyKey: 'synthetic-access-level-op-001', ifMatch: accessRevision };
+      const accessBefore = adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='change_access_level'").get().count;
+      const accessUpdate = await call('PUT', `/users/${activatedUserId}/access-level`, 5, { accessLevel: 2 }, accessMutation);
+      assert.equal(accessUpdate.status, 200);
+      assert.equal((await accessUpdate.json()).revision, accessRevision + 1);
+      const accessReplay = await call('PUT', `/users/${activatedUserId}/access-level`, 5, { accessLevel: 2 }, accessMutation);
+      assert.equal(accessReplay.status, 200);
+      assert.equal(accessReplay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal(adapter.database.prepare('SELECT revision FROM users WHERE id=?').get(activatedUserId).revision, accessRevision + 1,
+        'same access-level operation replays without incrementing revision twice');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='change_access_level'").get().count,
+        accessBefore + 1, 'same access-level operation creates exactly one audit row');
+      assert.equal((await call('PUT', `/users/${activatedUserId}/access-level`, 2, { accessLevel: 3 }, {
+        idempotencyKey: 'synthetic-access-denied-001', ifMatch: accessRevision + 1,
+      })).status, 403, 'API rejects an unauthorized access-level change before the mutation journal');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='change_access_level'").get().count,
+        accessBefore + 1);
+
       const reuse = await call('POST', '/auth/activate', null, { ...activation, username: 'synthetic-replay' });
       const unknown = await call('POST', '/auth/activate', null, { ...activation, examNo: '0424251556', username: 'synthetic-unknown' });
       assert.equal(reuse.status, 400);
@@ -286,8 +319,20 @@ for (const root of roots) {
       assert.deepEqual(await (await call('GET', '/biographies', 4)).json(), [],
         'hidden biography does not appear in the published reader list');
 
-      const revoke = await call('POST', '/roster/0424251557/revoke', 5, {});
+      const rosterRevision = adapter.database.prepare("SELECT revision FROM class_roster WHERE exam_no='0424251557'").get().revision;
+      const revokeMutation = { idempotencyKey: 'synthetic-roster-revoke-op-01', ifMatch: rosterRevision };
+      const revokeBefore = adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='roster_revoke'").get().count;
+      const revoke = await call('POST', '/roster/0424251557/revoke', 5, {}, revokeMutation);
       assert.equal(revoke.status, 200);
+      const revokeReplay = await call('POST', '/roster/0424251557/revoke', 5, {}, revokeMutation);
+      assert.equal(revokeReplay.status, 200);
+      assert.equal(revokeReplay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='roster_revoke'").get().count,
+        revokeBefore + 1, 'same revoke operation writes only one audit row');
+      const staleRevoke = await call('POST', '/roster/0424251557/revoke', 5, {}, {
+        idempotencyKey: 'synthetic-roster-stale-op-001', ifMatch: rosterRevision,
+      });
+      assert.equal(staleRevoke.status, 409, 'a new operation cannot reuse the old roster revision');
       const revokedUser = adapter.database.prepare('SELECT access_level, roster_exam_no FROM users WHERE id=?').get(activatedUserId);
       assert.equal(revokedUser.access_level, 0);
       assert.equal(revokedUser.roster_exam_no, null);
@@ -385,6 +430,31 @@ for (const root of roots) {
       'a retry cannot return a cached result after the actor loses access to the target');
       assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='change_access_level' AND target_type='committee_history'").get().count, 1,
         'authorization-failing replay creates no second audit event');
+
+      const timelineEntry = adapter.database.prepare("SELECT id, revision FROM timeline_entries WHERE source_type='record' AND source_id=10").get();
+      const timelineDelete = { idempotencyKey: 'synthetic-timeline-remove-key-001', ifMatch: timelineEntry.revision };
+      const timelineAuditBefore = adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='delete_timeline_entry'").get().count;
+      const timelineRemove = await call('DELETE', `/timeline/${timelineEntry.id}`, 5, undefined, timelineDelete);
+      assert.equal(timelineRemove.status, 200);
+      const timelineRemoveBody = await timelineRemove.json();
+      const timelineReplay = await call('DELETE', `/timeline/${timelineEntry.id}`, 5, undefined, timelineDelete);
+      assert.equal(timelineReplay.status, 200, 'same-key timeline removal replays after soft removal');
+      assert.equal(timelineReplay.headers.get('Idempotency-Replayed'), 'true');
+      assert.deepEqual(await timelineReplay.json(), timelineRemoveBody);
+      assert.equal(adapter.database.prepare('SELECT revision FROM timeline_entries WHERE id=?').get(timelineEntry.id).revision,
+        timelineEntry.revision + 1, 'a replay does not increment the mapping revision twice');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='delete_timeline_entry'").get().count,
+        timelineAuditBefore + 1, 'a replay creates exactly one removal audit');
+      assert.equal((await (await call('GET', '/timeline', 5)).json()).some(entry => entry.id === timelineEntry.id), false,
+        'removed timeline mappings are excluded from reads');
+      assert.ok(adapter.database.prepare('SELECT id FROM records WHERE id=10').get(), 'removing a mapping preserves its source history');
+
+      const timelineRestore = await call('POST', '/timeline', 5, {
+        sourceType: 'record', sourceId: 10, summary: 'SYNTHETIC-RESTORED-MAPPING',
+      }, { idempotencyKey: 'synthetic-timeline-restore-key-001', ifMatch: 0 });
+      assert.equal(timelineRestore.status, 201, 'an editor can re-add a removed mapping without recreating the source');
+      assert.equal((await timelineRestore.json()).message, '年表条目已保存');
+      assert.equal((await (await call('GET', '/timeline', 5)).json()).some(entry => entry.id === timelineEntry.id), true);
     } finally {
       adapter.close();
     }

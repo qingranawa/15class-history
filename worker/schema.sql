@@ -16,6 +16,10 @@ CREATE TABLE IF NOT EXISTS users (
         )),
     access_level INTEGER NOT NULL DEFAULT 0 CHECK (access_level BETWEEN 0 AND 5),
     roster_exam_no TEXT,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+    deleted_at TEXT,
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    last_mutation_token TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -119,8 +123,17 @@ CREATE TABLE IF NOT EXISTS class_roster (
     activation_attempts INTEGER NOT NULL DEFAULT 0 CHECK (activation_attempts BETWEEN 0 AND 5),
     bound_at TEXT,
     revoked_at TEXT,
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    last_mutation_token TEXT,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS roster_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    last_mutation_token TEXT
+);
+INSERT OR IGNORE INTO roster_state (id, revision) VALUES (1, 1);
 
 
 -- ===================== 2.0 编纂栏目与结构化关系 =====================
@@ -223,6 +236,7 @@ CREATE TABLE IF NOT EXISTS timeline_entries (
     importance INTEGER NOT NULL DEFAULT 0 CHECK (importance BETWEEN 0 AND 5),
     display_order INTEGER NOT NULL DEFAULT 0,
     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
+    removed_at TEXT,
     created_by INTEGER REFERENCES users(id),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE(source_type, source_id)

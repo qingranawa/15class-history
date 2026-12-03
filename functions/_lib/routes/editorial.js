@@ -36,7 +36,8 @@ function isEditorialMutation(method, path) {
     (method === "POST" && /^\/api\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(path)) ||
     (method === "PUT" && /^\/api\/(?:committee-history|topics|biographies|commemorations)\/\d+$/.test(path)) ||
     (method === "POST" && /^\/api\/commemorations\/\d+$/.test(path)) ||
-    ((method === "PUT" || method === "DELETE") && /^\/api\/(?:record-versions|relations)\/\d+$/.test(path));
+    ((method === "PUT" || method === "DELETE") && /^\/api\/(?:record-versions|relations)\/\d+$/.test(path)) ||
+    (method === "DELETE" && /^\/api\/timeline\/\d+$/.test(path));
 }
 
 function mutationError(message, status) {
@@ -110,6 +111,21 @@ async function authorizeEditorialMutation(request, env, path) {
     }
     return { user };
   }
+  if ((match = path.match(/^\/api\/timeline\/(\d+)$/)) && method === "DELETE") {
+    const role = managerError();
+    if (role) return { response: role };
+    const entry = await env.DB.prepare("SELECT source_type, source_id FROM timeline_entries WHERE id=?")
+      .bind(Number(match[1])).first();
+    if (!entry) return mutationError("年表条目不存在", 404);
+    if (entry.source_type === "record") {
+      if (!await readRecord(env.DB, Number(entry.source_id), user)) return mutationError("年表来源不存在或不可访问", 404);
+    } else if (entry.source_type === "committee_history") {
+      const source = await env.DB.prepare("SELECT access_level FROM committee_history WHERE id=?")
+        .bind(Number(entry.source_id)).first();
+      if (!source || requireAccessLevel(user, Number(source.access_level || 0))) return mutationError("年表来源不存在或不可访问", 404);
+    } else return mutationError("年表来源类型无效", 404);
+    return { user };
+  }
   if ((match = path.match(/^\/api\/(committee-history|topics|commemorations)(?:\/(\d+))?$/)) &&
       (method === "POST" || method === "PUT")) {
     const role = managerError();
@@ -139,7 +155,7 @@ function mutationResponse(body, status, replayed = false) {
   } });
 }
 
-async function executeIdempotentMutation(request, env, user, execute) {
+export async function executeIdempotentMutation(request, env, user, execute) {
   const key = request.headers.get("Idempotency-Key") || "";
   if (!/^[A-Za-z0-9._~-]{16,128}$/.test(key)) return errorResponse("需要有效的 Idempotency-Key（16–128 个安全字符）", 428);
   const requestHash = await mutationHash(request);
@@ -173,7 +189,7 @@ async function executeIdempotentMutation(request, env, user, execute) {
   return response;
 }
 
-function expectedRevision(request, allowZero = false) {
+export function expectedRevision(request, allowZero = false) {
   const value = request.headers.get("If-Match");
   if (value === null) return { response: errorResponse("更新必须携带 If-Match 修订号", 428) };
   const match = value.trim().match(allowZero ? /^\"(0|[1-9]\d*)\"$/ : /^\"([1-9]\d*)\"$/);
@@ -181,7 +197,7 @@ function expectedRevision(request, allowZero = false) {
   return { value: Number(match[1]) };
 }
 
-function revisionConflict(current) {
+export function revisionConflict(current) {
   return jsonResponse({ error: "内容已被其他操作修改，请重新读取后再保存", currentRevision: Number(current || 0) }, 409);
 }
 
@@ -671,12 +687,12 @@ async function timelineRoute(request, env, path) {
     const sql = `SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order, t.revision,
       r.title, r.date AS event_date, r.grade, r.type, r.access_level
       FROM timeline_entries t JOIN records r ON t.source_type='record' AND r.id=t.source_id
-      WHERE r.access_level<=? ${managerStatus} ${yearRecords} ${semesterRecords}
+      WHERE t.removed_at IS NULL AND r.access_level<=? ${managerStatus} ${yearRecords} ${semesterRecords}
       UNION ALL
       SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order, t.revision,
       h.title, h.event_date, '' AS grade, 'committee' AS type, h.access_level
       FROM timeline_entries t JOIN committee_history h ON t.source_type='committee_history' AND h.id=t.source_id
-      WHERE h.access_level<=? ${historyStatus} ${yearHistory}
+      WHERE t.removed_at IS NULL AND h.access_level<=? ${historyStatus} ${yearHistory}
       ORDER BY 9, 6, 1`;
     const binds = [level];
     if (year) binds.push(year);
@@ -685,6 +701,48 @@ async function timelineRoute(request, env, path) {
     if (year) binds.push(year);
     const { results } = await env.DB.prepare(sql).bind(...binds).all();
     return jsonResponse(results);
+  }
+  const entryMatch = path.match(/^\/api\/timeline\/(\d+)$/);
+  if (request.method === "DELETE" && entryMatch) {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const id = Number(entryMatch[1]);
+    const entry = await env.DB.prepare("SELECT revision, source_type, source_id, removed_at FROM timeline_entries WHERE id=?").bind(id).first();
+    if (!entry) return errorResponse("年表条目不存在", 404);
+    const expected = expectedRevision(request);
+    if (expected.response) return expected.response;
+    if (expected.value !== Number(entry.revision)) return revisionConflict(entry.revision);
+    if (entry.removed_at) return errorResponse("年表条目不存在", 404);
+    const sourceGuard = entry.source_type === "record"
+      ? "EXISTS (SELECT 1 FROM records s WHERE s.id=? AND s.access_level<=? AND (?=1 OR s.status='approved'))"
+      : "EXISTS (SELECT 1 FROM committee_history s WHERE s.id=? AND s.access_level<=? AND (?=1 OR s.status='published'))";
+    const sourceGuardBinds = [Number(entry.source_id), levelOf(user), hasManageRole(user) ? 1 : 0];
+    const statements = [
+      env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+        SELECT ?, 'delete_timeline_entry', 'timeline_entry', ?, '移除年表条目'
+        WHERE EXISTS (SELECT 1 FROM timeline_entries WHERE id=? AND revision=? AND removed_at IS NULL AND ${sourceGuard})`)
+        .bind(user.id, id, id, expected.value, ...sourceGuardBinds),
+      env.DB.prepare(`UPDATE timeline_entries SET removed_at=datetime('now'), revision=revision+1
+        WHERE id=? AND revision=? AND removed_at IS NULL AND ${sourceGuard}`).bind(id, expected.value, ...sourceGuardBinds),
+    ];
+    const results = await env.DB.batch(statements);
+    if (Number(results[1]?.meta?.changes || 0) !== 1) {
+      const current = await env.DB.prepare(`SELECT t.revision, t.source_type, t.source_id
+        FROM timeline_entries t WHERE t.id=?`).bind(id).first();
+      if (!current) return errorResponse("年表条目不存在", 404);
+      if (current.source_type === "record" && !await readRecord(env.DB, Number(current.source_id), user)) {
+        return errorResponse("年表来源不存在或不可访问", 404);
+      }
+      if (current.source_type === "committee_history") {
+        const source = await env.DB.prepare(`SELECT id, access_level, status FROM committee_history
+          WHERE id=? AND access_level<=? ${manager ? "" : "AND status='published'"}`)
+          .bind(Number(current.source_id), level).first();
+        if (!source) return errorResponse("年表来源不存在或不可访问", 404);
+      }
+      return revisionConflict(current.revision);
+    }
+    return jsonResponse({ message: "年表条目已移除", id, revision: expected.value + 1 });
   }
   if (request.method === "POST" && path === "/api/timeline") {
     if (auth.error) return errorResponse(auth.error, auth.status);
@@ -701,17 +759,23 @@ async function timelineRoute(request, env, path) {
     if (!source) return errorResponse("年表来源不存在或不可访问", 404);
     const expected = expectedRevision(request, true);
     if (expected.response) return expected.response;
-    const existing = await env.DB.prepare("SELECT id, revision FROM timeline_entries WHERE source_type=? AND source_id=?")
+    const existing = await env.DB.prepare("SELECT id, revision, removed_at FROM timeline_entries WHERE source_type=? AND source_id=?")
       .bind(body.sourceType, body.sourceId).first();
     const summary = body.summary || "";
     const importance = Number.isInteger(body.importance) ? Math.min(5, Math.max(0, body.importance)) : 0;
     const displayOrder = Number.isInteger(body.displayOrder) ? body.displayOrder : 0;
     let result;
     if (expected.value === 0) {
-      if (existing) return revisionConflict(existing.revision);
-      result = await env.DB.prepare(`INSERT OR IGNORE INTO timeline_entries
-        (source_type, source_id, summary, importance, display_order, created_by) VALUES (?, ?, ?, ?, ?, ?)`)
-        .bind(body.sourceType, body.sourceId, summary, importance, displayOrder, user.id).run();
+      if (existing && !existing.removed_at) return revisionConflict(existing.revision);
+      if (existing) {
+        result = await env.DB.prepare(`UPDATE timeline_entries SET summary=?, importance=?, display_order=?,
+          removed_at=NULL, revision=revision+1 WHERE id=? AND revision=? AND removed_at IS NOT NULL`)
+          .bind(summary, importance, displayOrder, existing.id, existing.revision).run();
+      } else {
+        result = await env.DB.prepare(`INSERT OR IGNORE INTO timeline_entries
+          (source_type, source_id, summary, importance, display_order, created_by) VALUES (?, ?, ?, ?, ?, ?)`)
+          .bind(body.sourceType, body.sourceId, summary, importance, displayOrder, user.id).run();
+      }
       if (Number(result.meta?.changes || 0) !== 1) {
         const current = await env.DB.prepare("SELECT revision FROM timeline_entries WHERE source_type=? AND source_id=?")
           .bind(body.sourceType, body.sourceId).first();
@@ -720,7 +784,7 @@ async function timelineRoute(request, env, path) {
     } else {
       if (!existing || expected.value !== Number(existing.revision)) return revisionConflict(existing?.revision);
       result = await env.DB.prepare(`UPDATE timeline_entries SET summary=?, importance=?, display_order=?,
-        revision=revision+1 WHERE id=? AND revision=?`)
+        removed_at=NULL, revision=revision+1 WHERE id=? AND revision=?`)
         .bind(summary, importance, displayOrder, existing.id, expected.value).run();
       if (Number(result.meta?.changes || 0) !== 1) return revisionConflict(existing.revision);
     }

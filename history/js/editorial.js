@@ -15,7 +15,9 @@ function isEditorialMutation(path, method) {
     (method === "POST" && /^\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(route)) ||
     ((method === "PUT" || method === "POST") && /^\/(?:committee-history|topics|commemorations)\/\d+$/.test(route)) ||
     (method === "PUT" && /^\/biographies\/\d+$/.test(route)) ||
-    ((method === "PUT" || method === "DELETE") && /^\/(?:record-versions|relations)\/\d+$/.test(route));
+    ((method === "PUT" || method === "DELETE") && /^\/(?:record-versions|relations|timeline)\/\d+$/.test(route)) ||
+    (method === "POST" && /^\/roster(?:\/\d+\/revoke)?$/.test(route)) ||
+    ((method === "PUT" || method === "DELETE") && /^\/users\/\d+(?:\/(?:role|access-level))?$/.test(route));
 }
 
 function settleMutationKey(signature, pending, completed) {
@@ -184,10 +186,19 @@ async function renderTimeline() {
   const items = await api(`/timeline${suffix}`);
   const allItems = suffix ? await api("/timeline") : items;
   const rows = items.map(item => card(`${item.event_date || "日期未录"} · ${item.title}`,
-    `${item.source_type} #${item.source_id} · 重要程度 ${item.importance}\n${item.summary}`)).join("") || `<p class="empty">暂无年表条目。</p>`;
+    `${item.source_type} #${item.source_id} · 重要程度 ${item.importance}\n${item.summary}`,
+    manager() ? `<button type="button" data-delete-timeline="${item.id}" data-revision="${item.revision}">移除年表条目</button>` : "")).join("") || `<p class="empty">暂无年表条目。</p>`;
   const fields = `<label>来源类型<select name="sourceType"><option value="record">史事</option><option value="committee_history">委员会史</option></select></label>${field("来源 ID", "sourceId", "", "number")}${field("摘要", "summary", "", "textarea")}${field("重要程度（0–5）", "importance", 0, "number")}${field("排序", "displayOrder", 0, "number")}`;
   const filters = `<form id="timelineFilter" class="toolbar">${field("年份", "year", year, "number", "例如 2026")}<label>学期<select name="semester"><option value="">全部学期</option>${["七上", "七下", "八上", "八下", "九上", "九下"].map(value => `<option value="${value}" ${value === semester ? "selected" : ""}>${value}</option>`).join("")}</select></label><button type="submit">筛选</button><button type="button" id="clearTimelineFilter">清除</button></form>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>大事年表</h1>${filters}<div class="list">${rows}</div></section>${manager() ? formPanel("添加 / 更新年表来源", fields) : ""}`;
+  $("#workspace").querySelectorAll("[data-delete-timeline]").forEach(button => button.addEventListener("click", async () => {
+    if (!confirm("移除这条年表条目？来源史事不会删除。")) return;
+    try {
+      await api(`/timeline/${button.dataset.deleteTimeline}`, {}, "DELETE", Number(button.dataset.revision));
+      await renderTimeline();
+      notice("年表条目已移除，来源史事保留", "success");
+    } catch (error) { notice(error.message, "error"); }
+  }));
   $("#timelineFilter").addEventListener("submit", event => {
     event.preventDefault();
     const values = formData(event.currentTarget);
@@ -361,23 +372,23 @@ async function renderCommemorations() {
 }
 
 async function renderRoster() {
-  const rows = await api("/roster");
+  const [meta, rows] = await Promise.all([api("/roster/meta"), api("/roster")]);
   const list = rows.map(row => card(`${row.exam_no} · ${row.legal_name}`, `${row.username ? `已绑定账户 ${row.username}` : "未绑定"} · 激活尝试 ${row.activation_attempts}`,
-    row.bound_at ? `<button type="button" data-revoke="${row.exam_no}">撤销绑定</button>` : "")).join("") || `<p class="empty">名册为空；请先由管理员录入经核对的考号和姓名映射。</p>`;
+    row.bound_at ? `<button type="button" data-revoke="${row.exam_no}" data-revision="${row.revision}">撤销绑定</button>` : "")).join("") || `<p class="empty">名册为空；请先由管理员录入经核对的考号和姓名映射。</p>`;
   const fields = `${field("名册 JSON（entries: [{examNo, legalName}]）", "entries", "", "textarea", '{"entries":[{"examNo":"0424251501","legalName":""}]}')}<p class="hint">候选考号为 0424251501–0424251560。保存后仅显示一次激活凭据；系统不会预录入任何姓名或发放凭据。</p>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>名册与身份绑定</h1><div class="list">${list}</div></section>${formPanel("批量导入 / 更新未绑定条目", fields)}`;
   $("#workspace").querySelectorAll("[data-revoke]").forEach(button => button.addEventListener("click", async () => {
     if (!confirm(`撤销 ${button.dataset.revoke} 的身份绑定？`)) return;
-    try { await api(`/roster/${button.dataset.revoke}/revoke`, {}); await renderRoster(); }
+    try { await api(`/roster/${button.dataset.revoke}/revoke`, {}, "POST", Number(button.dataset.revision)); await renderRoster(); }
     catch (error) { notice(error.message, "error"); }
   }));
   bindForm(async values => {
     let parsed;
     try { parsed = JSON.parse(values.entries); } catch { throw new Error("名册 JSON 格式无效"); }
-    const result = await api("/roster", parsed);
+    const result = await api("/roster", parsed, "POST", Number(meta.revision));
     const lines = result.issued.map(item => `${item.examNo}\t${item.activationCredential}`).join("\n");
     if (lines) alert(`请安全转交以下一次性激活凭据；关闭后系统不再显示：\n\n${lines}`);
-    if (result.skipped.length) notice(`已跳过已绑定考号：${result.skipped.join(", ")}`, "success");
+    if (result.skippedCount) notice(`已跳过 ${result.skippedCount} 条已绑定名册记录`, "success");
   });
 }
 
@@ -385,13 +396,13 @@ async function renderAccess() {
   const users = await api("/users");
   const records = await api("/records");
   const list = users.map(user => card(`${user.username} · ${user.role}`, `当前访问等级 Lv.${user.access_level || 0} · ${user.roster_exam_no || "未认证"}`,
-    `<label>调整到 <select data-level="${user.id}">${[0, 1, 2, 3, 4, 5].map(level => `<option value="${level}" ${Number(user.access_level || 0) === level ? "selected" : ""}>Lv.${level}</option>`).join("")}</select></label><button type="button" data-save-level="${user.id}">保存等级</button>`)).join("");
+    `<label>调整到 <select data-level="${user.id}">${[0, 1, 2, 3, 4, 5].map(level => `<option value="${level}" ${Number(user.access_level || 0) === level ? "selected" : ""}>Lv.${level}</option>`).join("")}</select></label><button type="button" data-save-level="${user.id}" data-revision="${user.revision}">保存等级</button>`)).join("");
   const recordList = records.map(record => `<label class="card"><input type="checkbox" data-record-check value="${record.id}" /> ${esc(record.title)} <span>· ${record.date || "日期未录"} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">当前访问等级内没有史事。</p>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>访问等级</h1><p class="hint">内容等级与管理角色分开校验。Lv.1 需完成身份认证；委员会可授予 Lv.2–5。每次变更写入审计日志。</p><div class="list">${list}</div></section><section class="panel"><h2>批量调整史事等级</h2><div class="toolbar"><label>筛选<select id="recordLevelFilter"><option value="all">全部可访问</option>${[0, 1, 2, 3, 4, 5].map(level => `<option value="${level}">Lv.${level}</option>`).join("")}</select></label><button type="button" id="selectAllRecords">全选当前结果</button></div><form id="bulkLevelForm"><div class="list">${recordList}</div>${levelSelect()}<button class="primary" type="submit">调整所选史事</button></form></section>`;
   $("#workspace").querySelectorAll("[data-save-level]").forEach(button => button.addEventListener("click", async () => {
     const id = button.dataset.saveLevel;
     const accessLevel = Number($(`[data-level="${id}"]`).value);
-    try { await api(`/users/${id}/access-level`, { accessLevel }, "PUT"); notice("访问等级已更新", "success"); }
+    try { await api(`/users/${id}/access-level`, { accessLevel }, "PUT", Number(button.dataset.revision)); notice("访问等级已更新", "success"); }
     catch (error) { notice(error.message, "error"); }
   }));
   $("#selectAllRecords").addEventListener("click", () => $("#workspace").querySelectorAll("[data-record-check]").forEach(input => { input.checked = true; }));

@@ -6,13 +6,16 @@
 
 1. 在隔离的 D1 数据库建立当前 `main` 的旧版 schema，并放入合成记录。
 2. 备份该隔离数据库，然后运行 `worker/migration-class-history-2.sql`。
-3. 核验旧史事和用户的 `access_level` 均为 0；原正文、注释和评语应完整复制到名为“原文”的阅读版本。
-4. 检查 `class_roster` 为空，委员会成立纪念为 2026-04-02 且已启用。
-5. 对错误输入或迁移失败做恢复演练：保留失败前快照；检查 `PRAGMA table_info(...)` 与 `sqlite_master` 确认哪些 DDL 已完成；从快照恢复，或仅补跑尚未执行的语句。当前迁移含 `ALTER TABLE`，不得盲目整份重跑。
+3. 再备份一次并运行 `worker/migration-roster-management-safety.sql`，增加账号/名册修订号、幂等写入字段、集合版本表和年表映射软移除标记。此迁移只适用于已完成 2.0 迁移的旧 schema；不要在已含这些列的新 schema 上重跑。
+4. 核验旧史事和用户的 `access_level` 均为 0；原正文、注释和评语应完整复制到名为“原文”的阅读版本。
+5. 检查 `class_roster` 为空，委员会成立纪念为 2026-04-02 且已启用。
+6. 对错误输入或迁移失败做恢复演练：保留失败前快照；检查 `PRAGMA table_info(...)` 与 `sqlite_master` 确认哪些 DDL 已完成；从快照恢复，或仅补跑尚未执行的语句。迁移含 `ALTER TABLE`，不得盲目整份重跑。
 
 ## 密钥注入
 
 Worker 运行环境应通过 Cloudflare secret binding 提供 `JWT_SECRET`，不要将认证签名值放入 `wrangler.toml` 的明文变量、仓库文件、日志或命令历史。配置 secret 前，维护人须先从部署配置中移除同名明文变量，再在目标 Worker 执行 `wrangler secret put JWT_SECRET` 并从安全终端输入新值；Pages Functions 如单独部署，也要在对应环境设置加密变量。生产密钥的轮换须由维护人另行安排，本开发分支不会读取、使用或轮换生产值。
+
+名册激活凭据还依赖独立的 `ROSTER_CREDENTIAL_SECRET`（至少 32 字节），在启用名册导入前须通过目标 Worker/Pages 的 secret binding 安全设置。不能在本地测试值、仓库、审计、MCP 操作状态或页面静态文件中复用生产密钥。未完成迁移或缺少该 secret 时，名册导入默认返回拒绝状态。
 
 ## 发布前检查
 
