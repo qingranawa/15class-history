@@ -180,6 +180,62 @@ async function waitForLog(fixture, predicate, description) {
   throw new Error(`Timed out waiting for synthetic API request: ${description}`);
 }
 
+async function verifyReaderAndAdmin(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  const record = { id: 10, title: 'Synthetic reading event', content: 'Synthetic event body', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'approved', notes: '', honorific: '' };
+  const character = { id: 7, name: 'Synthetic person', nicknames: [], description: '' };
+  let role = 'user';
+  await page.addInitScript(() => { localStorage.setItem('site_token', 'synthetic'); localStorage.setItem('admin_token', 'synthetic'); });
+  await page.route('**/api/**', async route => {
+    const url = new URL(route.request().url()); const endpoint = url.pathname.replace(/^\/api/, '');
+    let data = [];
+    if (endpoint === '/auth/me') data = { id: 1, username: 'synthetic', role, accessLevel: 1, rosterVerified: true };
+    else if (endpoint === '/biographies') data = [{ id: 2, character_id: 7, title: 'Synthetic biography', body: 'Synthetic biography body', status: 'published' }];
+    else if (endpoint === '/biographies/me') data = { id: 2, title: 'Synthetic biography', body: 'Synthetic biography body', related_record_ids: [], revision: 1, status: 'published', access_level: 0 };
+    else if (endpoint === '/characters') data = [character];
+    else if (endpoint === '/committee-history') data = [{ id: 3, title: 'Synthetic committee', body: 'Synthetic committee body', status: 'published' }];
+    else if (endpoint === '/timeline') data = [{ id: 4, title: record.title, event_date: record.date, source_type: 'record', source_id: 10 }];
+    else if (endpoint === '/topics') data = [{ id: 5, title: 'Synthetic topic', summary: 'Synthetic topic summary', status: 'published', records: [record] }];
+    else if (endpoint === '/records/10') data = record;
+    else if (endpoint === '/records') data = url.searchParams.get('type') && url.searchParams.get('type') !== 'zhengshi' ? [] : [record];
+    else if (endpoint === '/config') data = {};
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+  });
+  try {
+    await page.goto(`${baseURL}/`);
+    const select = async type => { await page.locator('#viewFilterToggle').click(); await page.locator(`.extra-btn[data-type="${type}"]`).click(); };
+    await select('biographies');
+    await page.getByRole('heading', { name: 'Synthetic person' }).waitFor();
+    await page.getByRole('button', { name: '阅读列传' }).click();
+    await page.getByText('Synthetic biography body').waitFor();
+    await select('committee'); await page.getByRole('heading', { name: 'Synthetic committee' }).waitFor();
+    await select('timeline'); await page.getByRole('heading', { name: record.title }).waitFor();
+    const openRecord = async () => {
+      await page.getByRole('button', { name: '阅读史事' }).click();
+      const modal = page.locator('#recordModal:not(.hidden)'); await modal.waitFor();
+      const full = await modal.evaluate(node => { const r = node.getBoundingClientRect(); return Math.abs(r.width-innerWidth)<1 && Math.abs(r.height-innerHeight)<1; });
+      assert.equal(full, true, 'record opens in the existing full-screen reader');
+      await modal.getByRole('button', { name: '返回', exact: true }).click();
+      await page.locator('#recordModal').waitFor({ state: 'hidden' });
+    };
+    await openRecord();
+    await select('topics'); await page.getByRole('button', { name: '查看专题' }).click(); await openRecord();
+    for (const type of ['zhengshi', 'waishi', 'xishi']) { await select(type); assert.equal(await page.locator(`.extra-btn[data-type="${type}"]`).evaluate(node => node.classList.contains('active')), true); }
+    await page.goto(`${baseURL}/admin.html`); await page.locator('#loginPage').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#adminApp').isVisible(), false, 'ordinary user is denied the management panel');
+    role = 'DraftWriter';
+    await page.evaluate(() => localStorage.setItem('admin_token', 'synthetic'));
+    await page.goto(`${baseURL}/admin.html`); await page.locator('[data-nav="committee"]').waitFor();
+    assert.equal(await page.locator('[data-nav="roster"]').count(), 0);
+    assert.equal(await page.locator('[data-nav="access"]').count(), 0);
+    await page.locator('[data-nav="committee"]').click();
+    const frame = page.frameLocator('iframe[title="编纂管理"]');
+    await frame.getByRole('heading', { name: '委员会史', exact: true }).waitFor();
+    assert.equal(await frame.locator('#tabs').isVisible(), false, 'embedded editor has only the admin navigation');
+    console.log(`${browserName} narrow reader and admin access: passed`);
+  } finally { await page.close(); }
+}
+
 (async () => {
   const executableEnv = `${browserName.toUpperCase()}_PATH`;
   const executable = process.env[executableEnv] || (browserName === 'chromium' && process.env.CHROMIUM_PATH) ||
@@ -187,6 +243,7 @@ async function waitForLog(fixture, predicate, description) {
   const browser = await browserType.launch({ headless: true, ...(executable ? { executablePath: executable } : {}),
     ...(browserName === 'chromium' ? { args: ['--no-sandbox'] } : {}) });
   try {
+    await verifyReaderAndAdmin(browser);
     for (const width of [390, 1440]) {
       const fixture = apiFixture();
       const page = await browser.newPage({ viewport: { width, height: 900 } });
