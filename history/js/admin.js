@@ -119,6 +119,9 @@ function buildNav() {
 
   items.push({ id: "dashboard", icon: "📊", label: "工作台" });
 
+  if (isAtLeast("DraftWriter")) {
+    for (const [id, label] of [["committee", "委员会史"], ["biography", "列传管理"], ["timeline", "大事年表"], ["topics", "专题史"], ["commemorations", "纪念日"], ["versions", "阅读版本与关联"]]) items.push({ id, icon: "📚", label });
+  }
   if (isAtLeast("SupervisorGeneral")) {
     items.push({ id: "records", icon: "📜", label: "全部史事" });
   }
@@ -134,7 +137,8 @@ function buildNav() {
   if (isAtLeast("SupervisorGeneral")) {
     items.push({ id: "characters", icon: "👥", label: "全部人物" });
     items.push({ id: "users", icon: "👤", label: "职员管理" });
-    items.push({ id: "editorial", icon: "📚", label: "班史 2.0" });
+    items.push({ id: "roster", icon: "👥", label: "班级名册" });
+    items.push({ id: "access", icon: "🔐", label: "访问等级" });
   }
   if (currentUser.role === "Chairperson" || currentUser.role === "ExecutiveDeputyChair") {
     items.push({ id: "system", icon: "⚙️", label: "系统" });
@@ -168,7 +172,8 @@ function navigate(view) {
     case "characters": renderCharacters(main); break;
     case "users": renderUsers(main); break;
     case "system": renderSystem(main); break;
-    case "editorial": window.location.href = "editorial.html"; break;
+    case "committee": case "biography": case "timeline": case "topics": case "commemorations": case "versions": case "roster": case "access":
+      main.innerHTML = `<iframe title="编纂管理" src="editorial.html?embedded=1&amp;tab=${view}" style="width:100%;min-height:80vh;border:0"></iframe>`; break;
   }
 }
 

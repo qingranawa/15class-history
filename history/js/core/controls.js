@@ -1,3 +1,4 @@
+import { renderReadingSection } from "../features/reading-sections.js";
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
 import { recordMatchesCharacter } from "../features/graph-data.js?v=20261202-relations";
@@ -58,6 +59,9 @@ function updateURLParams() {
         url.searchParams.delete("grade");
         url.searchParams.set("sort", currentCharacterSort.type);
         url.searchParams.set("order", currentCharacterSort.order);
+    } else if (["biographies", "committee", "timeline", "topics"].includes(currentDisplay)) {
+        url.searchParams.set("view", currentDisplay);
+        url.searchParams.delete("grade");
     } else if (currentDisplay === "stats") {
         url.searchParams.set("view", "stats");
         url.searchParams.delete("grade");
@@ -89,6 +93,7 @@ function restoreFromURL() {
     currentLayout = params.get("layout") === "grid" ? "grid" : "timeline";
     updateLayoutToggleUI();
 
+    if (["biographies", "committee", "timeline", "topics"].includes(view)) return { view };
     if (view === "grade" && VALID_GRADES.includes(grade)) {
         return { view: "grade", grade };
     } else if (view === "zhengshi") {
@@ -142,11 +147,11 @@ function showGradeSubmenu(show) {
 }
 function refreshUI() {
     const hero = document.getElementById("heroDefaultGrade");
-    if (hero) hero.textContent = ({ grade: currentGrade, zhengshi: "全部正史", latest: "最新史事", waishi: "外史", xishi: "戏史", characters: "人物", stats: "统计" })[currentDisplay] || "班史";
+    if (hero) hero.textContent = ({ grade: currentGrade, zhengshi: "全部正史", latest: "最新史事", waishi: "外史", xishi: "戏史", characters: "人物", stats: "统计", biographies: "列传", committee: "委员会史", timeline: "大事年表", topics: "专题史" })[currentDisplay] || "班史";
     const filterCurrent = document.getElementById("viewFilterCurrent");
     if (filterCurrent) filterCurrent.textContent = currentDisplay === "grade" ? `正史 · ${currentGrade}` : hero?.textContent || "班史";
     const random = document.getElementById("randomBtn");
-    if (random) random.hidden = currentDisplay === "characters" || currentDisplay === "stats";
+    if (random) random.hidden = !["zhengshi", "grade", "latest", "waishi", "xishi"].includes(currentDisplay);
     initCardAnimations();
     addHonorificEffects();
     updateSearchTriggerPlaceholder();
@@ -284,6 +289,18 @@ export function switchToStats() {
     import("../features/stats.js?v=20261202-relations").then(m => m.renderStats());
     updateURLParams();
     refreshUI();
+}
+
+function switchToReading(view) {
+    stopPreviewObservation();
+    currentDisplay = view;
+    hideAllExtra();
+    showGradeSubmenu(false);
+    grid.classList.remove("characters-mode");
+    grid.innerHTML = "";
+    updateURLParams();
+    refreshUI();
+    renderReadingSection(view, grid, () => currentDisplay === view);
 }
 
 // ---------- 视图切换 ----------
@@ -470,6 +487,7 @@ export function initControls() {
     xishiBtn.addEventListener("click", () => { setActiveMain(xishiBtn); switchToXishi(); });
     charsBtn.addEventListener("click", () => { setActiveMain(charsBtn); switchToCharacters(); });
     statsBtn.addEventListener("click", () => { setActiveMain(statsBtn); switchToStats(); });
+    document.querySelectorAll(".extra-btn[data-type=biographies], .extra-btn[data-type=committee], .extra-btn[data-type=timeline], .extra-btn[data-type=topics]").forEach(button => button.addEventListener("click", () => { setActiveMain(button); switchToReading(button.dataset.type); }));
 
     // 关系图谱按钮
     const graphBtn = document.getElementById("graphToggleBtn");
@@ -492,8 +510,9 @@ export function initControls() {
 function applyURLState() {
     const restored = restoreFromURL();
     const view = restored?.view;
-    setActiveMain(({ latest: latestBtn, waishi: waishiBtn, xishi: xishiBtn, characters: charsBtn, stats: statsBtn })[view] || zhengshiBtn);
-    if (view === "grade") switchToGrade(restored.grade);
+    setActiveMain(document.querySelector(`.extra-btn[data-type="${["biographies", "committee", "timeline", "topics"].includes(view) ? view : ""}"]`) || ({ latest: latestBtn, waishi: waishiBtn, xishi: xishiBtn, characters: charsBtn, stats: statsBtn })[view] || zhengshiBtn);
+    if (["biographies", "committee", "timeline", "topics"].includes(view)) switchToReading(view);
+    else if (view === "grade") switchToGrade(restored.grade);
     else if (view === "zhengshi") switchToZhengshi();
     else if (view === "latest") switchToLatest();
     else if (view === "waishi") switchToWaishi();
