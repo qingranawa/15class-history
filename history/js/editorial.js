@@ -570,7 +570,10 @@ async function start() {
   try {
     currentUser = await api("/auth/me");
     $("#identity").textContent = `${currentUser.username} · ${currentUser.role} · Lv.${currentUser.accessLevel || 0}`;
-    if (embedded) document.querySelector(".topbar").hidden = true;
+    if (embedded) {
+      document.querySelector(".topbar").hidden = true;
+      $("#tabs").hidden = true;
+    }
     drawTabs();
     await render();
   } catch {

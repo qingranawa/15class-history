@@ -26,6 +26,7 @@ body { margin: 0; min-width: 320px; }
 main { width: min(1120px, calc(100% - 32px)); margin: 24px auto 60px; }
 .notice { min-height: 24px; margin-bottom: 10px; color: #8a3c18; }
 .tabs { display: flex; gap: 8px; overflow-x: auto; padding: 3px 2px 12px; }
+.topbar[hidden], .tabs[hidden] { display: none; }
 .tabs button, .toolbar button, .card button, form button {
   border: 1px solid #cbd3dd;
   border-radius: 8px;
