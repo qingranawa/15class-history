@@ -74,6 +74,9 @@ function updateURLParams() {
     if (currentLayout === "grid") url.searchParams.set("layout", "grid");
     else url.searchParams.delete("layout");
     if (restoringHistory) return;
+    if (url.searchParams.get("view") !== new URL(location.href).searchParams.get("view")) {
+        for (const key of ["reading", "readingId", "readingRecord"]) url.searchParams.delete(key);
+    }
     if (url.href !== window.location.href) window.history[historyReady ? "pushState" : "replaceState"](null, "", url);
 }
 
@@ -505,6 +508,9 @@ export function initControls() {
     applyURLState();
     historyReady = true;
     window.addEventListener("popstate", () => {
+        const view = new URL(location.href).searchParams.get("view");
+        // 同一阅读栏目内的详情前进/返回由阅读器处理，保留搜索、筛选及列表 DOM。
+        if (view === currentDisplay && ["biographies", "committee", "timeline", "topics"].includes(view)) return;
         restoringHistory = true;
         try { applyURLState(); } finally { restoringHistory = false; }
     });

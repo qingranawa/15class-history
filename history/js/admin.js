@@ -137,12 +137,21 @@ function buildNav() {
   if (isAtLeast("Reviewer")) updateReviewBadge();
 }
 
+const mobileSidebar = window.matchMedia("(max-width: 768px)");
 function setSidebarOpen(open) {
   const sidebar = document.getElementById("adminSidebar");
   const toggle = document.querySelector("[data-sidebar-toggle]");
-  sidebar.classList.toggle("is-open", open);
-  toggle.setAttribute("aria-expanded", String(open));
+  const main = document.getElementById("mainContent");
+  const expanded = mobileSidebar.matches && open;
+  if (mobileSidebar.matches && !expanded && sidebar.contains(document.activeElement)) toggle.focus();
+  sidebar.classList.toggle("is-open", expanded);
+  toggle.setAttribute("aria-expanded", String(expanded));
+  sidebar.inert = mobileSidebar.matches && !expanded;
+  main.inert = expanded;
+  toggle.textContent = expanded ? "× 关闭菜单" : "☰ 管理菜单";
 }
+mobileSidebar.addEventListener("change", () => setSidebarOpen(false));
+setSidebarOpen(false);
 
 document.querySelector("[data-sidebar-toggle]").addEventListener("click", () => {
   const toggle = document.querySelector("[data-sidebar-toggle]");

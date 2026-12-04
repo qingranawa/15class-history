@@ -68,8 +68,10 @@ export function getRecordModal() {
     return modal;
 }
 
-export function showRecordModal(record) {
+export function showRecordModal(record, { onClose, onRelatedRecord } = {}) {
     const modal = getRecordModal();
+    modal._onClose = onClose;
+    modal._onRelatedRecord = onRelatedRecord;
     void bindQuickEdit(modal.querySelector("#recordQuickEdit"), "record", record);
     document.getElementById("modalDetailCard").innerHTML = `
         <h2>${escapeHtml(record.title)}</h2>
@@ -201,8 +203,8 @@ async function loadRecordAdditions(modal, record) {
                 button.addEventListener("click", async () => {
                     try {
                         const target = await api(`/records/${relation.target_record_id}`);
-                        closeModal("recordModal");
-                        showRecordModal(target);
+                        if (modal._onRelatedRecord) modal._onRelatedRecord(target);
+                        else { closeModal("recordModal"); showRecordModal(target); }
                     } catch { /* 目标可能刚被撤回；不显示隐藏内容 */ }
                 });
                 grid.appendChild(button);

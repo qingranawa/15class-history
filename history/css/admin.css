@@ -2,6 +2,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap");
 
 :root {
+  color-scheme: light;
   --admin-bg: #f4f4f1;
   --admin-sidebar: #171714;
   --admin-card: #ffffff;
@@ -693,8 +694,8 @@ body {
 .admin-editorial :focus-visible, .admin-menu-toggle:focus-visible { outline: 2px solid var(--admin-primary); outline-offset: 2px; }
 @media (max-width: 768px) {
   .admin-menu-toggle { display: block; position: fixed; z-index: 102; top: 8px; left: 8px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-card); color: var(--admin-text); font: inherit; }
-  .admin-sidebar { width: min(280px, 85vw); transform: translateX(-105%); transition: transform 180ms ease; box-shadow: 0 8px 30px #0005; }
-  .admin-sidebar.is-open { transform: translateX(0); }
+  .admin-sidebar { width: min(280px, 85vw); padding-top: 64px; visibility: hidden; transform: translateX(-105%); transition: transform 180ms ease; box-shadow: 0 8px 30px #0005; }
+  .admin-sidebar.is-open { visibility: visible; transform: translateX(0); }
   .admin-sidebar.is-open .sidebar-header h2, .admin-sidebar.is-open .sidebar-header .user-info, .admin-sidebar.is-open .sidebar-nav button[data-nav] span:not(.badge), .admin-sidebar.is-open .sidebar-footer button .sidebar-footer__label { display: inline; }
   .admin-sidebar.is-open .sidebar-nav button[data-nav] { justify-content: flex-start; padding: 10px 12px; }
   .admin-sidebar.is-open .sidebar-footer button { display: block; }
@@ -703,5 +704,16 @@ body {
   .admin-editorial .workspace { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-color-scheme: dark) {
-  :root { --admin-bg: #20201f; --admin-card: #292927; --admin-border: #55554e; --admin-text: #f0efeb; --admin-muted: #b7b6ae; --admin-primary: #c86a59; --admin-primary-hover: #d27b6b; --admin-success: #86c5a2; --admin-danger: #f1a397; --admin-warning: #edc188; }
+  :root { color-scheme: dark; --admin-bg: #20201f; --admin-card: #292927; --admin-border: #55554e; --admin-text: #f0efeb; --admin-muted: #b7b6ae; --admin-primary: #c86a59; --admin-primary-hover: #d27b6b; --admin-success: #86c5a2; --admin-danger: #f1a397; --admin-warning: #edc188; }
 }
+
+/* 避免 WebKit 原生下拉框忽略深色背景。 */
+.admin-editorial select:not([multiple]) {
+  appearance: none; -webkit-appearance: none; padding-inline-end: 32px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 15px center, right 10px center;
+  background-size: 5px 5px; background-repeat: no-repeat;
+}
+.admin-editorial select option { color: var(--admin-text); background: var(--admin-card); }
+.admin-editorial select[multiple] option:checked { color: #fff; background: #805044; }
+.admin-editorial select[multiple] { min-height: 120px; }

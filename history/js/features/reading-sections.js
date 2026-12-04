@@ -6,6 +6,8 @@ let renderGeneration = 0;
 let detailGeneration = 0;
 let handlingHistory = false;
 let readerContext;
+let managedRecordId = null;
+let historySync = 0;
 const columns = ["七上", "七下", "八上", "八下", "九上", "九下"];
 const label = value => escapeHtml(String(value ?? ""));
 
@@ -34,7 +36,7 @@ function markdown(value) {
         .replace(/\n/g, "<br>");
 }
 function note(value) { return value ? `<section class="notes-section"><h3>注释</h3><p>${markdown(value)}</p></section>` : ""; }
-function preview(value) { return label(String(value || "").replace(/\s+/g, " ").slice(0, 180)); }
+function preview(value, limit = 180) { const text = String(value || "").replace(/\s+/g, " "); return label(limit === null ? text : text.slice(0, limit)); }
 function cover(value) {
     if (!value) return '<span class="reading-topic-cover" aria-hidden="true">专题史</span>';
     try {
@@ -44,12 +46,23 @@ function cover(value) {
     } catch { return '<span class="reading-topic-cover" aria-hidden="true">专题史</span>'; }
 }
 function timelineCard(item, kind) {
-    return `<li class="timeline-event"><span class="timeline-event-icon" aria-hidden="true"></span><button type="button" class="timeline-event-copy reading-timeline-card" data-open-kind="${kind}" data-open-id="${Number(item.id)}"><span class="timeline-event-thumbnail">${label(formatCalendarDate(item.event_date || item.date) || "日期未录")}</span><span class="timeline-title" role="heading" aria-level="2">${label(item.title)}</span><span class="content">${preview(item.summary || item.body || item.content)}</span><span class="read-more">${kind === "record" ? "阅读史事" : "阅读全文"} →</span></button></li>`;
+    return `<li class="timeline-event"><span class="timeline-event-icon" aria-hidden="true"></span><button type="button" class="timeline-event-copy reading-timeline-card" data-open-kind="${kind}" data-open-id="${Number(item.id)}"><span class="timeline-event-thumbnail">${label(formatCalendarDate(item.event_date || item.date) || "日期未录")}</span><span class="timeline-title" role="heading" aria-level="2">${label(item.title)}</span><span class="content">${preview(item.summary || item.body || item.content, null)}</span><span class="read-more">${kind === "record" ? "阅读史事" : "阅读全文"} →</span></button></li>`;
+}
+// 根据实际裁切状态添加渐隐，短正文保持完整不透明。
+const previewObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => {
+    for (const { target } of entries) target.classList.toggle("is-truncated", target.scrollHeight > target.clientHeight + 1);
+});
+function observePreviews(container) {
+    container.querySelectorAll(".reading-timeline-card .content").forEach(node => {
+        node.classList.toggle("is-truncated", node.scrollHeight > node.clientHeight + 1);
+        previewObserver?.observe(node);
+    });
 }
 function historyURL(kind, id) {
     const url = new URL(location.href);
     if (kind) { url.searchParams.set("reading", kind); url.searchParams.set("readingId", String(id)); }
     else { url.searchParams.delete("reading"); url.searchParams.delete("readingId"); }
+    url.searchParams.delete("readingRecord");
     return url;
 }
 function getReader() {
@@ -61,7 +74,10 @@ function getReader() {
     document.body.appendChild(modal);
     bindModalClose(modal, "sectionReader", () => {
         detailGeneration += 1;
-        if (!handlingHistory && new URL(location.href).searchParams.has("reading")) history.pushState(null, "", historyURL(null));
+        if (!handlingHistory && new URL(location.href).searchParams.has("reading")) {
+            if (history.state?.readingSectionEntry) history.back();
+            else history.replaceState(null, "", historyURL(null));
+        }
     });
     return modal;
 }
@@ -76,10 +92,13 @@ function openSection(kind, id, data, push = true) {
         detail.innerHTML = `<article class="detail-card"><h2>${title}</h2>${data.event_date ? `<p>${label(formatCalendarDate(data.event_date))}</p>` : ""}<div class="content">${markdown(data.body)}</div>${data.commentary ? `<div class="honorific">${markdown(data.commentary)}</div>` : ""}</article>${note(data.notes)}${Array.isArray(data.related_record_ids) && data.related_record_ids.length ? `<section class="related-chars-section"><h3>关联史事</h3><div data-related>正在加载…</div></section>` : ""}`;
         if (data.related_record_ids?.length) void loadRelated(detail, data.related_record_ids, kind, id);
     }
-    if (push) history.pushState(null, "", historyURL(kind, id));
+    if (push) history.pushState({ readingSectionEntry: true }, "", historyURL(kind, id));
+    modal.dataset.readingKind = kind;
+    modal.dataset.readingId = String(id);
     modal.classList.remove("hidden"); onModalOpen("sectionReader");
     modal.querySelector(".record-reader__back").setAttribute("aria-label", "返回");
     modal.querySelector(".record-reader__scroll").scrollTop = 0;
+    observePreviews(detail);
 }
 async function loadRelated(detail, ids, kind, id) {
     const marker = ++detailGeneration;
@@ -93,13 +112,37 @@ async function loadRelated(detail, ids, kind, id) {
         bindDetails(container, () => !getReader().classList.contains("hidden"));
     } catch { /* Failed links never reveal inaccessible targets. */ }
 }
+function recordURL(id) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("readingRecord", String(id));
+    else url.searchParams.delete("readingRecord");
+    return url;
+}
+function showManagedRecord(record) {
+    managedRecordId = Number(record.id);
+    showRecordModal(record, {
+        onClose: () => {
+            managedRecordId = null;
+            if (handlingHistory) return;
+            if (history.state?.readingRecordEntry) history.back();
+            else history.replaceState(history.state, "", recordURL(null));
+        },
+        onRelatedRecord: target => {
+            if (target.status !== "approved") return;
+            history.replaceState(history.state, "", recordURL(target.id));
+            showManagedRecord(target);
+        }
+    });
+}
 async function openRecord(id, current, trigger) {
     const marker = ++detailGeneration;
     try {
         const record = await read(`/records/${id}`);
         if (marker !== detailGeneration || !current()) return;
         if (record.status !== "approved") throw new Error("not published");
-        showRecordModal(record);
+        trigger.focus({ preventScroll: true });
+        history.pushState({ readingRecordEntry: true }, "", recordURL(id));
+        showManagedRecord(record);
     } catch { if (current() && trigger.isConnected) trigger.textContent = "史事暂不可访问，请重试"; }
 }
 function bindDetails(container, current, lookup = {}) {
@@ -108,7 +151,7 @@ function bindDetails(container, current, lookup = {}) {
         if (!Number.isSafeInteger(id) || id <= 0) return;
         if (kind === "record") return openRecord(id, current, button);
         const item = lookup[kind]?.find(row => Number(row.id) === id);
-        if (item && current()) openSection(kind, id, item);
+        if (item && current()) { button.focus({ preventScroll: true }); openSection(kind, id, item); }
     }));
 }
 function showError(host, view, current, message = "栏目暂时无法加载，请稍后重试。") {
@@ -120,7 +163,7 @@ export async function renderReadingSection(view, host, isCurrent) {
     ensureStyles();
     const generation = ++renderGeneration;
     const current = () => generation === renderGeneration && isCurrent();
-    readerContext = { view, host, isCurrent };
+    readerContext = { view, host, isCurrent, current, lookup: null };
     host.innerHTML = '<section class="reading-section"><p role="status">正在加载…</p></section>';
     try {
         if (view === "biographies") {
@@ -143,6 +186,7 @@ export async function renderReadingSection(view, host, isCurrent) {
             if (!current()) return;
             items.sort((a, b) => String(a.event_date || "9999").localeCompare(String(b.event_date || "9999")));
             host.innerHTML = `<section class="reading-section"><h1>委员会史</h1><ul class="timeline reading-timeline">${items.map(item => timelineCard(item, "committee")).join("") || '<li class="error-state">暂无委员会史。</li>'}</ul></section>`;
+            observePreviews(host);
             bindDetails(host, current, { committee: items }); await restoreDetail(view, { committee: items }, current);
         } else if (view === "timeline") {
             host.innerHTML = `<section class="reading-section"><h1>大事年表</h1><form class="reading-controls" data-filter><label>年份 <input name="year" type="number" min="1900" max="9999" inputmode="numeric"></label><label>学期 <select name="semester"><option value="">全部</option>${columns.map(x => `<option>${x}</option>`).join("")}</select></label><button type="submit">筛选</button><button type="reset">重置</button></form><div data-items role="status">正在加载…</div></section>`;
@@ -158,6 +202,7 @@ export async function renderReadingSection(view, host, isCurrent) {
                     const historyIds = new Set(allowedHistories.map(row => Number(row.id)));
                     const visible = items.filter(item => item.source_type === "record" ? allowedRecords.has(Number(item.source_id)) : item.source_type === "committee_history" && historyIds.has(Number(item.source_id))).sort((a, b) => String(a.event_date || "9999").localeCompare(String(b.event_date || "9999")) || Number(a.display_order || 0) - Number(b.display_order || 0));
                     host.querySelector("[data-items]").innerHTML = `<ul class="timeline reading-timeline">${visible.map(item => timelineCard({ ...item, id: item.source_id }, item.source_type === "record" ? "record" : "committee")).join("") || '<li class="error-state">暂无年表条目。</li>'}</ul>`;
+                    observePreviews(host);
                     bindDetails(host.querySelector("[data-items]"), current, { committee: allowedHistories });
                     await restoreDetail(view, { committee: allowedHistories }, current);
                 } catch { if (current() && request === sequence) { const target = host.querySelector("[data-items]"); target.innerHTML = '<p>年表暂时无法加载。</p><button type="button" data-retry>重试</button>'; target.querySelector("[data-retry]").addEventListener("click", update); } }
@@ -175,18 +220,47 @@ export async function renderReadingSection(view, host, isCurrent) {
         }
     } catch { if (current()) showError(host, view, isCurrent); }
 }
+function closeHistoryReaders(section = true) {
+    handlingHistory = true;
+    try {
+        if (managedRecordId !== null) closeModal("recordModal");
+        if (section) closeModal("sectionReader");
+    } finally { handlingHistory = false; }
+}
 async function restoreDetail(view, lookup, current) {
-    const params = new URL(location.href).searchParams, kind = params.get("reading"), id = Number(params.get("readingId"));
-    if (!current() || !Number.isSafeInteger(id)) return;
+    if (!current()) return;
+    readerContext.lookup = lookup;
+    const sync = ++historySync;
+    const params = new URL(location.href).searchParams;
+    const kind = params.get("reading"), id = Number(params.get("readingId"));
+    const recordId = Number(params.get("readingRecord"));
     const item = lookup[kind]?.find(row => Number(row.id) === id);
-    if (item && ((view === "biographies" && kind === "biography") || (["committee", "timeline"].includes(view) && kind === "committee") || (view === "topics" && kind === "topic"))) openSection(kind, id, item, false);
+    const validSection = item && ((view === "biographies" && kind === "biography") || (["committee", "timeline"].includes(view) && kind === "committee") || (view === "topics" && kind === "topic"));
+    const modal = document.getElementById("sectionReader");
+    const sameSection = validSection && modal && !modal.classList.contains("hidden") && modal.dataset.readingKind === kind && Number(modal.dataset.readingId) === id;
+    const validRecord = Number.isSafeInteger(recordId) && recordId > 0 && (validSection || (!kind && view === "timeline"));
+    if (managedRecordId !== null && (!validRecord || managedRecordId !== recordId || (kind && !sameSection))) closeHistoryReaders(false);
+    if (validSection && !sameSection) {
+        closeHistoryReaders();
+        const trigger = readerContext.host.querySelector(`[data-open-kind="${kind}"][data-open-id="${id}"]`);
+        trigger?.focus({ preventScroll: true });
+        openSection(kind, id, item, false);
+    } else if (!validSection) closeHistoryReaders();
+    if (validRecord && managedRecordId !== recordId) {
+        try {
+            const record = await read(`/records/${recordId}`);
+            if (sync !== historySync || !current() || Number(new URL(location.href).searchParams.get("readingRecord")) !== recordId || record.status !== "approved") return;
+            const container = validSection ? getReader() : readerContext.host;
+            container.querySelector(`[data-open-kind="record"][data-open-id="${recordId}"]`)?.focus({ preventScroll: true });
+            showManagedRecord(record);
+        } catch { /* 无权访问或已撤回的史事不显示。 */ }
+    }
 }
 window.addEventListener("popstate", () => {
     const params = new URL(location.href).searchParams;
-    const modal = document.getElementById("sectionReader");
-    if (!params.has("reading") && modal && !modal.classList.contains("hidden")) {
-        handlingHistory = true; closeModal("sectionReader"); handlingHistory = false;
-    } else if (params.has("reading") && readerContext && readerContext.isCurrent()) {
-        void renderReadingSection(readerContext.view, readerContext.host, readerContext.isCurrent);
-    }
+    detailGeneration += 1;
+    historySync += 1;
+    if (readerContext?.current() && params.get("view") === readerContext.view) {
+        if (readerContext.lookup) void restoreDetail(readerContext.view, readerContext.lookup, readerContext.current);
+    } else closeHistoryReaders();
 });

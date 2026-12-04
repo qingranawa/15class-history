@@ -13,6 +13,7 @@ const schemes = process.env.UI_MATRIX_SCHEME ? [process.env.UI_MATRIX_SCHEME] : 
 const record = { id: 10, title: '合成史事', content: '合成史事正文。', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'approved', notes: '合成注释', honorific: '', access_level: 0 };
 const person = { id: 7, name: '合成人物', nicknames: [], description: '合成人物简介' };
 async function installFixture(page, role) {
+  const biography = { id: 2, character_id: 7, title: "合成人物列传", body: "合成列传正文。", related_record_ids: [10], revision: 1, status: "published", access_level: 0 };
   if (role !== 'guest') await page.addInitScript(() => { localStorage.setItem('site_token', 'synthetic'); localStorage.setItem('admin_token', 'synthetic'); });
   await page.route('**/data.js*', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: 'var historyData={records:[]};var extraHistory={records:[]};var dramaHistory={records:[]};var characters=[];' }));
   await page.route('**/api/**', route => {
@@ -26,9 +27,14 @@ async function installFixture(page, role) {
     else if (endpoint === '/records') result = url.searchParams.get('type') && url.searchParams.get('type') !== 'zhengshi' ? [] : [record];
     else if (endpoint === '/records/10') result = record;
     else if (endpoint === '/biographies') result = [{ id: 2, character_id: 7, title: '合成人物列传', body: '合成列传正文。', related_record_ids: [10], status: 'published', access_level: 0 }];
-    else if (endpoint === '/biographies/me') result = { id: 2, character_id: 7, title: '合成人物列传', body: '合成列传正文。', related_record_ids: [10], revision: 1, status: 'published', access_level: 0 };
-    else if (endpoint === '/committee-history') result = [{ id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。', status: 'published', access_level: 0 }];
-    else if (endpoint === '/committee-history/3') result = { id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。', status: 'published', access_level: 0 };
+    else if (endpoint === '/biographies/me') result = biography;
+    else if (endpoint === '/biographies/2' && route.request().method() === 'PUT') {
+      const values = route.request().postDataJSON();
+      Object.assign(biography, { title: values.title, body: values.body, revision: biography.revision + 1 });
+      result = biography;
+    }
+    else if (endpoint === '/committee-history') result = [{ id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。'.repeat(40), status: 'published', access_level: 0 }];
+    else if (endpoint === '/committee-history/3') result = { id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。'.repeat(40), status: 'published', access_level: 0 };
     else if (endpoint === '/timeline') result = [{ id: 4, title: record.title, event_date: record.date, source_type: 'record', source_id: 10, summary: '合成年表摘要' }];
     else if (endpoint === '/topics') result = [{ id: 5, title: '合成专题', summary: '合成专题简介。', status: 'published', access_level: 0, records: [record] }];
     else if (endpoint === '/config') result = {};
@@ -85,6 +91,9 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     const save = member.waitForResponse(response => response.url().endsWith('/api/biographies/2') && response.request().method() === 'PUT');
     await member.locator('#editorForm button[type="submit"]').click();
     assert.equal((await save).status(), 200, 'member biography save succeeds');
+    await member.waitForFunction(() => document.querySelector('#notice')?.textContent === '已保存');
+    await member.reload();
+    await member.waitForFunction(() => document.querySelector('#editorForm textarea[name="body"]')?.value === '合成本人编辑正文');
     assert.equal(await member.locator('[data-tab="roster"]').count(), 0, 'member has no roster controls');
     await member.goto(`${base}/admin.html`);
     await member.locator('#loginPage').waitFor({ state: 'visible' });
@@ -98,7 +107,13 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     const nav = admin.locator('#sidebarNav [data-nav="committee"]');
     await nav.waitFor({ state: 'attached' });
     const toggle = admin.locator('[data-sidebar-toggle]');
-    if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    if (await toggle.isVisible()) {
+      assert.equal(await admin.locator('#adminSidebar').evaluate(el => el.inert), true, 'closed sidebar is inert');
+      if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+      await admin.waitForFunction(() => document.querySelector('#adminSidebar').getBoundingClientRect().left >= -1);
+      const header = await admin.locator('.sidebar-header').boundingBox(), menu = await toggle.boundingBox();
+      assert.ok(header.y >= menu.y + menu.height, 'menu does not overlap sidebar heading');
+    }
     await capture(admin, `${prefix}-admin-navigation.png`);
     await nav.click();
     const picker = admin.locator('#editorForm [data-association-picker="relatedRecordIds"]');
@@ -107,6 +122,14 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await picker.selectOption('10');
     assert.equal(await admin.locator('#editorForm input[name="relatedRecordIds"]').inputValue(), '10', 'admin picker selection');
     await capture(admin, `${prefix}-admin-associations.png`);
+    if (scheme === 'dark') assert.equal(await admin.locator('#editorForm select[name="status"]').evaluate(el => getComputedStyle(el).colorScheme), 'dark');
+    await admin.locator('#editorForm [data-picked="relatedRecordIds"] button').click();
+    assert.equal(await admin.locator('#editorForm input[name="relatedRecordIds"]').inputValue(), '', 'admin removes association');
+    const confirm = admin.waitForEvent('dialog').then(dialog => { assert.equal(dialog.type(), 'confirm'); return dialog.dismiss(); });
+    if (await toggle.isVisible()) await toggle.click();
+    await admin.locator('#sidebarNav [data-nav="topics"]').click();
+    await confirm;
+    assert.equal(await admin.locator('#editorForm [data-association-picker="relatedRecordIds"]').count(), 1, 'cancel keeps editor');
     assert.equal(await admin.locator('iframe[title="编纂管理"]').count(), 0, 'real management workspace');
     assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'admin page does not overflow');
   } finally { await admin.close(); }
@@ -132,17 +155,32 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await capture(page, `${prefix}-filter.png`);
         await page.locator('[data-type="biographies"]').click();
         await page.locator('[data-open-kind="biography"]').first().waitFor();
+        await page.locator('[data-person-search]').fill('合成人物');
+        assert.equal(await page.locator('[data-open-kind="biography"]').count(), 1);
+        await page.locator('[data-person-sort]').selectOption('title');
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'biography directory does not overflow');
         await capture(page, `${prefix}-people.png`);
         await page.locator('[data-open-kind="biography"]').first().click();
         await page.locator('#sectionReader:not(.hidden)').waitFor();
         await verifyRelatedRecord(page);
         await capture(page, `${prefix}-biography.png`, true);
+        await page.goBack();
+        await page.locator('#sectionReader').waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('[data-person-search]').inputValue(), '合成人物');
+        assert.equal(await page.locator('[data-person-sort]').inputValue(), 'title');
+        assert.equal(await page.locator('[data-open-kind="biography"]').evaluate(el => el === document.activeElement), true, 'focus returns to biography');
+        await page.goForward();
+        await page.locator('#sectionReader:not(.hidden)').waitFor();
         await page.locator('#sectionReader .record-reader__back').click();
+        await page.waitForFunction(() => !new URL(location.href).searchParams.has('reading'));
         await select('committee');
+        await page.locator('[data-open-kind="committee"] .content.is-truncated').waitFor();
+        await capture(page, `${prefix}-committee-preview.png`);
         await page.locator('[data-open-kind="committee"]').first().click();
         await page.locator('#sectionReader:not(.hidden)').waitFor();
         await capture(page, `${prefix}-committee.png`, true);
         await page.locator('#sectionReader .record-reader__back').click();
+        await page.waitForFunction(() => !new URL(location.href).searchParams.has('reading'));
         await select('timeline');
         await page.locator('form[data-filter]').waitFor();
         const timelineRecord = page.locator('[data-open-kind="record"]').first();
@@ -157,8 +195,18 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await topicRecord.scrollIntoViewIfNeeded();
         await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('#sectionReader [data-open-kind="record"]')).opacity) === 1);
         await capture(page, `${prefix}-topic.png`, true);
-        await page.locator('[data-open-kind="record"]').first().click();
+        await topicRecord.click();
         await page.locator('#recordModal:not(.hidden)').waitFor();
+        const deepLink = page.url();
+        await page.goBack();
+        await page.locator('#recordModal').waitFor({ state: 'hidden' });
+        await page.locator('#sectionReader:not(.hidden)').waitFor();
+        assert.equal(await topicRecord.evaluate(el => el === document.activeElement), true, 'topic record focus restored');
+        await page.goto(deepLink, { waitUntil: 'domcontentloaded' });
+        await page.locator('#recordModal:not(.hidden)').waitFor();
+        await page.locator('#recordModal .record-reader__back').click();
+        await page.waitForFunction(() => !new URL(location.href).searchParams.has('readingRecord'));
+        await page.locator('#sectionReader:not(.hidden)').waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal page overflow');
         assert.deepEqual(errors, []);
         await verifyMemberAndAdmin(browser, scheme, width, prefix);
