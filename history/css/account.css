@@ -76,6 +76,10 @@
 }
 
 .account-biography-entry { margin: 20px 0 0; }
+.account-biography-entry[hidden] { display: none; }
+.account-biography-entry a { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--museum-line-strong); border-radius: var(--radius-md); color: var(--museum-accent); background: var(--museum-surface); font-weight: 600; }
+.account-biography-entry a:hover { background: var(--museum-accent-soft); }
+.account-biography-entry a:focus-visible { outline: 2px solid var(--museum-accent); outline-offset: 3px; }
 
 .account-panel {
     background: var(--museum-surface);

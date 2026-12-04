@@ -92,6 +92,13 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await member.locator('#editorForm textarea[name="body"]').waitFor();
     await capture(member, `${prefix}-member-edit.png`);
     await member.locator('#editorForm textarea[name="body"]').fill('合成本人编辑正文');
+    await member.route('**/api/biographies/2', route => route.request().method() === 'PUT'
+      ? route.fulfill({ status: 503, json: { error: '合成保存失败' } }) : route.fallback());
+    await member.locator('#editorForm button[type="submit"]').click();
+    await member.locator('#notice.error').getByText('合成保存失败').waitFor();
+    assert.equal(await member.locator('#workspace').evaluate(node => node.inert), false, 'failed save unlocks workspace');
+    assert.equal(await member.locator('#editorForm textarea[name="body"]').inputValue(), '合成本人编辑正文', 'failed save preserves text');
+    await member.unroute('**/api/biographies/2');
     const save = member.waitForResponse(response => response.url().endsWith('/api/biographies/2') && response.request().method() === 'PUT');
     await member.locator('#editorForm button[type="submit"]').click();
     await member.locator('#workspace[aria-busy="true"]').waitFor();
@@ -206,6 +213,7 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await topicRecord.click();
         await page.locator('#recordModal:not(.hidden)').waitFor();
         const deepLink = page.url();
+        assert.ok(await page.evaluate(() => Number(getComputedStyle(document.querySelector('#recordModal')).zIndex) > Number(getComputedStyle(document.querySelector('#sectionReader')).zIndex)), 'record reader above section reader');
         const relation = page.locator('#modalRelationsGrid button').first();
         await relation.click();
         await page.waitForFunction(() => new URL(location.href).searchParams.get('readingRecord') === '11' && document.querySelector('#recordModal')?.dataset.recordId === '11');
