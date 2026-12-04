@@ -1,6 +1,6 @@
 const params = new URLSearchParams(location.search);
-const embedded = params.get("embedded") === "1";
-const ownMode = params.get("own") === "1";
+const embedded = Boolean(window.editorialEmbedded);
+const ownMode = Boolean(window.editorialOwnMode);
 const token = embedded ? localStorage.getItem("admin_token") : (localStorage.getItem("site_token") || localStorage.getItem("admin_token"));
 const $ = selector => document.querySelector(selector);
 const roleLevels = { user: 0, MaterialCollector: 1, DraftWriter: 2, Reviewer: 3, SupervisorGeneral: 4, DeputySupervisor: 4, Chairperson: 5, ExecutiveDeputyChair: 5 };

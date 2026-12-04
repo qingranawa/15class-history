@@ -22,22 +22,32 @@ test('local HTML links and scripts point to files', async () => {
   assert.deepEqual(missing, []);
 });
 
-test('editorial workbench redirects bare URLs while retaining authenticated entry modes', async () => {
+test('standalone editorial URLs redirect while authorized app entry modes remain gated', async () => {
   const entry = await readFile(resolve(root, 'js/editorial-entry.js'), 'utf8');
   const evaluateEntry = search => {
     let destination = null;
     const window = { location: { search, replace: value => { destination = value; } } };
     runInNewContext(entry, { URLSearchParams, window });
-    return { allowed: window.editorialEntryAllowed, destination };
+    return { allowed: window.editorialEntryAllowed, destination,
+      embedded: window.editorialEmbedded, own: window.editorialOwnMode };
   };
-  assert.deepEqual(evaluateEntry(''), { allowed: false, destination: 'index.html' });
-  assert.deepEqual(evaluateEntry('?tab=committee'), { allowed: false, destination: 'index.html' });
-  assert.deepEqual(evaluateEntry('?embedded=1&tab=committee'), { allowed: true, destination: null });
-  assert.deepEqual(evaluateEntry('?own=1&tab=biography'), { allowed: true, destination: null });
+  assert.deepEqual(evaluateEntry(''), { allowed: false, destination: 'index.html', embedded: false, own: false });
+  assert.deepEqual(evaluateEntry('?tab=committee'), { allowed: false, destination: 'index.html', embedded: false, own: false });
+  assert.deepEqual(evaluateEntry('?embedded=1'), { allowed: true, destination: null, embedded: true, own: false });
+  assert.deepEqual(evaluateEntry('?own=1&tab=biography'), { allowed: true, destination: null, embedded: false, own: true });
 
   const editorial = await readFile(resolve(root, 'js/editorial.js'), 'utf8');
   assert.match(editorial, /if \(window\.editorialEntryAllowed\) start\(\);/);
-  assert.match(editorial, /if \(!token\)/, 'own mode still requires an authenticated token');
   assert.match(editorial, /currentUser = await api\("\/auth\/me"\)/,
-    'embedded mode still resolves the current server-side role');
+    'entry modes still resolve the user and role from the server');
+  assert.match(editorial, /function manager\(\) \{ return !ownMode &&/,
+    'own mode cannot expose management tools');
+  const [home, admin, auth] = await Promise.all([
+    readFile(resolve(root, 'index.html'), 'utf8'),
+    readFile(resolve(root, 'js/admin.js'), 'utf8'),
+    readFile(resolve(root, 'auth.js'), 'utf8'),
+  ]);
+  assert.doesNotMatch(home, /href="editorial\.html"/, 'the homepage has no public workbench link');
+  assert.match(admin, /editorial\.html\?embedded=1/, 'the backend opens the explicit management mode');
+  assert.match(auth, /editorial\.html\?tab=biography&own=1/, 'members keep the own-biography route');
 });
