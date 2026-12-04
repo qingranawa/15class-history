@@ -396,7 +396,10 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/topics/2' && item.method === 'PUT', 'PUT /topics/2')).ifMatch, '"1"');
 
+      fixture.state.topics.push({ id: 99, title: 'Synthetic draft topic', status: 'draft', records: [] });
+      fixture.state.topics.push({ id: 100, title: 'Synthetic withdrawn topic', status: 'withdrawn', records: [] });
       await selectAdminSection(page, 'commemorations');
+      assert.equal(await page.locator('#workspace [data-association-picker="relatedTopicIds"] option[value="99"], #workspace [data-association-picker="relatedTopicIds"] option[value="100"]').count(), 0);
       await page.locator('#workspace [data-association-picker="relatedRecordIds"]').selectOption('10');
       await page.locator('#workspace [data-association-picker="relatedTopicIds"]').selectOption('1');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic commemoration created');
