@@ -248,13 +248,13 @@ async function verifyReaderAndAdmin(browser) {
       const fixture = apiFixture();
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(8000);
-      await page.addInitScript(() => localStorage.setItem('site_token', 'synthetic-only'));
+      await page.addInitScript(() => localStorage.setItem('admin_token', 'synthetic-only'));
       const errors = [];
       let activationDialog = '';
       page.on('pageerror', error => errors.push(error.message));
       page.on('dialog', async dialog => { activationDialog = dialog.message(); await dialog.accept(); });
       await page.route('**/api/**', fixture.handler);
-      await page.goto(`${baseURL}/editorial.html`);
+      await page.goto(`${baseURL}/editorial.html?embedded=1`);
 
       const committeeTab = page.locator('[data-tab="committee"]');
       await committeeTab.focus();
@@ -462,7 +462,7 @@ async function verifyReaderAndAdmin(browser) {
     const readerErrors = [];
     readerPage.on('pageerror', error => readerErrors.push(error.message));
     await readerPage.route('**/api/**', route => route.fulfill({ json: [] }));
-    await readerPage.goto(`${baseURL}/editorial.html`);
+    await readerPage.goto(`${baseURL}/editorial.html?own=1&tab=biography`);
     await readerPage.addStyleTag({ url: `${baseURL}/css/components/modal.css` });
     await readerPage.addStyleTag({ url: `${baseURL}/css/components/reader-versions.css` });
     await readerPage.evaluate(() => {

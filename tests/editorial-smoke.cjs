@@ -9,13 +9,13 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
   for (const width of [320, 390, 768, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 850 } });
     page.setDefaultTimeout(8000);
-    await page.addInitScript(() => localStorage.setItem('site_token', 'test-token'));
+    await page.addInitScript(() => localStorage.setItem('admin_token', 'test-token'));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/**', route => route.fulfill({ json: route.request().url().includes('/auth/me')
       ? { id: 1, username: 'synthetic-committee', role: 'SupervisorGeneral', accessLevel: 4, rosterVerified: false }
       : [] }));
-    await page.goto(`${baseURL}/editorial.html`);
+    await page.goto(`${baseURL}/editorial.html?embedded=1`);
     await page.locator('[data-tab="committee"]').waitFor();
     await page.locator('#editorForm').waitFor();
     await page.locator('[data-tab="access"]').click();
@@ -27,13 +27,21 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
   }
   const publicPage = await browser.newPage({ viewport: { width: 320, height: 850 } });
   publicPage.setDefaultTimeout(8000);
-  await publicPage.route('**/api/**', route => route.fulfill({ json: route.request().url().includes('/committee-history')
-    ? [{ id: 1, title: '公开委员会史', event_date: '2026-04-02', status: 'published', access_level: 0, body: '合成内容' }]
-    : [] }));
-  await publicPage.goto(`${baseURL}/editorial.html`);
-  await publicPage.locator('[data-tab="committee"]').waitFor();
-  await publicPage.getByText('公开委员会史').waitFor();
-  assert.equal(await publicPage.locator('#editorForm').count(), 0, 'public readers cannot edit committee history');
+  await publicPage.addInitScript(() => localStorage.setItem('site_token', 'synthetic-member'));
+  await publicPage.route('**/api/**', route => {
+    const url = route.request().url();
+    const data = url.includes('/auth/me')
+      ? { id: 2, username: 'synthetic-member', role: 'user', accessLevel: 0 }
+      : url.includes('/biographies/me')
+        ? { id: 1, revision: 1, title: 'Synthetic own biography', body: 'private test biography', related_record_ids: [], character_id: null, access_level: 0, status: 'published' }
+        : [];
+    return route.fulfill({ json: data });
+  });
+  await publicPage.goto(`${baseURL}/editorial.html?own=1&tab=biography`);
+  await publicPage.locator('[data-tab="biography"]').waitFor();
+  await publicPage.getByText('Synthetic own biography').waitFor();
+  assert.equal(await publicPage.locator('[data-tab]').count(), 1, 'own mode exposes only the member biography tab');
+  assert.equal(await publicPage.locator('#editorForm').count(), 1, 'authenticated member reaches their own biography editor');
   await publicPage.close();
   await browser.close();
 })().catch(error => { console.error(error); process.exitCode = 1; });
