@@ -530,6 +530,41 @@ for (const root of roots) {
     }
   });
 
+  test(`${root.name} preserves inaccessible associations while editing visible content`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      const created = await call('POST', '/committee-history', 6, { title: '关联测试', relatedRecordIds: [10, 11] });
+      const id = (await created.json()).id;
+      const visible = await (await call('GET', `/committee-history/${id}`, 5)).json();
+      assert.deepEqual(visible.related_record_ids, [10]);
+      assert.equal((await call('PUT', `/committee-history/${id}`, 5, { body: 'edited', relatedRecordIds: [] })).status, 200);
+      assert.deepEqual(JSON.parse(adapter.database.prepare('SELECT related_record_ids FROM committee_history WHERE id=?').get(id).related_record_ids), [11]);
+      assert.equal((await call('PUT', `/committee-history/${id}`, 5, { relatedRecordIds: [11] }, { ifMatch: 2 })).status, 400);
+      adapter.database.prepare("INSERT INTO biographies (id, owner_user_id, title, related_record_ids) VALUES (50, 3, '列传', '[10,11]')").run();
+      const bioBefore = await (await call('GET', '/biographies', 5)).json();
+      assert.deepEqual(bioBefore.find(row => row.id === 50).related_record_ids, [10]);
+      assert.equal((await call('PUT', '/biographies/50', 5, { body: 'edited', relatedRecordIds: [] })).status, 200);
+      assert.deepEqual(JSON.parse(adapter.database.prepare('SELECT related_record_ids FROM biographies WHERE id=50').get().related_record_ids), [11]);
+      const revisions = await (await call('GET', '/biographies/50/revisions', 5)).json();
+      assert.ok(revisions.length > 0);
+      assert.ok(revisions.every(row => !JSON.parse(row.snapshot).relatedRecordIds.includes(11)));
+      assert.equal((await call('PUT', '/topics/20', 5, { recordIds: [] })).status, 200);
+      assert.deepEqual(adapter.database.prepare('SELECT record_id FROM topic_records WHERE topic_id=20').all().map(row => row.record_id), [11]);
+      assert.equal((await call('PUT', '/commemorations/30', 5, { title: '纪念', month: 4, day: 2, relatedRecordIds: [], relatedTopicIds: [], enabled: true })).status, 200);
+      const row = adapter.database.prepare('SELECT related_record_ids, related_topic_ids FROM commemorations WHERE id=30').get();
+      assert.deepEqual(JSON.parse(row.related_record_ids), [11]);
+      assert.deepEqual(JSON.parse(row.related_topic_ids), [21]);
+    } finally { adapter.close(); }
+  });
+
   test(`${root.name} scopes idempotent editorial writes and rejects stale revisions`, async () => {
     const module = await root.load();
     const adapter = initializeDatabase();
