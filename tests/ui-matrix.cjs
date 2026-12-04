@@ -60,6 +60,30 @@ async function capture(page, name, modal = false) {
   if (modal) await page.locator('#sectionReader').screenshot(options);
   else await page.screenshot({ ...options, fullPage: true });
 }
+async function verifyBiographyDisplay(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  const body = '[b]传统加粗[/b] **加粗** `代码` [链接](https://example.invalid/)\n下一行 <script>blocked</script>';
+  try {
+    await installFixture(page, 'guest');
+    await page.route('**/api/biographies', route => route.fulfill({ status: 200, json: [
+      { id: 8, character_id: null, title: '合成独立标题', body, status: 'published' },
+    ] }));
+    await page.goto(`${base}/?view=biographies`);
+    const card = page.locator('[data-open-kind="biography"][data-open-id="8"]');
+    await card.getByRole('heading', { name: '未关联人物 · 列传 8' }).waitFor();
+    assert.match(await card.textContent(), /合成独立标题/);
+    await card.click();
+    const detail = page.locator('#sectionReader:not(.hidden)');
+    await detail.waitFor();
+    assert.equal(await detail.locator('strong').count(), 2, 'legacy tags and Markdown bold render');
+    assert.equal(await detail.locator('code').textContent(), '代码');
+    assert.equal(await detail.locator('a[href="https://example.invalid/"]').count(), 1);
+    assert.equal(await detail.locator('script').count(), 0, 'raw HTML is not executed');
+    assert.match(await detail.locator('.content').textContent(), /<script>blocked<\/script>/);
+    assert.ok(await detail.locator('.content br').count() > 0, 'line breaks are retained');
+    console.log(`${engine} unbound biography and safe content: passed`);
+  } finally { await page.close(); }
+}
 async function verifyRecordFailure(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
   let releaseFirst;
@@ -282,6 +306,8 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
   const browser = await kind.launch({ headless: true, ...(executable ? { executablePath: executable } : {}), ...(engine === 'chromium' ? { args: ['--no-sandbox'] } : {}) });
   let failures = 0;
   try {
+    await verifyBiographyDisplay(browser);
+    if (process.env.BIOGRAPHY_DISPLAY_ONLY === '1') return;
     await verifyRecordFailure(browser);
     if (process.env.RECORD_FAILURE_ONLY === '1') return;
     for (const scheme of schemes) for (const width of widths) {

@@ -353,23 +353,22 @@ async function renderBiography() {
     $("#workspace").innerHTML = `<section class="panel"><h1>本人列传</h1><p class="hint">请先 <a href="login.html">登录</a>。完成班级身份认证后，可创建并维护本人列传。</p></section>`;
     return;
   }
-  const [items, records, people] = await Promise.all([
+  const [items, records] = await Promise.all([
     manager() ? api("/biographies") : api("/biographies/me").then(value => [value].filter(Boolean)),
-    api("/records"), api("/characters"),
+    api("/records"),
   ]);
   const item = manager() ? null : items[0];
   const rows = manager() ? items.map(row => card(row.title, `${row.status} · Lv.${row.access_level}`,
     `<button type="button" data-edit="${row.id}">编辑</button><button type="button" data-revisions="${row.id}">查看修订历史</button>`, row.body)).join("") : "";
-  const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${singlePicker("关联人物档案（可选）", "characterId", people, item?.character_id)}<p class="hint" data-immutable-hint="characterId" hidden>关联人物在创建后不可修改。</p>${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
+  const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
   const revisionsButton = !manager() && item ? '<button type="button" id="showMyBiographyRevisions">查看修订历史</button>' : "";
   if (ownMode) {
-    $("#workspace").innerHTML = `<header class="own-biography__header"><a class="own-biography__back" href="account.html"><span aria-hidden="true">←</span> 返回账户</a><div class="own-biography__title"><h1>本人列传</h1>${revisionsButton}</div><p class="hint">保存后直接发布；委员会修改保留独立修订记录。</p></header>${formPanel("", fields, item ? "保存列传" : "发布列传")}<div id="biographyRevisions"></div>`;
+    $("#workspace").innerHTML = `<header class="own-biography__header"><a class="own-biography__back" href="account.html"><span aria-hidden="true">←</span> 返回账户</a><div class="own-biography__title"><h1>本人列传</h1>${revisionsButton}</div><p class="hint">创建后发布；编辑保留当前发布状态，委员会修改保留独立修订记录。</p></header>${formPanel("", fields, item ? "保存列传" : "发布列传")}<div id="biographyRevisions"></div>`;
   } else {
-    $("#workspace").innerHTML = `<section class="panel"><h1>${manager() ? "列传管理" : "本人列传"}</h1><p class="hint">已认证用户保存本人列传后直接发布；委员会修改保留独立修订记录。</p><div class="list">${rows}</div>${revisionsButton}</section>${formPanel(manager() ? "编辑列传" : item ? "列传正文" : "创建列传", fields)}<div id="biographyRevisions"></div>`;
+    $("#workspace").innerHTML = `<section class="panel"><h1>${manager() ? "列传管理" : "本人列传"}</h1><p class="hint">已认证用户创建列传后发布；编辑保留当前发布状态。委员会修改保留独立修订记录。</p><div class="list">${rows}</div>${revisionsButton}</section>${formPanel(manager() ? "编辑列传" : item ? "列传正文" : "创建列传", fields)}<div id="biographyRevisions"></div>`;
   }
   bindAssociationPickers();
   setAssociationValue($("#editorForm"), "relatedRecordIds", item?.related_record_ids || []);
-  lockSinglePicker($("#editorForm"), "characterId", manager() || Boolean(item));
   let revisionRequest = 0;
   const showRevisions = async id => {
     const host = $("#biographyRevisions");

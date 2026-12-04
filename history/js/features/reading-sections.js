@@ -1,6 +1,6 @@
 import { showRecordModal, showCharacterModal } from "../ui/modal.js?v=20261202-relations";
 import { onModalOpen, closeModal, bindModalClose, safeCharacters } from "../core/common.js?v=20261120-frontend";
-import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
+import { escapeHtml, formatCalendarDate, formatContent } from "../utils.js?v=20261120-frontend";
 
 let renderGeneration = 0;
 let detailGeneration = 0;
@@ -32,7 +32,7 @@ async function read(path) {
 
 // Escape all source text first; only emit links with an HTTP(S) destination.
 function markdown(value) {
-    return label(value).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_all, text, url) =>
+    return formatContent(value).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_all, text, url) =>
         `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`)
         .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
         .replace(/`([^`\n]+)`/g, "<code>$1</code>")
@@ -253,7 +253,8 @@ export async function renderReadingSection(view, host, isCurrent) {
             const [all, people, user] = await Promise.all([read("/biographies"), read("/characters"), window.siteAuth?.autoLogin().catch(() => null) || null]);
             if (!current()) return;
             const names = new Map(people.map(person => [Number(person.id), person.name]));
-            const items = all.filter(item => item.status === "published").map(item => ({ ...item, personName: names.get(Number(item.character_id)) || item.title }));
+            const items = all.filter(item => item.status === "published").map(item => ({ ...item,
+                personName: (item.character_id != null ? names.get(Number(item.character_id)) : null) || `未关联人物 · 列传 ${Number(item.id)}` }));
             host.innerHTML = `<section class="reading-section"><h1>列传</h1><p>选择人物，阅读其列传。</p>${user?.rosterVerified ? '<p><a class="reading-own-entry" href="editorial.html?tab=biography&amp;own=1">编辑本人列传</a></p>' : ""}<div class="reading-controls"><label>搜索人物 <input type="search" data-person-search placeholder="输入姓名"></label><label>排序 <select data-person-sort><option value="name">姓名</option><option value="title">列传标题</option></select></label></div><div class="characters-grid reading-people" data-people></div></section>`;
             const search = host.querySelector("[data-person-search]"), sort = host.querySelector("[data-person-sort]"), list = host.querySelector("[data-people]");
             const update = () => {

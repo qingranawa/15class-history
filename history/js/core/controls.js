@@ -152,6 +152,8 @@ function showGradeSubmenu(show) {
     gradeSubmenu.classList.toggle("hidden", !show);
 }
 function refreshUI() {
+    const heroLabel = document.querySelector(".hero__aside-label");
+    if (heroLabel) heroLabel.textContent = ["biographies", "committee", "timeline", "topics"].includes(currentDisplay) ? "当前栏目" : "当前卷";
     const hero = document.getElementById("heroDefaultGrade");
     if (hero) hero.textContent = ({ grade: currentGrade, zhengshi: "全部正史", latest: "最新史事", waishi: "外史", xishi: "戏史", characters: "人物", stats: "统计", biographies: "列传", committee: "委员会史", timeline: "大事年表", topics: "专题史" })[currentDisplay] || "班史";
     const filterCurrent = document.getElementById("viewFilterCurrent");
