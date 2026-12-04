@@ -558,10 +558,41 @@ for (const root of roots) {
       assert.ok(revisions.every(row => !JSON.parse(row.snapshot).relatedRecordIds.includes(11)));
       assert.equal((await call('PUT', '/topics/20', 5, { recordIds: [] })).status, 200);
       assert.deepEqual(adapter.database.prepare('SELECT record_id FROM topic_records WHERE topic_id=20').all().map(row => row.record_id), [11]);
+      adapter.database.prepare("INSERT INTO topics (id,title,access_level,status,created_by) VALUES (22,'已撤回',0,'withdrawn',5)").run();
+      adapter.database.prepare("UPDATE commemorations SET related_topic_ids='[20,21,22]' WHERE id=30").run();
+      const commemoration = (await (await call('GET', '/commemorations?all=1', 5)).json()).find(row => row.id === 30);
+      assert.deepEqual(commemoration.related_topic_ids, [20]);
       assert.equal((await call('PUT', '/commemorations/30', 5, { title: '纪念', month: 4, day: 2, relatedRecordIds: [], relatedTopicIds: [], enabled: true })).status, 200);
       const row = adapter.database.prepare('SELECT related_record_ids, related_topic_ids FROM commemorations WHERE id=30').get();
       assert.deepEqual(JSON.parse(row.related_record_ids), [11]);
-      assert.deepEqual(JSON.parse(row.related_topic_ids), [21]);
+      assert.deepEqual(JSON.parse(row.related_topic_ids), [21, 22]);
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} biography owner cannot read or associate inaccessible drafts`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [4, 5]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      adapter.database.prepare("INSERT INTO records (id,title,grade,content,date,type,status,access_level,author_id) VALUES (12,'draft','八上','private','2026-04-02','zhengshi','draft',0,5)").run();
+      assert.equal((await call('POST', '/biographies/me', 4, { body: 'text', relatedRecordIds: [12] })).status, 400);
+      const created = await call('POST', '/biographies/me', 4, { body: 'text', relatedRecordIds: [10] });
+      assert.equal(created.status, 201);
+      const id = (await created.json()).id;
+      adapter.database.prepare("UPDATE biographies SET related_record_ids='[10,12]' WHERE id=?").run(id);
+      adapter.database.prepare("INSERT INTO biography_revisions (biography_id,editor_user_id,editor_kind,snapshot) VALUES (?,5,'committee',?)").run(id, JSON.stringify({relatedRecordIds:[10,12]}));
+      assert.deepEqual((await (await call('GET', '/biographies/me', 4)).json()).related_record_ids, [10]);
+      const revisions = await (await call('GET', `/biographies/${id}/revisions`, 4)).json();
+      assert.ok(revisions.every(row => !JSON.parse(row.snapshot).relatedRecordIds.includes(12)));
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { relatedRecordIds: [12] })).status, 400);
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { relatedRecordIds: [] })).status, 200);
+      assert.deepEqual(JSON.parse(adapter.database.prepare('SELECT related_record_ids FROM biographies WHERE id=?').get(id).related_record_ids), [12]);
     } finally { adapter.close(); }
   });
 

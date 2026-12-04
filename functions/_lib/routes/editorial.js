@@ -612,7 +612,7 @@ async function biographiesRoute(request, env, path) {
     for (const revision of results) {
       const snapshot = safeJson(revision.snapshot);
       if (snapshot && !Array.isArray(snapshot) && typeof snapshot === "object") {
-        const related = await readableRecordIds(env.DB, snapshot.relatedRecordIds || [], level, manager || Number(biography.owner_user_id) === Number(user.id));
+        const related = await readableRecordIds(env.DB, snapshot.relatedRecordIds || [], level, manager);
         snapshot.relatedRecordIds = related.value || [];
         revision.snapshot = JSON.stringify(snapshot);
       } else revision.snapshot = "{}";
@@ -632,7 +632,7 @@ async function biographiesRoute(request, env, path) {
       status, created_at, updated_at FROM biographies WHERE owner_user_id=? AND access_level<=?`)
       .bind(user.id, level).first();
     if (!row) return jsonResponse(null);
-    const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, true);
+    const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, manager);
     row.related_record_ids = related.value || [];
     return jsonResponse(row);
   }
@@ -641,7 +641,7 @@ async function biographiesRoute(request, env, path) {
     if (!user.roster_exam_no || level < 1) return errorResponse("仅完成班级身份认证的用户可维护本人列传", 403);
     const body = await parseBody(request);
     if (!body || typeof body.body !== "string") return errorResponse("列传正文无效", 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true, true);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, manager, true);
     if (related.error) return errorResponse(related.error, 400);
     let characterId = body.characterId ?? null;
     if (characterId !== null) {
@@ -678,7 +678,7 @@ async function biographiesRoute(request, env, path) {
     if (requireAccessLevel(user, Number(old.access_level || 0))) return errorResponse("列传当前不可访问", 403);
     const body = await parseBody(request);
     if (!body || (body.body !== undefined && typeof body.body !== "string")) return errorResponse("请求体无效", 400);
-    const related = await mergeRecordIds(env.DB, body.relatedRecordIds, old.related_record_ids, level, manager || Number(old.owner_user_id) === Number(user.id));
+    const related = await mergeRecordIds(env.DB, body.relatedRecordIds, old.related_record_ids, level, manager);
     if (related.error) return errorResponse(related.error, 400);
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error || (owner && access.value !== old.access_level)) return errorResponse("仅委员会可调整列传访问等级", 403);
