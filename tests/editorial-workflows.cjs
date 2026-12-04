@@ -369,7 +369,7 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#workspace form#editorForm').nth(0).locator('button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
         'PUT /record-versions/2')).ifMatch, '"1"');
-      assert.equal(await versionForm.locator('[name="recordId"]').isEnabled(), true);
+      await page.waitForFunction(() => !document.querySelector('#workspace form#editorForm [name="recordId"]').disabled);
       await page.locator('#relatedList [data-delete-version="2"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'DELETE',
         'DELETE /record-versions/2')).ifMatch, '"2"',
@@ -381,6 +381,7 @@ async function verifyReaderAndAdmin(browser) {
       const topicPicker = page.locator('#workspace [data-association-picker="recordIds"]');
       await topicPicker.waitFor();
       assert.equal(await topicPicker.locator('option').count(), fixture.state.records.length);
+      await topicPicker.selectOption('10');
       await topicPicker.selectOption(['10', '11']);
       await page.locator('#workspace [data-picked="recordIds"] button[aria-label^="上移 "]').nth(1).click();
       assert.equal(await page.locator('#workspace input[name="recordIds"]').inputValue(), '11,10');
