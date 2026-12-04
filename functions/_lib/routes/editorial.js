@@ -643,12 +643,8 @@ async function biographiesRoute(request, env, path) {
     if (!body || typeof body.body !== "string") return errorResponse("列传正文无效", 400);
     const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, manager, true);
     if (related.error) return errorResponse(related.error, 400);
-    let characterId = body.characterId ?? null;
-    if (characterId !== null) {
-      if (!Number.isSafeInteger(characterId) || !await env.DB.prepare("SELECT id FROM characters WHERE id=?").bind(characterId).first()) {
-        return errorResponse("人物档案不存在", 400);
-      }
-    }
+    if (body.characterId != null) return errorResponse("本人列传暂不支持自行绑定人物档案", 400);
+    const characterId = null;
     const title = (body.title || "列传").trim().slice(0, 120);
     try {
       const snapshot = JSON.stringify({ characterId, title, body: body.body, relatedRecordIds: related.value, accessLevel: 0, status: "published" });
@@ -682,7 +678,8 @@ async function biographiesRoute(request, env, path) {
     if (related.error) return errorResponse(related.error, 400);
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error || (owner && access.value !== old.access_level)) return errorResponse("仅委员会可调整列传访问等级", 403);
-    const status = owner ? "published" : (body.status || old.status);
+    const committeeEdit = manager && (!owner || Object.hasOwn(body, "status"));
+    const status = committeeEdit ? (body.status ?? old.status) : old.status;
     if (!['published', 'hidden', 'withdrawn'].includes(status)) return errorResponse("列传状态无效", 400);
     const expected = expectedRevision(request);
     if (expected.response) return expected.response;
@@ -697,13 +694,13 @@ async function biographiesRoute(request, env, path) {
           mutationToken, id, expected.value),
       env.DB.prepare(`INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
         SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM biographies WHERE id=? AND revision=? AND last_mutation_token=?)`)
-        .bind(id, user.id, owner ? "owner" : "committee", JSON.stringify({
+        .bind(id, user.id, committeeEdit ? "committee" : "owner", JSON.stringify({
         characterId: old.character_id, title: old.title, body: old.body, relatedRecordIds: safeJson(old.related_record_ids),
         accessLevel: old.access_level, status: old.status,
       }), id, expected.value + 1, mutationToken),
     ]);
     if (Number(results[0].meta?.changes || 0) !== 1) return databaseRevisionConflict(env.DB, "biographies", id);
-    await createAuditLog(env.DB, user.id, owner ? "edit_own_biography" : "committee_edit_biography", "biography", id, "更新列传");
+    await createAuditLog(env.DB, user.id, committeeEdit ? "committee_edit_biography" : "edit_own_biography", "biography", id, "更新列传");
     if (access.value !== Number(old.access_level || 0)) {
       await createAuditLog(env.DB, user.id, "change_access_level", "biography", id,
         `访问等级 ${old.access_level} → ${access.value}`);
@@ -840,7 +837,7 @@ async function timelineRoute(request, env, path) {
       SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order, t.revision,
       h.title, h.event_date, '' AS grade, 'committee' AS type, h.access_level
       FROM timeline_entries t JOIN committee_history h ON t.source_type='committee_history' AND h.id=t.source_id
-      WHERE t.removed_at IS NULL AND h.access_level<=? ${historyStatus} ${yearHistory}
+      WHERE t.removed_at IS NULL AND h.access_level<=? ${historyStatus} ${yearHistory} ${semester ? "AND 1=0" : ""}
       ORDER BY 9, 6, 1`;
     const binds = [level];
     if (year) binds.push(year);

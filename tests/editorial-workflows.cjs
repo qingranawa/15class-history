@@ -317,7 +317,8 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#biographyRevisions').getByText('Synthetic biography revision').waitFor();
       assert.equal(fixture.log.some(item => item.endpoint === '/biographies/1/revisions' && item.method === 'GET'), true);
       await page.locator('#workspace button[data-edit="1"]').click();
-      assert.equal(await page.locator('#workspace form#editorForm [name="characterId"]').isDisabled(), true);
+      assert.equal(await page.locator('#workspace form#editorForm [name="characterId"]').count(), 0,
+        'the editor does not suggest an unsupported character binding');
       await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic biography revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/biographies/1' && item.method === 'PUT', 'PUT /biographies/1')).ifMatch, '"1"');

@@ -700,3 +700,54 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name} biography ownership and timeline semester regressions`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      adapter.database.prepare("INSERT INTO characters (id, name) VALUES (70, 'Synthetic character')").run();
+      assert.equal((await call('POST', '/biographies/me', 4, { body: 'synthetic', characterId: 70 })).status, 400);
+      const created = await call('POST', '/biographies/me', 4, { title: 'Synthetic biography', body: 'synthetic body' });
+      assert.equal(created.status, 201);
+      const id = (await created.json()).id;
+      assert.equal(adapter.database.prepare('SELECT character_id FROM biographies WHERE id=?').get(id).character_id, null);
+      adapter.database.prepare('UPDATE biographies SET character_id=70 WHERE id=?').run(id);
+      assert.equal((await call('PUT', `/biographies/${id}`, 5, { status: 'hidden' }, { ifMatch: 1 })).status, 200);
+      const ownBody = { body: 'synthetic edit', status: 'published' };
+      const ownOptions = { ifMatch: 2, idempotencyKey: 'synthetic-biography-owner-retry-001' };
+      const owner = await call('PUT', `/biographies/${id}`, 4, ownBody, ownOptions);
+      assert.equal(owner.status, 200);
+      assert.equal((await owner.json()).status, 'hidden');
+      const replay = await call('PUT', `/biographies/${id}`, 4, ownBody, ownOptions);
+      assert.equal(replay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal((await replay.json()).status, 'hidden');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='edit_own_biography' AND target_id=?").get(id).count, 1);
+      assert.equal((await call('PUT', `/biographies/${id}`, 5, { status: 'withdrawn' }, { ifMatch: 3 })).status, 200);
+      adapter.database.prepare("UPDATE users SET role='SupervisorGeneral' WHERE id=4").run();
+      const privilegedOwner = await call('PUT', `/biographies/${id}`, 4, { body: 'synthetic self edit' }, { ifMatch: 4 });
+      assert.equal(privilegedOwner.status, 200);
+      assert.equal((await privilegedOwner.json()).status, 'withdrawn');
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { body: 'stale' }, { ifMatch: 4 })).status, 409);
+      assert.equal((await call('PUT', `/biographies/${id}`, 5, { status: 'published' }, { ifMatch: 5 })).status, 200);
+      assert.equal(adapter.database.prepare('SELECT status FROM biographies WHERE id=?').get(id).status, 'published');
+      assert.equal(adapter.database.prepare('SELECT character_id FROM biographies WHERE id=?').get(id).character_id, 70,
+        'an existing association is retained without reassignment');
+      assert.deepEqual(adapter.database.prepare('SELECT editor_kind FROM biography_revisions WHERE biography_id=? ORDER BY id').all(id).map(row => row.editor_kind), ['owner', 'committee', 'owner', 'committee', 'owner', 'committee']);
+      adapter.database.prepare("INSERT INTO committee_history (id,title,event_date,status,access_level) VALUES (40,'SYNTHETIC COMMITTEE','2026-04-02','published',0)").run();
+      adapter.database.prepare("INSERT INTO timeline_entries (source_type,source_id,summary,created_by) VALUES ('committee_history',40,'synthetic',5)").run();
+      const all = await (await call('GET', '/timeline', 2)).json();
+      assert.ok(all.some(row => row.source_type === 'committee_history' && row.source_id === 40));
+      const semester = await (await call('GET', '/timeline?semester=八上', 2)).json();
+      assert.ok(semester.some(row => row.source_type === 'record' && row.source_id === 10));
+      assert.equal(semester.some(row => row.source_type === 'committee_history'), false);
+    } finally { adapter.close(); }
+  });
+}
