@@ -23,7 +23,7 @@ async function installFixture(page, role) {
     let result = [];
     if (endpoint === '/auth/me') {
       if (role === 'guest') return route.fulfill({ status: 401, json: { error: 'synthetic guest' } });
-      result = { id: 1, username: 'synthetic-user', role: role === 'admin' ? 'Chairperson' : 'user', accessLevel: 1, rosterVerified: true };
+      result = { id: 1, username: 'synthetic-user', role: role === 'admin' ? 'Chairperson' : 'user', accessLevel: role === 'unverified' ? 0 : 1, rosterVerified: role !== 'unverified' };
     } else if (endpoint === '/characters') result = [person];
     else if (endpoint === '/records') result = url.searchParams.get('type') && url.searchParams.get('type') !== 'zhengshi' ? [] : [record];
     else if (endpoint === '/records/10') result = record;
@@ -38,7 +38,10 @@ async function installFixture(page, role) {
     }
     else if (endpoint === '/committee-history') result = [{ id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。'.repeat(40), status: 'published', access_level: 0, revision: 1 }, ...(role === 'admin' ? [{ id: 6, title: '第二条委员会史', event_date: '2026-04-03', body: '第二条完整正文', status: 'draft', access_level: 0, revision: 1 }] : [])];
     else if (endpoint === '/committee-history/3') result = { id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。'.repeat(40), status: 'published', access_level: 0 };
-    else if (endpoint === '/timeline') result = [{ id: 4, title: record.title, event_date: record.date, source_type: 'record', source_id: 10, summary: '合成年表摘要' }];
+    else if (endpoint === '/timeline') result = [
+      { id: 6, title: '合成委员会史', event_date: '2025-04-02', source_type: 'committee_history', source_id: 3, summary: '合成来源摘要' },
+      { id: 4, title: record.title, event_date: record.date, source_type: 'record', source_id: 10, summary: '合成年表摘要' },
+    ];
     else if (endpoint === '/topics') result = [{ id: 5, title: '合成专题', summary: '合成专题简介。', status: 'published', access_level: 0, records: [record] }];
     else if (endpoint === '/config') result = {};
     return route.fulfill({ status: 200, json: result });
@@ -90,9 +93,20 @@ async function verifyRelatedRecord(page) {
   assert.notEqual(await button.evaluate(node => getComputedStyle(node).outlineStyle), 'none', 'keyboard focus is visible');
 }
 async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
+  const unverified = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  try {
+    await installFixture(unverified, 'unverified');
+    await unverified.goto(`${base}/?view=biographies`);
+    await unverified.locator('[data-open-kind="biography"]').first().waitFor();
+    assert.equal(await unverified.locator('.reading-section .reading-own-entry').count(), 0, 'unverified user has no own-biography entry');
+  } finally { await unverified.close(); }
   const member = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
   try {
     await installFixture(member, 'member');
+    await member.goto(`${base}/?view=biographies`);
+    const columnEntry = member.locator('.reading-section').getByRole('link', { name: '编辑本人列传' });
+    await columnEntry.waitFor();
+    assert.equal(await columnEntry.getAttribute('href'), 'editorial.html?tab=biography&own=1');
     await member.goto(`${base}/account.html`);
     const entry = member.getByRole('link', { name: '编辑本人列传' });
     await entry.waitFor();
@@ -242,6 +256,7 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await capture(page, `${prefix}-filter.png`);
         await page.locator('[data-type="biographies"]').click();
         await page.locator('[data-open-kind="biography"]').first().waitFor();
+        assert.equal(await page.locator('.reading-section .reading-own-entry').count(), 0, 'guest has no own-biography entry');
         await page.locator('[data-person-search]').fill('合成人物');
         assert.equal(await page.locator('[data-open-kind="biography"]').count(), 1);
         await page.locator('[data-person-sort]').selectOption('title');
@@ -270,6 +285,10 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await page.waitForFunction(() => !new URL(location.href).searchParams.has('reading'));
         await select('timeline');
         await page.locator('form[data-filter]').waitFor();
+        const yearGroups = page.locator('[data-items] .reading-year');
+        await yearGroups.first().waitFor();
+        assert.deepEqual(await yearGroups.locator('h2').allTextContents(), ['2025年', '2026年'], 'timeline is grouped in chronological years');
+        assert.deepEqual(await page.locator('[data-items] .reading-source').allTextContents(), ['来源：委员会史', '来源：史事']);
         const timelineRecord = page.locator('[data-open-kind="record"]').first();
         await timelineRecord.scrollIntoViewIfNeeded();
         await timelineRecord.waitFor();
