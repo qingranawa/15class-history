@@ -9,8 +9,12 @@ let currentUser;
 let activeTab = options.tab || params.get("tab") || "committee";
 let dirty = false;
 let saving = false;
-root.addEventListener("input", event => { if (event.target.closest("#editorForm")) dirty = true; });
-root.addEventListener("change", event => { if (event.target.closest("#editorForm")) dirty = true; });
+const dirtyForms = new Set();
+const markDirty = form => { if (form) { dirtyForms.add(form); dirty = true; } };
+const clearDirty = form => { dirtyForms.delete(form); dirty = [...dirtyForms].some(item => item.isConnected); };
+const handleEdit = event => markDirty(event.target.closest("#editorForm, #bulkLevelForm"));
+root.addEventListener("input", handleEdit);
+root.addEventListener("change", handleEdit);
 const pendingMutationKeys = new Map();
 
 function esc(value) {
@@ -67,6 +71,7 @@ async function api(path, data, method = data ? "POST" : "GET", revision) {
 function notice(message, kind = "") {
   const node = $("#notice");
   node.textContent = message;
+  node.tabIndex = -1;
   node.className = `notice ${kind}`;
 }
 
@@ -96,6 +101,7 @@ function drawTabs() {
     button.addEventListener("click", () => {
     if (saving || (dirty && !confirm("当前编辑尚未保存，确定离开吗？"))) return;
     dirty = false;
+    dirtyForms.clear();
     activeTab = button.dataset.tab;
     notice("");
     drawTabs();
@@ -159,7 +165,7 @@ function bindAssociationPickers(form = $("#editorForm")) {
       preview.replaceChildren(...[...select.selectedOptions].map(option => {
         const chip = document.createElement("button"); chip.type = "button"; chip.textContent = `${option.textContent} ×`;
         chip.setAttribute("aria-label", `移除 ${option.textContent}`);
-        chip.addEventListener("click", () => { option.selected = false; refresh(); dirty = true; });
+        chip.addEventListener("click", () => { option.selected = false; refresh(); markDirty(form); });
         return chip;
       }));
     };
@@ -197,33 +203,37 @@ function associationIds(values, form, name) {
   return csvIds(values[name]);
 }
 
+// 所有编辑提交共享锁，失败保留表单和未保存状态。
+async function withSave(form, operation) {
+  if (saving) return;
+  const workspace = $("#workspace");
+  const focused = document.activeElement;
+  saving = true;
+  workspace.inert = true;
+  workspace.setAttribute("aria-busy", "true");
+  notice("正在保存…");
+  try { await operation(); }
+  catch (error) { notice(error.message, "error"); }
+  finally {
+    saving = false;
+    workspace.inert = false;
+    workspace.removeAttribute("aria-busy");
+    if (focused?.isConnected) focused.focus({ preventScroll: true });
+    else $("#notice")?.focus({ preventScroll: true });
+    $("#notice")?.scrollIntoView({ block: "nearest" });
+  }
+}
 function bindForm(save) {
   $("#editorForm")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
-    const submit = form.querySelector('button[type="submit"]');
-    const workspace = $("#workspace");
-    if (saving || submit?.disabled) return;
     const values = formData(form);
-    saving = true;
-    if (submit) submit.disabled = true;
-    workspace.inert = true;
-    workspace.setAttribute("aria-busy", "true");
-    notice("正在保存…");
-    try {
+    await withSave(form, async () => {
       await save(values);
-      dirty = false;
+      clearDirty(form);
       const refreshed = await render();
       notice(refreshed ? "已保存" : "已保存，但页面刷新失败，请重新加载。", refreshed ? "success" : "error");
-    } catch (error) { notice(error.message, "error"); }
-    finally {
-      saving = false;
-      workspace.inert = false;
-      workspace.removeAttribute("aria-busy");
-      if (submit) submit.disabled = false;
-      if (form.isConnected) submit?.focus({ preventScroll: true });
-      $("#notice").scrollIntoView({ block: "nearest" });
-    }
+    });
   });
 }
 
@@ -453,31 +463,30 @@ async function renderVersions() {
     values.accessLevel = Number(values.accessLevel);
     values.sortOrder = Number(values.sortOrder);
     const versionId = form.dataset.id;
-    try {
+    await withSave(form, async () => {
       await api(versionId ? `/record-versions/${versionId}` : `/records/${id}/versions`, values,
         versionId ? "PUT" : "POST", versionId ? Number(form.dataset.revision) : undefined);
-      dirty = false;
+      clearDirty(form);
       form.reset();
       delete form.dataset.id;
       delete form.dataset.revision;
-      notice("阅读版本已保存", "success");
-      if (activeRecordId === id) await loadRelated(id);
-    }
-    catch (error) { notice(error.message, "error"); }
+      try { if (activeRecordId === id) await loadRelated(id); notice("阅读版本已保存", "success"); }
+      catch { notice("阅读版本已保存，但列表刷新失败。", "error"); }
+    });
   });
   forms[1].addEventListener("submit", async event => {
     event.preventDefault();
-    const values = formData(event.currentTarget);
+    const form = event.currentTarget;
+    const values = formData(form);
     const id = Number(values.relationSource);
     delete values.relationSource;
     values.targetRecordId = Number(values.targetRecordId);
-    try {
+    await withSave(form, async () => {
       await api(`/records/${id}/relations`, values);
-      dirty = false;
-      if (activeRecordId === id) await loadRelated(id);
-      notice("史事关联已保存", "success");
-    }
-    catch (error) { notice(error.message, "error"); }
+      clearDirty(form);
+      try { if (activeRecordId === id) await loadRelated(id); notice("史事关联已保存", "success"); }
+      catch { notice("史事关联已保存，但列表刷新失败。", "error"); }
+    });
   });
 }
 
@@ -647,7 +656,7 @@ async function start() {
 const beforeUnload = event => { if (dirty || saving) { event.preventDefault(); event.returnValue = ""; } };
 window.addEventListener("beforeunload", beforeUnload);
 start();
-return { isSaving: () => saving, hasUnsavedChanges: () => dirty, destroy: () => window.removeEventListener("beforeunload", beforeUnload) };
+return { isSaving: () => saving, hasUnsavedChanges: () => dirty, destroy: () => { window.removeEventListener("beforeunload", beforeUnload); root.removeEventListener("input", handleEdit); root.removeEventListener("change", handleEdit); } };
 }
 
 window.mountEditorial = (root, options) => createEditorial(root, options);

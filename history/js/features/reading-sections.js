@@ -164,7 +164,7 @@ function openManagedCharacter(character, push = true) {
                 const target = await read(`/records/${id}`);
                 if (transition !== recordTransition || managedCharacter !== character.name || target.status !== "approved") return;
                 closeManagedCharacter();
-                history.replaceState({ readingRecordEntry: Boolean(history.state?.readingPersonEntry) }, "", recordURL(target.id));
+                history.pushState({ readingRecordEntry: true }, "", recordURL(target.id));
                 showManagedRecord(target);
             } catch { /* 保留当前人物阅读层。 */ }
         }

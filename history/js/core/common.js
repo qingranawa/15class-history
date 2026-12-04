@@ -88,7 +88,18 @@ export function ensureShortcuts() {
 const modalTriggers = new Map();
 let previousOverflow = "";
 const previousInert = new Map();
+const previousLayers = new Map();
 function updateModalBackground() {
+    // 绘制顺序与键盘焦点栈一致，避免受 DOM 创建顺序影响。
+    for (const [element, original] of previousLayers) {
+        if (!activeModals.includes(element.id)) { element.style.zIndex = original; previousLayers.delete(element); }
+    }
+    activeModals.forEach((id, index) => {
+        const element = document.getElementById(id);
+        if (!element) return;
+        if (!previousLayers.has(element)) previousLayers.set(element, element.style.zIndex);
+        element.style.zIndex = String(10000 + index * 10);
+    });
     const top = document.getElementById(getTopModal());
     if (top) {
         for (const child of document.body.children) {

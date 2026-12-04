@@ -11,6 +11,7 @@
   --admin-muted: #686963;
   --admin-primary: #a33a2a;
   --admin-primary-hover: #8f2f22;
+  --admin-selection: #805044;
   --admin-success: #2f6b4c;
   --admin-danger: #a33a2a;
   --admin-warning: #965c18;
@@ -715,5 +716,9 @@ body {
   background-size: 5px 5px; background-repeat: no-repeat;
 }
 .admin-editorial select option { color: var(--admin-text); background: var(--admin-card); }
-.admin-editorial select[multiple] option:checked { color: #fff; background: #805044; }
+.admin-editorial select[multiple] option:checked { color: #fff; background: var(--admin-selection); }
 .admin-editorial select[multiple] { min-height: 120px; }
+
+.admin-editorial [aria-busy="true"] { cursor: progress; }
+.admin-editorial [aria-busy="true"] button { opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .admin-sidebar { transition: none; } }
