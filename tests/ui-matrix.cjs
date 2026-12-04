@@ -33,11 +33,10 @@ async function installFixture(page, role) {
     else if (endpoint === '/biographies/me') result = biography;
     else if (endpoint === '/biographies/2' && route.request().method() === 'PUT') {
       const values = route.request().postDataJSON();
-      await new Promise(resolve => setTimeout(resolve, 350));
       Object.assign(biography, { title: values.title, body: values.body, revision: biography.revision + 1 });
       result = biography;
     }
-    else if (endpoint === '/committee-history') result = [{ id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。'.repeat(40), status: 'published', access_level: 0 }];
+    else if (endpoint === '/committee-history') result = [{ id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。'.repeat(40), status: 'published', access_level: 0, revision: 1 }, ...(role === 'admin' ? [{ id: 6, title: '第二条委员会史', event_date: '2026-04-03', body: '第二条完整正文', status: 'draft', access_level: 0, revision: 1 }] : [])];
     else if (endpoint === '/committee-history/3') result = { id: 3, title: '合成委员会史', event_date: '2026-04-02', body: '合成委员会正文。'.repeat(40), status: 'published', access_level: 0 };
     else if (endpoint === '/timeline') result = [{ id: 4, title: record.title, event_date: record.date, source_type: 'record', source_id: 10, summary: '合成年表摘要' }];
     else if (endpoint === '/topics') result = [{ id: 5, title: '合成专题', summary: '合成专题简介。', status: 'published', access_level: 0, records: [record] }];
@@ -103,7 +102,13 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     assert.equal(await member.getByRole('heading', { name: '本人列传', exact: true }).count(), 1, 'one page title');
     assert.equal(await member.locator('#tabs').isVisible(), false, 'no redundant single-tab navigation');
     assert.equal(await member.getByRole('link', { name: '返回账户', exact: true }).isVisible(), true, 'account return is visible');
-    assert.ok((await member.locator('#editorForm textarea[name="body"]').boundingBox()).height >= 240, 'comfortable writing area');
+    const writingArea = member.locator('#editorForm textarea[name="body"]');
+    assert.ok(await writingArea.evaluate(node => node.getBoundingClientRect().height >= 240), 'comfortable writing area');
+    const fieldColors = await writingArea.evaluate(node => { const style = getComputedStyle(node); return [style.borderTopColor, style.backgroundColor]; });
+    assert.ok(contrastRatio(...fieldColors) >= 3, 'writing field boundary contrast');
+    await member.locator('#showMyBiographyRevisions').click();
+    await member.locator('#biographyRevisions').getByText('暂无修订记录。').waitFor();
+    assert.equal(await member.locator('#biographyRevisions h2').evaluate(node => document.activeElement === node), true, 'revision result receives focus');
     assert.equal(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'own editor does not overflow');
     await assertButtonContrast(member.locator('#editorForm button[type="submit"]'));
     await capture(member, `${prefix}-member-edit.png`);
@@ -115,11 +120,21 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     assert.equal(await member.locator('#workspace').evaluate(node => node.inert), false, 'failed save unlocks workspace');
     assert.equal(await member.locator('#editorForm textarea[name="body"]').inputValue(), '合成本人编辑正文', 'failed save preserves text');
     await member.unroute('**/api/biographies/2');
+    let releaseSave;
+    const saveGate = new Promise(resolve => { releaseSave = resolve; });
+    const holdSave = async route => {
+      if (route.request().method() === 'PUT') await saveGate;
+      await route.fallback();
+    };
+    await member.route('**/api/biographies/2', holdSave);
     const save = member.waitForResponse(response => response.url().endsWith('/api/biographies/2') && response.request().method() === 'PUT');
-    await member.locator('#editorForm button[type="submit"]').click();
-    await member.locator('#workspace[aria-busy="true"]').waitFor();
-    assert.equal(await member.locator('#workspace').evaluate(node => node.inert), true, 'workspace is locked while saving');
+    try {
+      await member.locator('#editorForm button[type="submit"]').click();
+      await member.locator('#workspace[aria-busy="true"]').waitFor();
+      assert.equal(await member.locator('#workspace').evaluate(node => node.inert), true, 'workspace is locked while saving');
+    } finally { releaseSave(); }
     assert.equal((await save).status(), 200, 'member biography save succeeds');
+    await member.unroute('**/api/biographies/2', holdSave);
     await member.waitForFunction(() => document.querySelector('#notice')?.textContent === '已保存');
     await member.locator('#workspace[aria-busy="true"]').waitFor({ state: 'detached' });
     await member.reload();
@@ -148,6 +163,17 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     const identityBox = await admin.locator('#sidebarUser').boundingBox();
     assert.ok(headingBox && identityBox && identityBox.y >= headingBox.y + headingBox.height, 'identity appears below committee title');
     await capture(admin, `${prefix}-admin-navigation.png`);
+    const semanticColors = await admin.evaluate(() => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const classes = ['status-draft', 'status-pending_review', 'status-approved', 'status-rejected', 'btn-success', 'toast-success', 'toast-error'];
+      const result = classes.map(className => {
+        const node = document.createElement('span'); node.className = className; host.appendChild(node);
+        const css = getComputedStyle(node); return [className, css.color, css.backgroundColor];
+      });
+      host.remove(); return result;
+    });
+    for (const [name, foreground, background] of semanticColors) assert.ok(contrastRatio(foreground, background) >= 4.5, `${name} contrast`);
     await nav.click();
     const picker = admin.locator('#editorForm [data-association-picker="relatedRecordIds"]');
     await picker.waitFor();
@@ -158,6 +184,21 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await admin.locator('[data-edit="3"]').click();
     assert.equal(await admin.locator('#editorForm textarea[name="body"]').inputValue(), '合成委员会正文。'.repeat(40), 'editing preserves complete text');
     assert.equal(await admin.locator('#editorForm input[name="title"]').evaluate(node => document.activeElement === node), true, 'edit focuses form');
+    const body = admin.locator('#editorForm textarea[name="body"]');
+    await body.fill('必须保留的未保存正文');
+    const rejectSwitch = admin.waitForEvent('dialog').then(dialog => dialog.dismiss());
+    await admin.locator('[data-edit="6"]').click();
+    await rejectSwitch;
+    assert.equal(await body.inputValue(), '必须保留的未保存正文', 'cancel preserves unsaved text');
+    const acceptSwitch = admin.waitForEvent('dialog').then(dialog => dialog.accept());
+    await admin.locator('[data-edit="6"]').click();
+    await acceptSwitch;
+    assert.equal(await body.inputValue(), '第二条完整正文', 'confirmed switch loads next record');
+    await admin.locator('[data-edit="3"]').click();
+    assert.equal(await body.inputValue(), '合成委员会正文。'.repeat(40), 'switching back restores original');
+    await admin.locator('[data-new-entry]').click();
+    assert.equal(await body.inputValue(), '', 'new entry is empty');
+    assert.equal(await admin.locator('#editorForm').evaluate(form => form.dataset.id ?? null), null, 'new entry has no previous target');
     await assertButtonContrast(admin.locator('#editorForm button[type="submit"]'));
     await admin.locator('#editorForm button[type="submit"]').hover();
     await assertButtonContrast(admin.locator('#editorForm button[type="submit"]'));

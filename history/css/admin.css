@@ -7,6 +7,18 @@
   --admin-sidebar: #171714;
   --admin-card: #ffffff;
   --admin-border: #d6d6cf;
+  --admin-control-border: #85857e;
+  --admin-on-success: #fff;
+  --admin-on-danger: #fff;
+  --admin-success-hover: #24583e;
+  --admin-draft-bg: #ecece7;
+  --admin-draft-ink: #50514a;
+  --admin-pending-bg: #f4eadb;
+  --admin-pending-ink: #75450f;
+  --admin-approved-bg: #e3eee7;
+  --admin-approved-ink: #24583e;
+  --admin-rejected-bg: #f1e4df;
+  --admin-rejected-ink: #8f2f22;
   --admin-text: #171714;
   --admin-muted: #686963;
   --admin-primary: #a33a2a;
@@ -90,7 +102,7 @@ body {
 .sidebar-nav a .badge {
   margin-left: auto;
   background: var(--admin-danger);
-  color: #fff;
+  color: var(--admin-on-danger);
   font-size: 11px;
   padding: 2px 8px;
   border-radius: 10px;
@@ -276,11 +288,11 @@ body {
 .btn-primary { background: var(--admin-primary); color: var(--admin-on-primary); }
 .btn-primary:hover { background: var(--admin-primary-hover); }
 
-.btn-success { background: var(--admin-success); color: #fff; }
-.btn-success:hover { opacity: 0.9; }
+.btn-success { background: var(--admin-success); color: var(--admin-on-success); }
+.btn-success:hover { opacity: 1; }
 
 .btn-danger { background: transparent; border: 1px solid var(--admin-danger); color: var(--admin-danger); }
-.btn-danger:hover { background: var(--admin-danger); color: #fff; }
+.btn-danger:hover { background: var(--admin-danger); color: var(--admin-on-danger); }
 
 .btn-warning { background: var(--admin-warning); color: #000; }
 .btn-warning:hover { opacity: 0.9; }
@@ -351,8 +363,8 @@ body {
   max-width: 380px;
 }
 
-.toast-success { background: var(--admin-success); color: #fff; }
-.toast-error { background: var(--admin-danger); color: #fff; }
+.toast-success { background: var(--admin-success); color: var(--admin-on-success); }
+.toast-error { background: var(--admin-danger); color: var(--admin-on-danger); }
 .toast-info { background: var(--admin-primary); color: var(--admin-on-primary); }
 
 @keyframes toastIn {
@@ -601,7 +613,7 @@ body {
 }
 
 .btn-success:hover {
-  background: #24583e;
+  background: var(--admin-success-hover);
 }
 
 .btn-warning:hover {
@@ -610,23 +622,23 @@ body {
 }
 
 .status-draft {
-  background: #ecece7;
-  color: var(--admin-muted);
+  background: var(--admin-draft-bg);
+  color: var(--admin-draft-ink);
 }
 
 .status-pending_review {
-  background: #f4eadb;
-  color: var(--admin-warning);
+  background: var(--admin-pending-bg);
+  color: var(--admin-pending-ink);
 }
 
 .status-approved {
-  background: #e3eee7;
-  color: var(--admin-success);
+  background: var(--admin-approved-bg);
+  color: var(--admin-approved-ink);
 }
 
 .status-rejected {
-  background: #f1e4df;
-  color: var(--admin-danger);
+  background: var(--admin-rejected-bg);
+  color: var(--admin-rejected-ink);
 }
 
 .toast {
@@ -660,7 +672,7 @@ body {
 
 .sidebar-nav button[data-nav] { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; border-radius: 6px; color: #aaa9a1; padding: 10px 12px; margin-bottom: 2px; cursor: pointer; font: inherit; font-size: 14px; min-height: 44px; }
 .sidebar-nav button[data-nav]:hover, .sidebar-nav button[data-nav].active { background: rgba(163, 58, 42, 0.22); color: #fff; }
-.sidebar-nav button[data-nav] .badge { margin-left: auto; background: var(--admin-danger); color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 10px; }
+.sidebar-nav button[data-nav] .badge { margin-left: auto; background: var(--admin-danger); color: var(--admin-on-danger); font-size: 11px; padding: 2px 8px; border-radius: 10px; }
 @media (max-width: 768px) {
   .admin-sidebar .sidebar-nav button[data-nav] { justify-content: center; padding: 10px 4px; }
   .admin-sidebar .sidebar-nav button[data-nav] span:not(.badge) { display: none; }
@@ -713,7 +725,7 @@ body {
   .admin-editorial .workspace { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; --admin-bg: #20201f; --admin-card: #292927; --admin-border: #55554e; --admin-text: #f0efeb; --admin-muted: #b7b6ae; --admin-primary: #e29381; --admin-primary-hover: #f09c8a; --admin-on-primary: #171714; --admin-success: #86c5a2; --admin-danger: #f1a397; --admin-warning: #edc188; }
+  :root { color-scheme: dark; --admin-bg: #20201f; --admin-card: #292927; --admin-border: #55554e; --admin-control-border: #929189; --admin-on-success: #171714; --admin-on-danger: #171714; --admin-success-hover: #9cd1af; --admin-draft-bg: #353532; --admin-draft-ink: #d2d1c9; --admin-pending-bg: #483a25; --admin-pending-ink: #edc188; --admin-approved-bg: #2b4536; --admin-approved-ink: #a8dbba; --admin-rejected-bg: #55342e; --admin-rejected-ink: #ffc0b2; --admin-text: #f0efeb; --admin-muted: #b7b6ae; --admin-primary: #e29381; --admin-primary-hover: #f09c8a; --admin-on-primary: #171714; --admin-success: #86c5a2; --admin-danger: #f1a397; --admin-warning: #edc188; }
 }
 
 /* 避免 WebKit 原生下拉框忽略深色背景。 */
@@ -730,3 +742,17 @@ body {
 .admin-editorial [aria-busy="true"] { cursor: progress; }
 .admin-editorial [aria-busy="true"] button { opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .admin-sidebar { transition: none; } }
+
+/* 表单边界、状态提示和操作色使用独立语义令牌。 */
+.admin-editorial input:not([type="checkbox"]):not([type="hidden"]), .admin-editorial textarea, .admin-editorial select, .form-group input, .form-group textarea, .form-group select, .login-card input, .default-grade-setting__select, .review-comment { border-color: var(--admin-control-border); }
+.admin-editorial input:not([type="checkbox"]):not([type="hidden"]), .admin-editorial select:not([multiple]) { min-height: 44px; }
+.admin-editorial .edit-state:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-block: 8px; color: var(--admin-text); border-bottom: 1px solid var(--admin-border); overflow-wrap: anywhere; }
+.admin-editorial .edit-state[hidden] { display: none; }
+.admin-editorial .selected-associations { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-editorial .selected-associations button { max-width: 100%; overflow-wrap: anywhere; }
+.admin-editorial #biographyRevisions { grid-column: 1 / -1; }
+.admin-editorial #biographyRevisions:empty { display: none; }
+@media (prefers-color-scheme: dark) {
+  .login-card #registerBtn { color: var(--admin-on-success); }
+  .btn-success:hover { opacity: 1; }
+}

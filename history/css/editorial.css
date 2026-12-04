@@ -1,7 +1,7 @@
 /* 独立列传编辑页复用主站的博物馆令牌。 */
-:root { color-scheme: light; --editorial-action: #a33a2a; --editorial-action-hover: #8f2f22; --editorial-on-action: #fff; }
+:root { color-scheme: light; --editorial-action: #a33a2a; --editorial-action-hover: #8f2f22; --editorial-on-action: #fff; --editorial-control-border: #85857e; }
 @media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; --editorial-action: #e29381; --editorial-action-hover: #f09c8a; --editorial-on-action: #171714; }
+  :root { color-scheme: dark; --editorial-action: #e29381; --editorial-action-hover: #f09c8a; --editorial-on-action: #171714; --editorial-control-border: #929189; }
 }
 body { min-width: 0; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px max(16px, calc((100% - 1120px) / 2)); min-height: 64px; background: var(--museum-surface); border-bottom: 1px solid var(--museum-line); }
@@ -46,7 +46,7 @@ form { display: grid; gap: 16px; min-width: 0; }
 label { display: grid; gap: 6px; min-width: 0; font-size: .875rem; font-weight: 600; color: var(--museum-ink-soft); }
 input:not([type="checkbox"]):not([type="radio"]), textarea, select {
   min-width: 0; max-width: 100%; width: 100%; min-height: 44px;
-  border: 1px solid var(--museum-line-strong); border-radius: var(--radius-md); padding: 10px 12px;
+  border: 1px solid var(--editorial-control-border); border-radius: var(--radius-md); padding: 10px 12px;
   color: var(--museum-ink); background: var(--museum-surface); font: inherit; line-height: 1.55;
 }
 input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--editorial-action); }
@@ -56,7 +56,7 @@ input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-wid
 .selected-associations { display: flex; flex-wrap: wrap; gap: 8px; }
 .selected-associations button { max-width: 100%; overflow-wrap: anywhere; }
 textarea { min-height: 110px; resize: vertical; }
-.workspace--own textarea[name="body"] { min-height: 240px; }
+.workspace--own textarea[name="body"] { display: block; box-sizing: border-box; min-block-size: 256px; min-height: 256px; }
 .hint, .empty { color: var(--museum-muted); font-size: .875rem; line-height: 1.65; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .error { color: var(--museum-danger); }
@@ -71,3 +71,7 @@ select[multiple] option:checked { color: #fff; background: #805044; }
   main { width: calc(100% - 24px); margin-top: 16px; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
 }
+
+.edit-state[hidden] { display: none; }
+.edit-state:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+#biographyRevisions h2:focus-visible, #biographyRevisions h2:focus { outline: 2px solid var(--museum-accent); outline-offset: 4px; }
