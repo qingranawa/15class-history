@@ -174,8 +174,8 @@ document.addEventListener("click", event => {
 
 function navigate(view) {
   const link = document.querySelector(`.sidebar-nav [data-nav="${view}"]`);
-  if (!link || editorialController?.isSaving()) return;
-  if (editorialController?.hasUnsavedChanges() && !confirm("当前编辑尚未保存，确定离开吗？")) return;
+  if (!link || editorialController?.isSaving()) return false;
+  if (editorialController?.hasUnsavedChanges() && !confirm("当前编辑尚未保存，确定离开吗？")) return false;
   editorialController?.destroy();
   editorialController = null;
   setSidebarOpen(false);
@@ -195,6 +195,7 @@ function navigate(view) {
       main.innerHTML = `<div class="admin-editorial"><div id="notice" class="notice" role="status" aria-live="polite"></div><nav id="tabs" hidden></nav><section id="workspace" class="workspace" aria-live="polite"></section></div>`;
       editorialController = window.mountEditorial(main.querySelector(".admin-editorial"), { admin: true, user: currentUser, token: getToken(), tab: view }); break;
   }
+  return true;
 }
 
 // ===================== 模态框 =====================
@@ -285,8 +286,8 @@ async function renderDashboard(main) {
       <div class="card">
         <h3>📋 快捷操作</h3>
         <div class="btn-group" style="margin-top:12px">
-          ${isAtLeast("DraftWriter") ? "<button class=\"btn btn-primary\" onclick=\"navigate('drafts');showCreateDraftModal()\">✍️ 撰写新史事</button>" : ""}
-          ${isAtLeast("MaterialCollector") ? "<button class=\"btn btn-success\" onclick=\"navigate('materials');showCreateMaterialModal()\">📁 上传素材</button>" : ""}
+          ${isAtLeast("DraftWriter") ? "<button class=\"btn btn-primary\" onclick=\"if(navigate('drafts'))showCreateDraftModal()\">✍️ 撰写新史事</button>" : ""}
+          ${isAtLeast("MaterialCollector") ? "<button class=\"btn btn-success\" onclick=\"if(navigate('materials'))showCreateMaterialModal()\">📁 上传素材</button>" : ""}
           ${isAtLeast("Reviewer") ? "<button class=\"btn btn-warning\" onclick=\"navigate('review')\">🔍 审核稿件</button>" : ""}
         </div>
       </div>

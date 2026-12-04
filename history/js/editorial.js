@@ -9,10 +9,48 @@ let currentUser;
 let activeTab = options.tab || params.get("tab") || "committee";
 let dirty = false;
 let saving = false;
+let loading = false;
+let disposed = false;
 const dirtyForms = new Set();
 const markDirty = form => { if (form) { dirtyForms.add(form); dirty = true; } };
 const clearDirty = form => { dirtyForms.delete(form); dirty = [...dirtyForms].some(item => item.isConnected); };
-const handleEdit = event => markDirty(event.target.closest("#editorForm, #bulkLevelForm"));
+const handleEdit = event => {
+  if (event.target.matches("[data-picker-search], [data-single-search]")) return;
+  markDirty(event.target.closest("#editorForm, #bulkLevelForm, [data-user-level-card]"));
+};
+function confirmDiscard(form = null) {
+  if (saving || loading || disposed) return false;
+  return !(form ? dirtyForms.has(form) : dirty) || confirm("当前编辑尚未保存，确定放弃修改吗？");
+}
+function clearAllDirty() { dirtyForms.clear(); dirty = false; }
+function resetPickerFilters(form) {
+  form.querySelectorAll("[data-picker-search], [data-single-search]").forEach(input => { input.value = ""; });
+  form.querySelectorAll("option").forEach(option => { option.hidden = false; });
+}
+function beginEdit(form, item, label) {
+  if (!form || !item || !confirmDiscard(form)) return false;
+  form.reset();
+  resetPickerFilters(form);
+  clearDirty(form);
+  form.dataset.id = item.id;
+  form.dataset.revision = item.revision;
+  const state = form.querySelector("[data-edit-state]");
+  if (state) { state.hidden = false; state.querySelector("[data-edit-label]").textContent = "正在编辑：" + label; }
+  return true;
+}
+function bindNewEntry(form) {
+  form?.querySelector("[data-new-entry]")?.addEventListener("click", () => {
+    if (!confirmDiscard(form)) return;
+    form.reset();
+    resetPickerFilters(form);
+    form.querySelectorAll("[data-association-picker]").forEach(select => select._refreshPicked?.());
+    delete form.dataset.id;
+    delete form.dataset.revision;
+    clearDirty(form);
+    form.querySelector("[data-edit-state]").hidden = true;
+    (form.elements.namedItem("title") || form.elements.namedItem("name"))?.focus();
+  });
+}
 root.addEventListener("input", handleEdit);
 root.addEventListener("change", handleEdit);
 const pendingMutationKeys = new Map();
@@ -100,9 +138,8 @@ function drawTabs() {
     if (button.dataset.bound === "true") return;
     button.dataset.bound = "true";
     button.addEventListener("click", () => {
-    if (saving || (dirty && !confirm("当前编辑尚未保存，确定离开吗？"))) return;
-    dirty = false;
-    dirtyForms.clear();
+    if (!confirmDiscard()) return;
+    clearAllDirty();
     activeTab = button.dataset.tab;
     notice("");
     drawTabs();
@@ -115,8 +152,8 @@ function card(title, description, actions = "", previewBody = null) {
   return `<article class="card"><h3>${esc(title)}</h3><p${previewBody !== null ? ' class="editorial-card__meta"' : ""}>${esc(description)}</p>${previewBody !== null ? `<p class="editorial-card__preview">${esc(previewBody)}</p>` : ""}${actions ? `<div class="card-actions">${actions}</div>` : ""}</article>`;
 }
 
-function formPanel(title, fields, submitLabel = "保存") {
-  return `<section class="panel">${title ? `<h2>${title}</h2>` : ""}<form id="editorForm">${fields}<button class="primary" type="submit">${submitLabel}</button></form></section>`;
+function formPanel(title, fields, submitLabel = "保存", newEntry = false) {
+  return `<section class="panel">${title ? `<h2>${title}</h2>` : ""}<form id="editorForm"><div class="edit-state" data-edit-state hidden><span data-edit-label role="status"></span>${newEntry ? '<button type="button" data-new-entry>新建条目</button>' : ""}</div>${fields}<button class="primary" type="submit">${submitLabel}</button></form></section>`;
 }
 
 function field(label, name, value = "", type = "text", placeholder = "") {
@@ -135,7 +172,7 @@ function formData(form) {
 }
 
 function csvIds(value) {
-  return String(value || "").split(",").map(Number).filter(Number.isSafeInteger);
+  return String(value || "").split(",").filter(value => value.trim()).map(Number).filter(id => Number.isSafeInteger(id) && id > 0);
 }
 
 function associationPicker(label, name, items, kind = "records") {
@@ -206,7 +243,7 @@ function associationIds(values, form, name) {
 
 // 所有编辑提交共享锁，失败保留表单和未保存状态。
 async function withSave(form, operation) {
-  if (saving) return;
+  if (saving || loading || disposed) return;
   const workspace = $("#workspace");
   const focused = document.activeElement;
   saving = true;
@@ -219,12 +256,15 @@ async function withSave(form, operation) {
     saving = false;
     workspace.inert = false;
     workspace.removeAttribute("aria-busy");
-    if (focused?.isConnected) focused.focus({ preventScroll: true });
-    else $("#notice")?.focus({ preventScroll: true });
-    $("#notice")?.scrollIntoView({ block: "nearest" });
+    if (!disposed) {
+      if (focused?.isConnected) focused.focus({ preventScroll: true });
+      else $("#notice")?.focus({ preventScroll: true });
+      $("#notice")?.scrollIntoView({ block: "nearest" });
+    }
   }
 }
 function bindForm(save) {
+  bindNewEntry($("#editorForm"));
   $("#editorForm")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -247,11 +287,12 @@ async function renderCommittee() {
     manager() ? `<button type="button" data-edit="${item.id}">编辑</button>` : "", manager() ? item.body : null)).join("") || `<p class="empty">暂无委员会史。</p>`;
   const main = `<section class="panel"><h1>委员会史</h1><div class="list">${rows}</div></section>`;
   const fields = `${field("标题", "title")}${field("日期", "eventDate", "", "date")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${associationPicker("关联人物", "relatedCharacterIds", people, "characters")}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label>`;
-  $("#workspace").innerHTML = main + (manager() ? formPanel("新增 / 编辑委员会史", fields) : "");
+  $("#workspace").innerHTML = main + (manager() ? formPanel("新增 / 编辑委员会史", fields, "保存", true) : "");
   bindAssociationPickers();
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", async () => {
     const item = items.find(row => row.id === Number(button.dataset.edit));
     const form = $("#editorForm");
+    if (!beginEdit(form, item, item?.title)) return;
     for (const [key, value] of Object.entries({ ...item, eventDate: item.event_date,
       relatedRecordIds: (item.related_record_ids || []).join(","),
       relatedCharacterIds: (item.related_character_ids || []).join(","), accessLevel: item.access_level })) {
@@ -260,8 +301,6 @@ async function renderCommittee() {
     }
     setAssociationValue(form, "relatedRecordIds", item.related_record_ids || []);
     setAssociationValue(form, "relatedCharacterIds", item.related_character_ids || []);
-    form.dataset.id = item.id;
-    form.dataset.revision = item.revision;
     form.elements.namedItem("title")?.focus();
   }));
   bindForm(async values => {
@@ -298,17 +337,33 @@ async function renderBiography() {
   }
   bindAssociationPickers();
   setAssociationValue($("#editorForm"), "relatedRecordIds", item?.related_record_ids || []);
+  let revisionRequest = 0;
   const showRevisions = async id => {
+    const host = $("#biographyRevisions");
+    const request = ++revisionRequest;
+    const current = () => !disposed && host.isConnected && request === revisionRequest;
+    host.innerHTML = '<section class="panel"><h2 tabindex="-1">列传修订历史</h2><p role="status">正在加载修订历史…</p></section>';
+    host.setAttribute("aria-busy", "true");
+    host.querySelector("h2").focus();
     try {
       const revisions = await api(`/biographies/${id}/revisions`);
+      if (!current()) return;
       const historyRows = revisions.map(revision => {
         let snapshot;
         try { snapshot = JSON.parse(revision.snapshot); } catch { snapshot = { body: revision.snapshot }; }
         const editor = revision.editor_name || (revision.editor_kind === "committee" ? "委员会" : "本人");
         return card(`${revision.created_at || "修订"} · ${editor}`, `${snapshot.title || ""}\n${snapshot.body || ""}`);
       }).join("") || `<p class="empty">暂无修订记录。</p>`;
-      $("#biographyRevisions").innerHTML = `<section class="panel"><h2>列传修订历史</h2><div class="list">${historyRows}</div></section>`;
-    } catch (error) { notice(error.message, "error"); }
+      host.querySelector("section").innerHTML = `<h2 tabindex="-1">列传修订历史</h2><div class="list">${historyRows}</div>`;
+    } catch (error) {
+      if (current()) host.querySelector("section").innerHTML = `<h2 tabindex="-1">列传修订历史</h2><p class="error" role="alert">${esc(error.message)}</p><button type="button" data-retry-revisions>重试</button>`;
+      if (current()) host.querySelector("[data-retry-revisions]")?.addEventListener("click", () => showRevisions(id));
+    } finally {
+      if (current()) {
+        host.removeAttribute("aria-busy");
+        if (document.activeElement === document.body || host.contains(document.activeElement)) host.querySelector("h2")?.focus();
+      }
+    }
   };
   $("#showMyBiographyRevisions")?.addEventListener("click", () => showRevisions(item.id));
   $("#workspace").querySelectorAll("[data-revisions]").forEach(button =>
@@ -316,13 +371,12 @@ async function renderBiography() {
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
     const row = items.find(value => value.id === Number(button.dataset.edit));
     const form = $("#editorForm");
+    if (!beginEdit(form, row, row?.title)) return;
     for (const [key, value] of Object.entries({ title: row.title, body: row.body, relatedRecordIds: row.related_record_ids.join(","),
       characterId: row.character_id || "", accessLevel: row.access_level, status: row.status })) {
       if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
     }
     setAssociationValue(form, "relatedRecordIds", row.related_record_ids || []);
-    form.dataset.id = row.id;
-    form.dataset.revision = row.revision;
     form.elements.namedItem("title")?.focus();
   }));
   bindForm(async values => {
@@ -362,25 +416,37 @@ async function renderTimeline() {
     });
   }
   $("#workspace").querySelectorAll("[data-delete-timeline]").forEach(button => button.addEventListener("click", async () => {
-    if (!confirm("移除这条年表条目？来源史事不会删除。")) return;
-    try {
+    if (saving || loading || !confirm(dirty ? "移除年表条目并放弃当前未保存的编辑？来源史事不会删除。" : "移除这条年表条目？来源史事不会删除。")) return;
+    await withSave(null, async () => {
       await api(`/timeline/${button.dataset.deleteTimeline}`, {}, "DELETE", Number(button.dataset.revision));
-      await renderTimeline();
-      notice("年表条目已移除，来源史事保留", "success");
-    } catch (error) { notice(error.message, "error"); }
+      clearAllDirty();
+      const refreshed = await render();
+      notice(refreshed ? "年表条目已移除，来源史事保留" : "年表条目已移除，但列表刷新失败。", refreshed ? "success" : "error");
+    });
   }));
   $("#timelineFilter").addEventListener("submit", event => {
     event.preventDefault();
+    if (!confirmDiscard()) return;
+    clearAllDirty();
     const values = formData(event.currentTarget);
     const params = new URLSearchParams();
     if (values.year) params.set("year", values.year);
     if (values.semester) params.set("semester", values.semester);
     const destination = new URL(location.href);
-    destination.search = params.toString();
+    for (const key of ["year", "semester"]) destination.searchParams.delete(key);
+    for (const [key, value] of params) destination.searchParams.set(key, value);
     history.replaceState(null, "", destination);
     void render();
   });
-  $("#clearTimelineFilter").addEventListener("click", () => { history.replaceState(null, "", location.pathname); void render(); });
+  $("#clearTimelineFilter").addEventListener("click", () => {
+    if (!confirmDiscard()) return;
+    clearAllDirty();
+    const url = new URL(location.href);
+    url.searchParams.delete("year");
+    url.searchParams.delete("semester");
+    history.replaceState(null, "", url);
+    void render();
+  });
   bindForm(async values => {
     values.sourceId = Number(values.sourceId);
     values.importance = Number(values.importance);
@@ -394,9 +460,10 @@ async function renderVersions() {
   const records = await api("/records");
   const fields = `${singlePicker("史事", "recordId", records)}${field("阅读版本", "name", "原文")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("访问等级", "accessLevel", 0, "number")}${field("排序", "sortOrder", 0, "number")}<label>状态<select name="status"><option value="published">发布</option><option value="draft">草稿</option><option value="withdrawn">撤回</option></select></label>`;
   const relationFields = `${singlePicker("来源史事", "relationSource", records)}${singlePicker("关联史事", "targetRecordId", records)}<label>关联类型（可自定义）<input name="relationType" value="前因" list="relationTypePresets" /><datalist id="relationTypePresets"><option value="前因"></option><option value="后果"></option><option value="人物关联"></option><option value="地点关联"></option><option value="同期事件"></option></datalist></label>`;
-  $("#workspace").innerHTML = `<section class="panel"><h1>阅读版本与结构化关联</h1><p class="hint">版本等级不得比母史事更公开。查询版本时，仅返回当前用户可访问的正文。关联目标也由服务端逐条校验。</p><form id="readVersions">${singlePicker("史事", "recordId", records)}<button type="submit">查看版本与关联</button></form><div id="relatedList" class="list"></div></section>${manager() ? formPanel("添加阅读版本", fields) + formPanel("建立史事关联", relationFields) : ""}`;
+  $("#workspace").innerHTML = `<section class="panel"><h1>阅读版本与结构化关联</h1><p class="hint">版本等级不得比母史事更公开。查询版本时，仅返回当前用户可访问的正文。关联目标也由服务端逐条校验。</p><form id="readVersions">${singlePicker("史事", "recordId", records)}<button type="submit">查看版本与关联</button></form><div id="relatedList" class="list"></div></section>${manager() ? formPanel("添加阅读版本", fields, "保存", true) + formPanel("建立史事关联", relationFields) : ""}`;
   $("#workspace").querySelectorAll("form").forEach(form => bindAssociationPickers(form));
   let activeRecordId = null;
+  let requestedRecordId = null;
   let loadedVersions = [];
   let loadedRelations = [];
   const renderRelated = () => {
@@ -407,16 +474,35 @@ async function renderVersions() {
       manager() ? `<button type="button" data-unlink-relation="${row.id}">解除关联</button>` : "")).join("");
     $("#relatedList").innerHTML = versions + relations || `<p class="empty">没有可访问的阅读版本或关联。</p>`;
   };
+  let relatedRequest = 0;
+  const relatedHost = $("#relatedList");
   const loadRelated = async recordId => {
-    activeRecordId = recordId;
-    const [versions, relations] = await Promise.all([api(`/records/${recordId}/versions`), api(`/records/${recordId}/relations`)]);
-    loadedVersions = versions;
-    loadedRelations = relations;
-    renderRelated();
+    const request = ++relatedRequest;
+    requestedRecordId = recordId;
+    activeRecordId = null;
+    loadedVersions = [];
+    loadedRelations = [];
+    relatedHost.setAttribute("aria-busy", "true");
+    relatedHost.innerHTML = '<p role="status">正在加载版本与关联…</p>';
+    try {
+      const [versions, relations] = await Promise.all([api(`/records/${recordId}/versions`), api(`/records/${recordId}/relations`)]);
+      if (disposed || !relatedHost.isConnected || request !== relatedRequest) return;
+      activeRecordId = recordId;
+      loadedVersions = versions;
+      loadedRelations = relations;
+      renderRelated();
+    } catch (error) {
+      if (disposed || !relatedHost.isConnected || request !== relatedRequest) return;
+      relatedHost.innerHTML = '<p class="error">列表加载失败，请重新查询。</p>';
+      throw error;
+    } finally {
+      if (request === relatedRequest) relatedHost.removeAttribute("aria-busy");
+    }
   };
   $("#readVersions").addEventListener("submit", async event => {
     event.preventDefault();
     const id = Number(new FormData(event.currentTarget).get("recordId"));
+    if (!id || saving || loading) return;
     try { await loadRelated(id); }
     catch (error) { notice(error.message, "error"); }
   });
@@ -429,39 +515,55 @@ async function renderVersions() {
     if (editButton) {
       const row = loadedVersions.find(version => version.id === Number(editButton.dataset.editVersion));
       const form = forms[0];
+      if (!beginEdit(form, row, row?.name)) return;
       for (const [key, value] of Object.entries({ recordId: row.record_id, name: row.name, body: row.body, notes: row.notes,
         commentary: row.commentary, accessLevel: row.access_level, sortOrder: row.sort_order, status: row.status })) {
         if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
       }
-      form.dataset.id = row.id;
-      form.dataset.revision = row.revision;
+      form.elements.namedItem("name")?.focus();
       notice(`正在编辑阅读版本「${row.name}」`);
       return;
     }
     if (defaultButton) {
       const row = loadedVersions.find(version => version.id === Number(defaultButton.dataset.defaultVersion));
-      if (!row) return;
-      try {
-        await api(`/records/${activeRecordId}/default-version`, { versionId: row.id, versionRevision: row.revision },
+      if (!row || !activeRecordId) return;
+      const recordId = activeRecordId;
+      await withSave(null, async () => {
+        await api(`/records/${recordId}/default-version`, { versionId: row.id, versionRevision: row.revision },
           "PUT", Number(row.default_revision));
-        await loadRelated(activeRecordId);
-        notice(`已将「${row.name}」设为默认阅读版本`, "success");
-      } catch (error) { notice(error.message, "error"); }
+        try { await loadRelated(recordId); notice(`已将「${row.name}」设为默认阅读版本`, "success"); }
+        catch { notice("默认阅读版本已保存，但列表刷新失败。", "error"); }
+      });
       return;
     }
     if (deleteButton) {
       const row = loadedVersions.find(version => version.id === Number(deleteButton.dataset.deleteVersion));
-      if (row?.is_original || !confirm(`删除阅读版本「${row?.name || ""}」？`)) return;
-      try { await api(`/record-versions/${row.id}`, {}, "DELETE", Number(row.revision)); await loadRelated(activeRecordId); notice("阅读版本已删除", "success"); }
-      catch (error) { notice(error.message, "error"); }
+      if (!row || row.is_original || !activeRecordId || saving || loading) return;
+      const form = forms[0];
+      const editing = Number(form?.dataset.id) === Number(row.id);
+      if (!confirm(`删除阅读版本「${row.name}」？${editing && dirtyForms.has(form) ? "该版本未保存的修改也将丢失。" : ""}`)) return;
+      const recordId = activeRecordId;
+      await withSave(null, async () => {
+        await api(`/record-versions/${row.id}`, {}, "DELETE", Number(row.revision));
+        if (editing) { form.reset(); resetPickerFilters(form); delete form.dataset.id; delete form.dataset.revision; clearDirty(form); form.querySelector("[data-edit-state]").hidden = true; }
+        try { await loadRelated(recordId); notice("阅读版本已删除", "success"); }
+        catch { notice("阅读版本已删除，但列表刷新失败。", "error"); }
+      });
       return;
     }
     if (unlinkButton && confirm("解除这条史事关联？")) {
       const row = loadedRelations.find(relation => relation.id === Number(unlinkButton.dataset.unlinkRelation));
-      try { await api(`/relations/${Number(unlinkButton.dataset.unlinkRelation)}`, {}, "DELETE", Number(row?.revision)); await loadRelated(activeRecordId); notice("史事关联已解除", "success"); }
-      catch (error) { notice(error.message, "error"); }
+      if (!row || !activeRecordId) return;
+      const recordId = activeRecordId;
+      await withSave(null, async () => {
+        await api(`/relations/${row.id}`, {}, "DELETE", Number(row.revision));
+        try { await loadRelated(recordId); notice("史事关联已解除", "success"); }
+        catch { notice("史事关联已解除，但列表刷新失败。", "error"); }
+      });
     }
   });
+  if (!manager()) return;
+  bindNewEntry(forms[0]);
   forms[0].addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -478,7 +580,9 @@ async function renderVersions() {
       form.reset();
       delete form.dataset.id;
       delete form.dataset.revision;
-      try { if (activeRecordId === id) await loadRelated(id); notice("阅读版本已保存", "success"); }
+      resetPickerFilters(form);
+      form.querySelector("[data-edit-state]").hidden = true;
+      try { if (requestedRecordId === id) await loadRelated(id); notice("阅读版本已保存", "success"); }
       catch { notice("阅读版本已保存，但列表刷新失败。", "error"); }
     });
   });
@@ -492,7 +596,7 @@ async function renderVersions() {
     await withSave(form, async () => {
       await api(`/records/${id}/relations`, values);
       clearDirty(form);
-      try { if (activeRecordId === id) await loadRelated(id); notice("史事关联已保存", "success"); }
+      try { if (requestedRecordId === id) await loadRelated(id); notice("史事关联已保存", "success"); }
       catch { notice("史事关联已保存，但列表刷新失败。", "error"); }
     });
   });
@@ -505,18 +609,17 @@ async function renderTopics() {
   const rows = items.map(item => card(item.title, manager() ? `Lv.${item.access_level} · ${item.status} · ${item.records.length} 条可访问史事` : `Lv.${item.access_level} · ${item.status}\n${item.summary}\n${item.records.length} 条可访问史事`,
     manager() ? `<button type="button" data-edit="${item.id}">编辑</button>` : "", manager() ? item.summary : null)).join("") || `<p class="empty">暂无专题史。</p>`;
   const fields = `${field("标题", "title")}${field("简介", "summary", "", "textarea")}${field("封面图 URL", "coverImage")}${associationPicker("关联史事", "recordIds", records)}${levelSelect()}<label>发布状态<select name="status"><option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option></select></label><label>展示排序<select name="sortMode"><option value="chronology">按时间</option><option value="custom">指定顺序</option></select></label>${field("专题顺序", "displayOrder", 0, "number")}`;
-  $("#workspace").innerHTML = `<section class="panel"><h1>专题史</h1><div class="list">${rows}</div></section>${manager() ? formPanel("新增 / 编辑专题", fields) : ""}`;
+  $("#workspace").innerHTML = `<section class="panel"><h1>专题史</h1><div class="list">${rows}</div></section>${manager() ? formPanel("新增 / 编辑专题", fields, "保存", true) : ""}`;
   bindAssociationPickers();
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
     const topic = items.find(item => item.id === Number(button.dataset.edit));
     const form = $("#editorForm");
+    if (!beginEdit(form, topic, topic?.title)) return;
     for (const [key, value] of Object.entries({ ...topic, coverImage: topic.cover_image, accessLevel: topic.access_level,
       displayOrder: topic.display_order, sortMode: topic.sort_mode, recordIds: topic.records.map(record => record.id).join(",") })) {
       if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
     }
     setAssociationValue(form, "recordIds", topic.records.map(record => record.id));
-    form.dataset.id = topic.id;
-    form.dataset.revision = topic.revision;
     form.elements.namedItem("title")?.focus();
   }));
   bindForm(async values => {
@@ -540,11 +643,12 @@ async function renderCommemorations() {
   const rows = items.map(item => card(item.title, `${item.month} 月 ${item.day} 日 · ${item.yearsSince === null ? "周年待设" : `${item.yearsSince} 周年`}\nLv.${item.access_level} · ${item.enabled ? "启用" : "停用"} · 关联史事 ${item.related_record_ids.join(", ")}`,
     manager() ? `<button type="button" data-edit="${item.id}">编辑</button>` : "")).join("") || `<p class="empty">今天没有启用的纪念日。</p>`;
   const fields = `${field("标题", "title")}${field("月份", "month", 4, "number")}${field("日期", "day", 2, "number")}${field("成立年份", "eventYear", 2026, "number")}${field("说明", "description", "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${associationPicker("关联专题", "relatedTopicIds", topics, "topics")}${levelSelect()}${field("展示开始日期", "displayFrom", "", "date")}${field("展示结束日期", "displayUntil", "", "date")}<label class="checkbox-label"><input type="checkbox" name="enabled" /> 启用首页横幅</label>`;
-  $("#workspace").innerHTML = `<section class="panel"><h1>今日纪念</h1><div class="list">${rows}</div></section>${manager() ? formPanel("新增 / 编辑纪念日", fields) : ""}`;
+  $("#workspace").innerHTML = `<section class="panel"><h1>今日纪念</h1><div class="list">${rows}</div></section>${manager() ? formPanel("新增 / 编辑纪念日", fields, "保存", true) : ""}`;
   bindAssociationPickers();
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
     const item = items.find(value => value.id === Number(button.dataset.edit));
     const form = $("#editorForm");
+    if (!beginEdit(form, item, item?.title)) return;
     for (const [key, value] of Object.entries({ ...item, eventYear: item.event_year, accessLevel: item.access_level,
       displayFrom: item.display_from, displayUntil: item.display_until, relatedRecordIds: item.related_record_ids.join(","),
       relatedTopicIds: item.related_topic_ids.join(",") })) {
@@ -553,8 +657,7 @@ async function renderCommemorations() {
     setAssociationValue(form, "relatedRecordIds", item.related_record_ids || []);
     setAssociationValue(form, "relatedTopicIds", item.related_topic_ids || []);
     form.elements.namedItem("enabled").checked = Boolean(item.enabled);
-    form.dataset.id = item.id;
-    form.dataset.revision = item.revision;
+    form.elements.namedItem("title")?.focus();
   }));
   bindForm(async values => {
     values.month = Number(values.month); values.day = Number(values.day); values.eventYear = values.eventYear ? Number(values.eventYear) : null;
@@ -577,9 +680,13 @@ async function renderRoster() {
   const fields = `${field("名册 JSON（entries: [{examNo, legalName}]）", "entries", "", "textarea", '{"entries":[{"examNo":"0424251501","legalName":""}]}')}<p class="hint">候选考号为 0424251501–0424251560。保存后仅显示一次激活凭据；系统不会预录入任何姓名或发放凭据。</p>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>名册与身份绑定</h1><div class="list">${list}</div></section>${formPanel("批量导入 / 更新未绑定条目", fields)}`;
   $("#workspace").querySelectorAll("[data-revoke]").forEach(button => button.addEventListener("click", async () => {
-    if (!confirm(`撤销 ${button.dataset.revoke} 的身份绑定？`)) return;
-    try { await api(`/roster/${button.dataset.revoke}/revoke`, {}, "POST", Number(button.dataset.revision)); await renderRoster(); }
-    catch (error) { notice(error.message, "error"); }
+    if (saving || loading || !confirm(`撤销 ${button.dataset.revoke} 的身份绑定？${dirty ? "当前未保存的名册编辑也将丢失。" : ""}`)) return;
+    await withSave(null, async () => {
+      await api(`/roster/${button.dataset.revoke}/revoke`, {}, "POST", Number(button.dataset.revision));
+      clearAllDirty();
+      const refreshed = await render();
+      notice(refreshed ? "身份绑定已撤销" : "身份绑定已撤销，但列表刷新失败。", refreshed ? "success" : "error");
+    });
   }));
   bindForm(async values => {
     let parsed;
@@ -598,31 +705,73 @@ async function renderAccess() {
     `<label>调整到 <select data-level="${user.id}">${[0, 1, 2, 3, 4, 5].map(level => `<option value="${level}" ${Number(user.access_level || 0) === level ? "selected" : ""}>Lv.${level}</option>`).join("")}</select></label><button type="button" data-save-level="${user.id}" data-revision="${user.revision}">保存等级</button>`)).join("");
   const recordList = records.map(record => `<label class="card checkbox-card"><input type="checkbox" data-record-check value="${record.id}" /><span>${esc(record.title)} · ${esc(record.date || "日期未录")} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">当前访问等级内没有史事。</p>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>访问等级</h1><p class="hint">内容等级与管理角色分开校验。Lv.1 需完成身份认证；委员会可授予 Lv.2–5。每次变更写入审计日志。</p><div class="list">${list}</div></section><section class="panel"><h2>批量调整史事等级</h2><div class="toolbar"><label>筛选<select id="recordLevelFilter"><option value="all">全部可访问</option>${[0, 1, 2, 3, 4, 5].map(level => `<option value="${level}">Lv.${level}</option>`).join("")}</select></label><button type="button" id="selectAllRecords">全选当前结果</button></div><form id="bulkLevelForm"><div class="list">${recordList}</div>${levelSelect()}<button class="primary" type="submit">调整所选史事</button></form></section>`;
-  $("#workspace").querySelectorAll("[data-save-level]").forEach(button => button.addEventListener("click", async () => {
-    const id = button.dataset.saveLevel;
-    const accessLevel = Number($(`[data-level="${id}"]`).value);
-    try { await api(`/users/${id}/access-level`, { accessLevel }, "PUT", Number(button.dataset.revision)); notice("访问等级已更新", "success"); }
-    catch (error) { notice(error.message, "error"); }
-  }));
-  $("#selectAllRecords").addEventListener("click", () => $("#workspace").querySelectorAll("[data-record-check]").forEach(input => { input.checked = true; }));
+  $("#workspace").querySelectorAll("[data-save-level]").forEach(button => {
+    const card = button.closest(".card");
+    card.dataset.userLevelCard = "";
+    button.addEventListener("click", async () => {
+      const id = button.dataset.saveLevel;
+      const accessLevel = Number($(`[data-level="${id}"]`).value);
+      await withSave(null, async () => {
+        await api(`/users/${id}/access-level`, { accessLevel }, "PUT", Number(button.dataset.revision));
+        clearDirty(card);
+        try {
+          const refreshed = (await api("/users")).find(user => String(user.id) === id);
+          if (!refreshed) throw new Error("用户已不在当前列表");
+          button.dataset.revision = refreshed.revision;
+          card.querySelector("p").textContent = `当前访问等级 Lv.${refreshed.access_level || 0} · ${refreshed.roster_exam_no || "未认证"}`;
+          notice("访问等级已更新", "success");
+        } catch { button.disabled = true; notice("访问等级已更新，但未取得新修订号，请重新进入本栏目。", "error"); }
+      });
+    });
+  });
+  const selectAll = $("#selectAllRecords");
+  selectAll.addEventListener("click", () => {
+    if (selectAll.disabled || saving || loading) return;
+    $("#workspace").querySelectorAll("[data-record-check]").forEach(input => { input.checked = true; });
+    markDirty($("#bulkLevelForm"));
+  });
+  let filterRequest = 0;
+  let displayedFilter = "all";
+  const bulkForm = $("#bulkLevelForm");
   $("#recordLevelFilter").addEventListener("change", async event => {
-    const value = event.currentTarget.value;
+    const select = event.currentTarget;
+    const value = select.value;
+    if (!confirmDiscard(bulkForm)) { select.value = displayedFilter; return; }
+    const request = ++filterRequest;
     const query = value === "all" ? "" : `?accessLevel=${value}`;
-    const filtered = await api(`/records${query}`);
-    const host = $("#bulkLevelForm .list");
-    host.innerHTML = filtered.map(record => `<label class="card checkbox-card"><input type="checkbox" data-record-check value="${record.id}" /><span>${esc(record.title)} · ${esc(record.date || "日期未录")} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">没有匹配史事。</p>`;
+    bulkForm.inert = true;
+    selectAll.disabled = true;
+    bulkForm.setAttribute("aria-busy", "true");
+    try {
+      const filtered = await api(`/records${query}`);
+      if (disposed || request !== filterRequest || !bulkForm.isConnected) return;
+      bulkForm.querySelector(".list").innerHTML = filtered.map(record => `<label class="card checkbox-card"><input type="checkbox" data-record-check value="${record.id}" /><span>${esc(record.title)} · ${esc(record.date || "日期未录")} · Lv.${record.access_level || 0}</span></label>`).join("") || `<p class="empty">没有匹配史事。</p>`;
+      displayedFilter = value;
+      clearDirty(bulkForm);
+    } catch (error) {
+      if (!disposed && request === filterRequest) { select.value = displayedFilter; notice(error.message, "error"); }
+    } finally {
+      if (request === filterRequest) { bulkForm.inert = false; selectAll.disabled = false; bulkForm.removeAttribute("aria-busy"); }
+    }
   });
   $("#bulkLevelForm").addEventListener("submit", async event => {
     event.preventDefault();
     const recordIds = [...event.currentTarget.querySelectorAll("[data-record-check]:checked")].map(input => Number(input.value));
     const accessLevel = Number(new FormData(event.currentTarget).get("accessLevel"));
     if (!recordIds.length) { notice("请先选择史事", "error"); return; }
-    try { await api("/records/access-level", { recordIds, accessLevel }, "PUT"); notice("批量等级调整已保存", "success"); await renderAccess(); }
-    catch (error) { notice(error.message, "error"); }
+    if ([...dirtyForms].some(item => item !== bulkForm && item.isConnected) && !confirm("批量保存后将刷新列表，确定放弃其他未保存的等级修改吗？")) return;
+    await withSave(bulkForm, async () => {
+      await api("/records/access-level", { recordIds, accessLevel }, "PUT");
+      clearAllDirty();
+      const refreshed = await render();
+      notice(refreshed ? "批量等级调整已保存" : "批量等级调整已保存，但列表刷新失败。", refreshed ? "success" : "error");
+    });
   });
 }
 
 async function render() {
+  if (disposed || loading) return false;
+  loading = true;
   $("#workspace").innerHTML = `<section class="panel"><p>正在加载…</p></section>`;
   try {
     if (activeTab === "committee") await renderCommittee();
@@ -635,9 +784,10 @@ async function render() {
     else if (activeTab === "access") await renderAccess();
     return true;
   } catch (error) {
-    $("#workspace").innerHTML = `<section class="panel"><p class="error">${esc(error.message)}</p></section>`;
+    $("#workspace").innerHTML = `<section class="panel"><p class="error">${esc(error.message)}</p><button type="button" data-retry-render>重新加载</button></section>`;
+    $("#workspace [data-retry-render]")?.addEventListener("click", () => render());
     return false;
-  }
+  } finally { loading = false; }
 }
 
 async function start() {
@@ -666,7 +816,7 @@ async function start() {
 const beforeUnload = event => { if (dirty || saving) { event.preventDefault(); event.returnValue = ""; } };
 window.addEventListener("beforeunload", beforeUnload);
 start();
-return { isSaving: () => saving, hasUnsavedChanges: () => dirty, destroy: () => { window.removeEventListener("beforeunload", beforeUnload); root.removeEventListener("input", handleEdit); root.removeEventListener("change", handleEdit); } };
+return { isSaving: () => saving, hasUnsavedChanges: () => dirty, destroy: () => { disposed = true; window.removeEventListener("beforeunload", beforeUnload); root.removeEventListener("input", handleEdit); root.removeEventListener("change", handleEdit); } };
 }
 
 window.mountEditorial = (root, options) => createEditorial(root, options);
