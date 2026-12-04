@@ -208,14 +208,24 @@ function showManagedRecord(record) {
 }
 async function openRecord(id, current, trigger) {
     const marker = ++detailGeneration;
+    const requestURL = location.href;
+    const isCurrentRequest = () => marker === detailGeneration && current() && trigger.isConnected && location.href === requestURL;
+    document.querySelectorAll(".reading-record-error").forEach(node => node.remove());
     try {
         const record = await read(`/records/${id}`);
-        if (marker !== detailGeneration || !current() || !trigger.isConnected) return;
+        if (!isCurrentRequest()) return;
         if (record.status !== "approved") throw new Error("not published");
         trigger.focus({ preventScroll: true });
         history.pushState({ readingRecordEntry: true }, "", recordURL(id));
         showManagedRecord(record);
-    } catch { if (current() && trigger.isConnected) trigger.textContent = "史事暂不可访问，请重试"; }
+    } catch {
+        if (!isCurrentRequest()) return;
+        const message = document.createElement("p");
+        message.className = "reading-record-error error-state";
+        message.setAttribute("role", "status");
+        message.textContent = "史事暂不可访问，请再次点击重试。";
+        trigger.insertAdjacentElement("afterend", message);
+    }
 }
 function bindDetails(container, current, lookup = {}) {
     container.querySelectorAll("[data-open-kind]").forEach(button => button.addEventListener("click", async () => {
