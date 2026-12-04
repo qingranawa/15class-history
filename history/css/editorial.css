@@ -1,112 +1,73 @@
-:root {
-  color-scheme: light;
-  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: #24344b;
-  background: #f2f4f7;
-  font-synthesis: none;
+/* 独立列传编辑页复用主站的博物馆令牌。 */
+:root { color-scheme: light; --editorial-action: #a33a2a; --editorial-action-hover: #8f2f22; --editorial-on-action: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --editorial-action: #e29381; --editorial-action-hover: #f09c8a; --editorial-on-action: #171714; }
 }
-
-* { box-sizing: border-box; }
-
-body { margin: 0; min-width: 320px; }
-
-.topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px max(20px, calc((100vw - 1120px) / 2));
-  color: #fff;
-  background: #24344b;
-}
-
-.brand { color: inherit; font-size: 18px; font-weight: 700; text-decoration: none; }
-.brand span { margin-left: 8px; color: #c5d1df; font-size: 13px; font-weight: 400; }
-.identity { color: #d8e1ec; font-size: 13px; }
+body { min-width: 0; }
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px max(16px, calc((100% - 1120px) / 2)); min-height: 64px; background: var(--museum-surface); border-bottom: 1px solid var(--museum-line); }
+.brand { display: inline-flex; min-height: 44px; align-items: center; color: var(--museum-ink); font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.identity { color: var(--museum-muted); font-size: .875rem; min-width: 0; overflow-wrap: anywhere; }
 main { width: min(1120px, calc(100% - 32px)); margin: 24px auto 60px; }
-.notice { min-height: 24px; margin-bottom: 10px; color: #8a3c18; }
+.notice { min-height: 1.5em; margin-bottom: 10px; color: var(--museum-warning); overflow-wrap: anywhere; }
+.notice:empty { display: none; }
 .tabs { display: flex; gap: 8px; overflow-x: auto; padding: 3px 2px 12px; }
-.topbar[hidden], .tabs[hidden] { display: none; }
-.tabs button, .toolbar button, .card button, form button {
-  border: 1px solid #cbd3dd;
-  border-radius: 8px;
-  padding: 9px 13px;
-  color: #24344b;
-  background: #fff;
-  font: inherit;
-  cursor: pointer;
+.topbar[hidden], .tabs[hidden], .tabs:empty { display: none; }
+.tabs button, .toolbar button, .card button, form button, #showMyBiographyRevisions {
+  min-height: 44px; border: 1px solid var(--museum-line-strong); border-radius: var(--radius-md);
+  padding: 9px 13px; color: var(--museum-ink); background: var(--museum-surface); font: inherit; cursor: pointer;
 }
-.tabs button[aria-current="page"], form button.primary { border-color: #315e91; color: #fff; background: #315e91; }
-.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 0.75fr); gap: 16px; align-items: start; }
-.panel, .card { border: 1px solid #d8dee7; border-radius: 12px; background: #fff; box-shadow: 0 2px 8px #1529430b; }
-.panel { padding: 18px; }
-.panel h1 { margin: 0 0 15px; font-size: 20px; }
-.panel h2 { margin: 0 0 12px; font-size: 17px; }
+.tabs button[aria-current="page"], form button.primary {
+  border-color: var(--editorial-action); color: var(--editorial-on-action); background: var(--editorial-action); font-weight: 600;
+}
+form button.primary:hover { background: var(--editorial-action-hover); border-color: var(--editorial-action-hover); }
+a { color: var(--museum-accent); text-underline-offset: 3px; }
+a:visited { color: var(--museum-accent); }
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, .notice:focus-visible {
+  outline: 2px solid var(--museum-accent); outline-offset: 3px;
+}
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .75fr); gap: 16px; align-items: start; }
+.workspace--own { grid-template-columns: minmax(0, 1fr); max-width: 840px; margin-inline: auto; gap: 20px; }
+.workspace--own #biographyRevisions:empty { display: none; }
+.own-biography__header { display: grid; gap: 8px; padding: 8px 0 20px; border-bottom: 1px solid var(--museum-line); min-width: 0; }
+.own-biography__back { justify-self: start; display: inline-flex; min-height: 44px; align-items: center; gap: 8px; font-size: .9rem; }
+.own-biography__title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.own-biography__title h1 { font-family: var(--font-display); font-size: clamp(1.9rem, 4vw, 2.75rem); line-height: 1.25; font-weight: 600; }
+.panel, .card { min-width: 0; border: 1px solid var(--museum-line); border-radius: var(--radius-md); background: var(--museum-surface); }
+.panel { padding: clamp(14px, 3vw, 28px); }
+.panel h1 { margin-bottom: 15px; font-size: 1.4rem; }
+.panel h2 { margin-bottom: 12px; font-size: 1.1rem; }
 .list { display: grid; gap: 10px; }
 .card { padding: 13px; }
-.card h3 { margin: 0 0 6px; font-size: 15px; }
-.card p { margin: 5px 0; color: #536276; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.card h3 { margin-bottom: 6px; font-size: 1rem; overflow-wrap: anywhere; }
+.card p { margin: 5px 0; color: var(--museum-ink-soft); font-size: .875rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.editorial-card__preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.55; max-height: 4.65em; overflow: hidden; }
 .card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-form { display: grid; gap: 11px; }
-label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; }
+form { display: grid; gap: 16px; min-width: 0; }
+label { display: grid; gap: 6px; min-width: 0; font-size: .875rem; font-weight: 600; color: var(--museum-ink-soft); }
 input:not([type="checkbox"]):not([type="radio"]), textarea, select {
-  width: 100%;
-  border: 1px solid #cbd3dd;
-  border-radius: 7px;
-  padding: 9px 10px;
-  color: #24344b;
-  background: #fff;
-  font: inherit;
+  min-width: 0; max-width: 100%; width: 100%; min-height: 44px;
+  border: 1px solid var(--museum-line-strong); border-radius: var(--radius-md); padding: 10px 12px;
+  color: var(--museum-ink); background: var(--museum-surface); font: inherit; line-height: 1.55;
 }
-input[type="checkbox"], input[type="radio"] {
-  width: 18px;
-  height: 18px;
-  min-width: 18px;
-  min-height: 18px;
-  margin: 0;
-  padding: 0;
-  accent-color: #315e91;
-}
-.checkbox-label, .checkbox-card { display: flex; align-items: center; gap: 8px; }
-.checkbox-label { font-weight: 400; }
-.checkbox-card { font-weight: 400; }
+input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; min-width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--editorial-action); }
+.checkbox-label, .checkbox-card { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 .checkbox-card span { min-width: 0; overflow-wrap: anywhere; }
-.association-picker { min-width: 0; }
-.association-picker select { max-width: 100%; min-width: 0; }
-textarea { min-height: 100px; resize: vertical; }
-.hint, .empty { color: #68778a; font-size: 13px; line-height: 1.55; }
+.association-picker { display: grid; gap: 8px; min-width: 0; }
+.selected-associations { display: flex; flex-wrap: wrap; gap: 8px; }
+.selected-associations button { max-width: 100%; overflow-wrap: anywhere; }
+textarea { min-height: 110px; resize: vertical; }
+.workspace--own textarea[name="body"] { min-height: 240px; }
+.hint, .empty { color: var(--museum-muted); font-size: .875rem; line-height: 1.65; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.error { color: #a22d2d; }
-.success { color: #277047; }
-@media (max-width: 760px) {
-  .topbar { align-items: flex-start; flex-direction: column; padding: 14px 16px; }
-  main { width: calc(100% - 24px); margin-top: 16px; }
-  .workspace { grid-template-columns: 1fr; }
-  .panel { padding: 14px; }
-}
-
-/* 个人编辑页与班史主站使用同一套纸面和朱砂色调。 */
-:root { color-scheme: light; color: #171714; background: #f4f4f1; font-family: "Noto Sans SC", "PingFang SC", sans-serif; }
-.topbar { background: #292927; }
-.panel, .card { border-color: #d6d6cf; background: #fff; }
-.tabs button[aria-current="page"], form button.primary { background: #a33a2a; border-color: #a33a2a; }
-@media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; color: #f0efeb; background: #20201f; }
-  .topbar { background: #292927; }
-  .panel, .card { background: #292927; border-color: #55554e; box-shadow: none; }
-  .card p, .hint, .empty { color: #bcbab1; }
-  .tabs button, .toolbar button, .card button, form button,
-  input:not([type="checkbox"]):not([type="radio"]), textarea, select { background: #353532; color: #f0efeb; border-color: #77766e; }
-  .tabs button[aria-current="page"], form button.primary { color: #fff; background: #a33a2a; border-color: #a33a2a; }
-  .notice, .error { color: #f1a397; }
-  .success { color: #9cd1af; }
-}
-
-select:not([multiple]) {
-  appearance: none; -webkit-appearance: none; padding-inline-end: 32px;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 15px center, right 10px center;
-  background-size: 5px 5px; background-repeat: no-repeat;
-}
+.error { color: var(--museum-danger); }
+.success { color: var(--museum-success); }
+select:not([multiple]) { appearance: none; -webkit-appearance: none; padding-inline-end: 32px; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat; }
+select option { color: var(--museum-ink); background: var(--museum-surface); }
 select[multiple] option:checked { color: #fff; background: #805044; }
-@media (prefers-color-scheme: dark) { select option { color: #f0efeb; background: #353532; } }
+[aria-busy="true"] { cursor: progress; }
+@media (max-width: 768px) {
+  .topbar { gap: 12px; flex-wrap: wrap; }
+  .topbar .identity { flex: 1 1 140px; text-align: end; }
+  main { width: calc(100% - 24px); margin-top: 16px; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+}

@@ -58,6 +58,22 @@ async function capture(page, name, modal = false) {
   if (modal) await page.locator('#sectionReader').screenshot(options);
   else await page.screenshot({ ...options, fullPage: true });
 }
+function contrastRatio(color, background) {
+  const luminance = css => {
+    const rgb = css.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(value => Number(value) / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+  };
+  const a = luminance(color), b = luminance(background);
+  return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+}
+async function assertButtonContrast(button) {
+  const colors = await button.evaluate(node => {
+    const css = getComputedStyle(node);
+    return { foreground: css.color, background: css.backgroundColor };
+  });
+  assert.ok(contrastRatio(colors.foreground, colors.background) >= 4.5, 'primary action contrast');
+}
 async function verifyRelatedRecord(page) {
   const button = page.locator('#sectionReader [data-related] button');
   await button.waitFor();
@@ -66,13 +82,7 @@ async function verifyRelatedRecord(page) {
     const css = getComputedStyle(node);
     return { color: css.color, background: css.backgroundColor, opacity: Number(css.opacity), disabled: node.disabled };
   });
-  const luminance = color => {
-    const values = color.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(value => Number(value) / 255)
-      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-    return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
-  };
-  const a = luminance(style.color), b = luminance(style.background);
-  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, 'related record text contrast');
+  assert.ok(contrastRatio(style.color, style.background) >= 4.5, 'related record text contrast');
   assert.equal(style.opacity, 1, 'related record animation is finished');
   assert.equal(style.disabled, false, 'related record is interactive');
   await page.locator('#sectionReader .record-reader__back').focus();
@@ -90,6 +100,12 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await capture(member, `${prefix}-member-account.png`);
     await entry.click();
     await member.locator('#editorForm textarea[name="body"]').waitFor();
+    assert.equal(await member.getByRole('heading', { name: '本人列传', exact: true }).count(), 1, 'one page title');
+    assert.equal(await member.locator('#tabs').isVisible(), false, 'no redundant single-tab navigation');
+    assert.equal(await member.getByRole('link', { name: '返回账户', exact: true }).isVisible(), true, 'account return is visible');
+    assert.ok((await member.locator('#editorForm textarea[name="body"]').boundingBox()).height >= 240, 'comfortable writing area');
+    assert.equal(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'own editor does not overflow');
+    await assertButtonContrast(member.locator('#editorForm button[type="submit"]'));
     await capture(member, `${prefix}-member-edit.png`);
     await member.locator('#editorForm textarea[name="body"]').fill('合成本人编辑正文');
     await member.route('**/api/biographies/2', route => route.request().method() === 'PUT'
@@ -128,10 +144,23 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
       const header = await admin.locator('.sidebar-header').boundingBox(), menu = await toggle.boundingBox();
       assert.ok(header.y >= menu.y + menu.height, 'menu does not overlap sidebar heading');
     }
+    const headingBox = await admin.locator('.sidebar-header h2').boundingBox();
+    const identityBox = await admin.locator('#sidebarUser').boundingBox();
+    assert.ok(headingBox && identityBox && identityBox.y >= headingBox.y + headingBox.height, 'identity appears below committee title');
     await capture(admin, `${prefix}-admin-navigation.png`);
     await nav.click();
     const picker = admin.locator('#editorForm [data-association-picker="relatedRecordIds"]');
     await picker.waitFor();
+    const preview = admin.locator('.editorial-card__preview').first();
+    const previewBounds = await preview.evaluate(node => ({ height: node.clientHeight, full: node.scrollHeight, line: parseFloat(getComputedStyle(node).lineHeight) }));
+    assert.ok(previewBounds.height <= previewBounds.line * 3 + 2 && previewBounds.full > previewBounds.height, 'long administrative preview is limited to three lines');
+    await capture(admin, `${prefix}-admin-preview.png`);
+    await admin.locator('[data-edit="3"]').click();
+    assert.equal(await admin.locator('#editorForm textarea[name="body"]').inputValue(), '合成委员会正文。'.repeat(40), 'editing preserves complete text');
+    assert.equal(await admin.locator('#editorForm input[name="title"]').evaluate(node => document.activeElement === node), true, 'edit focuses form');
+    await assertButtonContrast(admin.locator('#editorForm button[type="submit"]'));
+    await admin.locator('#editorForm button[type="submit"]').hover();
+    await assertButtonContrast(admin.locator('#editorForm button[type="submit"]'));
     await admin.locator('[data-picker-search="relatedRecordIds"]').fill('合成史事');
     await picker.selectOption('10');
     assert.equal(await admin.locator('#editorForm input[name="relatedRecordIds"]').inputValue(), '10', 'admin picker selection');
