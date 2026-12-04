@@ -92,3 +92,22 @@ button {
 input {
     font-family: inherit;
 }
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --museum-paper: #20201f;
+        --museum-surface: #292927;
+        --museum-surface-muted: #353532;
+        --museum-ink: #f0efeb;
+        --museum-ink-soft: #deddd6;
+        --museum-muted: #bcbab1;
+        --museum-line: #55554e;
+        --museum-line-strong: #77766e;
+        --museum-accent: #f09c8a;
+        --museum-accent-soft: #55342e;
+        --museum-success: #9cd1af;
+        --museum-warning: #edc188;
+        --museum-danger: #f1a397;
+    }
+}

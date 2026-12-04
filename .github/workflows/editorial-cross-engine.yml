@@ -5,6 +5,7 @@ on:
     paths:
       - 'history/**'
       - 'tests/editorial-workflows.cjs'
+      - 'tests/ui-matrix.cjs'
       - 'scripts/test-editorial-engines.mjs'
       - 'package.json'
       - 'package-lock.json'
@@ -23,10 +24,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium firefox
-      - name: Run editorial workflow in Chromium and Firefox
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Run editorial workflow and synthetic reading matrix
         env:
           HISTORY_TEST_URL: http://127.0.0.1:8765
+          UI_MATRIX_OUTPUT: ${{ github.workspace }}/ui-matrix-artifacts
         run: |
           python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
           server_pid=$!
@@ -37,3 +39,14 @@ jobs:
           done
           curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null
           npm run test:editorial-cross-engine
+          for browser in chromium firefox webkit; do
+            PLAYWRIGHT_BROWSER="$browser" node tests/ui-matrix.cjs
+          done
+      - name: Preserve synthetic screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-matrix-synthetic-screenshots
+          path: ui-matrix-artifacts/
+          if-no-files-found: warn
+          retention-days: 14

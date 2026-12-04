@@ -30,6 +30,7 @@ function apiFixture() {
     users: [{ id: 2, revision: 1, username: 'synthetic-user', role: 'user', access_level: 0, roster_exam_no: null }],
     records: [
       { id: 10, title: 'SYNTHETIC-PUBLIC-RECORD', date: '2026-04-02', access_level: 0 },
+      { id: 11, title: 'Synthetic related event', date: '2026-04-03', access_level: 0 },
       { id: 12, title: 'Synthetic draft to edit', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'draft',
         author_id: 1, access_level: 2, content: 'synthetic draft body', honorific: '', notes: '' },
     ],
@@ -66,6 +67,7 @@ function apiFixture() {
       return respond(route, 200, { message: 'saved' });
     }
     if (endpoint === '/biographies' && method === 'GET') return respond(route, 200, state.biographies);
+    if (endpoint === '/characters' && method === 'GET') return respond(route, 200, [{ id: 7, name: 'Synthetic person' }]);
     if (endpoint === '/biographies/1/revisions' && method === 'GET') return respond(route, 200, state.biographyRevisions);
     if (endpoint.startsWith('/biographies/') && method === 'PUT') return respond(route, 200, { message: 'saved' });
     if (endpoint.startsWith('/timeline') && method === 'GET') return respond(route, 200, state.timeline);
@@ -180,6 +182,13 @@ async function waitForLog(fixture, predicate, description) {
   throw new Error(`Timed out waiting for synthetic API request: ${description}`);
 }
 
+async function selectAdminSection(page, id) {
+  const toggle = page.locator('[data-sidebar-toggle]');
+  const link = page.locator(`#sidebarNav [data-nav="${id}"]`);
+  if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await link.click();
+}
+
 async function verifyReaderAndAdmin(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
   const record = { id: 10, title: 'Synthetic reading event', content: 'Synthetic event body', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'approved', notes: '', honorific: '' };
@@ -206,12 +215,13 @@ async function verifyReaderAndAdmin(browser) {
     const select = async type => { await page.locator('#viewFilterToggle').click(); await page.locator(`.extra-btn[data-type="${type}"]`).click(); };
     await select('biographies');
     await page.getByRole('heading', { name: 'Synthetic person' }).waitFor();
-    await page.getByRole('button', { name: '阅读列传' }).click();
-    await page.getByText('Synthetic biography body').waitFor();
+    await page.locator('[data-open-kind="biography"]').first().click();
+    await page.locator('#sectionReader').getByText('Synthetic biography body').waitFor();
+    await page.locator('#sectionReader .record-reader__back').click();
     await select('committee'); await page.getByRole('heading', { name: 'Synthetic committee' }).waitFor();
     await select('timeline'); await page.getByRole('heading', { name: record.title }).waitFor();
     const openRecord = async () => {
-      await page.getByRole('button', { name: '阅读史事' }).click();
+      await page.locator('[data-open-kind="record"]:visible').first().click();
       const modal = page.locator('#recordModal:not(.hidden)'); await modal.waitFor();
       const full = await modal.evaluate(node => { const r = node.getBoundingClientRect(); return Math.abs(r.width-innerWidth)<1 && Math.abs(r.height-innerHeight)<1; });
       assert.equal(full, true, 'record opens in the existing full-screen reader');
@@ -219,7 +229,8 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#recordModal').waitFor({ state: 'hidden' });
     };
     await openRecord();
-    await select('topics'); await page.getByRole('button', { name: '查看专题' }).click(); await openRecord();
+    await select('topics'); await page.locator('[data-open-kind="topic"]').first().click(); await openRecord();
+    await page.locator('#sectionReader .record-reader__back').click();
     for (const type of ['zhengshi', 'waishi', 'xishi']) { await select(type); assert.equal(await page.locator(`.extra-btn[data-type="${type}"]`).evaluate(node => node.classList.contains('active')), true); }
     await page.goto(`${baseURL}/admin.html`); await page.locator('#loginPage').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#adminApp').isVisible(), false, 'ordinary user is denied the management panel');
@@ -228,10 +239,9 @@ async function verifyReaderAndAdmin(browser) {
     await page.goto(`${baseURL}/admin.html`); await page.locator('[data-nav="committee"]').waitFor();
     assert.equal(await page.locator('[data-nav="roster"]').count(), 0);
     assert.equal(await page.locator('[data-nav="access"]').count(), 0);
-    await page.locator('[data-nav="committee"]').click();
-    const frame = page.frameLocator('iframe[title="编纂管理"]');
-    await frame.getByRole('heading', { name: '委员会史', exact: true }).waitFor();
-    assert.equal(await frame.locator('#tabs').isVisible(), false, 'embedded editor has only the admin navigation');
+    await selectAdminSection(page, 'committee');
+    await page.locator('#workspace').getByRole('heading', { name: '委员会史', exact: true }).waitFor();
+    assert.equal(await page.locator('iframe[title="编纂管理"]').count(), 0, 'editor is part of the real admin page');
     console.log(`${browserName} narrow reader and admin access: passed`);
   } finally { await page.close(); }
 }
@@ -254,14 +264,12 @@ async function verifyReaderAndAdmin(browser) {
       page.on('pageerror', error => errors.push(error.message));
       page.on('dialog', async dialog => { activationDialog = dialog.message(); await dialog.accept(); });
       await page.route('**/api/**', fixture.handler);
-      await page.goto(`${baseURL}/editorial.html?embedded=1`);
-
-      const committeeTab = page.locator('[data-tab="committee"]');
-      await committeeTab.focus();
-      await page.keyboard.press('Enter');
-      assert.equal(await committeeTab.getAttribute('aria-current'), 'page', 'current nav uses aria-current semantics');
-      assert.equal(await committeeTab.getAttribute('aria-selected'), null, 'navigation buttons are not exposed as incomplete tabs');
-      assert.equal(await page.evaluate(() => document.activeElement.dataset.tab), 'committee', 'redrawing navigation preserves keyboard focus');
+      await page.goto(`${baseURL}/admin.html`);
+      await page.locator('#sidebarNav [data-nav="committee"]').waitFor({ state: 'attached' });
+      await selectAdminSection(page, 'committee');
+      const committeeTab = page.locator('#sidebarNav [data-nav="committee"]');
+      assert.equal(await committeeTab.getAttribute('aria-current'), 'page', 'current admin navigation is identified');
+      assert.equal(await page.locator('iframe[title="编纂管理"]').count(), 0, 'management runs inside the admin page');
       const committeePicker = page.locator('#editorForm [data-association-picker="relatedRecordIds"]');
       await committeePicker.waitFor();
       assert.equal(await committeePicker.locator('option').count(), fixture.state.records.length,
@@ -279,7 +287,7 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic committee text');
       await page.locator('#workspace form#editorForm textarea[name="notes"]').fill('synthetic note');
       await page.locator('#workspace form#editorForm textarea[name="commentary"]').fill('synthetic review');
-      await page.locator('#workspace form#editorForm input[name="relatedCharacterIds"]').fill('7');
+      await page.locator('#workspace form#editorForm [data-association-picker="relatedCharacterIds"]').selectOption('7');
       await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       await page.getByText('Synthetic committee created').waitFor();
@@ -299,7 +307,7 @@ async function verifyReaderAndAdmin(browser) {
       assert.deepEqual(committeeUpdate.body.relatedRecordIds, [10]);
       assert.deepEqual(committeeUpdate.body.relatedCharacterIds, [7]);
 
-      await page.locator('[data-tab="biography"]').click();
+      await selectAdminSection(page, 'biography');
       await page.locator('#workspace button[data-revisions="1"]').click();
       await page.locator('#biographyRevisions').getByText('Synthetic biography revision').waitFor();
       assert.equal(fixture.log.some(item => item.endpoint === '/biographies/1/revisions' && item.method === 'GET'), true);
@@ -308,21 +316,21 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/biographies/1' && item.method === 'PUT', 'PUT /biographies/1')).ifMatch, '"1"');
 
-      await page.locator('[data-tab="timeline"]').click();
+      await selectAdminSection(page, 'timeline');
       await page.locator('#timelineFilter input[name="year"]').fill('2026');
       await page.locator('#timelineFilter select[name="semester"]').selectOption('八上');
       await page.locator('#timelineFilter button[type="submit"]').click();
       await page.waitForFunction(() => location.search.includes('year=2026') && location.search.includes('semester='));
-      await page.locator('#workspace form#editorForm input[name="sourceId"]').fill('10');
+      await page.locator('#workspace form#editorForm select[name="sourceId"]').selectOption('10');
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic timeline summary');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       const timelineWrite = await waitForLog(fixture, item => item.endpoint === '/timeline' && item.method === 'POST' && item.body.sourceId === 10, 'POST /timeline');
       assert.equal(timelineWrite.ifMatch, '"1"');
       assert.equal(fixture.log.some(item => item.endpoint.startsWith('/timeline?year=2026')), true);
 
-      await page.locator('[data-tab="versions"]').click();
+      await selectAdminSection(page, 'versions');
       const versionForm = page.locator('#workspace form#editorForm').nth(0);
-      await versionForm.locator('[name="recordId"]').fill('10');
+      await versionForm.locator('[name="recordId"]').selectOption('10');
       await versionForm.locator('[name="name"]').fill('Synthetic alternate version');
       await versionForm.locator('[name="body"]').fill('synthetic version body');
       await versionForm.locator('[name="accessLevel"]').fill('0');
@@ -331,10 +339,10 @@ async function verifyReaderAndAdmin(browser) {
       const relationForm = page.locator('#workspace form#editorForm').nth(1);
       assert.equal(await relationForm.locator('datalist#relationTypePresets option').count(), 5,
         'relationship editor offers presets and leaves the input editable');
-      await relationForm.locator('[name="relationSource"]').fill('10');
-      await relationForm.locator('[name="targetRecordId"]').fill('11');
+      await relationForm.locator('[name="relationSource"]').selectOption('10');
+      await relationForm.locator('[name="targetRecordId"]').selectOption('11');
       await relationForm.locator('[name="relationType"]').fill('synthetic correction');
-      await page.locator('#readVersions input[name="recordId"]').fill('10');
+      await page.locator('#readVersions select[name="recordId"]').selectOption('10');
       await page.locator('#readVersions button[type="submit"]').click();
       await page.locator('#relatedList').waitFor();
       await relationForm.locator('button[type="submit"]').click();
@@ -361,7 +369,7 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#relatedList [data-unlink-relation="1"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/relations/1' && item.method === 'DELETE', 'DELETE /relations/1')).ifMatch, '"1"');
 
-      await page.locator('[data-tab="topics"]').click();
+      await selectAdminSection(page, 'topics');
       const topicPicker = page.locator('#workspace [data-association-picker="recordIds"]');
       await topicPicker.waitFor();
       assert.equal(await topicPicker.locator('option').count(), fixture.state.records.length);
@@ -377,7 +385,7 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/topics/2' && item.method === 'PUT', 'PUT /topics/2')).ifMatch, '"1"');
 
-      await page.locator('[data-tab="commemorations"]').click();
+      await selectAdminSection(page, 'commemorations');
       await page.locator('#workspace [data-association-picker="relatedRecordIds"]').selectOption('10');
       await page.locator('#workspace [data-association-picker="relatedTopicIds"]').selectOption('1');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic commemoration created');
@@ -394,7 +402,7 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/commemorations/1' && item.method === 'PUT', 'PUT /commemorations/1')).ifMatch, '"1"');
 
-      await page.locator('[data-tab="roster"]').click();
+      await selectAdminSection(page, 'roster');
       await page.locator('#workspace form#editorForm textarea[name="entries"]').fill('{"entries":[{"examNo":"0424251557","legalName":"Synthetic Student"}]}');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       await page.locator('#notice.success').waitFor();
@@ -403,7 +411,7 @@ async function verifyReaderAndAdmin(browser) {
       assert.equal(rosterImport.ifMatch, '"1"', 'roster import uses the metadata revision shown at load');
       assert.match(rosterImport.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
 
-      await page.locator('[data-tab="access"]').click();
+      await selectAdminSection(page, 'access');
       await page.locator('[data-level="2"]').selectOption('2');
       await page.locator('[data-save-level="2"]').click();
       const accessUpdate = await waitForLog(fixture, item => item.endpoint === '/users/2/access-level' && item.method === 'PUT', 'PUT /users/2/access-level');
@@ -424,7 +432,7 @@ async function verifyReaderAndAdmin(browser) {
         await admin.route('**/api/**', fixture.handler);
         await admin.goto(`${baseURL}/admin.html`);
         await admin.locator('#sidebarNav [data-nav="drafts"]').waitFor();
-        await admin.locator('#sidebarNav [data-nav="drafts"]').click();
+        await selectAdminSection(admin, 'drafts');
         await admin.locator('button[onclick="showCreateDraftModal()"]').click();
         assert.equal(await admin.locator('#draftAccessLevel').count(), 1,
           'the normal create editor exposes access level to SupervisorGeneral+');

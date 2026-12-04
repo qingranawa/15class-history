@@ -109,18 +109,30 @@
         <details class="view-filter" id="viewFilter">
           <summary id="viewFilterToggle">筛选 <span aria-hidden="true">⌄</span></summary>
           <div class="view-filter-panel">
-            <!-- 主类别导航 -->
-            <div class="extra-categories">
-              <button type="button" class="extra-btn active" data-type="zhengshi">📜 正史</button>
-              <button type="button" class="extra-btn" data-type="latest">🆕 最新</button>
-              <button type="button" class="extra-btn" data-type="waishi">📖 外史</button>
-              <button type="button" class="extra-btn" data-type="xishi">🎭 戏史</button>
-              <button type="button" class="extra-btn" data-type="biographies">列传</button>
-              <button type="button" class="extra-btn" data-type="committee">委员会史</button>
-              <button type="button" class="extra-btn" data-type="timeline">大事年表</button>
-              <button type="button" class="extra-btn" data-type="topics">专题史</button>
-              <button type="button" class="extra-btn" data-type="characters">👥 相关人物</button>
-              <button type="button" class="extra-btn" data-type="stats">📊 统计</button>
+            <div class="view-filter-group" role="group" aria-labelledby="filter-history-label">
+              <h2 id="filter-history-label">史事</h2>
+              <div class="extra-categories">
+                <button type="button" class="extra-btn active" data-type="zhengshi">📜 正史</button>
+                <button type="button" class="extra-btn" data-type="waishi">📖 外史</button>
+                <button type="button" class="extra-btn" data-type="xishi">🎭 戏史</button>
+                <button type="button" class="extra-btn" data-type="latest">🆕 最新</button>
+              </div>
+            </div>
+            <div class="view-filter-group" role="group" aria-labelledby="filter-books-label">
+              <h2 id="filter-books-label">史书栏目</h2>
+              <div class="extra-categories">
+                <button type="button" class="extra-btn" data-type="biographies">列传</button>
+                <button type="button" class="extra-btn" data-type="committee">委员会史</button>
+                <button type="button" class="extra-btn" data-type="timeline">大事年表</button>
+                <button type="button" class="extra-btn" data-type="topics">专题史</button>
+              </div>
+            </div>
+            <div class="view-filter-group" role="group" aria-labelledby="filter-data-label">
+              <h2 id="filter-data-label">资料与统计</h2>
+              <div class="extra-categories">
+                <button type="button" class="extra-btn" data-type="characters">👥 相关人物</button>
+                <button type="button" class="extra-btn" data-type="stats">📊 统计</button>
+              </div>
             </div>
             <!-- 年级子菜单 -->
             <div class="grade-submenu" id="gradeSubmenu">

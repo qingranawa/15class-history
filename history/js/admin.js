@@ -2,6 +2,7 @@
 const { safeFileUrl, escHtml, escAttr, fmtDate, typeLabel, typeIcon } = window.adminUtils;
 const API_BASE = "/api";
 let currentUser = null;
+let editorialController = null;
 
 // ===================== Auth =====================
 function getToken() { return localStorage.getItem("admin_token"); }
@@ -115,53 +116,58 @@ function isAtLeast(role) {
 // ===================== 导航 =====================
 function buildNav() {
   const nav = document.getElementById("sidebarNav");
-  const items = [];
-
-  items.push({ id: "dashboard", icon: "📊", label: "工作台" });
-
-  if (isAtLeast("DraftWriter")) {
-    for (const [id, label] of [["committee", "委员会史"], ["biography", "列传管理"], ["timeline", "大事年表"], ["topics", "专题史"], ["commemorations", "纪念日"], ["versions", "阅读版本与关联"]]) items.push({ id, icon: "📚", label });
-  }
-  if (isAtLeast("SupervisorGeneral")) {
-    items.push({ id: "records", icon: "📜", label: "全部史事" });
-  }
-  if (isAtLeast("MaterialCollector")) {
-    items.push({ id: "materials", icon: "📁", label: "素材" });
-  }
-  if (isAtLeast("DraftWriter")) {
-    items.push({ id: "drafts", icon: "✍️", label: "草稿" });
-  }
-  if (isAtLeast("Reviewer")) {
-    items.push({ id: "review", icon: "🔍", label: "待审核", badge: true });
-  }
-  if (isAtLeast("SupervisorGeneral")) {
-    items.push({ id: "characters", icon: "👥", label: "全部人物" });
-    items.push({ id: "users", icon: "👤", label: "职员管理" });
-    items.push({ id: "roster", icon: "👥", label: "班级名册" });
-    items.push({ id: "access", icon: "🔐", label: "访问等级" });
-  }
-  if (currentUser.role === "Chairperson" || currentUser.role === "ExecutiveDeputyChair") {
-    items.push({ id: "system", icon: "⚙️", label: "系统" });
-  }
-
-  nav.innerHTML = items.map(i =>
-    `<button type="button" data-nav="${i.id}" aria-label="${i.label}" title="${i.label}">
-      ${i.icon} <span>${i.label}</span>
-      ${i.badge ? "<span class=\"badge\" id=\"reviewBadge\"></span>" : ""}
-    </button>`
-  ).join("");
-
+  const groups = [
+    { label: "概览", items: [{ id: "dashboard", icon: "📊", label: "工作台" }] },
+    { label: "史事管理", items: [
+      ...(isAtLeast("SupervisorGeneral") ? [{ id: "records", icon: "📜", label: "全部史事" }] : []),
+      ...(isAtLeast("MaterialCollector") ? [{ id: "materials", icon: "📁", label: "素材" }] : []),
+      ...(isAtLeast("DraftWriter") ? [{ id: "drafts", icon: "✍️", label: "草稿" }] : []),
+      ...(isAtLeast("Reviewer") ? [{ id: "review", icon: "🔍", label: "待审核", badge: true }] : []),
+      ...(isAtLeast("SupervisorGeneral") ? [{ id: "characters", icon: "👥", label: "相关人物" }] : []),
+    ] },
+    { label: "编纂管理", items: isAtLeast("DraftWriter") ? [["committee", "委员会史"], ["biography", "列传管理"], ["timeline", "大事年表"], ["topics", "专题史"], ["commemorations", "纪念日"], ["versions", "阅读版本与关联"]].map(([id, label]) => ({ id, icon: "📚", label })) : [] },
+    { label: "组织与权限", items: [
+      ...(isAtLeast("SupervisorGeneral") ? [{ id: "roster", icon: "👥", label: "班级名册" }, { id: "users", icon: "👤", label: "职员管理" }, { id: "access", icon: "🔐", label: "访问等级" }] : []),
+      ...(["Chairperson", "ExecutiveDeputyChair"].includes(currentUser.role) ? [{ id: "system", icon: "⚙️", label: "系统设置" }] : []),
+    ] },
+  ];
+  nav.innerHTML = groups.filter(group => group.items.length).map(group => `<section class="sidebar-group"><h3>${group.label}</h3>${group.items.map(i =>
+    `<button type="button" data-nav="${i.id}" aria-label="${i.label}" title="${i.label}">${i.icon} <span>${i.label}</span>${i.badge ? "<span class=\"badge\" id=\"reviewBadge\"></span>" : ""}</button>`).join("")}</section>`).join("");
   nav.querySelectorAll("[data-nav]").forEach(button => button.addEventListener("click", () => navigate(button.dataset.nav)));
-
-  // 更新待审核数量
   if (isAtLeast("Reviewer")) updateReviewBadge();
 }
 
-function navigate(view) {
-  document.querySelectorAll(".sidebar-nav [data-nav]").forEach(a => { a.classList.remove("active"); a.removeAttribute("aria-current"); });
-  const link = document.querySelector(`[data-nav="${view}"]`);
-  if (link) { link.classList.add("active"); link.setAttribute("aria-current", "page"); }
+function setSidebarOpen(open) {
+  const sidebar = document.getElementById("adminSidebar");
+  const toggle = document.querySelector("[data-sidebar-toggle]");
+  sidebar.classList.toggle("is-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+}
 
+document.querySelector("[data-sidebar-toggle]").addEventListener("click", () => {
+  const toggle = document.querySelector("[data-sidebar-toggle]");
+  setSidebarOpen(toggle.getAttribute("aria-expanded") !== "true");
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && document.getElementById("adminSidebar").classList.contains("is-open")) {
+    setSidebarOpen(false);
+    document.querySelector("[data-sidebar-toggle]").focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (document.getElementById("adminSidebar").classList.contains("is-open") &&
+      !event.target.closest("#adminSidebar, [data-sidebar-toggle]")) setSidebarOpen(false);
+});
+
+function navigate(view) {
+  const link = document.querySelector(`.sidebar-nav [data-nav="${view}"]`);
+  if (!link) return;
+  if (editorialController?.hasUnsavedChanges() && !confirm("当前编辑尚未保存，确定离开吗？")) return;
+  editorialController?.destroy();
+  editorialController = null;
+  setSidebarOpen(false);
+  document.querySelectorAll(".sidebar-nav [data-nav]").forEach(a => { a.classList.remove("active"); a.removeAttribute("aria-current"); });
+  link.classList.add("active"); link.setAttribute("aria-current", "page");
   const main = document.getElementById("mainContent");
   switch (view) {
     case "dashboard": renderDashboard(main); break;
@@ -173,7 +179,8 @@ function navigate(view) {
     case "users": renderUsers(main); break;
     case "system": renderSystem(main); break;
     case "committee": case "biography": case "timeline": case "topics": case "commemorations": case "versions": case "roster": case "access":
-      main.innerHTML = `<iframe title="编纂管理" src="editorial.html?embedded=1&amp;tab=${view}" style="width:100%;min-height:80vh;border:0"></iframe>`; break;
+      main.innerHTML = `<div class="admin-editorial"><div id="notice" class="notice" role="status" aria-live="polite"></div><nav id="tabs" hidden></nav><section id="workspace" class="workspace" aria-live="polite"></section></div>`;
+      editorialController = window.mountEditorial(main.querySelector(".admin-editorial"), { admin: true, user: currentUser, token: getToken(), tab: view }); break;
   }
 }
 

@@ -37,8 +37,8 @@ test('standalone editorial URLs redirect while authorized app entry modes remain
   assert.deepEqual(evaluateEntry('?own=1&tab=biography'), { allowed: true, destination: null, embedded: false, own: true });
 
   const editorial = await readFile(resolve(root, 'js/editorial.js'), 'utf8');
-  assert.match(editorial, /if \(window\.editorialEntryAllowed\) start\(\);/);
-  assert.match(editorial, /currentUser = await api\("\/auth\/me"\)/,
+  assert.match(editorial, /if \(window\.editorialEntryAllowed\) createEditorial\(document\);/);
+  assert.match(editorial, /currentUser = options\.user \|\| await api\("\/auth\/me"\)/,
     'entry modes still resolve the user and role from the server');
   assert.match(editorial, /function manager\(\) \{ return !ownMode &&/,
     'own mode cannot expose management tools');
@@ -48,6 +48,6 @@ test('standalone editorial URLs redirect while authorized app entry modes remain
     readFile(resolve(root, 'auth.js'), 'utf8'),
   ]);
   assert.doesNotMatch(home, /href="editorial\.html"/, 'the homepage has no public workbench link');
-  assert.match(admin, /editorial\.html\?embedded=1/, 'the backend opens the explicit management mode');
+  assert.match(admin, /window\.mountEditorial\([^\n]*admin: true, user: currentUser/, 'the backend mounts the role-checked management mode');
   assert.match(auth, /editorial\.html\?tab=biography&own=1/, 'members keep the own-biography route');
 });
