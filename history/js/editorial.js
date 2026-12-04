@@ -38,10 +38,21 @@ function beginEdit(form, item, label) {
   if (state) { state.hidden = false; state.querySelector("[data-edit-label]").textContent = "正在编辑：" + label; }
   return true;
 }
+function lockSinglePicker(form, name, locked) {
+  const select = form.elements.namedItem(name);
+  const search = form.querySelector(`[data-single-search="${name}"]`);
+  if (select) select.disabled = locked;
+  if (search) search.disabled = locked;
+  const hint = form.querySelector(`[data-immutable-hint="${name}"]`);
+  if (hint) hint.hidden = !locked;
+}
+
 function bindNewEntry(form) {
   form?.querySelector("[data-new-entry]")?.addEventListener("click", () => {
     if (!confirmDiscard(form)) return;
     form.reset();
+    if (form.elements.namedItem("recordId")) lockSinglePicker(form, "recordId", false);
+    delete form.dataset.recordId;
     resetPickerFilters(form);
     form.querySelectorAll("[data-association-picker]").forEach(select => select._refreshPicked?.());
     delete form.dataset.id;
@@ -198,13 +209,33 @@ function bindAssociationPickers(form = $("#editorForm")) {
     if (!input) return;
     const preview = form.querySelector(`[data-picked="${name}"]`);
     const refresh = () => {
-      input.value = [...select.selectedOptions].map(option => option.value).join(",");
+      const selected = [...select.selectedOptions];
+      const selectedIds = new Set(selected.map(option => option.value));
+      select._order = (select._order || []).filter(id => selectedIds.has(id));
+      for (const option of selected) if (!select._order.includes(option.value)) select._order.push(option.value);
+      input.value = select._order.join(",");
       select.dataset.mode = "picker";
-      preview.replaceChildren(...[...select.selectedOptions].map(option => {
+      const ordered = select._order.map(id => selected.find(option => option.value === id));
+      preview.replaceChildren(...ordered.map((option, index) => {
         const chip = document.createElement("button"); chip.type = "button"; chip.textContent = `${option.textContent} ×`;
         chip.setAttribute("aria-label", `移除 ${option.textContent}`);
         chip.addEventListener("click", () => { option.selected = false; refresh(); markDirty(form); });
-        return chip;
+        if (name !== "recordIds") return chip;
+        const group = document.createElement("span");
+        group.append(chip);
+        for (const [direction, label] of [[-1, "上移"], [1, "下移"]]) {
+          const move = document.createElement("button");
+          move.type = "button"; move.textContent = label;
+          move.setAttribute("aria-label", `${label} ${option.textContent}`);
+          move.disabled = index + direction < 0 || index + direction >= ordered.length;
+          move.addEventListener("click", () => {
+            [select._order[index], select._order[index + direction]] = [select._order[index + direction], select._order[index]];
+            refresh(); markDirty(form);
+            preview.querySelectorAll(`button[aria-label]`).forEach(button => { if (button.getAttribute("aria-label") === `${label} ${option.textContent}`) button.focus(); });
+          });
+          group.append(move);
+        }
+        return group;
       }));
     };
     select.addEventListener("change", refresh);
@@ -228,6 +259,7 @@ function setAssociationValue(form, name, value) {
   if (input) input.value = ids.join(",");
   if (select) {
     const selected = new Set(ids);
+    select._order = [...ids];
     for (const option of select.options) option.selected = selected.has(option.value);
     select._refreshPicked?.();
   }
@@ -236,7 +268,7 @@ function setAssociationValue(form, name, value) {
 function associationIds(values, form, name) {
   const select = form.querySelector(`[data-association-picker="${name}"]`);
   if (select?.dataset.mode === "picker") {
-    return [...select.selectedOptions].map(option => Number(option.value)).filter(Number.isSafeInteger);
+    return csvIds(form.elements.namedItem(name).value);
   }
   return csvIds(values[name]);
 }
@@ -328,7 +360,7 @@ async function renderBiography() {
   const item = manager() ? null : items[0];
   const rows = manager() ? items.map(row => card(row.title, `${row.status} · Lv.${row.access_level}`,
     `<button type="button" data-edit="${row.id}">编辑</button><button type="button" data-revisions="${row.id}">查看修订历史</button>`, row.body)).join("") : "";
-  const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${singlePicker("关联人物档案（可选）", "characterId", people, item?.character_id)}${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
+  const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${singlePicker("关联人物档案（可选）", "characterId", people, item?.character_id)}<p class="hint" data-immutable-hint="characterId" hidden>关联人物在创建后不可修改。</p>${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
   const revisionsButton = !manager() && item ? '<button type="button" id="showMyBiographyRevisions">查看修订历史</button>' : "";
   if (ownMode) {
     $("#workspace").innerHTML = `<header class="own-biography__header"><a class="own-biography__back" href="account.html"><span aria-hidden="true">←</span> 返回账户</a><div class="own-biography__title"><h1>本人列传</h1>${revisionsButton}</div><p class="hint">保存后直接发布；委员会修改保留独立修订记录。</p></header>${formPanel("", fields, item ? "保存列传" : "发布列传")}<div id="biographyRevisions"></div>`;
@@ -337,6 +369,7 @@ async function renderBiography() {
   }
   bindAssociationPickers();
   setAssociationValue($("#editorForm"), "relatedRecordIds", item?.related_record_ids || []);
+  lockSinglePicker($("#editorForm"), "characterId", manager() || Boolean(item));
   let revisionRequest = 0;
   const showRevisions = async id => {
     const host = $("#biographyRevisions");
@@ -381,7 +414,7 @@ async function renderBiography() {
   }));
   bindForm(async values => {
     values.relatedRecordIds = associationIds(values, $("#editorForm"), "relatedRecordIds");
-    values.characterId = values.characterId ? Number(values.characterId) : null;
+    if (values.characterId !== undefined) values.characterId = values.characterId ? Number(values.characterId) : null;
     if (manager()) values.accessLevel = Number(values.accessLevel);
     const form = $("#editorForm");
     const id = form.dataset.id || item?.id;
@@ -458,7 +491,7 @@ async function renderTimeline() {
 
 async function renderVersions() {
   const records = await api("/records");
-  const fields = `${singlePicker("史事", "recordId", records)}${field("阅读版本", "name", "原文")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("访问等级", "accessLevel", 0, "number")}${field("排序", "sortOrder", 0, "number")}<label>状态<select name="status"><option value="published">发布</option><option value="draft">草稿</option><option value="withdrawn">撤回</option></select></label>`;
+  const fields = `${singlePicker("史事", "recordId", records)}<p class="hint" data-immutable-hint="recordId" hidden>所属史事在创建后不可修改。</p>${field("阅读版本", "name", "原文")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("访问等级", "accessLevel", 0, "number")}${field("排序", "sortOrder", 0, "number")}<label>状态<select name="status"><option value="published">发布</option><option value="draft">草稿</option><option value="withdrawn">撤回</option></select></label>`;
   const relationFields = `${singlePicker("来源史事", "relationSource", records)}${singlePicker("关联史事", "targetRecordId", records)}<label>关联类型（可自定义）<input name="relationType" value="前因" list="relationTypePresets" /><datalist id="relationTypePresets"><option value="前因"></option><option value="后果"></option><option value="人物关联"></option><option value="地点关联"></option><option value="同期事件"></option></datalist></label>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>阅读版本与结构化关联</h1><p class="hint">版本等级不得比母史事更公开。查询版本时，仅返回当前用户可访问的正文。关联目标也由服务端逐条校验。</p><form id="readVersions">${singlePicker("史事", "recordId", records)}<button type="submit">查看版本与关联</button></form><div id="relatedList" class="list"></div></section>${manager() ? formPanel("添加阅读版本", fields, "保存", true) + formPanel("建立史事关联", relationFields) : ""}`;
   $("#workspace").querySelectorAll("form").forEach(form => bindAssociationPickers(form));
@@ -520,6 +553,8 @@ async function renderVersions() {
         commentary: row.commentary, accessLevel: row.access_level, sortOrder: row.sort_order, status: row.status })) {
         if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
       }
+      form.dataset.recordId = row.record_id;
+      lockSinglePicker(form, "recordId", true);
       form.elements.namedItem("name")?.focus();
       notice(`正在编辑阅读版本「${row.name}」`);
       return;
@@ -545,7 +580,7 @@ async function renderVersions() {
       const recordId = activeRecordId;
       await withSave(null, async () => {
         await api(`/record-versions/${row.id}`, {}, "DELETE", Number(row.revision));
-        if (editing) { form.reset(); resetPickerFilters(form); delete form.dataset.id; delete form.dataset.revision; clearDirty(form); form.querySelector("[data-edit-state]").hidden = true; }
+        if (editing) { form.reset(); lockSinglePicker(form, "recordId", false); delete form.dataset.recordId; resetPickerFilters(form); delete form.dataset.id; delete form.dataset.revision; clearDirty(form); form.querySelector("[data-edit-state]").hidden = true; }
         try { await loadRelated(recordId); notice("阅读版本已删除", "success"); }
         catch { notice("阅读版本已删除，但列表刷新失败。", "error"); }
       });
@@ -568,7 +603,7 @@ async function renderVersions() {
     event.preventDefault();
     const form = event.currentTarget;
     const values = formData(event.currentTarget);
-    const id = Number(values.recordId);
+    const id = Number(form.dataset.recordId || values.recordId);
     delete values.recordId;
     values.accessLevel = Number(values.accessLevel);
     values.sortOrder = Number(values.sortOrder);
@@ -578,6 +613,8 @@ async function renderVersions() {
         versionId ? "PUT" : "POST", versionId ? Number(form.dataset.revision) : undefined);
       clearDirty(form);
       form.reset();
+      lockSinglePicker(form, "recordId", false);
+      delete form.dataset.recordId;
       delete form.dataset.id;
       delete form.dataset.revision;
       resetPickerFilters(form);

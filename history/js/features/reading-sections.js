@@ -278,8 +278,8 @@ export async function renderReadingSection(view, host, isCurrent) {
         } else if (view === "topics") {
             const [all, records] = await Promise.all([read("/topics"), read("/records?status=approved")]);
             if (!current()) return;
-            const allowed = new Set(records.filter(record => record.status === "approved").map(record => Number(record.id)));
-            const items = all.filter(item => item.status === "published").map(item => ({ ...item, records: (item.records || []).filter(record => allowed.has(Number(record.id))) }));
+            const allowed = new Map(records.filter(record => record.status === "approved").map(record => [Number(record.id), record]));
+            const items = all.filter(item => item.status === "published").map(item => ({ ...item, records: (item.records || []).map(record => allowed.get(Number(record.id))).filter(Boolean) }));
             host.innerHTML = `<section class="reading-section"><h1>专题史</h1><div class="reading-topic-grid">${items.map(item => `<button type="button" class="character-card reading-topic" data-open-kind="topic" data-open-id="${Number(item.id)}">${cover(item.cover_image)}<span class="char-name" role="heading" aria-level="2">${label(item.title)}</span><span class="char-desc">${preview(item.summary)}</span><span class="char-desc">${item.records.length} 条可阅读史事</span><span class="read-more">查看专题 →</span></button>`).join("") || '<p class="error-state">暂无专题。</p>'}</div></section>`;
             bindDetails(host, current, { topic: items }); await restoreDetail(view, { topic: items }, current);
         }
