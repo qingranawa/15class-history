@@ -98,12 +98,14 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await entry.waitFor();
     await capture(member, `${prefix}-member-account.png`);
     await entry.click();
+    await member.waitForLoadState('load');
     await member.locator('#editorForm textarea[name="body"]').waitFor();
     assert.equal(await member.getByRole('heading', { name: '本人列传', exact: true }).count(), 1, 'one page title');
     assert.equal(await member.locator('#tabs').isVisible(), false, 'no redundant single-tab navigation');
     assert.equal(await member.getByRole('link', { name: '返回账户', exact: true }).isVisible(), true, 'account return is visible');
     const writingArea = member.locator('#editorForm textarea[name="body"]');
-    assert.ok(await writingArea.evaluate(node => node.getBoundingClientRect().height >= 240), 'comfortable writing area');
+    const writingHeight = await writingArea.evaluate(node => node.getBoundingClientRect().height);
+    assert.ok(writingHeight >= 240, `comfortable writing area: ${writingHeight}px`);
     const fieldColors = await writingArea.evaluate(node => { const style = getComputedStyle(node); return [style.borderTopColor, style.backgroundColor]; });
     assert.ok(contrastRatio(...fieldColors) >= 3, 'writing field boundary contrast');
     await member.locator('#showMyBiographyRevisions').click();
