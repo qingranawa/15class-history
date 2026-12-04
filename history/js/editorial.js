@@ -8,6 +8,7 @@ const roleLevels = { user: 0, MaterialCollector: 1, DraftWriter: 2, Reviewer: 3,
 let currentUser;
 let activeTab = options.tab || params.get("tab") || "committee";
 let dirty = false;
+let saving = false;
 root.addEventListener("input", event => { if (event.target.closest("#editorForm")) dirty = true; });
 root.addEventListener("change", event => { if (event.target.closest("#editorForm")) dirty = true; });
 const pendingMutationKeys = new Map();
@@ -93,7 +94,7 @@ function drawTabs() {
     if (button.dataset.bound === "true") return;
     button.dataset.bound = "true";
     button.addEventListener("click", () => {
-    if (dirty && !confirm("当前编辑尚未保存，确定离开吗？")) return;
+    if (saving || (dirty && !confirm("当前编辑尚未保存，确定离开吗？"))) return;
     dirty = false;
     activeTab = button.dataset.tab;
     notice("");
@@ -201,17 +202,28 @@ function bindForm(save) {
     event.preventDefault();
     const form = event.currentTarget;
     const submit = form.querySelector('button[type="submit"]');
-    if (submit?.disabled) return;
+    const workspace = $("#workspace");
+    if (saving || submit?.disabled) return;
+    const values = formData(form);
+    saving = true;
     if (submit) submit.disabled = true;
+    workspace.inert = true;
+    workspace.setAttribute("aria-busy", "true");
     notice("正在保存…");
     try {
-      await save(formData(form));
+      await save(values);
       dirty = false;
-      await render();
-      notice("已保存", "success");
+      const refreshed = await render();
+      notice(refreshed ? "已保存" : "已保存，但页面刷新失败，请重新加载。", refreshed ? "success" : "error");
+    } catch (error) { notice(error.message, "error"); }
+    finally {
+      saving = false;
+      workspace.inert = false;
+      workspace.removeAttribute("aria-busy");
+      if (submit) submit.disabled = false;
+      if (form.isConnected) submit?.focus({ preventScroll: true });
       $("#notice").scrollIntoView({ block: "nearest" });
-    } catch (error) { notice(error.message, "error"); $("#notice").scrollIntoView({ block: "nearest" }); }
-    finally { if (submit) submit.disabled = false; }
+    }
   });
 }
 
@@ -603,8 +615,10 @@ async function render() {
     else if (activeTab === "commemorations") await renderCommemorations();
     else if (activeTab === "roster") await renderRoster();
     else if (activeTab === "access") await renderAccess();
+    return true;
   } catch (error) {
     $("#workspace").innerHTML = `<section class="panel"><p class="error">${esc(error.message)}</p></section>`;
+    return false;
   }
 }
 
@@ -630,10 +644,10 @@ async function start() {
   }
 }
 
-const beforeUnload = event => { if (dirty) { event.preventDefault(); event.returnValue = ""; } };
+const beforeUnload = event => { if (dirty || saving) { event.preventDefault(); event.returnValue = ""; } };
 window.addEventListener("beforeunload", beforeUnload);
 start();
-return { hasUnsavedChanges: () => dirty, destroy: () => window.removeEventListener("beforeunload", beforeUnload) };
+return { isSaving: () => saving, hasUnsavedChanges: () => dirty, destroy: () => window.removeEventListener("beforeunload", beforeUnload) };
 }
 
 window.mountEditorial = (root, options) => createEditorial(root, options);
