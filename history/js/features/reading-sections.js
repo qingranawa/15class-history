@@ -1,5 +1,5 @@
-import { showRecordModal } from "../ui/modal.js?v=20261202-relations";
-import { onModalOpen, closeModal, bindModalClose } from "../core/common.js?v=20261120-frontend";
+import { showRecordModal, showCharacterModal } from "../ui/modal.js?v=20261202-relations";
+import { onModalOpen, closeModal, bindModalClose, safeCharacters } from "../core/common.js?v=20261120-frontend";
 import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
 
 let renderGeneration = 0;
@@ -7,6 +7,9 @@ let detailGeneration = 0;
 let handlingHistory = false;
 let readerContext;
 let managedRecordId = null;
+let managedRecord;
+let managedCharacter = null;
+let recordTransition = 0;
 let historySync = 0;
 const columns = ["七上", "七下", "八上", "八下", "九上", "九下"];
 const label = value => escapeHtml(String(value ?? ""));
@@ -49,20 +52,36 @@ function timelineCard(item, kind) {
     return `<li class="timeline-event"><span class="timeline-event-icon" aria-hidden="true"></span><button type="button" class="timeline-event-copy reading-timeline-card" data-open-kind="${kind}" data-open-id="${Number(item.id)}"><span class="timeline-event-thumbnail">${label(formatCalendarDate(item.event_date || item.date) || "日期未录")}</span><span class="timeline-title" role="heading" aria-level="2">${label(item.title)}</span><span class="content">${preview(item.summary || item.body || item.content, null)}</span><span class="read-more">${kind === "record" ? "阅读史事" : "阅读全文"} →</span></button></li>`;
 }
 // 根据实际裁切状态添加渐隐，短正文保持完整不透明。
-const previewObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => {
-    for (const { target } of entries) target.classList.toggle("is-truncated", target.scrollHeight > target.clientHeight + 1);
-});
+const previewObservers = new Map();
+function stopPreviews(container) {
+    previewObservers.get(container)?.disconnect();
+    previewObservers.delete(container);
+}
 function observePreviews(container) {
+    stopPreviews(container);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(entries => {
+        for (const { target } of entries) target.classList.toggle("is-truncated", target.scrollHeight > target.clientHeight + 1);
+    });
+    if (observer) previewObservers.set(container, observer);
     container.querySelectorAll(".reading-timeline-card .content").forEach(node => {
         node.classList.toggle("is-truncated", node.scrollHeight > node.clientHeight + 1);
-        previewObserver?.observe(node);
+        observer?.observe(node);
     });
+}
+export function disposeReadingSection() {
+    for (const container of previewObservers.keys()) stopPreviews(container);
+    renderGeneration += 1;
+    detailGeneration += 1;
+    historySync += 1;
+    readerContext = null;
+    closeHistoryReaders();
 }
 function historyURL(kind, id) {
     const url = new URL(location.href);
     if (kind) { url.searchParams.set("reading", kind); url.searchParams.set("readingId", String(id)); }
     else { url.searchParams.delete("reading"); url.searchParams.delete("readingId"); }
     url.searchParams.delete("readingRecord");
+    url.searchParams.delete("readingPerson");
     return url;
 }
 function getReader() {
@@ -74,6 +93,8 @@ function getReader() {
     document.body.appendChild(modal);
     bindModalClose(modal, "sectionReader", () => {
         detailGeneration += 1;
+        if (!handlingHistory) historySync += 1;
+        stopPreviews(modal.querySelector("[data-detail]"));
         if (!handlingHistory && new URL(location.href).searchParams.has("reading")) {
             if (history.state?.readingSectionEntry) history.back();
             else history.replaceState(null, "", historyURL(null));
@@ -84,6 +105,7 @@ function getReader() {
 function openSection(kind, id, data, push = true) {
     const modal = getReader();
     const detail = modal.querySelector("[data-detail]");
+    stopPreviews(detail);
     const title = label(data.title || "无标题");
     if (kind === "topic") {
         detail.innerHTML = `<article class="detail-card"><h2>${title}</h2><div class="content">${markdown(data.summary)}</div></article><h3>专题史事</h3><ul class="timeline reading-timeline">${(data.records || []).map(row => timelineCard(row, "record")).join("") || '<li class="error-state">暂无可阅读史事。</li>'}</ul>`;
@@ -101,13 +123,11 @@ function openSection(kind, id, data, push = true) {
     observePreviews(detail);
 }
 async function loadRelated(detail, ids, kind, id) {
-    const marker = ++detailGeneration;
+    const container = detail.querySelector("[data-related]");
     try {
         const records = await Promise.all(ids.map(recordId => read(`/records/${Number(recordId)}`).catch(() => null)));
         const params = new URL(location.href).searchParams;
-        if (marker !== detailGeneration || params.get("reading") !== kind || Number(params.get("readingId")) !== Number(id)) return;
-        const container = detail.querySelector("[data-related]");
-        if (!container) return;
+        if (!container?.isConnected || getReader().classList.contains("hidden") || params.get("reading") !== kind || Number(params.get("readingId")) !== Number(id)) return;
         container.innerHTML = records.filter(record => record && record.status === "approved").map(record => `<button type="button" class="character-card" data-open-kind="record" data-open-id="${Number(record.id)}">${label(record.title)}</button>`).join("") || "暂无可访问的关联史事。";
         bindDetails(container, () => !getReader().classList.contains("hidden"));
     } catch { /* Failed links never reveal inaccessible targets. */ }
@@ -116,29 +136,72 @@ function recordURL(id) {
     const url = new URL(location.href);
     if (id) url.searchParams.set("readingRecord", String(id));
     else url.searchParams.delete("readingRecord");
+    url.searchParams.delete("readingPerson");
     return url;
+}
+function characterURL(name) {
+    const url = new URL(location.href);
+    if (name) url.searchParams.set("readingPerson", name);
+    else url.searchParams.delete("readingPerson");
+    return url;
+}
+function openManagedCharacter(character, push = true) {
+    if (push) history.pushState({ readingPersonEntry: true }, "", characterURL(character.name));
+    managedCharacter = character.name;
+    showCharacterModal(character, {
+        onClose: () => {
+            managedCharacter = null;
+            recordTransition += 1;
+            if (handlingHistory) return;
+            if (history.state?.readingPersonEntry) history.back();
+            else history.replaceState(history.state, "", characterURL(null));
+        },
+        onRelatedRecord: async source => {
+            const transition = ++recordTransition;
+            try {
+                const id = Number(source.id);
+                if (!Number.isSafeInteger(id) || id <= 0) return;
+                const target = await read(`/records/${id}`);
+                if (transition !== recordTransition || managedCharacter !== character.name || target.status !== "approved") return;
+                closeManagedCharacter();
+                history.replaceState({ readingRecordEntry: Boolean(history.state?.readingPersonEntry) }, "", recordURL(target.id));
+                showManagedRecord(target);
+            } catch { /* 保留当前人物阅读层。 */ }
+        }
+    });
+}
+function closeManagedCharacter() {
+    if (managedCharacter === null) return;
+    const previous = handlingHistory;
+    handlingHistory = true;
+    try { closeModal("characterModal"); }
+    finally { handlingHistory = previous; }
 }
 function showManagedRecord(record) {
     managedRecordId = Number(record.id);
+    managedRecord = record;
     showRecordModal(record, {
         onClose: () => {
             managedRecordId = null;
+            managedRecord = null;
             if (handlingHistory) return;
+            historySync += 1;
             if (history.state?.readingRecordEntry) history.back();
             else history.replaceState(history.state, "", recordURL(null));
         },
         onRelatedRecord: target => {
-            if (target.status !== "approved") return;
-            history.replaceState(history.state, "", recordURL(target.id));
+            if (target.status !== "approved" || Number(target.id) === managedRecordId) return;
+            history.pushState({ readingRecordEntry: true }, "", recordURL(target.id));
             showManagedRecord(target);
-        }
+        },
+        onRelatedCharacter: character => openManagedCharacter(character)
     });
 }
 async function openRecord(id, current, trigger) {
     const marker = ++detailGeneration;
     try {
         const record = await read(`/records/${id}`);
-        if (marker !== detailGeneration || !current()) return;
+        if (marker !== detailGeneration || !current() || !trigger.isConnected) return;
         if (record.status !== "approved") throw new Error("not published");
         trigger.focus({ preventScroll: true });
         history.pushState({ readingRecordEntry: true }, "", recordURL(id));
@@ -161,6 +224,7 @@ function showError(host, view, current, message = "栏目暂时无法加载，�
 
 export async function renderReadingSection(view, host, isCurrent) {
     ensureStyles();
+    stopPreviews(host);
     const generation = ++renderGeneration;
     const current = () => generation === renderGeneration && isCurrent();
     readerContext = { view, host, isCurrent, current, lookup: null };
@@ -201,11 +265,12 @@ export async function renderReadingSection(view, host, isCurrent) {
                     const allowedHistories = histories.filter(row => row.status === "published");
                     const historyIds = new Set(allowedHistories.map(row => Number(row.id)));
                     const visible = items.filter(item => item.source_type === "record" ? allowedRecords.has(Number(item.source_id)) : item.source_type === "committee_history" && historyIds.has(Number(item.source_id))).sort((a, b) => String(a.event_date || "9999").localeCompare(String(b.event_date || "9999")) || Number(a.display_order || 0) - Number(b.display_order || 0));
+                    stopPreviews(host);
                     host.querySelector("[data-items]").innerHTML = `<ul class="timeline reading-timeline">${visible.map(item => timelineCard({ ...item, id: item.source_id }, item.source_type === "record" ? "record" : "committee")).join("") || '<li class="error-state">暂无年表条目。</li>'}</ul>`;
                     observePreviews(host);
                     bindDetails(host.querySelector("[data-items]"), current, { committee: allowedHistories });
                     await restoreDetail(view, { committee: allowedHistories }, current);
-                } catch { if (current() && request === sequence) { const target = host.querySelector("[data-items]"); target.innerHTML = '<p>年表暂时无法加载。</p><button type="button" data-retry>重试</button>'; target.querySelector("[data-retry]").addEventListener("click", update); } }
+                } catch { if (current() && request === sequence) { stopPreviews(host); const target = host.querySelector("[data-items]"); target.innerHTML = '<p>年表暂时无法加载。</p><button type="button" data-retry>重试</button>'; target.querySelector("[data-retry]").addEventListener("click", update); } }
             };
             form.addEventListener("submit", event => { event.preventDefault(); void update(); });
             form.addEventListener("reset", () => { setTimeout(() => void update(), 0); });
@@ -223,6 +288,7 @@ export async function renderReadingSection(view, host, isCurrent) {
 function closeHistoryReaders(section = true) {
     handlingHistory = true;
     try {
+        closeManagedCharacter();
         if (managedRecordId !== null) closeModal("recordModal");
         if (section) closeModal("sectionReader");
     } finally { handlingHistory = false; }
@@ -234,6 +300,8 @@ async function restoreDetail(view, lookup, current) {
     const params = new URL(location.href).searchParams;
     const kind = params.get("reading"), id = Number(params.get("readingId"));
     const recordId = Number(params.get("readingRecord"));
+    const person = params.get("readingPerson");
+    if (managedCharacter !== null && (managedCharacter !== person || managedRecordId !== recordId)) closeManagedCharacter();
     const item = lookup[kind]?.find(row => Number(row.id) === id);
     const validSection = item && ((view === "biographies" && kind === "biography") || (["committee", "timeline"].includes(view) && kind === "committee") || (view === "topics" && kind === "topic"));
     const modal = document.getElementById("sectionReader");
@@ -245,7 +313,8 @@ async function restoreDetail(view, lookup, current) {
         const trigger = readerContext.host.querySelector(`[data-open-kind="${kind}"][data-open-id="${id}"]`);
         trigger?.focus({ preventScroll: true });
         openSection(kind, id, item, false);
-    } else if (!validSection) closeHistoryReaders();
+    } else if (!validSection && !validRecord) closeHistoryReaders();
+    else if (!validSection && modal && !modal.classList.contains("hidden")) closeModal("sectionReader");
     if (validRecord && managedRecordId !== recordId) {
         try {
             const record = await read(`/records/${recordId}`);
@@ -255,11 +324,18 @@ async function restoreDetail(view, lookup, current) {
             showManagedRecord(record);
         } catch { /* 无权访问或已撤回的史事不显示。 */ }
     }
+    if (person && managedRecordId === recordId && managedCharacter !== person && managedRecord) {
+        const character = safeCharacters.find(item => item.name === person);
+        // 仅恢复当前史事实际显示的关联人物。
+        const button = [...document.querySelectorAll("#modalRelatedGrid button")].find(node => node.querySelector(".char-name")?.textContent === person);
+        if (character && button) { button.focus({ preventScroll: true }); openManagedCharacter(character, false); }
+    }
 }
 window.addEventListener("popstate", () => {
     const params = new URL(location.href).searchParams;
     detailGeneration += 1;
     historySync += 1;
+    recordTransition += 1;
     if (readerContext?.current() && params.get("view") === readerContext.view) {
         if (readerContext.lookup) void restoreDetail(readerContext.view, readerContext.lookup, readerContext.current);
     } else closeHistoryReaders();

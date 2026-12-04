@@ -11,12 +11,13 @@ const output = process.env.UI_MATRIX_OUTPUT || '/tmp/15class-ui-matrix';
 const widths = process.env.UI_MATRIX_WIDTH ? [Number(process.env.UI_MATRIX_WIDTH)] : [320, 375, 390, 430, 768, 1440];
 const schemes = process.env.UI_MATRIX_SCHEME ? [process.env.UI_MATRIX_SCHEME] : ['light', 'dark'];
 const record = { id: 10, title: '合成史事', content: '合成史事正文。', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'approved', notes: '合成注释', honorific: '', access_level: 0 };
+const secondRecord = { ...record, id: 11, title: '第二条合成史事' };
 const person = { id: 7, name: '合成人物', nicknames: [], description: '合成人物简介' };
 async function installFixture(page, role) {
   const biography = { id: 2, character_id: 7, title: "合成人物列传", body: "合成列传正文。", related_record_ids: [10], revision: 1, status: "published", access_level: 0 };
   if (role !== 'guest') await page.addInitScript(() => { localStorage.setItem('site_token', 'synthetic'); localStorage.setItem('admin_token', 'synthetic'); });
   await page.route('**/data.js*', route => route.fulfill({ status: 200, contentType: 'application/javascript', body: 'var historyData={records:[]};var extraHistory={records:[]};var dramaHistory={records:[]};var characters=[];' }));
-  await page.route('**/api/**', route => {
+  await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     const endpoint = url.pathname.replace(/^\/api/, '');
     let result = [];
@@ -26,10 +27,13 @@ async function installFixture(page, role) {
     } else if (endpoint === '/characters') result = [person];
     else if (endpoint === '/records') result = url.searchParams.get('type') && url.searchParams.get('type') !== 'zhengshi' ? [] : [record];
     else if (endpoint === '/records/10') result = record;
+    else if (endpoint === '/records/10/relations') result = [{ relation_type: '后续', target_record_id: 11, title: secondRecord.title }];
+    else if (endpoint === '/records/11') result = secondRecord;
     else if (endpoint === '/biographies') result = [{ id: 2, character_id: 7, title: '合成人物列传', body: '合成列传正文。', related_record_ids: [10], status: 'published', access_level: 0 }];
     else if (endpoint === '/biographies/me') result = biography;
     else if (endpoint === '/biographies/2' && route.request().method() === 'PUT') {
       const values = route.request().postDataJSON();
+      await new Promise(resolve => setTimeout(resolve, 350));
       Object.assign(biography, { title: values.title, body: values.body, revision: biography.revision + 1 });
       result = biography;
     }
@@ -90,8 +94,11 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await member.locator('#editorForm textarea[name="body"]').fill('合成本人编辑正文');
     const save = member.waitForResponse(response => response.url().endsWith('/api/biographies/2') && response.request().method() === 'PUT');
     await member.locator('#editorForm button[type="submit"]').click();
+    await member.locator('#workspace[aria-busy="true"]').waitFor();
+    assert.equal(await member.locator('#workspace').evaluate(node => node.inert), true, 'workspace is locked while saving');
     assert.equal((await save).status(), 200, 'member biography save succeeds');
     await member.waitForFunction(() => document.querySelector('#notice')?.textContent === '已保存');
+    await member.locator('#workspace[aria-busy="true"]').waitFor({ state: 'detached' });
     await member.reload();
     await member.waitForFunction(() => document.querySelector('#editorForm textarea[name="body"]')?.value === '合成本人编辑正文');
     assert.equal(await member.locator('[data-tab="roster"]').count(), 0, 'member has no roster controls');
@@ -130,6 +137,7 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await admin.locator('#sidebarNav [data-nav="topics"]').click();
     await confirm;
     assert.equal(await admin.locator('#editorForm [data-association-picker="relatedRecordIds"]').count(), 1, 'cancel keeps editor');
+    if (await toggle.isVisible()) await toggle.click();
     assert.equal(await admin.locator('iframe[title="编纂管理"]').count(), 0, 'real management workspace');
     assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'admin page does not overflow');
   } finally { await admin.close(); }
@@ -198,13 +206,33 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await topicRecord.click();
         await page.locator('#recordModal:not(.hidden)').waitFor();
         const deepLink = page.url();
+        const relation = page.locator('#modalRelationsGrid button').first();
+        await relation.click();
+        await page.waitForFunction(() => new URL(location.href).searchParams.get('readingRecord') === '11' && document.querySelector('#recordModal')?.dataset.recordId === '11');
+        await page.goBack();
+        await page.waitForFunction(() => new URL(location.href).searchParams.get('readingRecord') === '10' && document.querySelector('#recordModal:not(.hidden)')?.dataset.recordId === '10');
         await page.goBack();
         await page.locator('#recordModal').waitFor({ state: 'hidden' });
         await page.locator('#sectionReader:not(.hidden)').waitFor();
         assert.equal(await topicRecord.evaluate(el => el === document.activeElement), true, 'topic record focus restored');
         await page.goto(deepLink, { waitUntil: 'domcontentloaded' });
         await page.locator('#recordModal:not(.hidden)').waitFor();
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        await page.route('**/api/records/11', async route => {
+          await gate;
+          await route.fulfill({ json: secondRecord });
+        });
+        const pending = page.waitForRequest(request => new URL(request.url()).pathname === '/api/records/11');
+        await relation.click();
+        await pending;
         await page.locator('#recordModal .record-reader__back').click();
+        const late = page.waitForResponse(response => new URL(response.url()).pathname === '/api/records/11');
+        release();
+        await late;
+        await page.unroute('**/api/records/11');
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await page.locator('#recordModal').isVisible(), false, 'late relation cannot reopen a closed reader');
         await page.waitForFunction(() => !new URL(location.href).searchParams.has('readingRecord'));
         await page.locator('#sectionReader:not(.hidden)').waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal page overflow');

@@ -1,4 +1,4 @@
-import { renderReadingSection } from "../features/reading-sections.js";
+import { renderReadingSection, disposeReadingSection } from "../features/reading-sections.js";
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
 import { recordMatchesCharacter } from "../features/graph-data.js?v=20261202-relations";
@@ -75,7 +75,7 @@ function updateURLParams() {
     else url.searchParams.delete("layout");
     if (restoringHistory) return;
     if (url.searchParams.get("view") !== new URL(location.href).searchParams.get("view")) {
-        for (const key of ["reading", "readingId", "readingRecord"]) url.searchParams.delete(key);
+        for (const key of ["reading", "readingId", "readingRecord", "readingPerson"]) url.searchParams.delete(key);
     }
     if (url.href !== window.location.href) window.history[historyReady ? "pushState" : "replaceState"](null, "", url);
 }
@@ -281,6 +281,7 @@ function hideAllExtra() {
 }
 
 export function switchToStats() {
+    disposeReadingSection();
     stopPreviewObservation();
     currentDisplay = "stats";
     grid.classList.remove("characters-mode");
@@ -298,6 +299,7 @@ export function switchToStats() {
 }
 
 function switchToReading(view) {
+    disposeReadingSection();
     stopPreviewObservation();
     currentDisplay = view;
     hideAllExtra();
@@ -311,6 +313,7 @@ function switchToReading(view) {
 
 // ---------- 视图切换 ----------
 export function switchToLatest() {
+    disposeReadingSection();
     currentDisplay = "latest";
     hideAllExtra();
     // 收集所有正史记录，按日期降序取最新 N 条
@@ -325,6 +328,7 @@ export function switchToLatest() {
 }
 
 export function switchToZhengshi() {
+    disposeReadingSection();
     currentDisplay = "zhengshi";
     hideAllExtra();
     renderCards(sortRecords(historyData.records), grid);
@@ -337,6 +341,7 @@ export function switchToZhengshi() {
     refreshUI();
 }
 export function switchToGrade(grade) {
+    disposeReadingSection();
     currentDisplay = "grade";
     currentGrade = grade;
     hideAllExtra();
@@ -351,6 +356,7 @@ export function switchToGrade(grade) {
     refreshUI();
 }
 export function switchToWaishi() {
+    disposeReadingSection();
     currentDisplay = "waishi";
     hideAllExtra();
     renderCards(sortRecords(extraHistory?.records || []), grid);
@@ -362,6 +368,7 @@ export function switchToWaishi() {
     refreshUI();
 }
 export function switchToXishi() {
+    disposeReadingSection();
     currentDisplay = "xishi";
     hideAllExtra();
     renderCards(sortRecords(dramaHistory?.records || []), grid);
@@ -407,6 +414,7 @@ export function getSortedCharacters() {
 }
 
 export function switchToCharacters() {
+    disposeReadingSection();
     currentDisplay = "characters";
     hideAllExtra();
     const sortedChars = getSortedCharacters();

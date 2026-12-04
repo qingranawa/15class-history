@@ -55,6 +55,10 @@ async function login() {
 }
 
 function logout() {
+  if (editorialController?.isSaving()) return;
+  if (editorialController?.hasUnsavedChanges() && !confirm("当前编辑尚未保存，确定退出吗？")) return;
+  editorialController?.destroy();
+  editorialController = null;
   clearToken();
   currentUser = null;
   document.getElementById("loginPage").hidden = false;
@@ -170,7 +174,7 @@ document.addEventListener("click", event => {
 
 function navigate(view) {
   const link = document.querySelector(`.sidebar-nav [data-nav="${view}"]`);
-  if (!link) return;
+  if (!link || editorialController?.isSaving()) return;
   if (editorialController?.hasUnsavedChanges() && !confirm("当前编辑尚未保存，确定离开吗？")) return;
   editorialController?.destroy();
   editorialController = null;

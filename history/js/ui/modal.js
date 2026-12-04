@@ -68,9 +68,11 @@ export function getRecordModal() {
     return modal;
 }
 
-export function showRecordModal(record, { onClose, onRelatedRecord } = {}) {
+export function showRecordModal(record, { onClose, onRelatedRecord, onRelatedCharacter } = {}) {
     const modal = getRecordModal();
-    modal._onClose = onClose;
+    const generation = (modal._recordGeneration || 0) + 1;
+    modal._recordGeneration = generation;
+    modal._onClose = () => { modal._recordGeneration += 1; onClose?.(); };
     modal._onRelatedRecord = onRelatedRecord;
     void bindQuickEdit(modal.querySelector("#recordQuickEdit"), "record", record);
     document.getElementById("modalDetailCard").innerHTML = `
@@ -102,7 +104,10 @@ export function showRecordModal(record, { onClose, onRelatedRecord } = {}) {
             card.innerHTML = `<span class="char-name">${escapeHtml(char.name)}</span>
                 ${char.nicknames?.length ? `<span class="char-nicknames">🏷️ ${char.nicknames.map(escapeHtml).join(" · ")}</span>` : ""}
                 <span class="char-desc">${escapeHtml(char.desc)}</span>`;
-            card.addEventListener("click", () => { closeModal("recordModal"); showCharacterModal(char); });
+            card.addEventListener("click", () => {
+                if (onRelatedCharacter) { card.focus({ preventScroll: true }); onRelatedCharacter(char); }
+                else { closeModal("recordModal"); showCharacterModal(char); }
+            });
             grid.appendChild(card);
         });
     } else {
@@ -133,6 +138,9 @@ export function showRecordModal(record, { onClose, onRelatedRecord } = {}) {
 }
 
 async function loadRecordAdditions(modal, record) {
+    const generation = modal._recordGeneration;
+    let relationRequest = 0;
+    const current = () => generation === modal._recordGeneration && !modal.classList.contains("hidden");
     const api = window.siteAuth?.apiFetch;
     if (!api) return;
     const recordId = Number(record.id);
@@ -141,7 +149,7 @@ async function loadRecordAdditions(modal, record) {
             api(`/records/${recordId}/versions`),
             api(`/records/${recordId}/relations`)
         ]);
-        if (modal.dataset.recordId !== String(recordId)) return;
+        if (!current() || modal.dataset.recordId !== String(recordId)) return;
         if (Array.isArray(versions) && versions.length >= 1) {
             const bar = modal.querySelector("#readerVersions");
             const defaultVersionIndex = Math.max(0, versions.findIndex(version => version.is_default));
@@ -201,8 +209,10 @@ async function loadRecordAdditions(modal, record) {
                 title.textContent = `${relation.relation_type} · ${relation.title}`;
                 button.append(title);
                 button.addEventListener("click", async () => {
+                    const request = ++relationRequest;
                     try {
                         const target = await api(`/records/${relation.target_record_id}`);
+                        if (!current() || modal.inert || request !== relationRequest) return;
                         if (modal._onRelatedRecord) modal._onRelatedRecord(target);
                         else { closeModal("recordModal"); showRecordModal(target); }
                     } catch { /* 目标可能刚被撤回；不显示隐藏内容 */ }
@@ -242,8 +252,9 @@ export function getCharacterModal() {
     return modal;
 }
 
-export function showCharacterModal(character) {
+export function showCharacterModal(character, { onClose, onRelatedRecord } = {}) {
     const modal = getCharacterModal();
+    modal._onClose = onClose;
     void bindQuickEdit(modal.querySelector("#characterQuickEdit"), "character", character);
     document.getElementById("characterDetail").innerHTML = `
         <h2>${escapeHtml(character.name)}</h2>
@@ -261,7 +272,10 @@ export function showCharacterModal(character) {
             item.type = "button";
             item.className = "related-record-item";
             item.innerHTML = `<span class="record-title">${escapeHtml(r.title)}</span>`;
-            item.addEventListener("click", () => { closeModal("characterModal"); showRecordModal(r); });
+            item.addEventListener("click", () => {
+                if (onRelatedRecord) onRelatedRecord(r);
+                else { closeModal("characterModal"); showRecordModal(r); }
+            });
             list.appendChild(item);
         });
     } else {

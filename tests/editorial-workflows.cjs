@@ -185,6 +185,8 @@ async function waitForLog(fixture, predicate, description) {
 async function selectAdminSection(page, id) {
   const toggle = page.locator('[data-sidebar-toggle]');
   const link = page.locator(`#sidebarNav [data-nav="${id}"]`);
+  await link.waitFor({ state: "attached" });
+  await page.waitForFunction(() => !document.querySelector("#workspace[aria-busy=true]"));
   if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
   await link.click();
 }
@@ -218,6 +220,7 @@ async function verifyReaderAndAdmin(browser) {
     await page.locator('[data-open-kind="biography"]').first().click();
     await page.locator('#sectionReader').getByText('Synthetic biography body').waitFor();
     await page.locator('#sectionReader .record-reader__back').click();
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has('reading'));
     await select('committee'); await page.getByRole('heading', { name: 'Synthetic committee' }).waitFor();
     await select('timeline'); await page.getByRole('heading', { name: record.title }).waitFor();
     const openRecord = async () => {
@@ -227,16 +230,18 @@ async function verifyReaderAndAdmin(browser) {
       assert.equal(full, true, 'record opens in the existing full-screen reader');
       await modal.getByRole('button', { name: '返回', exact: true }).click();
       await page.locator('#recordModal').waitFor({ state: 'hidden' });
+      await page.waitForFunction(() => !new URL(location.href).searchParams.has('readingRecord'));
     };
     await openRecord();
     await select('topics'); await page.locator('[data-open-kind="topic"]').first().click(); await openRecord();
     await page.locator('#sectionReader .record-reader__back').click();
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has('reading'));
     for (const type of ['zhengshi', 'waishi', 'xishi']) { await select(type); assert.equal(await page.locator(`.extra-btn[data-type="${type}"]`).evaluate(node => node.classList.contains('active')), true); }
     await page.goto(`${baseURL}/admin.html`); await page.locator('#loginPage').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#adminApp').isVisible(), false, 'ordinary user is denied the management panel');
     role = 'DraftWriter';
     await page.evaluate(() => localStorage.setItem('admin_token', 'synthetic'));
-    await page.goto(`${baseURL}/admin.html`); await page.locator('[data-nav="committee"]').waitFor();
+    await page.goto(`${baseURL}/admin.html`); await page.locator('[data-nav="committee"]').waitFor({ state: 'attached' });
     assert.equal(await page.locator('[data-nav="roster"]').count(), 0);
     assert.equal(await page.locator('[data-nav="access"]').count(), 0);
     await selectAdminSection(page, 'committee');
@@ -431,7 +436,7 @@ async function verifyReaderAndAdmin(browser) {
         await admin.addInitScript(() => localStorage.setItem('admin_token', 'synthetic-only'));
         await admin.route('**/api/**', fixture.handler);
         await admin.goto(`${baseURL}/admin.html`);
-        await admin.locator('#sidebarNav [data-nav="drafts"]').waitFor();
+        await admin.locator('#sidebarNav [data-nav="drafts"]').waitFor({ state: 'attached' });
         await selectAdminSection(admin, 'drafts');
         await admin.locator('button[onclick="showCreateDraftModal()"]').click();
         assert.equal(await admin.locator('#draftAccessLevel').count(), 1,
