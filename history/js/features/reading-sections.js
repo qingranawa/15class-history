@@ -49,7 +49,16 @@ function cover(value) {
     } catch { return '<span class="reading-topic-cover" aria-hidden="true">专题史</span>'; }
 }
 function timelineCard(item, kind) {
-    return `<li class="timeline-event"><span class="timeline-event-icon" aria-hidden="true"></span><button type="button" class="timeline-event-copy reading-timeline-card" data-open-kind="${kind}" data-open-id="${Number(item.id)}"><span class="timeline-event-thumbnail">${label(formatCalendarDate(item.event_date || item.date) || "日期未录")}</span><span class="timeline-title" role="heading" aria-level="2">${label(item.title)}</span><span class="content">${preview(item.summary || item.body || item.content, null)}</span><span class="read-more">${kind === "record" ? "阅读史事" : "阅读全文"} →</span></button></li>`;
+    return `<li class="timeline-event"><span class="timeline-event-icon" aria-hidden="true"></span><button type="button" class="timeline-event-copy reading-timeline-card" data-open-kind="${kind}" data-open-id="${Number(item.id)}"><span class="timeline-event-thumbnail">${label(formatCalendarDate(item.event_date || item.date) || "日期未录")}</span>${item.source_label ? `<span class="reading-source">来源：${label(item.source_label)}</span>` : ""}<span class="timeline-title" role="heading" aria-level="2">${label(item.title)}</span><span class="content">${preview(item.summary || item.body || item.content, null)}</span><span class="read-more">${kind === "record" ? "阅读史事" : "阅读全文"} →</span></button></li>`;
+}
+function timelineYears(items) {
+    const groups = new Map();
+    for (const item of items) {
+        const year = /^\d{4}/.exec(item.event_date || "")?.[0] || "日期未录";
+        if (!groups.has(year)) groups.set(year, []);
+        groups.get(year).push(item);
+    }
+    return [...groups].map(([year, rows]) => `<section class="reading-year" aria-label="${label(year)}${year === "日期未录" ? "" : "年"}"><h2>${label(year)}${year === "日期未录" ? "" : "年"}</h2><ul class="timeline reading-timeline">${rows.map(item => timelineCard({ ...item, id: item.source_id, source_label: item.source_type === "record" ? "史事" : "委员会史" }, item.source_type === "record" ? "record" : "committee")).join("")}</ul></section>`).join("");
 }
 // 根据实际裁切状态添加渐隐，短正文保持完整不透明。
 const previewObservers = new Map();
@@ -231,11 +240,11 @@ export async function renderReadingSection(view, host, isCurrent) {
     host.innerHTML = '<section class="reading-section"><p role="status">正在加载…</p></section>';
     try {
         if (view === "biographies") {
-            const [all, people] = await Promise.all([read("/biographies"), read("/characters")]);
+            const [all, people, user] = await Promise.all([read("/biographies"), read("/characters"), window.siteAuth?.autoLogin().catch(() => null) || null]);
             if (!current()) return;
             const names = new Map(people.map(person => [Number(person.id), person.name]));
             const items = all.filter(item => item.status === "published").map(item => ({ ...item, personName: names.get(Number(item.character_id)) || item.title }));
-            host.innerHTML = `<section class="reading-section"><h1>列传</h1><p>选择人物，阅读其列传。</p><div class="reading-controls"><label>搜索人物 <input type="search" data-person-search placeholder="输入姓名"></label><label>排序 <select data-person-sort><option value="name">姓名</option><option value="title">列传标题</option></select></label></div><div class="characters-grid reading-people" data-people></div></section>`;
+            host.innerHTML = `<section class="reading-section"><h1>列传</h1><p>选择人物，阅读其列传。</p>${user?.rosterVerified ? '<p><a class="reading-own-entry" href="editorial.html?tab=biography&amp;own=1">编辑本人列传</a></p>' : ""}<div class="reading-controls"><label>搜索人物 <input type="search" data-person-search placeholder="输入姓名"></label><label>排序 <select data-person-sort><option value="name">姓名</option><option value="title">列传标题</option></select></label></div><div class="characters-grid reading-people" data-people></div></section>`;
             const search = host.querySelector("[data-person-search]"), sort = host.querySelector("[data-person-sort]"), list = host.querySelector("[data-people]");
             const update = () => {
                 const term = search.value.trim().toLocaleLowerCase();
@@ -266,7 +275,7 @@ export async function renderReadingSection(view, host, isCurrent) {
                     const historyIds = new Set(allowedHistories.map(row => Number(row.id)));
                     const visible = items.filter(item => item.source_type === "record" ? allowedRecords.has(Number(item.source_id)) : item.source_type === "committee_history" && historyIds.has(Number(item.source_id))).sort((a, b) => String(a.event_date || "9999").localeCompare(String(b.event_date || "9999")) || Number(a.display_order || 0) - Number(b.display_order || 0));
                     stopPreviews(host);
-                    host.querySelector("[data-items]").innerHTML = `<ul class="timeline reading-timeline">${visible.map(item => timelineCard({ ...item, id: item.source_id }, item.source_type === "record" ? "record" : "committee")).join("") || '<li class="error-state">暂无年表条目。</li>'}</ul>`;
+                    host.querySelector("[data-items]").innerHTML = timelineYears(visible) || '<p class="error-state">暂无年表条目。</p>';
                     observePreviews(host);
                     bindDetails(host.querySelector("[data-items]"), current, { committee: allowedHistories });
                     await restoreDetail(view, { committee: allowedHistories }, current);
