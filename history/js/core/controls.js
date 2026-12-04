@@ -136,8 +136,11 @@ function initDOMElements() {
 }
 
 function setActiveMain(activeBtn) {
-    document.querySelectorAll(".extra-btn").forEach(b => b.classList.remove("active"));
-    activeBtn.classList.add("active");
+    document.querySelectorAll(".extra-btn").forEach(button => {
+        const active = button === activeBtn;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
 }
 function setActiveGrade(grade) {
     gradeBtns.forEach(btn => btn.classList.toggle("active", btn.dataset.grade === grade));

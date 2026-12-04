@@ -84,3 +84,20 @@ textarea { min-height: 100px; resize: vertical; }
   .workspace { grid-template-columns: 1fr; }
   .panel { padding: 14px; }
 }
+
+/* 个人编辑页与班史主站使用同一套纸面和朱砂色调。 */
+:root { color-scheme: light; color: #171714; background: #f4f4f1; font-family: "Noto Sans SC", "PingFang SC", sans-serif; }
+.topbar { background: #292927; }
+.panel, .card { border-color: #d6d6cf; background: #fff; }
+.tabs button[aria-current="page"], form button.primary { background: #a33a2a; border-color: #a33a2a; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; color: #f0efeb; background: #20201f; }
+  .topbar { background: #292927; }
+  .panel, .card { background: #292927; border-color: #55554e; box-shadow: none; }
+  .card p, .hint, .empty { color: #bcbab1; }
+  .tabs button, .toolbar button, .card button, form button,
+  input:not([type="checkbox"]):not([type="radio"]), textarea, select { background: #353532; color: #f0efeb; border-color: #77766e; }
+  .tabs button[aria-current="page"], form button.primary { color: #fff; background: #a33a2a; border-color: #a33a2a; }
+  .notice, .error { color: #f1a397; }
+  .success { color: #9cd1af; }
+}

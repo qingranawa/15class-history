@@ -80,6 +80,7 @@ document.addEventListener("DOMContentLoaded", () => {
   async function loadAccount(user) {
     document.getElementById("accountUsername").textContent = user.username;
     document.getElementById("accountRole").textContent = roleLabels[user.role] || user.role;
+    document.getElementById("ownBiographyEntry").hidden = !user.rosterVerified;
     guard.hidden = true;
     content.hidden = false;
 

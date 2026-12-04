@@ -75,6 +75,8 @@
     margin-top: 28px;
 }
 
+.account-biography-entry { margin: 20px 0 0; }
+
 .account-panel {
     background: var(--museum-surface);
     border: 1px solid var(--museum-line);
