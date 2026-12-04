@@ -124,7 +124,8 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
       page.on('pageerror', error => errors.push(error.message));
       try {
         await installFixture(page, 'guest');
-        await page.goto(`${base}/`);
+        // Wait for the filter control below, not for all page assets to finish loading.
+        await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
         const select = async type => { await page.locator('#viewFilterToggle').click(); await page.locator(`[data-type="${type}"]`).click(); };
         const prefix = `${engine}-${scheme}-${width}`;
         await page.locator('#viewFilterToggle').click();
