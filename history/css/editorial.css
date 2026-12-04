@@ -101,3 +101,12 @@ textarea { min-height: 100px; resize: vertical; }
   .notice, .error { color: #f1a397; }
   .success { color: #9cd1af; }
 }
+
+select:not([multiple]) {
+  appearance: none; -webkit-appearance: none; padding-inline-end: 32px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 15px center, right 10px center;
+  background-size: 5px 5px; background-repeat: no-repeat;
+}
+select[multiple] option:checked { color: #fff; background: #805044; }
+@media (prefers-color-scheme: dark) { select option { color: #f0efeb; background: #353532; } }
