@@ -251,7 +251,9 @@ async function mergeRecordIds(db, submitted, existing, level, includeDrafts) {
   if (next.error) return next;
   const visible = await readableRecordIds(db, old.value, level, includeDrafts);
   const visibleSet = new Set(visible.value);
-  return { value: [...next.value, ...old.value.filter(id => !visibleSet.has(id))] };
+  const merged = [...next.value, ...old.value.filter(id => !visibleSet.has(id))];
+  if (merged.length > 500) return { error: "关联数量超过上限" };
+  return { value: merged };
 }
 
 async function filterRecordIdLists(db, rows, column, level, includeDrafts = false) {
@@ -1003,6 +1005,7 @@ async function commemorationsRoute(request, env, path) {
         await filterPublishedTopicIdLists(env.DB, rows, "ids", level);
         const visible = new Set(rows[0].ids);
         topics.value.push(...oldTopics.value.filter(id => !visible.has(id)));
+        if (topics.value.length > 500) return errorResponse("关联数量超过上限", 400);
       }
     }
     const eventYear = body.eventYear === undefined || body.eventYear === null || body.eventYear === "" ? null : Number(body.eventYear);
