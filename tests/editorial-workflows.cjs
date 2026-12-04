@@ -317,6 +317,7 @@ async function verifyReaderAndAdmin(browser) {
       await page.locator('#biographyRevisions').getByText('Synthetic biography revision').waitFor();
       assert.equal(fixture.log.some(item => item.endpoint === '/biographies/1/revisions' && item.method === 'GET'), true);
       await page.locator('#workspace button[data-edit="1"]').click();
+      assert.equal(await page.locator('#workspace form#editorForm [name="characterId"]').isDisabled(), true);
       await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic biography revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/biographies/1' && item.method === 'PUT', 'PUT /biographies/1')).ifMatch, '"1"');
@@ -363,10 +364,12 @@ async function verifyReaderAndAdmin(browser) {
       assert.match(setDefault.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
       await page.locator('#relatedList').getByText('Synthetic alternate version · 默认阅读版本').waitFor();
       await page.locator('#relatedList [data-edit-version="2"]').click();
+      assert.equal(await versionForm.locator('[name="recordId"]').isDisabled(), true);
       await page.locator('#workspace form#editorForm').nth(0).locator('[name="sortOrder"]').fill('4');
       await page.locator('#workspace form#editorForm').nth(0).locator('button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
         'PUT /record-versions/2')).ifMatch, '"1"');
+      assert.equal(await versionForm.locator('[name="recordId"]').isEnabled(), true);
       await page.locator('#relatedList [data-delete-version="2"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'DELETE',
         'DELETE /record-versions/2')).ifMatch, '"2"',
@@ -378,14 +381,17 @@ async function verifyReaderAndAdmin(browser) {
       const topicPicker = page.locator('#workspace [data-association-picker="recordIds"]');
       await topicPicker.waitFor();
       assert.equal(await topicPicker.locator('option').count(), fixture.state.records.length);
-      await topicPicker.selectOption('10');
-      assert.equal(await page.locator('#workspace input[name="recordIds"]').inputValue(), '10');
+      await topicPicker.selectOption(['10', '11']);
+      await page.locator('#workspace [data-picked="recordIds"] button[aria-label^="上移 "]').nth(1).click();
+      assert.equal(await page.locator('#workspace input[name="recordIds"]').inputValue(), '11,10');
       await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic topic created');
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic overview');
       await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/topics' && item.method === 'POST', 'POST /topics');
+      const topicPost = await waitForLog(fixture, item => item.endpoint === '/topics' && item.method === 'POST', 'POST /topics');
+      assert.deepEqual(topicPost.body.recordIds, [11, 10]);
       await page.locator('#workspace button[data-edit="2"]').click();
+      assert.equal(await page.locator('#workspace input[name="recordIds"]').inputValue(), '11,10');
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic revised');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/topics/2' && item.method === 'PUT', 'PUT /topics/2')).ifMatch, '"1"');
