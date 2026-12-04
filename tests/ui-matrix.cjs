@@ -60,6 +60,47 @@ async function capture(page, name, modal = false) {
   if (modal) await page.locator('#sectionReader').screenshot(options);
   else await page.screenshot({ ...options, fullPage: true });
 }
+async function verifyRecordFailure(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  let releaseFirst;
+  const firstGate = new Promise(resolve => { releaseFirst = resolve; });
+  let firstStarted;
+  const started = new Promise(resolve => { firstStarted = resolve; });
+  let requests = 0;
+  try {
+    await installFixture(page, 'guest');
+    await page.route('**/api/records/10', async route => {
+      requests += 1;
+      if (requests === 1) { firstStarted(); await firstGate; return route.fulfill({ status: 503, json: { error: 'synthetic failure' } }); }
+      if (requests === 3) return route.fulfill({ status: 503, json: { error: 'synthetic failure' } });
+      return route.fulfill({ status: 200, json: record });
+    });
+    await page.goto(`${base}/?view=timeline`);
+    const card = page.locator('[data-items] [data-open-kind="record"]').first();
+    await card.waitFor();
+    const original = await card.textContent();
+    await card.click();
+    await started;
+    await card.click();
+    await page.locator('#recordModal:not(.hidden)').waitFor();
+    const lateFailure = page.waitForResponse(response => response.url().endsWith('/api/records/10') && response.status() === 503);
+    releaseFirst();
+    await lateFailure;
+    await page.locator('#recordModal .record-reader__back').click();
+    await page.locator('#recordModal').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has('readingRecord'));
+    assert.equal(await card.textContent(), original, 'late failure does not replace card text');
+    assert.equal(await page.locator('.reading-record-error').count(), 0, 'late failure does not show an error');
+    await card.click();
+    const error = page.locator('.reading-record-error[role="status"]');
+    await error.waitFor();
+    assert.equal(await card.textContent(), original, 'current failure preserves date, title and summary');
+    await card.click();
+    await page.locator('#recordModal:not(.hidden)').waitFor();
+    assert.equal(await error.count(), 0, 'retry clears the error and opens the reader');
+    console.log(`${engine} record failure race and retry: passed`);
+  } finally { releaseFirst(); await page.close(); }
+}
 function contrastRatio(color, background) {
   const luminance = css => {
     const rgb = css.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(value => Number(value) / 255)
@@ -241,6 +282,8 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
   const browser = await kind.launch({ headless: true, ...(executable ? { executablePath: executable } : {}), ...(engine === 'chromium' ? { args: ['--no-sandbox'] } : {}) });
   let failures = 0;
   try {
+    await verifyRecordFailure(browser);
+    if (process.env.RECORD_FAILURE_ONLY === '1') return;
     for (const scheme of schemes) for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
       page.setDefaultTimeout(10000);
