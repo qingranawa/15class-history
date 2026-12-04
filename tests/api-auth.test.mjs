@@ -40,11 +40,11 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
           if (sql.includes('FROM records')) return { id: 9, access_level: 2, status: 'approved', title: 'parent', date: '2026-04-02' };
           return null;
         },
-        async run() { inserts.push({ sql, args }); return { meta: { last_row_id: 10 } }; },
+        async run() { if (!sql.includes('editorial_mutations')) inserts.push({ sql, args }); return { meta: { last_row_id: 10, changes: 1 } }; },
       }; } };
     } } };
     const response = await handleEditorialRoute(new Request('https://test.invalid/api/records/9/versions', {
-      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', 'Idempotency-Key': 'test-version-access-0001' },
       body: JSON.stringify({ name: '更公开版本', accessLevel: 1, body: 'content' }),
     }), env, '/api/records/9/versions');
     assert.equal(response.status, 400);
@@ -201,14 +201,16 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
         return { bind() { return { async first() {
           if (sql.includes('FROM users')) return { id: 1, username: 'writer', role: 'DraftWriter', access_level: 0 };
           if (sql.includes('FROM records')) return { id: 9, author_id: authorId, access_level: 0, status: 'draft', content: 'raw' };
-          return { body: 'draft body', notes: '', commentary: '' };
-        } }; } };
+          return null;
+        }, async all() { return { results: [{ record_id: 9, body: 'draft body', notes: '', commentary: '' }] }; } }; } };
       } } };
       return records.handleGetRecord(new Request('https://test.invalid/api/records/9', {
         headers: { Authorization: `Bearer ${token}` },
       }), env, 9);
     };
-    assert.equal((await detail(1)).status, 200);
+    const ownDetail = await detail(1);
+    assert.equal(ownDetail.status, 200);
+    assert.equal((await ownDetail.json()).content, 'draft body');
     assert.equal((await detail(2)).status, 404);
   });
 
@@ -218,9 +220,8 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
     const env = { DB: { prepare(sql) {
       return { bind() { return { async first() {
         if (sql.includes('FROM records')) return { id: 9, access_level: 0, status: 'approved', content: 'raw restricted version', notes: 'raw note', honorific: 'raw comment' };
-        versionQuery = sql;
         return null;
-      } }; } };
+      }, async all() { versionQuery = sql; return { results: [] }; } }; } };
     } } };
     const response = await records.handleGetRecord(new Request('https://test.invalid/api/records/9'), env, 9);
     assert.equal(response.status, 200);
@@ -228,7 +229,8 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
     assert.equal(record.content, '');
     assert.equal(record.notes, '');
     assert.equal(record.honorific, '');
-    assert.match(versionQuery, /access_level>=\?/);
+    assert.match(versionQuery, /v\.access_level>=r\.access_level/);
+    assert.match(versionQuery, /v\.access_level<=\?/);
     assert.match(versionQuery, /status='published'/);
   });
 }
