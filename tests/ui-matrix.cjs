@@ -35,6 +35,82 @@ async function installFixture(page, role) {
     return route.fulfill({ status: 200, json: result });
   });
 }
+async function capture(page, name, modal = false) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => {
+    const finite = document.getAnimations().filter(animation => animation.playState === 'running' && Number.isFinite(animation.effect?.getComputedTiming().endTime));
+    await Promise.race([
+      Promise.all(finite.map(animation => animation.finished.catch(() => {}))),
+      new Promise(resolve => setTimeout(resolve, 1500)),
+    ]);
+  });
+  const options = { path: path.join(output, name), animations: 'disabled' };
+  if (modal) await page.locator('#sectionReader').screenshot(options);
+  else await page.screenshot({ ...options, fullPage: true });
+}
+async function verifyRelatedRecord(page) {
+  const button = page.locator('#sectionReader [data-related] button');
+  await button.waitFor();
+  await button.evaluate(async node => { await Promise.all(node.getAnimations().map(animation => animation.finished.catch(() => {}))); });
+  const style = await button.evaluate(node => {
+    const css = getComputedStyle(node);
+    return { color: css.color, background: css.backgroundColor, opacity: Number(css.opacity), disabled: node.disabled };
+  });
+  const luminance = color => {
+    const values = color.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(value => Number(value) / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
+  };
+  const a = luminance(style.color), b = luminance(style.background);
+  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, 'related record text contrast');
+  assert.equal(style.opacity, 1, 'related record animation is finished');
+  assert.equal(style.disabled, false, 'related record is interactive');
+  await page.locator('#sectionReader .record-reader__back').focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await button.evaluate(node => document.activeElement === node), true, 'keyboard reaches related record');
+  assert.notEqual(await button.evaluate(node => getComputedStyle(node).outlineStyle), 'none', 'keyboard focus is visible');
+}
+async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
+  const member = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  try {
+    await installFixture(member, 'member');
+    await member.goto(`${base}/account.html`);
+    const entry = member.getByRole('link', { name: '编辑本人列传' });
+    await entry.waitFor();
+    await capture(member, `${prefix}-member-account.png`);
+    await entry.click();
+    await member.locator('#editorForm textarea[name="body"]').waitFor();
+    await capture(member, `${prefix}-member-edit.png`);
+    await member.locator('#editorForm textarea[name="body"]').fill('合成本人编辑正文');
+    const save = member.waitForResponse(response => response.url().endsWith('/api/biographies/2') && response.request().method() === 'PUT');
+    await member.locator('#editorForm button[type="submit"]').click();
+    assert.equal((await save).status(), 200, 'member biography save succeeds');
+    assert.equal(await member.locator('[data-tab="roster"]').count(), 0, 'member has no roster controls');
+    await member.goto(`${base}/admin.html`);
+    await member.locator('#loginPage').waitFor({ state: 'visible' });
+    assert.equal(await member.locator('#adminApp').isVisible(), false, 'member is denied management');
+  } finally { await member.close(); }
+
+  const admin = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  try {
+    await installFixture(admin, 'admin');
+    await admin.goto(`${base}/admin.html`);
+    const nav = admin.locator('#sidebarNav [data-nav="committee"]');
+    await nav.waitFor({ state: 'attached' });
+    const toggle = admin.locator('[data-sidebar-toggle]');
+    if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await capture(admin, `${prefix}-admin-navigation.png`);
+    await nav.click();
+    const picker = admin.locator('#editorForm [data-association-picker="relatedRecordIds"]');
+    await picker.waitFor();
+    await admin.locator('[data-picker-search="relatedRecordIds"]').fill('合成史事');
+    await picker.selectOption('10');
+    assert.equal(await admin.locator('#editorForm input[name="relatedRecordIds"]').inputValue(), '10', 'admin picker selection');
+    await capture(admin, `${prefix}-admin-associations.png`);
+    assert.equal(await admin.locator('iframe[title="编纂管理"]').count(), 0, 'real management workspace');
+    assert.equal(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'admin page does not overflow');
+  } finally { await admin.close(); }
+}
 (async () => {
   fs.mkdirSync(output, { recursive: true });
   const executable = engine === 'chromium' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined;
@@ -50,21 +126,41 @@ async function installFixture(page, role) {
         await installFixture(page, 'guest');
         await page.goto(`${base}/`);
         const select = async type => { await page.locator('#viewFilterToggle').click(); await page.locator(`[data-type="${type}"]`).click(); };
-        await select('biographies');
+        const prefix = `${engine}-${scheme}-${width}`;
+        await page.locator('#viewFilterToggle').click();
+        await capture(page, `${prefix}-filter.png`);
+        await page.locator('[data-type="biographies"]').click();
+        await page.locator('[data-open-kind="biography"]').first().waitFor();
+        await capture(page, `${prefix}-people.png`);
         await page.locator('[data-open-kind="biography"]').first().click();
         await page.locator('#sectionReader:not(.hidden)').waitFor();
-        await page.locator('#sectionReader').screenshot({ path: path.join(output, `${engine}-${scheme}-${width}-biography.png`) });
+        await verifyRelatedRecord(page);
+        await capture(page, `${prefix}-biography.png`, true);
         await page.locator('#sectionReader .record-reader__back').click();
         await select('committee');
-        await page.locator('[data-open-kind="committee"]').first().waitFor();
+        await page.locator('[data-open-kind="committee"]').first().click();
+        await page.locator('#sectionReader:not(.hidden)').waitFor();
+        await capture(page, `${prefix}-committee.png`, true);
+        await page.locator('#sectionReader .record-reader__back').click();
         await select('timeline');
         await page.locator('form[data-filter]').waitFor();
+        const timelineRecord = page.locator('[data-open-kind="record"]').first();
+        await timelineRecord.scrollIntoViewIfNeeded();
+        await timelineRecord.waitFor();
+        await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-open-kind="record"]')).opacity) === 1);
+        await capture(page, `${prefix}-timeline.png`);
         await select('topics');
         await page.locator('[data-open-kind="topic"]').first().click();
+        await page.locator('#sectionReader:not(.hidden)').waitFor();
+        const topicRecord = page.locator('#sectionReader [data-open-kind="record"]').first();
+        await topicRecord.scrollIntoViewIfNeeded();
+        await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('#sectionReader [data-open-kind="record"]')).opacity) === 1);
+        await capture(page, `${prefix}-topic.png`, true);
         await page.locator('[data-open-kind="record"]').first().click();
         await page.locator('#recordModal:not(.hidden)').waitFor();
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal page overflow');
         assert.deepEqual(errors, []);
+        await verifyMemberAndAdmin(browser, scheme, width, prefix);
         console.log(`${engine} ${scheme} ${width}: public flow passed`);
       } catch (error) { failures += 1; console.error(`${engine} ${scheme} ${width}: ${error.message}`); }
       finally { await page.close(); }
