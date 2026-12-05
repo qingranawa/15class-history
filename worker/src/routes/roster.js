@@ -1,5 +1,5 @@
 import { errorResponse, jsonResponse, parseBody } from "../utils.js";
-import { withAuth, requireRole } from "../middleware.js";
+import { withAuth, requireRole, requireAccessLevel } from "../middleware.js";
 import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
 
 const examPattern = /^04242515(?:0[1-9]|[1-5][0-9]|60)$/;
@@ -112,7 +112,8 @@ async function revokeRoster(request, env, user, examNo) {
     const writeToken = crypto.randomUUID();
     const results = await env.DB.batch([
       env.DB.prepare(`UPDATE roster_state SET revision=revision+1, last_mutation_token=?
-        WHERE id=1 AND revision=?`).bind(writeToken, Number(state?.revision || 0)),
+        WHERE id=1 AND revision=? AND EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND revision=?)`)
+        .bind(writeToken, Number(state?.revision || 0), examNo, expected.value),
       env.DB.prepare(`UPDATE class_roster SET activation_token_hash=NULL, activation_expires_at=NULL,
         activation_attempts=5, bound_at=NULL, revoked_at=datetime('now'), revision=revision+1,
         last_mutation_token=?, updated_at=datetime('now')
@@ -121,8 +122,11 @@ async function revokeRoster(request, env, user, examNo) {
         .bind(writeToken, examNo, expected.value, writeToken),
       env.DB.prepare(`UPDATE users SET roster_exam_no=NULL, access_level=0, revision=revision+1,
         last_mutation_token=?, updated_at=datetime('now') WHERE roster_exam_no=? AND EXISTS
-          (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`)
-        .bind(writeToken, examNo, writeToken),
+          (SELECT 1 FROM class_roster WHERE exam_no=? AND revision=? AND last_mutation_token=?)`)
+        .bind(writeToken, examNo, examNo, expected.value + 1, writeToken),
+      env.DB.prepare(`DELETE FROM roster_character_bindings WHERE exam_no=? AND EXISTS
+        (SELECT 1 FROM class_roster WHERE exam_no=? AND revision=? AND last_mutation_token=?)`)
+        .bind(examNo, examNo, expected.value + 1, writeToken),
       env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
         SELECT ?, 'roster_revoke', 'roster', NULL, '撤销班级身份绑定'
         WHERE EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND revision=? AND last_mutation_token=?)`)
@@ -137,6 +141,79 @@ async function revokeRoster(request, env, user, examNo) {
   return mutation;
 }
 
+async function bindCharacter(request, env, user, examNo) {
+  if (requireAccessLevel(user, 5)) return errorResponse('核验人物归属需要 Lv.5 访问等级', 403);
+  const expected = expectedRevision(request);
+  if (expected.response) return expected.response;
+  const body = await parseBody(request.clone());
+  if (!body || Object.keys(body).some(key => !['characterId', 'biographyRevision'].includes(key)) ||
+      !(body.characterId === null || (Number.isSafeInteger(body.characterId) && body.characterId > 0)) ||
+      !(body.biographyRevision === null || (Number.isSafeInteger(body.biographyRevision) && body.biographyRevision > 0))) {
+    return errorResponse('人物绑定信息无效', 400);
+  }
+  return executeIdempotentMutation(request, env, user, async () => {
+    const row = await env.DB.prepare(`SELECT r.revision, r.legal_name, u.id AS owner_id, previous.character_id AS verified_character_id,
+      b.id AS biography_id, b.revision AS biography_revision, b.character_id AS old_character_id,
+      b.title, b.body, b.related_record_ids, b.access_level, b.status
+      FROM class_roster r JOIN users u ON u.roster_exam_no=r.exam_no AND u.is_active=1
+      LEFT JOIN roster_character_bindings previous ON previous.exam_no=r.exam_no
+      LEFT JOIN biographies b ON b.owner_user_id=u.id
+      WHERE r.exam_no=? AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL`).bind(examNo).first();
+    if (!row) return errorResponse('该名册身份尚未激活', 409);
+    if (Number(row.owner_id) === Number(user.id)) return errorResponse('不能核验本人的人物归属', 403);
+    if (row.biography_id && requireAccessLevel(user, Number(row.access_level || 0))) return errorResponse('列传当前不可访问', 404);
+    if (Number(row.revision) !== expected.value || (row.biography_id ? Number(row.biography_revision) !== body.biographyRevision : body.biographyRevision !== null)) {
+      return revisionConflict(row.revision);
+    }
+    if (body.characterId !== null) {
+      const candidate = await env.DB.prepare('SELECT id FROM characters WHERE id=? AND name=?').bind(body.characterId, row.legal_name).first();
+      if (!candidate) return errorResponse('人物姓名与已认证名册不一致', 400);
+      const occupied = await env.DB.prepare(`SELECT 1 FROM roster_character_bindings WHERE character_id=? AND exam_no<>?
+        UNION ALL SELECT 1 FROM biographies WHERE character_id=? AND owner_user_id<>? LIMIT 1`)
+        .bind(body.characterId, examNo, body.characterId, row.owner_id).first();
+      if (occupied) return errorResponse('人物档案已有其他关联，请先核实并纠正', 409);
+    }
+    const token = crypto.randomUUID();
+    const bioCondition = row.biography_id ? 'EXISTS (SELECT 1 FROM biographies WHERE id=? AND revision=?)' :
+      'NOT EXISTS (SELECT 1 FROM biographies WHERE owner_user_id=?)';
+    const args = row.biography_id ? [row.biography_id, row.biography_revision] : [row.owner_id];
+    const candidateCondition = body.characterId === null ? '' : 'AND EXISTS (SELECT 1 FROM characters WHERE id=? AND name=class_roster.legal_name)';
+    const statements = [env.DB.prepare(`UPDATE class_roster SET revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+      WHERE exam_no=? AND revision=? AND bound_at IS NOT NULL AND revoked_at IS NULL
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no=class_roster.exam_no AND is_active=1)
+        AND ${bioCondition} ${candidateCondition}`).bind(token, examNo, expected.value, row.owner_id, ...args,
+        ...(body.characterId === null ? [] : [body.characterId])),
+    env.DB.prepare(`DELETE FROM roster_character_bindings WHERE exam_no=? AND EXISTS
+      (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`).bind(examNo, examNo, token)];
+    if (body.characterId !== null) statements.push(env.DB.prepare(`INSERT INTO roster_character_bindings (exam_no,character_id,verified_by)
+      SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`)
+      .bind(examNo, body.characterId, user.id, examNo, token));
+    if (row.biography_id) {
+      let relatedRecordIds;
+      try { relatedRecordIds = JSON.parse(row.related_record_ids || '[]'); } catch { relatedRecordIds = []; }
+      const snapshot = JSON.stringify({ characterId: row.old_character_id, title: row.title, body: row.body,
+        relatedRecordIds, relatedRecordIdsRaw: row.related_record_ids, accessLevel: row.access_level, status: row.status });
+      statements.push(env.DB.prepare(`UPDATE biographies SET character_id=?, revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+        WHERE id=? AND revision=? AND EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`)
+        .bind(body.characterId, token, row.biography_id, row.biography_revision, examNo, token));
+      statements.push(env.DB.prepare(`INSERT INTO biography_revisions (biography_id,editor_user_id,editor_kind,snapshot)
+        SELECT ?,?,'committee',? WHERE EXISTS (SELECT 1 FROM biographies WHERE id=? AND last_mutation_token=?)`)
+        .bind(row.biography_id, user.id, snapshot, row.biography_id, token));
+    }
+    const identityHash = await hashCredential(`roster-audit-v1:${examNo}`);
+    const details = JSON.stringify({ rosterHash: identityHash, previousCharacterId: row.verified_character_id ?? null,
+      biographyCharacterId: row.old_character_id ?? null, characterId: body.characterId });
+    statements.push(env.DB.prepare(`INSERT INTO audit_logs (user_id,action,target_type,target_id,details)
+      SELECT ?,'verify_biography_identity','biography',?,? WHERE EXISTS
+      (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`).bind(user.id, row.biography_id, details, examNo, token));
+    try {
+      const results = await env.DB.batch(statements);
+      if (Number(results[0]?.meta?.changes || 0) !== 1) return revisionConflict(row.revision);
+    } catch { return errorResponse('关联发生冲突，请重新读取并核对', 409); }
+    return rosterJson({ message: '人物归属已更新', revision: expected.value + 1 });
+  });
+}
+
 export async function handleRosterRoute(request, env, path) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
@@ -146,11 +223,17 @@ export async function handleRosterRoute(request, env, path) {
   if (request.method === "GET" && path === "/api/roster/meta") return rosterJson(await rosterMeta(env));
   if (request.method === "GET" && path === "/api/roster") {
     const { results } = await env.DB.prepare(`SELECT r.exam_no, r.legal_name, r.activation_attempts,
-      r.bound_at, r.revoked_at, r.revision, u.username FROM class_roster r
-      LEFT JOIN users u ON u.roster_exam_no = r.exam_no ORDER BY r.exam_no`).all();
+      r.bound_at, r.revoked_at, r.revision, u.username, c.character_id, b.id AS biography_id,
+      b.character_id AS biography_character_id, b.revision AS biography_revision FROM class_roster r
+      LEFT JOIN users u ON u.roster_exam_no = r.exam_no
+      LEFT JOIN roster_character_bindings c ON c.exam_no=r.exam_no
+      LEFT JOIN biographies b ON b.owner_user_id=u.id AND b.access_level<=? ORDER BY r.exam_no`)
+      .bind(Number.isInteger(auth.user.access_level) ? auth.user.access_level : 0).all();
     return rosterJson(results);
   }
   if (request.method === "POST" && path === "/api/roster") return importRoster(request, env, auth.user);
+  const characterMatch = path.match(/^\/api\/roster\/(04242515(?:0[1-9]|[1-5][0-9]|60))\/character$/);
+  if (request.method === 'POST' && characterMatch) return bindCharacter(request, env, auth.user, characterMatch[1]);
   const revokeMatch = path.match(/^\/api\/roster\/(04242515(?:0[1-9]|[1-5][0-9]|60))\/revoke$/);
   if (request.method === "POST" && revokeMatch) {
     const existing = await env.DB.prepare("SELECT revision FROM class_roster WHERE exam_no=?").bind(revokeMatch[1]).first();

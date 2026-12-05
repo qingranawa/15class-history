@@ -78,7 +78,7 @@ function isEditorialMutation(path, method) {
     (method === "PUT" && /^\/biographies\/\d+$/.test(route)) ||
     (method === "PUT" && /^\/records\/\d+\/default-version$/.test(route)) ||
     ((method === "PUT" || method === "DELETE") && /^\/(?:record-versions|relations|timeline)\/\d+$/.test(route)) ||
-    (method === "POST" && /^\/roster(?:\/\d+\/revoke)?$/.test(route)) ||
+    (method === "POST" && /^\/roster(?:\/\d+\/(?:revoke|character))?$/.test(route)) ||
     ((method === "PUT" || method === "DELETE") && /^\/users\/\d+(?:\/(?:role|access-level))?$/.test(route));
 }
 
@@ -358,8 +358,8 @@ async function renderBiography() {
     api("/records"),
   ]);
   const item = manager() ? null : items[0];
-  const rows = manager() ? items.map(row => card(row.title, `${row.status} · Lv.${row.access_level}`,
-    `<button type="button" data-edit="${row.id}">编辑</button><button type="button" data-revisions="${row.id}">查看修订历史</button>`, row.body)).join("") : "";
+  const rows = manager() ? items.map(row => card(row.title, `${row.status} · Lv.${row.access_level}${row.identity_issue ? " · 人物归属待核对" : ""}`,
+    `<button type="button" data-edit="${row.id}">编辑</button><button type="button" data-revisions="${row.id}">查看修订历史</button>${row.identity_issue && !row.person_name && roleLevels[currentUser.role] >= 4 ? `<button type="button" data-clear-orphan="${Number(row.id)}" data-revision="${Number(row.revision)}">解除失效关联</button>` : ""}`, row.body)).join("") : "";
   const fields = `${field("列传标题", "title", item?.title || "列传")}${field("正文", "body", item?.body || "", "textarea")}${associationPicker("关联史事", "relatedRecordIds", records)}${manager() ? `${levelSelect(item?.access_level || 0)}<label>状态<select name="status"><option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option></select></label>` : ""}`;
   const revisionsButton = !manager() && item ? '<button type="button" id="showMyBiographyRevisions">查看修订历史</button>' : "";
   if (ownMode) {
@@ -398,6 +398,15 @@ async function renderBiography() {
     }
   };
   $("#showMyBiographyRevisions")?.addEventListener("click", () => showRevisions(item.id));
+  $("#workspace").querySelectorAll("[data-clear-orphan]").forEach(button => button.addEventListener("click", async () => {
+    if (saving || loading || !confirm("已核对该列传的身份失效，需要解除旧人物关联？")) return;
+    await withSave(null, async () => {
+      await api(`/biographies/${button.dataset.clearOrphan}`, { characterId: null }, "PUT", Number(button.dataset.revision));
+      clearAllDirty();
+      const refreshed = await render();
+      notice(refreshed ? "失效关联已解除" : "关联已解除，但列表刷新失败。", refreshed ? "success" : "error");
+    });
+  }));
   $("#workspace").querySelectorAll("[data-revisions]").forEach(button =>
     button.addEventListener("click", () => showRevisions(Number(button.dataset.revisions))));
   $("#workspace").querySelectorAll("[data-edit]").forEach(button => button.addEventListener("click", () => {
@@ -437,7 +446,8 @@ async function renderTimeline() {
     manager() ? `<button type="button" data-delete-timeline="${item.id}" data-revision="${item.revision}">移除年表条目</button>` : "")).join("") || `<p class="empty">暂无年表条目。</p>`;
   const fields = `<label>来源类型<select name="sourceType"><option value="record">史事</option><option value="committee_history">委员会史</option></select></label>${singlePicker("来源", "sourceId", records)}${field("摘要", "summary", "", "textarea")}${field("重要程度（0–5）", "importance", 0, "number")}${field("排序", "displayOrder", 0, "number")}`;
   const filters = `<form id="timelineFilter" class="toolbar">${field("年份", "year", year, "number", "例如 2026")}<label>学期<select name="semester"><option value="">全部学期</option>${["七上", "七下", "八上", "八下", "九上", "九下"].map(value => `<option value="${value}" ${value === semester ? "selected" : ""}>${value}</option>`).join("")}</select></label><button type="submit">筛选</button><button type="button" id="clearTimelineFilter">清除</button></form>`;
-  $("#workspace").innerHTML = `<section class="panel"><h1>大事年表</h1>${filters}<div class="list">${rows}</div></section>${manager() ? formPanel("添加 / 更新年表来源", fields) : ""}`;
+  const termHint = semester && !["七上", "七下", "八上"].includes(semester) ? '<p class="hint">该学期日期尚未确认，委员会史暂不参与筛选。</p>' : "";
+  $("#workspace").innerHTML = `<section class="panel"><h1>大事年表</h1>${filters}${termHint}<div class="list">${rows}</div></section>${manager() ? formPanel("添加 / 更新年表来源", fields) : ""}`;
   if (manager()) {
     const form = $("#editorForm");
     bindAssociationPickers(form);
@@ -710,9 +720,9 @@ async function renderCommemorations() {
 }
 
 async function renderRoster() {
-  const [meta, rows] = await Promise.all([api("/roster/meta"), api("/roster")]);
+  const [meta, rows, people] = await Promise.all([api("/roster/meta"), api("/roster"), api("/characters")]);
   const list = rows.map(row => card(`${row.exam_no} · ${row.legal_name}`, `${row.username ? `已绑定账户 ${row.username}` : "未绑定"} · 激活尝试 ${row.activation_attempts}`,
-    row.bound_at ? `<button type="button" data-revoke="${row.exam_no}" data-revision="${row.revision}">撤销绑定</button>` : "")).join("") || `<p class="empty">名册为空；请先由管理员录入经核对的考号和姓名映射。</p>`;
+    row.bound_at ? `${Number(currentUser.accessLevel || 0) >= 5 ? `<label>核验人物<select data-character-select="${esc(row.exam_no)}"><option value="">未关联</option>${people.filter(person => person.name === row.legal_name).map(person => `<option value="${Number(person.id)}" ${Number(row.character_id) === Number(person.id) ? "selected" : ""}>${esc(person.name)} · ${Number(person.id)}</option>`).join("")}</select></label><button type="button" data-bind-character="${esc(row.exam_no)}" data-revision="${Number(row.revision)}" data-biography-revision="${row.biography_revision == null ? "" : Number(row.biography_revision)}">核验并保存</button>` : '<span>核验人物归属需要 Lv.5</span>'}<button type="button" data-revoke="${esc(row.exam_no)}" data-revision="${Number(row.revision)}">撤销绑定</button>${row.biography_id && row.biography_character_id !== row.character_id ? '<span>列传人物关联待核对</span>' : ""}` : "")).join("") || `<p class="empty">名册为空；请先由管理员录入经核对的考号和姓名映射。</p>`;
   const fields = `${field("名册 JSON（entries: [{examNo, legalName}]）", "entries", "", "textarea", '{"entries":[{"examNo":"0424251501","legalName":""}]}')}<p class="hint">候选考号为 0424251501–0424251560。保存后仅显示一次激活凭据；系统不会预录入任何姓名或发放凭据。</p>`;
   $("#workspace").innerHTML = `<section class="panel"><h1>名册与身份绑定</h1><div class="list">${list}</div></section>${formPanel("批量导入 / 更新未绑定条目", fields)}`;
   $("#workspace").querySelectorAll("[data-revoke]").forEach(button => button.addEventListener("click", async () => {
@@ -722,6 +732,18 @@ async function renderRoster() {
       clearAllDirty();
       const refreshed = await render();
       notice(refreshed ? "身份绑定已撤销" : "身份绑定已撤销，但列表刷新失败。", refreshed ? "success" : "error");
+    });
+  }));
+  $("#workspace").querySelectorAll("[data-bind-character]").forEach(button => button.addEventListener("click", async () => {
+    if (saving || loading || !confirm("已核对该名册身份与所选人物档案的真实归属？")) return;
+    const select = $("#workspace").querySelector(`[data-character-select="${button.dataset.bindCharacter}"]`);
+    const characterId = select.value ? Number(select.value) : null;
+    const biographyRevision = button.dataset.biographyRevision ? Number(button.dataset.biographyRevision) : null;
+    await withSave(null, async () => {
+      await api(`/roster/${button.dataset.bindCharacter}/character`, { characterId, biographyRevision }, "POST", Number(button.dataset.revision));
+      clearAllDirty();
+      const refreshed = await render();
+      notice(refreshed ? "人物归属已更新" : "人物归属已更新，但列表刷新失败。", refreshed ? "success" : "error");
     });
   }));
   bindForm(async values => {

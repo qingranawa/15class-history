@@ -1,4 +1,5 @@
 import { showRecordModal, showCharacterModal } from "../ui/modal.js?v=20261202-relations";
+import { readingContent } from "../ui/reading-content.js";
 import { onModalOpen, closeModal, bindModalClose, safeCharacters } from "../core/common.js?v=20261120-frontend";
 import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
 
@@ -30,73 +31,6 @@ async function read(path) {
     return response.json();
 }
 
-// Parse source text into DOM nodes; generated markup is never parsed as text.
-function readingContent(value) {
-    const input = String(value || "").replace(/\r\n?/g, "\n");
-    const stack = [{ children: [] }];
-    const tags = /\[(\/?)(b|l|=|poem)\]/g;
-    let pos = 0, match;
-    while ((match = tags.exec(input))) {
-        stack[stack.length - 1].children.push(input.slice(pos, match.index));
-        pos = tags.lastIndex;
-        if (!match[1] && stack.length < 65) {
-            stack.push({ tag: match[2], literal: match[0], children: [] });
-        } else if (match[1] && stack.length > 1 && stack[stack.length - 1].tag === match[2]) {
-            const node = stack.pop();
-            stack[stack.length - 1].children.push(node);
-        } else {
-            stack[stack.length - 1].children.push(match[0]);
-        }
-    }
-    stack[stack.length - 1].children.push(input.slice(pos));
-    while (stack.length > 1) {
-        const node = stack.pop();
-        stack[stack.length - 1].children.push(node.literal, ...node.children);
-    }
-
-    const fragment = document.createDocumentFragment();
-    function appendText(parent, text) {
-        const syntax = /\[([^\]\n]+)\]\(([^)\n]*)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|\n/g;
-        let last = 0, token;
-        while ((token = syntax.exec(text))) {
-            parent.append(document.createTextNode(text.slice(last, token.index)));
-            if (token[1] !== undefined) {
-                let url;
-                try {
-                    if (/\s/.test(token[2])) throw new Error("invalid URL");
-                    url = new URL(token[2]);
-                    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error("invalid URL");
-                } catch { url = null; }
-                if (url) {
-                    const link = document.createElement("a");
-                    link.href = url.href;
-                    link.target = "_blank";
-                    link.rel = "noopener noreferrer";
-                    link.textContent = token[1];
-                    parent.append(link);
-                } else parent.append(document.createTextNode(token[0]));
-            } else if (token[3] !== undefined || token[4] !== undefined) {
-                const node = document.createElement(token[3] !== undefined ? "strong" : "code");
-                node.textContent = token[3] ?? token[4];
-                parent.append(node);
-            } else parent.append(document.createElement("br"));
-            last = syntax.lastIndex;
-        }
-        parent.append(document.createTextNode(text.slice(last)));
-    }
-    function appendChildren(parent, children) {
-        for (const child of children) {
-            if (typeof child === "string") { appendText(parent, child); continue; }
-            const node = document.createElement(child.tag === "b" ? "strong" : child.tag === "l" ? "em" : "div");
-            if (child.tag === "=") node.style.textAlign = "center";
-            if (child.tag === "poem") node.className = "poem";
-            appendChildren(node, child.children);
-            parent.append(node);
-        }
-    }
-    appendChildren(fragment, stack[0].children);
-    return fragment;
-}
 function preview(value, limit = 180) { const text = String(value || "").replace(/\s+/g, " "); return label(limit === null ? text : text.slice(0, limit)); }
 function cover(value) {
     if (!value) return '<span class="reading-topic-cover" aria-hidden="true">专题史</span>';
@@ -192,13 +126,27 @@ function openSection(kind, id, data, push = true) {
     modal.querySelector(".record-reader__scroll").scrollTop = 0;
     observePreviews(detail);
 }
-async function loadRelated(detail, ids, kind, id) {
+async function loadRelated(detail, ids, kind, id, loaded = new Map()) {
     const container = detail.querySelector("[data-related]");
     try {
-        const records = await Promise.all(ids.map(recordId => read(`/records/${Number(recordId)}`).catch(() => null)));
+        const remaining = ids.map(Number).filter(recordId => !loaded.has(recordId));
+        const results = await Promise.allSettled(remaining.map(recordId => read(`/records/${recordId}`)));
         const params = new URL(location.href).searchParams;
         if (!container?.isConnected || getReader().classList.contains("hidden") || params.get("reading") !== kind || Number(params.get("readingId")) !== Number(id)) return;
-        container.innerHTML = records.filter(record => record && record.status === "approved").map(record => `<button type="button" class="character-card" data-open-kind="record" data-open-id="${Number(record.id)}">${label(record.title)}</button>`).join("") || "暂无可访问的关联史事。";
+        results.forEach((result, index) => { if (result.status === "fulfilled") loaded.set(remaining[index], result.value); });
+        const records = ids.map(recordId => loaded.get(Number(recordId))).filter(record => record && record.status === "approved");
+        const failed = results.some(result => result.status === "rejected");
+        container.innerHTML = records.map(record => `<button type="button" class="character-card" data-open-kind="record" data-open-id="${Number(record.id)}">${label(record.title)}</button>`).join("") || (failed ? "" : "暂无可访问的关联史事。");
+        if (failed) {
+            const message = document.createElement("p");
+            message.setAttribute("role", "status");
+            message.textContent = "部分关联史事加载失败。";
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.textContent = "重试";
+            retry.addEventListener("click", () => { retry.disabled = true; void loadRelated(detail, ids, kind, id, loaded); });
+            container.append(message, retry);
+        }
         bindDetails(container, () => !getReader().classList.contains("hidden"));
     } catch { /* Failed links never reveal inaccessible targets. */ }
 }
@@ -311,18 +259,20 @@ export async function renderReadingSection(view, host, isCurrent) {
     host.innerHTML = '<section class="reading-section"><p role="status">正在加载…</p></section>';
     try {
         if (view === "biographies") {
-            const [all, people, user] = await Promise.all([read("/biographies"), read("/characters"), window.siteAuth?.autoLogin().catch(() => null) || null]);
+            const [all, user] = await Promise.all([read("/biographies"), window.siteAuth?.autoLogin().catch(() => null) || null]);
             if (!current()) return;
-            const names = new Map(people.map(person => [Number(person.id), person.name]));
-            const items = all.filter(item => item.status === "published").map(item => ({ ...item,
-                personName: (item.character_id != null ? names.get(Number(item.character_id)) : null) || `未关联人物 · 列传 ${Number(item.id)}` }));
-            host.innerHTML = `<section class="reading-section"><h1>列传</h1><p>选择人物，阅读其列传。</p>${user?.rosterVerified ? '<p><a class="reading-own-entry" href="editorial.html?tab=biography&amp;own=1">编辑本人列传</a></p>' : ""}<div class="reading-controls"><label>搜索人物 <input type="search" data-person-search placeholder="输入姓名"></label><label>排序 <select data-person-sort><option value="name">姓名</option><option value="title">列传标题</option></select></label></div><div class="characters-grid reading-people" data-people></div></section>`;
+            const items = all.filter(item => item.status === "published").map(item => ({ ...item, personName: item.person_name || "" }));
+            host.innerHTML = `<section class="reading-section"><h1>列传</h1><p>选择人物，阅读其列传。</p>${user?.rosterVerified ? '<p><a class="reading-own-entry" href="editorial.html?tab=biography&amp;own=1">编辑本人列传</a></p>' : ""}<div class="reading-controls"><label>搜索人物 <input type="search" data-person-search placeholder="输入姓名"></label><label>排序 <select data-person-sort><option value="name">姓名</option><option value="title">列传标题</option></select></label></div><div class="characters-grid reading-people" data-people></div><section data-unverified></section></section>`;
             const search = host.querySelector("[data-person-search]"), sort = host.querySelector("[data-person-sort]"), list = host.querySelector("[data-people]");
             const update = () => {
                 const term = search.value.trim().toLocaleLowerCase();
-                const visible = items.filter(item => `${item.personName} ${item.title}`.toLocaleLowerCase().includes(term)).sort((a, b) => String(sort.value === "title" ? a.title : a.personName).localeCompare(String(sort.value === "title" ? b.title : b.personName), "zh-CN"));
+                const visible = items.filter(item => item.personName && item.personName.toLocaleLowerCase().includes(term)).sort((a, b) => String(sort.value === "title" ? a.title : a.personName).localeCompare(String(sort.value === "title" ? b.title : b.personName), "zh-CN"));
                 list.innerHTML = visible.map(item => `<button type="button" class="character-card reading-person" data-open-kind="biography" data-open-id="${Number(item.id)}"><span class="char-name" role="heading" aria-level="2">${label(item.personName)}</span><span class="char-desc">${label(item.title)}</span><span class="char-desc">${preview(item.body)}</span><span class="read-more">阅读列传 →</span></button>`).join("") || '<p class="error-state">暂无匹配列传。</p>';
                 bindDetails(list, current, { biography: items });
+                const unverified = host.querySelector("[data-unverified]");
+                const pending = term ? [] : items.filter(item => !item.personName);
+                unverified.innerHTML = pending.length ? `<h2>待核验的历史列传</h2><p>人物身份尚待核验。</p><div class="characters-grid">${pending.map(item => `<button type="button" class="character-card reading-person" data-open-kind="biography" data-open-id="${Number(item.id)}"><span class="char-name" role="heading" aria-level="2">${label(item.title)}</span><span class="char-desc">${preview(item.body)}</span><span class="read-more">阅读列传 →</span></button>`).join("")}</div>` : "";
+                bindDetails(unverified, current, { biography: items });
             };
             search.addEventListener("input", update); sort.addEventListener("change", update); update();
             await restoreDetail(view, { biography: items }, current);
@@ -347,7 +297,9 @@ export async function renderReadingSection(view, host, isCurrent) {
                     const historyIds = new Set(allowedHistories.map(row => Number(row.id)));
                     const visible = items.filter(item => item.source_type === "record" ? allowedRecords.has(Number(item.source_id)) : item.source_type === "committee_history" && historyIds.has(Number(item.source_id))).sort((a, b) => String(a.event_date || "9999").localeCompare(String(b.event_date || "9999")) || Number(a.display_order || 0) - Number(b.display_order || 0));
                     stopPreviews(host);
-                    host.querySelector("[data-items]").innerHTML = timelineYears(visible) || '<p class="error-state">暂无年表条目。</p>';
+                    const unconfirmed = params.get("semester") && !["七上", "七下", "八上"].includes(params.get("semester"));
+                    host.querySelector("[data-items]").innerHTML = (unconfirmed ? '<p>该学期日期尚未确认，委员会史暂不参与筛选。</p>' : "") +
+                        (timelineYears(visible) || '<p class="error-state">暂无年表条目。</p>');
                     observePreviews(host);
                     bindDetails(host.querySelector("[data-items]"), current, { committee: allowedHistories });
                     await restoreDetail(view, { committee: allowedHistories }, current);
