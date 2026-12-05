@@ -649,7 +649,7 @@ async function biographiesRoute(request, env, path) {
     if (auth.error) return errorResponse(auth.error, auth.status);
     if (!user.roster_exam_no || level < 1) return errorResponse("仅完成班级身份认证的用户可维护本人列传", 403);
     const body = await parseBody(request);
-    if (!body || typeof body.body !== "string") return errorResponse("列传正文无效", 400);
+    if (!body || typeof body.body !== "string" || (body.title !== undefined && typeof body.title !== "string")) return errorResponse("列传正文或标题无效", 400);
     const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, manager, true);
     if (related.error) return errorResponse(related.error, 400);
     const identity = await env.DB.prepare(`SELECT verified.character_id FROM class_roster r
@@ -697,7 +697,8 @@ async function biographiesRoute(request, env, path) {
     if (owner && (!user.roster_exam_no || level < 1)) return errorResponse("班级身份未激活", 403);
     if (requireAccessLevel(user, Number(old.access_level || 0))) return errorResponse("列传当前不可访问", 403);
     const body = await parseBody(request);
-    if (!body || (body.body !== undefined && typeof body.body !== "string")) return errorResponse("请求体无效", 400);
+    if (!body || (body.body !== undefined && typeof body.body !== "string") ||
+        (body.title !== undefined && typeof body.title !== "string")) return errorResponse("请求体无效", 400);
     let characterId = old.character_id;
     if (Object.hasOwn(body, "characterId") && body.characterId !== old.character_id) {
       if (body.characterId !== null || owner || requireRole(user, "SupervisorGeneral")) return errorResponse("人物归属须由名册管理员核验", 403);
