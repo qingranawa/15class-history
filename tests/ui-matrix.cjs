@@ -62,7 +62,7 @@ async function capture(page, name, modal = false) {
 }
 async function verifyBiographyDisplay(browser) {
   const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
-  const body = '[b]传统加粗[/b] **加粗** `代码` [链接](https://example.invalid/)\n下一行 <script>blocked</script>';
+  const body = '[b]传统加粗[/b] **加粗** `代码` [链接](https://example.invalid/) [邮件](mailto:writer@example.invalid) [l]传统斜体[/l]\n下一行 <script>blocked</script>';
   try {
     await installFixture(page, 'guest');
     await page.route('**/api/biographies', route => route.fulfill({ status: 200, json: [
@@ -78,6 +78,9 @@ async function verifyBiographyDisplay(browser) {
     assert.equal(await detail.locator('strong').count(), 2, 'legacy tags and Markdown bold render');
     assert.equal(await detail.locator('code').textContent(), '代码');
     assert.equal(await detail.locator('a[href="https://example.invalid/"]').count(), 1);
+    assert.equal(await detail.locator('a').count(), 1, 'unsupported destinations remain text');
+    assert.match(await detail.locator('.content').textContent(), /\[邮件\]\(mailto:writer@example.invalid\)/);
+    assert.equal(await detail.locator('em').textContent(), '传统斜体');
     assert.equal(await detail.locator('script').count(), 0, 'raw HTML is not executed');
     assert.match(await detail.locator('.content').textContent(), /<script>blocked<\/script>/);
     assert.ok(await detail.locator('.content br').count() > 0, 'line breaks are retained');
