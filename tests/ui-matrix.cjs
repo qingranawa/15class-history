@@ -155,7 +155,7 @@ async function verifyRelatedLoadRetry(browser) {
     await related.getByText('部分关联史事加载失败。').waitFor();
     assert.equal(await card.textContent(), original, 'failed related request preserves original card');
     await related.getByRole('button', { name: '重试' }).click();
-    await related.getByRole('button', { name: record.title }).waitFor();
+    await related.getByRole('button', { name: record.title, exact: true }).waitFor();
     assert.equal(attempts, 2, 'retry requests the related record again');
   } finally { await page.close(); }
 }
@@ -174,10 +174,10 @@ async function verifyPartialRelatedLoadRetry(browser) {
     await page.goto(`${base}/?view=biographies`);
     await page.locator('[data-open-kind="biography"]').first().click();
     const related = page.locator('#sectionReader [data-related]');
-    await related.getByRole('button', { name: record.title }).waitFor();
+    await related.getByRole('button', { name: record.title, exact: true }).waitFor();
     await related.getByRole('button', { name: '重试' }).click();
     await related.getByRole('button', { name: secondRecord.title }).waitFor();
-    assert.equal(await related.getByRole('button', { name: record.title }).count(), 1, 'previously loaded card remains');
+    assert.equal(await related.getByRole('button', { name: record.title, exact: true }).count(), 1, 'previously loaded card remains');
     assert.equal(firstRequests, 1, 'retry only loads failed associations');
     assert.equal(secondRequests, 2);
   } finally { await page.close(); }
