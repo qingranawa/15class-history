@@ -797,6 +797,12 @@ for (const root of roots) {
       const limitedRoster = await (await call('GET', '/roster', 5)).json();
       assert.equal(limitedRoster.find(row => row.exam_no === '0424251558').biography_id, null,
         'a roster administrator cannot read a biography above their access level');
+      assert.equal((await call('DELETE', '/characters/70', 5)).status, 403,
+        'a lower-level administrator cannot probe restricted character associations by deletion');
+      assert.equal((await call('PUT', '/characters/70', 5, { name: 'Probe' })).status, 403,
+        'a lower-level editor cannot probe roster bindings by renaming');
+      assert.equal((await call('PUT', '/characters/70', 5, { name: 'Synthetic person', desc: 'updated synthetic description' })).status, 200,
+        'other character details remain editable at the existing role level');
       adapter.database.prepare('UPDATE biographies SET access_level=0 WHERE id=80').run();
       adapter.database.prepare('UPDATE users SET access_level=5 WHERE id=5').run();
       assert.equal((await call('POST', path, 5, { characterId: null, biographyRevision: 1 }, { ifMatch: 2 })).status, 409);
