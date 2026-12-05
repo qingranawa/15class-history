@@ -858,7 +858,9 @@ async function timelineRoute(request, env, path) {
   if (request.method === "GET" && path === "/api/timeline") {
     const year = new URL(request.url).searchParams.get("year");
     const semester = new URL(request.url).searchParams.get("semester");
+    const source = new URL(request.url).searchParams.get("source");
     if (year && !/^\d{4}$/.test(year)) return errorResponse("年份无效", 400);
+    if (source && !["record", "committee_history"].includes(source)) return errorResponse("来源无效", 400);
     const validSemesters = ["七上", "七下", "八上", "八下", "九上", "九下"];
     if (semester && !validSemesters.includes(semester)) return errorResponse("学期无效", 400);
     const yearRecords = year ? "AND substr(r.date, 1, 4)=?" : "";
@@ -874,12 +876,12 @@ async function timelineRoute(request, env, path) {
     const sql = `SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order, t.revision,
       r.title, r.date AS event_date, r.grade, r.type, r.access_level
       FROM timeline_entries t JOIN records r ON t.source_type='record' AND r.id=t.source_id
-      WHERE t.removed_at IS NULL AND r.access_level<=? ${managerStatus} ${yearRecords} ${semesterRecords}
+      WHERE t.removed_at IS NULL AND r.access_level<=? ${managerStatus} ${yearRecords} ${semesterRecords} ${source === "committee_history" ? "AND 0" : ""}
       UNION ALL
       SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order, t.revision,
       h.title, h.event_date, '' AS grade, 'committee' AS type, h.access_level
       FROM timeline_entries t JOIN committee_history h ON t.source_type='committee_history' AND h.id=t.source_id
-      WHERE t.removed_at IS NULL AND h.access_level<=? ${historyStatus} ${yearHistory} ${semesterHistory}
+      WHERE t.removed_at IS NULL AND h.access_level<=? ${historyStatus} ${yearHistory} ${semesterHistory} ${source === "record" ? "AND 0" : ""}
       ORDER BY 9, 6, 1`;
     const binds = [level];
     if (year) binds.push(year);

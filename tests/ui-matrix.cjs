@@ -51,7 +51,7 @@ async function installFixture(page, role) {
     else if (endpoint === '/timeline') result = [
       { id: 6, title: '合成委员会史', event_date: '2025-04-02', source_type: 'committee_history', source_id: 3, summary: '合成来源摘要' },
       { id: 4, title: record.title, event_date: record.date, source_type: 'record', source_id: 10, summary: '合成年表摘要' },
-    ];
+    ].filter(item => !url.searchParams.get('source') || item.source_type === url.searchParams.get('source'));
     else if (endpoint === '/topics') result = [{ id: 5, title: '合成专题', summary: '合成专题简介。', status: 'published', access_level: 0, records: [record] }];
     else if (endpoint === '/config') result = {};
     return route.fulfill({ status: 200, json: result });
@@ -440,6 +440,14 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await yearGroups.first().waitFor();
         assert.deepEqual(await yearGroups.locator('h2').allTextContents(), ['2025年', '2026年'], 'timeline is grouped in chronological years');
         assert.deepEqual(await page.locator('[data-items] .reading-source').allTextContents(), ['来源：委员会史', '来源：史事']);
+        await page.locator('form[data-filter] select[name="source"]').selectOption('record');
+        const filtered = page.waitForResponse(response => response.url().includes('/api/timeline?') && new URL(response.url()).searchParams.get('source') === 'record');
+        await page.locator('form[data-filter] button[type="submit"]').click();
+        assert.equal((await filtered).status(), 200);
+        await page.waitForFunction(() => document.querySelectorAll('[data-items] .reading-source').length === 1);
+        assert.deepEqual(await page.locator('[data-items] .reading-source').allTextContents(), ['来源：史事']);
+        await page.locator('form[data-filter] button[type="reset"]').click();
+        await page.waitForFunction(() => document.querySelectorAll('[data-items] .reading-source').length === 2);
         const timelineRecord = page.locator('[data-open-kind="record"]').first();
         await timelineRecord.scrollIntoViewIfNeeded();
         await timelineRecord.waitFor();
