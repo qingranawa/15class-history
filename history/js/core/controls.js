@@ -1,3 +1,4 @@
+import { renderReadingSection, disposeReadingSection } from "../features/reading-sections.js";
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
 import { recordMatchesCharacter } from "../features/graph-data.js?v=20261202-relations";
@@ -58,6 +59,9 @@ function updateURLParams() {
         url.searchParams.delete("grade");
         url.searchParams.set("sort", currentCharacterSort.type);
         url.searchParams.set("order", currentCharacterSort.order);
+    } else if (["biographies", "committee", "timeline", "topics"].includes(currentDisplay)) {
+        url.searchParams.set("view", currentDisplay);
+        url.searchParams.delete("grade");
     } else if (currentDisplay === "stats") {
         url.searchParams.set("view", "stats");
         url.searchParams.delete("grade");
@@ -70,6 +74,9 @@ function updateURLParams() {
     if (currentLayout === "grid") url.searchParams.set("layout", "grid");
     else url.searchParams.delete("layout");
     if (restoringHistory) return;
+    if (url.searchParams.get("view") !== new URL(location.href).searchParams.get("view")) {
+        for (const key of ["reading", "readingId", "readingRecord", "readingPerson"]) url.searchParams.delete(key);
+    }
     if (url.href !== window.location.href) window.history[historyReady ? "pushState" : "replaceState"](null, "", url);
 }
 
@@ -89,6 +96,7 @@ function restoreFromURL() {
     currentLayout = params.get("layout") === "grid" ? "grid" : "timeline";
     updateLayoutToggleUI();
 
+    if (["biographies", "committee", "timeline", "topics"].includes(view)) return { view };
     if (view === "grade" && VALID_GRADES.includes(grade)) {
         return { view: "grade", grade };
     } else if (view === "zhengshi") {
@@ -131,8 +139,11 @@ function initDOMElements() {
 }
 
 function setActiveMain(activeBtn) {
-    document.querySelectorAll(".extra-btn").forEach(b => b.classList.remove("active"));
-    activeBtn.classList.add("active");
+    document.querySelectorAll(".extra-btn").forEach(button => {
+        const active = button === activeBtn;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+    });
 }
 function setActiveGrade(grade) {
     gradeBtns.forEach(btn => btn.classList.toggle("active", btn.dataset.grade === grade));
@@ -141,12 +152,14 @@ function showGradeSubmenu(show) {
     gradeSubmenu.classList.toggle("hidden", !show);
 }
 function refreshUI() {
+    const heroLabel = document.querySelector(".hero__aside-label");
+    if (heroLabel) heroLabel.textContent = ["biographies", "committee", "timeline", "topics"].includes(currentDisplay) ? "当前栏目" : "当前卷";
     const hero = document.getElementById("heroDefaultGrade");
-    if (hero) hero.textContent = ({ grade: currentGrade, zhengshi: "全部正史", latest: "最新史事", waishi: "外史", xishi: "戏史", characters: "人物", stats: "统计" })[currentDisplay] || "班史";
+    if (hero) hero.textContent = ({ grade: currentGrade, zhengshi: "全部正史", latest: "最新史事", waishi: "外史", xishi: "戏史", characters: "人物", stats: "统计", biographies: "列传", committee: "委员会史", timeline: "大事年表", topics: "专题史" })[currentDisplay] || "班史";
     const filterCurrent = document.getElementById("viewFilterCurrent");
     if (filterCurrent) filterCurrent.textContent = currentDisplay === "grade" ? `正史 · ${currentGrade}` : hero?.textContent || "班史";
     const random = document.getElementById("randomBtn");
-    if (random) random.hidden = currentDisplay === "characters" || currentDisplay === "stats";
+    if (random) random.hidden = !["zhengshi", "grade", "latest", "waishi", "xishi"].includes(currentDisplay);
     initCardAnimations();
     addHonorificEffects();
     updateSearchTriggerPlaceholder();
@@ -270,6 +283,7 @@ function hideAllExtra() {
 }
 
 export function switchToStats() {
+    disposeReadingSection();
     stopPreviewObservation();
     currentDisplay = "stats";
     grid.classList.remove("characters-mode");
@@ -286,8 +300,22 @@ export function switchToStats() {
     refreshUI();
 }
 
+function switchToReading(view) {
+    disposeReadingSection();
+    stopPreviewObservation();
+    currentDisplay = view;
+    hideAllExtra();
+    showGradeSubmenu(false);
+    grid.classList.remove("characters-mode");
+    grid.innerHTML = "";
+    updateURLParams();
+    refreshUI();
+    renderReadingSection(view, grid, () => currentDisplay === view);
+}
+
 // ---------- 视图切换 ----------
 export function switchToLatest() {
+    disposeReadingSection();
     currentDisplay = "latest";
     hideAllExtra();
     // 收集所有正史记录，按日期降序取最新 N 条
@@ -302,6 +330,7 @@ export function switchToLatest() {
 }
 
 export function switchToZhengshi() {
+    disposeReadingSection();
     currentDisplay = "zhengshi";
     hideAllExtra();
     renderCards(sortRecords(historyData.records), grid);
@@ -314,6 +343,7 @@ export function switchToZhengshi() {
     refreshUI();
 }
 export function switchToGrade(grade) {
+    disposeReadingSection();
     currentDisplay = "grade";
     currentGrade = grade;
     hideAllExtra();
@@ -328,6 +358,7 @@ export function switchToGrade(grade) {
     refreshUI();
 }
 export function switchToWaishi() {
+    disposeReadingSection();
     currentDisplay = "waishi";
     hideAllExtra();
     renderCards(sortRecords(extraHistory?.records || []), grid);
@@ -339,6 +370,7 @@ export function switchToWaishi() {
     refreshUI();
 }
 export function switchToXishi() {
+    disposeReadingSection();
     currentDisplay = "xishi";
     hideAllExtra();
     renderCards(sortRecords(dramaHistory?.records || []), grid);
@@ -384,6 +416,7 @@ export function getSortedCharacters() {
 }
 
 export function switchToCharacters() {
+    disposeReadingSection();
     currentDisplay = "characters";
     hideAllExtra();
     const sortedChars = getSortedCharacters();
@@ -470,6 +503,7 @@ export function initControls() {
     xishiBtn.addEventListener("click", () => { setActiveMain(xishiBtn); switchToXishi(); });
     charsBtn.addEventListener("click", () => { setActiveMain(charsBtn); switchToCharacters(); });
     statsBtn.addEventListener("click", () => { setActiveMain(statsBtn); switchToStats(); });
+    document.querySelectorAll(".extra-btn[data-type=biographies], .extra-btn[data-type=committee], .extra-btn[data-type=timeline], .extra-btn[data-type=topics]").forEach(button => button.addEventListener("click", () => { setActiveMain(button); switchToReading(button.dataset.type); }));
 
     // 关系图谱按钮
     const graphBtn = document.getElementById("graphToggleBtn");
@@ -484,6 +518,9 @@ export function initControls() {
     applyURLState();
     historyReady = true;
     window.addEventListener("popstate", () => {
+        const view = new URL(location.href).searchParams.get("view");
+        // 同一阅读栏目内的详情前进/返回由阅读器处理，保留搜索、筛选及列表 DOM。
+        if (view === currentDisplay && ["biographies", "committee", "timeline", "topics"].includes(view)) return;
         restoringHistory = true;
         try { applyURLState(); } finally { restoringHistory = false; }
     });
@@ -492,8 +529,9 @@ export function initControls() {
 function applyURLState() {
     const restored = restoreFromURL();
     const view = restored?.view;
-    setActiveMain(({ latest: latestBtn, waishi: waishiBtn, xishi: xishiBtn, characters: charsBtn, stats: statsBtn })[view] || zhengshiBtn);
-    if (view === "grade") switchToGrade(restored.grade);
+    setActiveMain(document.querySelector(`.extra-btn[data-type="${["biographies", "committee", "timeline", "topics"].includes(view) ? view : ""}"]`) || ({ latest: latestBtn, waishi: waishiBtn, xishi: xishiBtn, characters: charsBtn, stats: statsBtn })[view] || zhengshiBtn);
+    if (["biographies", "committee", "timeline", "topics"].includes(view)) switchToReading(view);
+    else if (view === "grade") switchToGrade(restored.grade);
     else if (view === "zhengshi") switchToZhengshi();
     else if (view === "latest") switchToLatest();
     else if (view === "waishi") switchToWaishi();

@@ -1,6 +1,6 @@
 // ===================== 人物档案路由 =====================
 import { jsonResponse, errorResponse, parseBody } from '../utils.js';
-import { withAuth, requireRole, createAuditLog } from '../middleware.js';
+import { withAuth, requireRole, requireAccessLevel, createAuditLog } from '../middleware.js';
 
 /** GET /api/characters */
 export async function handleListCharacters(request, env) {
@@ -53,16 +53,22 @@ export async function handleUpdateCharacter(request, env, charId) {
   if (!body) return errorResponse('请求体无效', 400);
 
   const name = body.name !== undefined ? body.name : existing.name;
+  if (name !== existing.name) {
+    if (requireAccessLevel(auth.user, 5)) return errorResponse('修改人物姓名需要 Lv.5 访问等级', 403);
+    const bound = await env.DB.prepare('SELECT 1 FROM roster_character_bindings WHERE character_id=? LIMIT 1').bind(charId).first();
+    if (bound) return errorResponse('人物已通过名册核验，请先解除关联再修改姓名', 409);
+  }
   const nicknames = JSON.stringify(body.nicknames !== undefined ? body.nicknames : safeParseJSON(existing.nicknames, []));
   const gender = body.gender !== undefined ? body.gender : existing.gender;
   const firstAge = body.firstAge !== undefined ? body.firstAge : existing.first_age;
   const traits = body.traits !== undefined ? body.traits : existing.traits;
   const desc = body.desc !== undefined ? body.desc : existing.description;
 
-  await env.DB.prepare(
+  const update = await env.DB.prepare(
     `UPDATE characters SET name=?, nicknames=?, gender=?, first_age=?, traits=?, description=?, updated_at=datetime('now')
-     WHERE id=?`
-  ).bind(name, nicknames, gender, firstAge, traits, desc, charId).run();
+     WHERE id=? AND (name=? OR NOT EXISTS (SELECT 1 FROM roster_character_bindings WHERE character_id=?))`
+  ).bind(name, nicknames, gender, firstAge, traits, desc, charId, name, charId).run();
+  if (Number(update.meta?.changes || 0) !== 1) return errorResponse('人物归属已改变，请重新读取', 409);
 
   await createAuditLog(env.DB, auth.user.id, 'update_character', 'character', charId, `更新人物「${name}」`);
 
@@ -76,11 +82,18 @@ export async function handleDeleteCharacter(request, env, charId) {
 
   const roleErr = requireRole(auth.user, 'SupervisorGeneral');
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
+  if (requireAccessLevel(auth.user, 5)) return errorResponse('删除人物需要 Lv.5 访问等级', 403);
 
   const existing = await env.DB.prepare('SELECT name FROM characters WHERE id = ?').bind(charId).first();
   if (!existing) return errorResponse('人物不存在', 404);
 
-  await env.DB.prepare('DELETE FROM characters WHERE id = ?').bind(charId).run();
+  const referenced = await env.DB.prepare(`SELECT 1 FROM roster_character_bindings WHERE character_id=?
+    UNION ALL SELECT 1 FROM biographies WHERE character_id=? LIMIT 1`).bind(charId, charId).first();
+  if (referenced) return errorResponse('人物仍关联名册或列传，请先核对并解除关联', 409);
+  const deleted = await env.DB.prepare(`DELETE FROM characters WHERE id=?
+    AND NOT EXISTS (SELECT 1 FROM roster_character_bindings WHERE character_id=?)
+    AND NOT EXISTS (SELECT 1 FROM biographies WHERE character_id=?)`).bind(charId, charId, charId).run();
+  if (Number(deleted.meta?.changes || 0) !== 1) return errorResponse('人物归属已改变，请重新读取', 409);
   await createAuditLog(env.DB, auth.user.id, 'delete_character', 'character', charId, `删除人物「${existing.name}」`);
 
   return jsonResponse({ message: '人物删除成功' });

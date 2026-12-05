@@ -1,6 +1,7 @@
 // js/share.js — 分享卡片
 /* global html2canvas */
-import { escapeHtml, formatContent, formatCalendarDate, loadScript } from "../utils.js?v=20261120-frontend";
+import { escapeHtml, formatCalendarDate, loadScript } from "../utils.js?v=20261120-frontend";
+import { readingContent } from "../ui/reading-content.js";
 
 export async function shareRecord(record) {
     try { if (typeof html2canvas === "undefined") await loadScript("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"); }
@@ -38,8 +39,8 @@ export async function shareRecord(record) {
             ${gradeTag}
             ${dateHtml}
         </div>
-        <div style="font-size:0.95rem;line-height:1.8;color:#25221e;text-align:justify;">
-            ${formatContent(Array.from(record.content || "").slice(0, 1600).join(""))}${Array.from(record.content || "").length > 1600 ? "<p>（内容节选，请打开班史阅读全文）</p>" : ""}
+        <div style="font-size:0.95rem;line-height:1.8;color:#25221e;text-align:justify;" data-share-body>
+            ${Array.from(record.content || "").length > 1600 ? "<p>（内容节选，请打开班史阅读全文）</p>" : ""}
         </div>
         <div style="margin-top:24px;padding-top:16px;border-top:1px dashed #d9c9b9;text-align:right;color:#9c3326;font-size:0.85rem;">
             ${escapeHtml(record.honorific || "")}
@@ -48,6 +49,7 @@ export async function shareRecord(record) {
             2025级15班 · 班级史记
         </div>
     `;
+    card.querySelector("[data-share-body]").prepend(readingContent(Array.from(record.content || "").slice(0, 1600).join("")));
 
     document.body.appendChild(card);
 

@@ -22,6 +22,18 @@ test('follow-up migrations add roster safety and an explicit default reading ver
     database.exec(fs.readFileSync(path.join(root, 'worker/migration-class-history-2.sql'), 'utf8'));
     database.exec(fs.readFileSync(path.join(root, 'worker/migration-roster-management-safety.sql'), 'utf8'));
     database.exec(fs.readFileSync(path.join(root, 'worker/migration-default-reading-version.sql'), 'utf8'));
+    database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+    database.prepare("UPDATE users SET roster_exam_no='0424251558' WHERE id=?").run(Number(user.lastInsertRowid));
+    const person = database.prepare("INSERT INTO characters (name) VALUES ('Synthetic person')").run();
+    const biography = database.prepare("INSERT INTO biographies (character_id,owner_user_id,title,body) VALUES (?,?,'Synthetic','unchanged body')")
+      .run(Number(person.lastInsertRowid), Number(user.lastInsertRowid));
+    database.exec(fs.readFileSync(path.join(root, 'worker/migration-roster-character-bindings.sql'), 'utf8'));
+    assert.equal(database.prepare('SELECT COUNT(*) AS count FROM roster_character_bindings').get().count, 0,
+      'existing identities are not automatically assigned to characters');
+    const oldBio = database.prepare('SELECT character_id,body FROM biographies WHERE id=?').get(Number(biography.lastInsertRowid));
+    assert.equal(oldBio.character_id, Number(person.lastInsertRowid));
+    assert.equal(oldBio.body, 'unchanged body');
+    assert.deepEqual(database.prepare('PRAGMA foreign_key_check').all(), []);
 
     const columns = table => new Set(database.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name));
     for (const name of ['revision', 'last_mutation_token', 'is_active', 'deleted_at']) assert.ok(columns('users').has(name));

@@ -1,5 +1,6 @@
 // js/modal.js
-import { escapeHtml, formatContent, formatCalendarDate, calendarDateKey } from "../utils.js?v=20261120-frontend";
+import { readingContent } from "./reading-content.js";
+import { escapeHtml, formatCalendarDate, calendarDateKey } from "../utils.js?v=20261120-frontend";
 import {
     EXTERNAL_LINKS,
     safeHistoryData,
@@ -68,15 +69,20 @@ export function getRecordModal() {
     return modal;
 }
 
-export function showRecordModal(record) {
+export function showRecordModal(record, { onClose, onRelatedRecord, onRelatedCharacter } = {}) {
     const modal = getRecordModal();
+    const generation = (modal._recordGeneration || 0) + 1;
+    modal._recordGeneration = generation;
+    modal._onClose = () => { modal._recordGeneration += 1; onClose?.(); };
+    modal._onRelatedRecord = onRelatedRecord;
     void bindQuickEdit(modal.querySelector("#recordQuickEdit"), "record", record);
     document.getElementById("modalDetailCard").innerHTML = `
         <h2>${escapeHtml(record.title)}</h2>
         ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
-        <div class="content">${formatContent(record.content)}</div>
+        <div class="content" data-record-body></div>
         <div class="honorific">${escapeHtml(record.honorific).replace(/\n/g, "<br>")}</div>
     `;
+    document.querySelector("#modalDetailCard [data-record-body]").replaceChildren(readingContent(record.content));
     modal.dataset.recordId = String(record.id || "");
     const versionsBar = modal.querySelector("#readerVersions");
     if (versionsBar) { versionsBar.replaceChildren(); versionsBar.hidden = true; }
@@ -100,7 +106,10 @@ export function showRecordModal(record) {
             card.innerHTML = `<span class="char-name">${escapeHtml(char.name)}</span>
                 ${char.nicknames?.length ? `<span class="char-nicknames">🏷️ ${char.nicknames.map(escapeHtml).join(" · ")}</span>` : ""}
                 <span class="char-desc">${escapeHtml(char.desc)}</span>`;
-            card.addEventListener("click", () => { closeModal("recordModal"); showCharacterModal(char); });
+            card.addEventListener("click", () => {
+                if (onRelatedCharacter) { card.focus({ preventScroll: true }); onRelatedCharacter(char); }
+                else { closeModal("recordModal"); showCharacterModal(char); }
+            });
             grid.appendChild(card);
         });
     } else {
@@ -131,6 +140,9 @@ export function showRecordModal(record) {
 }
 
 async function loadRecordAdditions(modal, record) {
+    const generation = modal._recordGeneration;
+    let relationRequest = 0;
+    const current = () => generation === modal._recordGeneration && !modal.classList.contains("hidden");
     const api = window.siteAuth?.apiFetch;
     if (!api) return;
     const recordId = Number(record.id);
@@ -139,7 +151,7 @@ async function loadRecordAdditions(modal, record) {
             api(`/records/${recordId}/versions`),
             api(`/records/${recordId}/relations`)
         ]);
-        if (modal.dataset.recordId !== String(recordId)) return;
+        if (!current() || modal.dataset.recordId !== String(recordId)) return;
         if (Array.isArray(versions) && versions.length >= 1) {
             const bar = modal.querySelector("#readerVersions");
             const defaultVersionIndex = Math.max(0, versions.findIndex(version => version.is_default));
@@ -147,8 +159,9 @@ async function loadRecordAdditions(modal, record) {
                 const detail = modal.querySelector("#modalDetailCard");
                 detail.innerHTML = `<h2>${escapeHtml(record.title)}${version.name === "原文" ? "" : ` · ${escapeHtml(version.name)}`}</h2>
                     ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
-                    <div class="content">${formatContent(version.body)}</div>
+                    <div class="content" data-record-body></div>
                     ${version.commentary ? `<div class="honorific">${escapeHtml(version.commentary).replace(/\n/g, "<br>")}</div>` : ""}`;
+                detail.querySelector("[data-record-body]").replaceChildren(readingContent(version.body));
                 const notes = modal.querySelector("#modalNotesContent");
                 const noteText = formatNoteLines(version.notes);
                 const note = document.createElement("p");
@@ -199,10 +212,12 @@ async function loadRecordAdditions(modal, record) {
                 title.textContent = `${relation.relation_type} · ${relation.title}`;
                 button.append(title);
                 button.addEventListener("click", async () => {
+                    const request = ++relationRequest;
                     try {
                         const target = await api(`/records/${relation.target_record_id}`);
-                        closeModal("recordModal");
-                        showRecordModal(target);
+                        if (!current() || modal.inert || request !== relationRequest) return;
+                        if (modal._onRelatedRecord) modal._onRelatedRecord(target);
+                        else { closeModal("recordModal"); showRecordModal(target); }
                     } catch { /* 目标可能刚被撤回；不显示隐藏内容 */ }
                 });
                 grid.appendChild(button);
@@ -240,8 +255,9 @@ export function getCharacterModal() {
     return modal;
 }
 
-export function showCharacterModal(character) {
+export function showCharacterModal(character, { onClose, onRelatedRecord } = {}) {
     const modal = getCharacterModal();
+    modal._onClose = onClose;
     void bindQuickEdit(modal.querySelector("#characterQuickEdit"), "character", character);
     document.getElementById("characterDetail").innerHTML = `
         <h2>${escapeHtml(character.name)}</h2>
@@ -259,7 +275,10 @@ export function showCharacterModal(character) {
             item.type = "button";
             item.className = "related-record-item";
             item.innerHTML = `<span class="record-title">${escapeHtml(r.title)}</span>`;
-            item.addEventListener("click", () => { closeModal("characterModal"); showRecordModal(r); });
+            item.addEventListener("click", () => {
+                if (onRelatedRecord) onRelatedRecord(r);
+                else { closeModal("characterModal"); showRecordModal(r); }
+            });
             list.appendChild(item);
         });
     } else {
@@ -640,10 +659,11 @@ export function showRandomModal() {
                 const rec = pool[Math.floor(Math.random() * pool.length)];
                 displayDiv.innerHTML = `
                     <h4>${escapeHtml(rec.title)}</h4>
-                    <div class="content">${formatContent(rec.content)}</div>
+                    <div class="content" data-record-body></div>
                     <div class="honorific">${escapeHtml(rec.honorific)}</div>
                     <button type="button" class="search-action-btn primary">阅读全文</button>
                 `;
+                displayDiv.querySelector("[data-record-body]").replaceChildren(readingContent(rec.content));
                 const onClick = () => {
                     closeModal();
                     showRecordModal(rec);

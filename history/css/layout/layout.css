@@ -142,3 +142,9 @@ footer {
         font-size: 0.8rem;
     }
 }
+
+.reading-section { grid-column: 1 / -1; width: 100%; }
+.reading-card { padding: 1.1rem; margin: 0.8rem 0; border: 1px solid var(--border-color, #777); border-radius: 10px; }
+.reading-card h2 { font-size: 1.15rem; }
+.reading-card p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.reading-section form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }

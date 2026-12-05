@@ -243,6 +243,19 @@ async function readableRecordIds(db, values, level, includeDrafts = false, requi
   return { value: ids.value.filter(id => readableIds.has(id)) };
 }
 
+async function mergeRecordIds(db, submitted, existing, level, includeDrafts) {
+  const old = parseIdList(safeJson(existing));
+  if (old.error) return old;
+  if (submitted === undefined) return old;
+  const next = await readableRecordIds(db, submitted, level, includeDrafts, true);
+  if (next.error) return next;
+  const visible = await readableRecordIds(db, old.value, level, includeDrafts);
+  const visibleSet = new Set(visible.value);
+  const merged = [...next.value, ...old.value.filter(id => !visibleSet.has(id))];
+  if (merged.length > 500) return { error: "关联数量超过上限" };
+  return { value: merged };
+}
+
 async function filterRecordIdLists(db, rows, column, level, includeDrafts = false) {
   const parsedLists = rows.map(row => parseIdList(safeJson(row[column])));
   const ids = [...new Set(parsedLists.flatMap(list => list.error ? [] : list.value))];
@@ -334,8 +347,7 @@ async function committeeHistoryRoute(request, env, path) {
     if (!body) return errorResponse("请求体无效", 400);
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error) return errorResponse(access.error, 400);
-    const related = await readableRecordIds(env.DB,
-      body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, true, true);
+    const related = await mergeRecordIds(env.DB, body.relatedRecordIds, old.related_record_ids, level, true);
     const characters = parseIdList(body.relatedCharacterIds === undefined ? safeJson(old.related_character_ids) : body.relatedCharacterIds);
     if (related.error || characters.error) return errorResponse(related.error || characters.error, 400);
     const status = body.status === undefined ? old.status : body.status;
@@ -597,13 +609,33 @@ async function biographiesRoute(request, env, path) {
       br.created_at, u.username AS editor_name FROM biography_revisions br
       LEFT JOIN users u ON u.id=br.editor_user_id WHERE br.biography_id=? ORDER BY br.id DESC LIMIT 100`)
       .bind(id).all();
-    return jsonResponse(results);
+    const visibleRevisions = [];
+    for (const revision of results) {
+      const snapshot = safeJson(revision.snapshot);
+      if (snapshot && !Array.isArray(snapshot) && typeof snapshot === "object" &&
+          Number.isInteger(snapshot.accessLevel) && snapshot.accessLevel >= 0 && snapshot.accessLevel <= level) {
+        const related = await readableRecordIds(env.DB, snapshot.relatedRecordIds || [], level, manager);
+        snapshot.relatedRecordIds = related.value || [];
+        delete snapshot.relatedRecordIdsRaw;
+        revision.snapshot = JSON.stringify(snapshot);
+        visibleRevisions.push(revision);
+      }
+    }
+    return jsonResponse(visibleRevisions);
   }
   if (request.method === "GET" && path === "/api/biographies") {
-    const { results } = await env.DB.prepare(`SELECT id, character_id, title, body, related_record_ids,
-      access_level, revision, status, created_at, updated_at FROM biographies
-      WHERE access_level <= ? ${manager ? "" : "AND status='published'"} ORDER BY title`).bind(level).all();
-    await filterRecordIdLists(env.DB, results, "related_record_ids", level);
+    const { results } = await env.DB.prepare(`SELECT b.id,
+      CASE WHEN verified.character_id=b.character_id AND c.name=r.legal_name THEN b.character_id ELSE NULL END AS character_id,
+      CASE WHEN b.character_id IS NULL OR (verified.character_id=b.character_id AND c.name=r.legal_name) THEN r.legal_name ELSE NULL END AS person_name,
+      ${manager ? "CASE WHEN b.character_id IS NOT NULL AND (r.exam_no IS NULL OR verified.character_id IS NOT b.character_id OR c.name IS NOT r.legal_name) THEN 1 ELSE 0 END" : "0"} AS identity_issue,
+      b.title, b.body, b.related_record_ids,
+      b.access_level, b.revision, b.status, b.created_at, b.updated_at FROM biographies b
+      LEFT JOIN users u ON u.id=b.owner_user_id AND u.is_active=1
+      LEFT JOIN class_roster r ON r.exam_no=u.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL
+      LEFT JOIN roster_character_bindings verified ON verified.exam_no=r.exam_no
+      LEFT JOIN characters c ON c.id=verified.character_id
+      WHERE b.access_level <= ? ${manager ? "" : "AND b.status='published'"} ORDER BY r.legal_name, b.id`).bind(level).all();
+    await filterRecordIdLists(env.DB, results, "related_record_ids", level, manager);
     return jsonResponse(results);
   }
   if (request.method === "GET" && me) {
@@ -612,7 +644,7 @@ async function biographiesRoute(request, env, path) {
       status, created_at, updated_at FROM biographies WHERE owner_user_id=? AND access_level<=?`)
       .bind(user.id, level).first();
     if (!row) return jsonResponse(null);
-    const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, true);
+    const related = await readableRecordIds(env.DB, safeJson(row.related_record_ids), level, manager);
     row.related_record_ids = related.value || [];
     return jsonResponse(row);
   }
@@ -620,27 +652,38 @@ async function biographiesRoute(request, env, path) {
     if (auth.error) return errorResponse(auth.error, auth.status);
     if (!user.roster_exam_no || level < 1) return errorResponse("仅完成班级身份认证的用户可维护本人列传", 403);
     const body = await parseBody(request);
-    if (!body || typeof body.body !== "string") return errorResponse("列传正文无效", 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true, true);
+    if (!body || typeof body.body !== "string" || (body.title !== undefined && typeof body.title !== "string")) return errorResponse("列传正文或标题无效", 400);
+    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, manager, true);
     if (related.error) return errorResponse(related.error, 400);
-    let characterId = body.characterId ?? null;
-    if (characterId !== null) {
-      if (!Number.isSafeInteger(characterId) || !await env.DB.prepare("SELECT id FROM characters WHERE id=?").bind(characterId).first()) {
-        return errorResponse("人物档案不存在", 400);
-      }
+    const identity = await env.DB.prepare(`SELECT verified.character_id FROM class_roster r
+      JOIN users u ON u.roster_exam_no=r.exam_no AND u.id=? AND u.is_active=1
+      LEFT JOIN roster_character_bindings verified ON verified.exam_no=r.exam_no
+      LEFT JOIN characters c ON c.id=verified.character_id AND c.name=r.legal_name
+      WHERE r.exam_no=? AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL
+        AND (verified.character_id IS NULL OR c.id IS NOT NULL)`).bind(user.id, user.roster_exam_no).first();
+    if (!identity) return errorResponse("班级身份或人物归属需要重新核验", 409);
+    if (body.characterId != null && (!Number.isSafeInteger(body.characterId) || body.characterId < 1 || body.characterId !== identity.character_id)) {
+      return errorResponse("无权修改人物归属", 403);
     }
+    const characterId = identity.character_id ?? null;
     const title = (body.title || "列传").trim().slice(0, 120);
     try {
       const snapshot = JSON.stringify({ characterId, title, body: body.body, relatedRecordIds: related.value, accessLevel: 0, status: "published" });
       const results = await env.DB.batch([
         env.DB.prepare(`INSERT INTO biographies
           (character_id, owner_user_id, title, body, related_record_ids, access_level, status)
-          VALUES (?, ?, ?, ?, ?, 0, 'published')`)
-          .bind(characterId, user.id, title, body.body, JSON.stringify(related.value)),
+          SELECT ?, ?, ?, ?, ?, 0, 'published' WHERE EXISTS (
+            SELECT 1 FROM class_roster r JOIN users u ON u.roster_exam_no=r.exam_no
+            LEFT JOIN roster_character_bindings verified ON verified.exam_no=r.exam_no
+            LEFT JOIN characters c ON c.id=verified.character_id AND c.name=r.legal_name
+            WHERE u.id=? AND u.is_active=1 AND u.access_level>=1 AND r.exam_no=? AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL
+              AND verified.character_id IS ? AND (verified.character_id IS NULL OR c.id IS NOT NULL))`)
+          .bind(characterId, user.id, title, body.body, JSON.stringify(related.value), user.id, user.roster_exam_no, characterId),
         env.DB.prepare(`INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
-          VALUES (last_insert_rowid(), ?, 'owner', ?)` ).bind(user.id, snapshot),
+          SELECT last_insert_rowid(), ?, 'owner', ? WHERE changes()=1` ).bind(user.id, snapshot),
       ]);
       const result = results[0];
+      if (Number(result.meta?.changes || 0) !== 1) return errorResponse("身份归属已改变，请重新读取", 409);
       await createAuditLog(env.DB, user.id, "create_biography", "biography", result.meta.last_row_id, "创建本人列传");
       return jsonResponse({ id: result.meta.last_row_id, status: "published" }, 201);
     } catch {
@@ -657,33 +700,48 @@ async function biographiesRoute(request, env, path) {
     if (owner && (!user.roster_exam_no || level < 1)) return errorResponse("班级身份未激活", 403);
     if (requireAccessLevel(user, Number(old.access_level || 0))) return errorResponse("列传当前不可访问", 403);
     const body = await parseBody(request);
-    if (!body || (body.body !== undefined && typeof body.body !== "string")) return errorResponse("请求体无效", 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds === undefined ? safeJson(old.related_record_ids) : body.relatedRecordIds, level, manager, true);
+    if (!body || (body.body !== undefined && typeof body.body !== "string") ||
+        (body.title !== undefined && typeof body.title !== "string")) return errorResponse("请求体无效", 400);
+    let characterId = old.character_id;
+    if (Object.hasOwn(body, "characterId") && body.characterId !== old.character_id) {
+      if (body.characterId !== null || owner || requireRole(user, "SupervisorGeneral")) return errorResponse("人物归属须由名册管理员核验", 403);
+      const active = await env.DB.prepare(`SELECT 1 FROM users u JOIN class_roster r ON r.exam_no=u.roster_exam_no
+        WHERE u.id=? AND u.is_active=1 AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL`).bind(old.owner_user_id).first();
+      if (active) return errorResponse("请在名册中核验并纠正人物归属", 409);
+      characterId = null;
+    }
+    const related = await mergeRecordIds(env.DB, body.relatedRecordIds, old.related_record_ids, level, manager);
     if (related.error) return errorResponse(related.error, 400);
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error || (owner && access.value !== old.access_level)) return errorResponse("仅委员会可调整列传访问等级", 403);
-    const status = owner ? "published" : (body.status || old.status);
+    const committeeEdit = manager && !owner;
+    const status = committeeEdit ? (body.status ?? old.status) : old.status;
     if (!['published', 'hidden', 'withdrawn'].includes(status)) return errorResponse("列传状态无效", 400);
     const expected = expectedRevision(request);
     if (expected.response) return expected.response;
     if (expected.value !== Number(old.revision)) return revisionConflict(old.revision);
-    const next = { characterId: old.character_id, title: body.title ?? old.title, body: body.body ?? old.body,
+    const next = { characterId, title: body.title ?? old.title, body: body.body ?? old.body,
       relatedRecordIds: related.value || [], accessLevel: access.value, status };
     const mutationToken = crypto.randomUUID();
     const results = await env.DB.batch([
-      env.DB.prepare(`UPDATE biographies SET title=?, body=?, related_record_ids=?, access_level=?, status=?,
-        revision=revision+1, last_mutation_token=?, updated_at=datetime('now') WHERE id=? AND revision=?`)
-        .bind(next.title, next.body, JSON.stringify(next.relatedRecordIds), next.accessLevel, next.status,
-          mutationToken, id, expected.value),
+      env.DB.prepare(`UPDATE biographies SET character_id=?, title=?, body=?, related_record_ids=?, access_level=?, status=?,
+        revision=revision+1, last_mutation_token=?, updated_at=datetime('now') WHERE id=? AND revision=?
+        AND (?=0 OR EXISTS (SELECT 1 FROM users u JOIN class_roster r ON r.exam_no=u.roster_exam_no
+          WHERE u.id=biographies.owner_user_id AND u.is_active=1 AND u.access_level>=1
+            AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))
+        AND (?=0 OR NOT EXISTS (SELECT 1 FROM users u JOIN class_roster r ON r.exam_no=u.roster_exam_no
+          WHERE u.id=biographies.owner_user_id AND u.is_active=1 AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))`)
+        .bind(next.characterId, next.title, next.body, JSON.stringify(next.relatedRecordIds), next.accessLevel, next.status,
+          mutationToken, id, expected.value, owner ? 1 : 0, characterId !== old.character_id ? 1 : 0),
       env.DB.prepare(`INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
         SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM biographies WHERE id=? AND revision=? AND last_mutation_token=?)`)
-        .bind(id, user.id, owner ? "owner" : "committee", JSON.stringify({
+        .bind(id, user.id, committeeEdit ? "committee" : "owner", JSON.stringify({
         characterId: old.character_id, title: old.title, body: old.body, relatedRecordIds: safeJson(old.related_record_ids),
         accessLevel: old.access_level, status: old.status,
       }), id, expected.value + 1, mutationToken),
     ]);
     if (Number(results[0].meta?.changes || 0) !== 1) return databaseRevisionConflict(env.DB, "biographies", id);
-    await createAuditLog(env.DB, user.id, owner ? "edit_own_biography" : "committee_edit_biography", "biography", id, "更新列传");
+    await createAuditLog(env.DB, user.id, committeeEdit ? "committee_edit_biography" : "edit_own_biography", "biography", id, "更新列传");
     if (access.value !== Number(old.access_level || 0)) {
       await createAuditLog(env.DB, user.id, "change_access_level", "biography", id,
         `访问等级 ${old.access_level} → ${access.value}`);
@@ -776,9 +834,10 @@ async function topicsRoute(request, env, path) {
     if (body.recordIds !== undefined) {
       const ids = await readableRecordIds(env.DB, body.recordIds, level, true, true);
       if (ids.error) return errorResponse(ids.error, 400);
-      statements.push(env.DB.prepare(`DELETE FROM topic_records WHERE topic_id=? AND EXISTS
+      statements.push(env.DB.prepare(`DELETE FROM topic_records WHERE topic_id=? AND record_id IN
+        (SELECT id FROM records WHERE access_level<=?) AND EXISTS
         (SELECT 1 FROM topics WHERE id=? AND revision=? AND last_mutation_token=?)`)
-        .bind(id, id, expected.value + 1, mutationToken));
+        .bind(id, level, id, expected.value + 1, mutationToken));
       for (const [order, recordId] of (ids.value || []).entries()) {
         statements.push(env.DB.prepare(`INSERT INTO topic_records (topic_id, record_id, display_order)
           SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM topics WHERE id=? AND revision=? AND last_mutation_token=?)`)
@@ -803,29 +862,37 @@ async function timelineRoute(request, env, path) {
   if (request.method === "GET" && path === "/api/timeline") {
     const year = new URL(request.url).searchParams.get("year");
     const semester = new URL(request.url).searchParams.get("semester");
+    const source = new URL(request.url).searchParams.get("source");
     if (year && !/^\d{4}$/.test(year)) return errorResponse("年份无效", 400);
+    if (source && !["record", "committee_history"].includes(source)) return errorResponse("来源无效", 400);
     const validSemesters = ["七上", "七下", "八上", "八下", "九上", "九下"];
     if (semester && !validSemesters.includes(semester)) return errorResponse("学期无效", 400);
     const yearRecords = year ? "AND substr(r.date, 1, 4)=?" : "";
     const yearHistory = year ? "AND substr(h.event_date, 1, 4)=?" : "";
     const semesterRecords = semester ? "AND r.grade=?" : "";
+    // 范围由班级确认；尚未开始的学期不推测日期。
+    const termDates = { 七上: ["2025-09-04", "2026-01-21"], 七下: ["2026-03-02", "2026-06-26"], 八上: ["2026-09-01", null] };
+    const term = semester ? termDates[semester] : null;
+    const semesterHistory = !semester ? "" : !term ? "AND 0" :
+      term[1] ? "AND h.event_date>=? AND h.event_date<=?" : "AND h.event_date>=? AND h.event_date<=date('now', '+8 hours')";
     const managerStatus = manager ? "" : "AND r.status='approved'";
     const historyStatus = manager ? "" : "AND h.status='published'";
     const sql = `SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order, t.revision,
       r.title, r.date AS event_date, r.grade, r.type, r.access_level
       FROM timeline_entries t JOIN records r ON t.source_type='record' AND r.id=t.source_id
-      WHERE t.removed_at IS NULL AND r.access_level<=? ${managerStatus} ${yearRecords} ${semesterRecords}
+      WHERE t.removed_at IS NULL AND r.access_level<=? ${managerStatus} ${yearRecords} ${semesterRecords} ${source === "committee_history" ? "AND 0" : ""}
       UNION ALL
       SELECT t.id, t.source_type, t.source_id, t.summary, t.importance, t.display_order, t.revision,
       h.title, h.event_date, '' AS grade, 'committee' AS type, h.access_level
       FROM timeline_entries t JOIN committee_history h ON t.source_type='committee_history' AND h.id=t.source_id
-      WHERE t.removed_at IS NULL AND h.access_level<=? ${historyStatus} ${yearHistory}
+      WHERE t.removed_at IS NULL AND h.access_level<=? ${historyStatus} ${yearHistory} ${semesterHistory} ${source === "record" ? "AND 0" : ""}
       ORDER BY 9, 6, 1`;
     const binds = [level];
     if (year) binds.push(year);
     if (semester) binds.push(semester);
     binds.push(level);
     if (year) binds.push(year);
+    if (term) { binds.push(term[0]); if (term[1]) binds.push(term[1]); }
     const { results } = await env.DB.prepare(sql).bind(...binds).all();
     return jsonResponse(results);
   }
@@ -964,13 +1031,28 @@ async function commemorationsRoute(request, env, path) {
     if (access.error) return errorResponse(access.error, 400);
     if (!validDate(body.displayFrom) || !validDate(body.displayUntil) ||
         (body.displayFrom && body.displayUntil && body.displayFrom > body.displayUntil)) return errorResponse("纪念展示时段无效", 400);
-    const related = await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true, true);
-    const topics = parseIdList(body.relatedTopicIds || []);
+    const existing = idMatch ? await env.DB.prepare("SELECT * FROM commemorations WHERE id=?").bind(Number(idMatch[1])).first() : null;
+    if (idMatch && (!existing || requireAccessLevel(user, Number(existing.access_level || 0)))) return errorResponse("纪念日不存在", 404);
+    const related = existing
+      ? await mergeRecordIds(env.DB, body.relatedRecordIds, existing.related_record_ids, level, true)
+      : await readableRecordIds(env.DB, body.relatedRecordIds || [], level, true, true);
+    const topics = parseIdList(body.relatedTopicIds === undefined && existing ? safeJson(existing.related_topic_ids) : body.relatedTopicIds || []);
     if (related.error || topics.error) return errorResponse(related.error || topics.error, 400);
-    if (topics.value.length) {
-      const found = await env.DB.prepare(`SELECT id FROM topics WHERE id IN (${topics.value.map(() => "?").join(",")}) AND access_level<=?`)
-        .bind(...topics.value, level).all();
-      if (found.results.length !== topics.value.length) return errorResponse("关联专题不存在或不可访问", 400);
+    if (body.relatedTopicIds !== undefined || !existing) {
+      if (topics.value.length) {
+        const found = await env.DB.prepare(`SELECT id FROM topics WHERE id IN (${topics.value.map(() => "?").join(",")}) AND access_level<=? AND status='published'`)
+          .bind(...topics.value, level).all();
+        if (found.results.length !== topics.value.length) return errorResponse("关联专题不存在或不可访问", 400);
+      }
+      if (existing) {
+        const oldTopics = parseIdList(safeJson(existing.related_topic_ids));
+        if (oldTopics.error) return errorResponse(oldTopics.error, 400);
+        const rows = [{ ids: existing.related_topic_ids }];
+        await filterPublishedTopicIdLists(env.DB, rows, "ids", level);
+        const visible = new Set(rows[0].ids);
+        topics.value.push(...oldTopics.value.filter(id => !visible.has(id)));
+        if (topics.value.length > 500) return errorResponse("关联数量超过上限", 400);
+      }
     }
     const eventYear = body.eventYear === undefined || body.eventYear === null || body.eventYear === "" ? null : Number(body.eventYear);
     if (eventYear !== null && (!Number.isInteger(eventYear) || eventYear < 1900 || eventYear > 9999)) return errorResponse("纪念年份无效", 400);
@@ -979,8 +1061,6 @@ async function commemorationsRoute(request, env, path) {
       body.displayUntil || null, body.enabled ? 1 : 0];
     if (idMatch) {
       const id = Number(idMatch[1]);
-      const existing = await env.DB.prepare("SELECT access_level, revision FROM commemorations WHERE id=?").bind(id).first();
-      if (!existing || requireAccessLevel(user, Number(existing.access_level || 0))) return errorResponse("纪念日不存在", 404);
       const expected = expectedRevision(request);
       if (expected.response) return expected.response;
       if (expected.value !== Number(existing.revision)) return revisionConflict(existing.revision);
