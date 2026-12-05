@@ -863,6 +863,30 @@ for (const root of roots) {
     } finally { adapter.close(); }
   });
 
+  test(`${root.name} rejects biography creation when access is revoked during the request`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = { 4: await tokenModule.signJWT({ userId: 4 }, JWT_SECRET) };
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    try {
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      let release, reached;
+      const gate = new Promise(resolve => { release = resolve; });
+      const paused = new Promise(resolve => { reached = resolve; });
+      const batch = adapter.batch.bind(adapter);
+      adapter.batch = async statements => { reached(); await gate; return batch(statements); };
+      const pending = appCall(implementation, env, 'POST', '/biographies/me', 4, { body: 'synthetic' });
+      await paused;
+      adapter.database.prepare('UPDATE users SET access_level=0 WHERE id=4').run();
+      release();
+      assert.equal((await pending).status, 409);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM biographies').get().count, 0);
+    } finally { adapter.close(); }
+  });
+
   test(`${root.name} a stale revoke does not partially change identity after character verification`, async () => {
     const module = await root.load();
     const adapter = initializeDatabase();
