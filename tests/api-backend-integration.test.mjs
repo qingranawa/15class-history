@@ -887,6 +887,40 @@ for (const root of roots) {
     } finally { adapter.close(); }
   });
 
+  test(`${root.name} rejects character verification if the administrator loses authority mid-request`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import('../worker/src/utils.js');
+    const tokens = { 5: await signJWT({ userId: 5 }, JWT_SECRET) };
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    try {
+      adapter.database.prepare('UPDATE users SET access_level=5 WHERE id=5').run();
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      adapter.database.prepare("INSERT INTO characters (id,name) VALUES (70,'Synthetic person')").run();
+      let release, reached;
+      const gate = new Promise(resolve => { release = resolve; });
+      const paused = new Promise(resolve => { reached = resolve; });
+      const prepare = adapter.prepare.bind(adapter);
+      adapter.prepare = sql => {
+        const statement = prepare(sql);
+        if (sql !== 'SELECT id FROM characters WHERE id=? AND name=?') return statement;
+        return { ...statement, bind(...values) {
+          const bound = statement.bind(...values);
+          return { ...bound, async first() { const result = await bound.first(); reached(); await gate; return result; } };
+        } };
+      };
+      const pending = appCall(implementation, env, 'POST', '/roster/0424251558/character', 5,
+        { characterId: 70, biographyRevision: null }, { ifMatch: 1 });
+      await paused;
+      adapter.database.prepare("UPDATE users SET role='user', access_level=0 WHERE id=5").run();
+      release();
+      assert.equal((await pending).status, 409);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM roster_character_bindings').get().count, 0);
+    } finally { adapter.close(); }
+  });
+
   test(`${root.name} biography ownership and timeline semester regressions`, async () => {
     const module = await root.load();
     const adapter = initializeDatabase();
