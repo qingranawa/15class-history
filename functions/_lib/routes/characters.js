@@ -1,6 +1,6 @@
 // ===================== 人物档案路由 =====================
 import { jsonResponse, errorResponse, parseBody } from '../utils.js';
-import { withAuth, requireRole, createAuditLog } from '../middleware.js';
+import { withAuth, requireRole, requireAccessLevel, createAuditLog } from '../middleware.js';
 
 /** GET /api/characters */
 export async function handleListCharacters(request, env) {
@@ -54,6 +54,7 @@ export async function handleUpdateCharacter(request, env, charId) {
 
   const name = body.name !== undefined ? body.name : existing.name;
   if (name !== existing.name) {
+    if (requireAccessLevel(auth.user, 5)) return errorResponse('修改人物姓名需要 Lv.5 访问等级', 403);
     const bound = await env.DB.prepare('SELECT 1 FROM roster_character_bindings WHERE character_id=? LIMIT 1').bind(charId).first();
     if (bound) return errorResponse('人物已通过名册核验，请先解除关联再修改姓名', 409);
   }
@@ -81,6 +82,7 @@ export async function handleDeleteCharacter(request, env, charId) {
 
   const roleErr = requireRole(auth.user, 'SupervisorGeneral');
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
+  if (requireAccessLevel(auth.user, 5)) return errorResponse('删除人物需要 Lv.5 访问等级', 403);
 
   const existing = await env.DB.prepare('SELECT name FROM characters WHERE id = ?').bind(charId).first();
   if (!existing) return errorResponse('人物不存在', 404);

@@ -804,7 +804,7 @@ async function renderCharacters(main) {
               <div class="btn-group">
                 <button class="btn btn-sm btn-primary" onclick="viewChar(${Number(c.id) || 0})">查看</button>
                 <button class="btn btn-sm btn-success" onclick="editChar(${Number(c.id) || 0})">编辑</button>
-                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteChar(${Number(c.id) || 0})">删除</button>` : ""}
+                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteChar(${Number(c.id) || 0})" ${Number(currentUser.accessLevel || 0) < 5 ? 'disabled title="删除人物需要 Lv.5"' : ""}>删除</button>` : ""}
               </div>
             </td>
           </tr>`).join("")}</tbody>
@@ -859,7 +859,7 @@ async function editChar(id) {
   if (!c) return;
   const nicks = (c.nicknames || []).join(", ");
   showModal("编辑人物", `
-    <div class="form-group"><label for="charName">姓名</label><input id="charName" value="${escAttr(c.name)}" /></div>
+    <div class="form-group"><label for="charName">姓名${Number(currentUser.accessLevel || 0) < 5 ? "（修改需要 Lv.5）" : ""}</label><input id="charName" value="${escAttr(c.name)}" ${Number(currentUser.accessLevel || 0) < 5 ? "readonly" : ""} /></div>
     <div class="form-group"><label for="charNicks">别号（逗号分隔）</label><input id="charNicks" value="${escAttr(nicks)}" /></div>
     <div class="form-group"><label for="charGender">性别</label><select id="charGender">${["", "男", "女"].map(g => `<option value="${g}" ${(c.gender||"")===g?"selected":""}>${g||"不详"}</option>`).join("")}</select></div>
     <div class="form-group"><label for="charAge">初龄</label><input id="charAge" value="${escAttr(String(c.firstAge || c.first_age || ""))}" /></div>
