@@ -673,7 +673,7 @@ async function biographiesRoute(request, env, path) {
             SELECT 1 FROM class_roster r JOIN users u ON u.roster_exam_no=r.exam_no
             LEFT JOIN roster_character_bindings verified ON verified.exam_no=r.exam_no
             LEFT JOIN characters c ON c.id=verified.character_id AND c.name=r.legal_name
-            WHERE u.id=? AND u.is_active=1 AND r.exam_no=? AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL
+            WHERE u.id=? AND u.is_active=1 AND u.access_level>=1 AND r.exam_no=? AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL
               AND verified.character_id IS ? AND (verified.character_id IS NULL OR c.id IS NOT NULL))`)
           .bind(characterId, user.id, title, body.body, JSON.stringify(related.value), user.id, user.roster_exam_no, characterId),
         env.DB.prepare(`INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
