@@ -129,7 +129,7 @@ function buildNav() {
       ...(isAtLeast("Reviewer") ? [{ id: "review", icon: "🔍", label: "待审核", badge: true }] : []),
       ...(isAtLeast("SupervisorGeneral") ? [{ id: "characters", icon: "👥", label: "相关人物" }] : []),
     ] },
-    { label: "编纂管理", items: isAtLeast("DraftWriter") ? [["committee", "委员会史"], ["biography", "列传管理"], ["timeline", "大事年表"], ["topics", "专题史"], ["commemorations", "纪念日"], ["versions", "阅读版本与关联"]].map(([id, label]) => ({ id, icon: "📚", label })) : [] },
+    { label: "编纂管理", items: isAtLeast("DraftWriter") ? [["committee", "委员会史"], ["biography", "列传管理"], ["timeline", "大事年表"], ["relations", "史事关联"], ["topics", "专题史"], ["commemorations", "纪念日"]].map(([id, label]) => ({ id, icon: "📚", label })) : [] },
     { label: "组织与权限", items: [
       ...(isAtLeast("SupervisorGeneral") ? [{ id: "roster", icon: "👥", label: "班级名册" }, { id: "users", icon: "👤", label: "职员管理" }, { id: "access", icon: "🔐", label: "访问等级" }] : []),
       ...(["Chairperson", "ExecutiveDeputyChair"].includes(currentUser.role) ? [{ id: "system", icon: "⚙️", label: "系统设置" }] : []),
@@ -191,7 +191,7 @@ function navigate(view) {
     case "characters": renderCharacters(main); break;
     case "users": renderUsers(main); break;
     case "system": renderSystem(main); break;
-    case "committee": case "biography": case "timeline": case "topics": case "commemorations": case "versions": case "roster": case "access":
+    case "committee": case "biography": case "timeline": case "relations": case "topics": case "commemorations": case "roster": case "access":
       main.innerHTML = `<div class="admin-editorial"><div id="notice" class="notice" role="status" aria-live="polite"></div><nav id="tabs" hidden></nav><section id="workspace" class="workspace" aria-live="polite"></section></div>`;
       editorialController = window.mountEditorial(main.querySelector(".admin-editorial"), { admin: true, user: currentUser, token: getToken(), tab: view }); break;
   }
@@ -628,6 +628,36 @@ async function editDraft(id) {
   const records = await api("/records");
   const r = records.find(x => x.id === id);
   if (!r) return;
+  let versions = [];
+  let versionsError = "";
+  try { versions = await api(`/records/${id}/versions`); }
+  catch (err) { versionsError = err.message; }
+  const versionFields = version => `
+    <div class="form-group"><label>版本名称</label><input name="name" maxlength="100" required value="${escAttr(version.name || "")}" /></div>
+    <div class="form-group"><label>正文</label><textarea name="body" style="min-height:160px">${escHtml(version.body || "")}</textarea></div>
+    <div class="form-group"><label>注释</label><textarea name="notes">${escHtml(version.notes || "")}</textarea></div>
+    <div class="form-group"><label>评语</label><textarea name="commentary">${escHtml(version.commentary || "")}</textarea></div>
+    <div class="form-group"><label>访问等级</label><input name="accessLevel" type="number" min="${Number(r.access_level) || 0}" max="5" value="${Number(version.access_level) || 0}" /></div>
+    <div class="form-group"><label>排序</label><input name="sortOrder" type="number" value="${Number(version.sort_order) || 0}" /></div>
+    <div class="form-group"><label>状态</label><select name="status">${[["draft", "草稿"], ["published", "发布"], ["withdrawn", "撤回"]].map(([value, label]) => `<option value="${value}" ${version.status === value ? "selected" : ""}>${label}</option>`).join("")}</select></div>
+    <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="makeDefault" style="width:auto" ${version.is_default ? "checked" : ""} />保存后设为默认阅读版本</label>`;
+  const versionManager = `
+    <section class="form-group draft-version-manager" aria-labelledby="draftVersionsTitle">
+      <h3 id="draftVersionsTitle">阅读版本</h3>
+      <p class="subtitle">在这里添加、编辑和发布这篇史事的不同版本；读者会在标题上方切换已发布版本。</p>
+      ${versionsError ? `<p class="error" role="alert">版本加载失败：${escHtml(versionsError)}</p><button type="button" id="retryDraftVersions">重试加载</button>` : ""}
+      <div id="draftVersionList">${versions.map(version => `
+        <details class="draft-version-item">
+          <summary>${escHtml(version.name)}${version.is_default ? " · 默认" : ""} · ${escHtml(version.status)}</summary>
+          <form data-version-editor="${Number(version.id)}">${versionFields(version)}
+            <div class="btn-group"><button class="btn btn-primary" type="submit">保存此版本</button>
+              ${version.status === "published" && !version.is_default ? `<button class="btn" type="button" data-set-default="${Number(version.id)}">设为默认</button>` : ""}
+              ${!version.is_original ? `<button class="btn btn-danger" type="button" data-delete-version="${Number(version.id)}">删除版本</button>` : ""}</div>
+        </form></details>`).join("") || (!versionsError ? "<p>暂无版本，请添加第一个版本。</p>" : "")}</div>
+      <details class="draft-version-item"><summary>添加新版本</summary><form id="newDraftVersion">${versionFields({ name: "", body: "", notes: "", commentary: "", access_level: r.access_level || 0, sort_order: 1, status: "draft" })}
+        <div class="form-group"><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" name="makeDefault" style="width:auto" />保存后设为默认阅读版本</label></div>
+        <button class="btn btn-primary" type="submit">添加版本</button></form></details>
+    </section>`;
   showModal("编辑稿件", `
     <div class="form-group"><label for="draftTitle">标题</label><input id="draftTitle" value="${escAttr(r.title)}" /></div>
     <div class="form-group"><label for="draftGrade">学期</label>
@@ -640,6 +670,7 @@ async function editDraft(id) {
     <div class="form-group"><label for="draftContent">正文</label><textarea id="draftContent" style="min-height:200px">${escHtml(r.content)}</textarea></div>
     <div class="form-group"><label for="draftHonorific">评语</label><input id="draftHonorific" value="${escAttr(r.honorific || "")}" /></div>
     <div class="form-group"><label for="draftNotes">注释</label><input id="draftNotes" value="${escAttr(r.notes || "")}" /></div>
+    ${versionManager}
     ${recordAccessLevelField(r.access_level)}
     <div class="form-group" style="margin-top:8px">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer;color:#f59e0b">
@@ -662,6 +693,112 @@ async function editDraft(id) {
     toast(body.status === "pending_review" ? "稿件已保存并提交审核" : "稿件已更新", "success");
     renderDrafts(document.getElementById("mainContent"));
   });
+  const modalContent = document.getElementById("modalContent");
+  const refreshVersionEditor = async (excludeForm = null) => {
+    const fields = ["draftTitle", "draftGrade", "draftType", "draftDate", "draftContent", "draftHonorific", "draftNotes", "draftAccessLevel", "draftAutoSubmit"];
+    const values = Object.fromEntries(fields.map(field => {
+      const element = modalContent.querySelector(`#${field}`);
+      return [field, element?.type === "checkbox" ? element.checked : element?.value];
+    }));
+    const versionDrafts = [...modalContent.querySelectorAll("form[data-version-editor], #newDraftVersion")]
+      .filter(form => form !== excludeForm).map(form => ({
+        selector: form.id ? `#${form.id}` : `form[data-version-editor="${form.dataset.versionEditor}"]`,
+        open: form.closest("details")?.open,
+        fields: [...form.elements].filter(element => element.name && element.name !== "makeDefault").map(element =>
+          [element.name, element.type === "checkbox" ? element.checked : element.value]),
+      }));
+    await editDraft(id);
+    const refreshed = document.getElementById("modalContent");
+    for (const [field, value] of Object.entries(values)) {
+      const element = refreshed.querySelector(`#${field}`);
+      if (!element || value === undefined) continue;
+      if (element.type === "checkbox") element.checked = value;
+      else element.value = value;
+    }
+    for (const draft of versionDrafts) {
+      const form = refreshed.querySelector(draft.selector);
+      if (!form) continue;
+      if (draft.open) form.closest("details").open = true;
+      for (const [name, value] of draft.fields) {
+        const element = form.elements.namedItem(name);
+        if (!element) continue;
+        if (element.type === "checkbox") element.checked = value;
+        else element.value = value;
+      }
+    }
+  };
+  modalContent.querySelector("#retryDraftVersions")?.addEventListener("click", () => {
+    if (confirm("重新载入会重开稿件编辑窗口，尚未保存的修改将保留在当前窗口。确定吗？")) void refreshVersionEditor();
+  });
+  const saveVersion = async (form, versionId) => {
+    const data = new FormData(form);
+    const values = {
+      name: String(data.get("name") || "").trim(), body: String(data.get("body") || ""),
+      notes: String(data.get("notes") || ""), commentary: String(data.get("commentary") || ""),
+      accessLevel: Number(data.get("accessLevel")), sortOrder: Number(data.get("sortOrder")), status: String(data.get("status")),
+    };
+    if (!values.name) throw new Error("请填写版本名称");
+    if (!Number.isInteger(values.accessLevel) || values.accessLevel < Number(r.access_level || 0) || values.accessLevel > 5) throw new Error("版本访问等级不能比史事更公开");
+    if (data.get("makeDefault") === "on" && values.status !== "published") throw new Error("只有已发布的版本可以设为默认");
+    const savedResult = await api(versionId ? `/record-versions/${versionId}` : `/records/${id}/versions`, {
+      method: versionId ? "PUT" : "POST", body: JSON.stringify(values),
+      ...(versionId ? { headers: { "If-Match": `"${form.dataset.revision}"` } } : {}),
+    });
+    if (data.get("makeDefault") === "on") {
+      const updatedVersions = await api(`/records/${id}/versions`);
+      const saved = updatedVersions.find(version => Number(version.id) === Number(versionId || savedResult.id));
+      if (!saved || saved.status !== "published") throw new Error("版本已保存；只有已发布的版本可以设为默认");
+      const current = updatedVersions.find(version => version.is_default);
+      await api(`/records/${id}/default-version`, { method: "PUT", body: JSON.stringify({ versionId: saved.id, versionRevision: saved.revision }),
+        headers: { "If-Match": `"${Number(current?.default_revision) || 1}"` } });
+    }
+    toast(versionId ? "版本已保存" : "版本已添加", "success");
+    await refreshVersionEditor(form);
+  };
+  modalContent.querySelectorAll("form[data-version-editor]").forEach(form => {
+    form.dataset.revision = String(versions.find(version => Number(version.id) === Number(form.dataset.versionEditor))?.revision || 1);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = form.querySelector('button[type="submit"]');
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await saveVersion(form, Number(form.dataset.versionEditor)); } catch (err) { toast(err.message, "error"); }
+      finally { if (button.isConnected) button.disabled = false; }
+    });
+  });
+  modalContent.querySelector("#newDraftVersion")?.addEventListener("submit", async event => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = form.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    try { await saveVersion(form, null); } catch (err) { toast(err.message, "error"); }
+    finally { if (button.isConnected) button.disabled = false; }
+  });
+  modalContent.querySelectorAll("[data-set-default]").forEach(button => button.addEventListener("click", async () => {
+    const version = versions.find(item => Number(item.id) === Number(button.dataset.setDefault));
+    const current = versions.find(item => item.is_default);
+    if (!version || !current || button.disabled) return;
+    button.disabled = true;
+    try {
+      await api(`/records/${id}/default-version`, { method: "PUT", body: JSON.stringify({ versionId: version.id, versionRevision: version.revision }),
+        headers: { "If-Match": `"${Number(current.default_revision) || 1}"` } });
+      toast("已设置默认阅读版本", "success");
+      await refreshVersionEditor();
+    } catch (err) { toast(err.message, "error"); }
+    finally { if (button.isConnected) button.disabled = false; }
+  }));
+  modalContent.querySelectorAll("[data-delete-version]").forEach(button => button.addEventListener("click", async () => {
+    const version = versions.find(item => Number(item.id) === Number(button.dataset.deleteVersion));
+    if (!version || !confirm(`确定删除阅读版本「${version.name}」？`)) return;
+    button.disabled = true;
+    try {
+      await api(`/record-versions/${version.id}`, { method: "DELETE", headers: { "If-Match": `"${version.revision}"` } });
+      toast("阅读版本已删除", "success");
+      await refreshVersionEditor(button.closest("form"));
+    } catch (err) { toast(err.message, "error"); }
+    finally { if (button.isConnected) button.disabled = false; }
+  }));
 }
 
 async function submitReview(id) {

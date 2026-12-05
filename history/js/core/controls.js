@@ -1,10 +1,10 @@
-import { renderReadingSection, disposeReadingSection } from "../features/reading-sections.js";
+import { renderReadingSection, disposeReadingSection } from "../features/reading-sections.js?v=20261205-desktop-filter";
 // js/controls.js
 /* global historyData, extraHistory, dramaHistory, characters */
 import { recordMatchesCharacter } from "../features/graph-data.js?v=20261202-relations";
 import { calendarDateKey } from "../utils.js?v=20261120-frontend";
-import { renderCards, renderCharactersGrid, stopPreviewObservation } from "../ui/render.js?v=20261202-relations";
-import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261202-relations";
+import { renderCards, renderCharactersGrid, stopPreviewObservation } from "../ui/render.js?v=20261205-record-version-tabs";
+import { showCharacterModal, showSearchModal, showRandomModal } from "../ui/modal.js?v=20261205-record-version-tabs";
 import { initCardAnimations, addHonorificEffects, triggerViewEnter } from "../effects/animations.js?v=20261120-frontend";
 
 export let currentDisplay = "zhengshi";
@@ -473,17 +473,21 @@ export function initControls() {
     initDOMElements();
     const filter = document.getElementById("viewFilter");
     const filterToggle = document.getElementById("viewFilterToggle");
+    const desktopFilter = window.matchMedia("(min-width: 768px)");
+    const syncFilterDisclosure = () => { filter.open = desktopFilter.matches; };
+    syncFilterDisclosure();
+    desktopFilter.addEventListener("change", syncFilterDisclosure);
     filter.addEventListener("click", event => {
-        if (event.target.closest(".extra-btn, .grade-btn")) {
+        if (!desktopFilter.matches && event.target.closest(".extra-btn, .grade-btn")) {
             filter.open = false;
             filterToggle.focus();
         }
     });
     document.addEventListener("click", event => {
-        if (filter.open && !filter.contains(event.target)) filter.open = false;
+        if (!desktopFilter.matches && filter.open && !filter.contains(event.target)) filter.open = false;
     });
     filter.addEventListener("keydown", event => {
-        if (event.key === "Escape" && filter.open) {
+        if (event.key === "Escape" && filter.open && !desktopFilter.matches) {
             event.preventDefault();
             event.stopPropagation();
             filter.open = false;
@@ -511,7 +515,7 @@ export function initControls() {
         if (typeof window.showGraphModal === "function") {
             window.showGraphModal();
         } else {
-            import("../features/graph.js?v=20261202-relations").then(m => m.showGraphModal());
+            import("../features/graph.js?v=20261205-record-version-tabs").then(m => m.showGraphModal());
         }
     });
 
@@ -553,7 +557,7 @@ export function getCurrentDataSource() {
 export function initSearchTrigger() {
     const trigger = document.getElementById("searchTrigger");
     trigger?.addEventListener("click", () => {
-        import("../ui/modal.js?v=20261202-relations").then(m => m.showSearchModal());
+        import("../ui/modal.js?v=20261205-record-version-tabs").then(m => m.showSearchModal());
     });
     updateSearchTriggerPlaceholder();
 }
@@ -565,6 +569,6 @@ export function initRandomRead() {
             alert("人物视图暂不支持随机品读");
             return;
         }
-        import("../ui/modal.js?v=20261202-relations").then(m => m.showRandomModal());
+        import("../ui/modal.js?v=20261205-record-version-tabs").then(m => m.showRandomModal());
     });
 }
