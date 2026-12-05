@@ -582,10 +582,13 @@ for (const root of roots) {
     try {
       adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
       adapter.database.prepare("INSERT INTO records (id,title,grade,content,date,type,status,access_level,author_id) VALUES (12,'draft','八上','private','2026-04-02','zhengshi','draft',0,5)").run();
+      assert.equal((await call('POST', '/biographies/me', 4, { title: {}, body: 'text' })).status, 400,
+        'malformed titles are rejected without an internal error');
       assert.equal((await call('POST', '/biographies/me', 4, { body: 'text', relatedRecordIds: [12] })).status, 400);
       const created = await call('POST', '/biographies/me', 4, { body: 'text', relatedRecordIds: [10] });
       assert.equal(created.status, 201);
       const id = (await created.json()).id;
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { title: {} })).status, 400);
       adapter.database.prepare("UPDATE biographies SET related_record_ids='[10,12]' WHERE id=?").run(id);
       adapter.database.prepare("INSERT INTO biography_revisions (biography_id,editor_user_id,editor_kind,snapshot) VALUES (?,5,'committee',?)").run(id, JSON.stringify({relatedRecordIds:[10,12]}));
       assert.deepEqual((await (await call('GET', '/biographies/me', 4)).json()).related_record_ids, [10]);
