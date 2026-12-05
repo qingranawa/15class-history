@@ -135,6 +135,14 @@ CREATE TABLE IF NOT EXISTS roster_state (
 );
 INSERT OR IGNORE INTO roster_state (id, revision) VALUES (1, 1);
 
+-- 人物归属须由名册管理员逐条核验，不按姓名自动推断。
+CREATE TABLE IF NOT EXISTS roster_character_bindings (
+    exam_no TEXT PRIMARY KEY REFERENCES class_roster(exam_no) ON DELETE CASCADE,
+    character_id INTEGER NOT NULL UNIQUE REFERENCES characters(id),
+    verified_by INTEGER NOT NULL REFERENCES users(id),
+    verified_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 
 -- ===================== 2.0 编纂栏目与结构化关系 =====================
 CREATE TABLE IF NOT EXISTS committee_history (

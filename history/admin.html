@@ -32,8 +32,9 @@
 
   <!-- 管理界面（登录后显示） -->
   <div id="adminApp" style="display:none">
+    <button type="button" class="admin-menu-toggle" data-sidebar-toggle aria-controls="adminSidebar" aria-expanded="false">☰ 管理菜单</button>
     <!-- 侧边栏 -->
-    <aside class="admin-sidebar">
+    <aside class="admin-sidebar" id="adminSidebar">
       <div class="sidebar-header">
         <h2>📜 编纂委员会</h2>
         <div class="user-info" id="sidebarUser"></div>
@@ -60,6 +61,7 @@
   </div>
 
   <script src="js/admin-utils.js?v=20261120-frontend"></script>
-  <script src="js/admin.js?v=20261120-frontend"></script>
+  <script src="js/editorial.js" defer></script>
+  <script src="js/admin.js?v=20261120-frontend" defer></script>
 </body>
 </html>

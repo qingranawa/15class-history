@@ -19,7 +19,7 @@ function isEditorialWrite(method, apiPath) {
     (method === 'POST' && /^\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(path)) ||
     (method === 'PUT' && /^\/(?:committee-history|topics|biographies|commemorations)\/\d+$/.test(path)) ||
     (method === 'POST' && /^\/commemorations\/\d+$/.test(path)) ||
-    (method === 'POST' && /^\/roster(?:\/\d+\/revoke)?$/.test(path)) ||
+    (method === 'POST' && /^\/roster(?:\/\d+\/(?:revoke|character))?$/.test(path)) ||
     ((method === 'PUT' || method === 'DELETE') && /^\/(?:record-versions|relations|timeline)\/\d+$/.test(path)) ||
     (method === 'PUT' && /^\/records\/\d+\/default-version$/.test(path)) ||
     ((method === 'PUT' || method === 'DELETE') && /^\/users\/\d+(?:\/(?:role|access-level))?$/.test(path));
@@ -75,7 +75,7 @@ async function appCall(implementation, env, method, apiPath, userId, body, optio
     else if (method === 'POST' && apiPath.split('?')[0] === '/roster') {
       const state = await env.DB.prepare('SELECT revision FROM roster_state WHERE id=1').first();
       headers.set('If-Match', `"${state.revision}"`);
-    } else if (method === 'POST' && /^\/roster\/\d+\/revoke$/.test(apiPath.split('?')[0])) {
+    } else if (method === 'POST' && /^\/roster\/\d+\/(?:revoke|character)$/.test(apiPath.split('?')[0])) {
       const examNo = apiPath.split('/')[2];
       const roster = await env.DB.prepare('SELECT revision FROM class_roster WHERE exam_no=?').bind(examNo).first();
       headers.set('If-Match', `"${roster.revision}"`);
@@ -530,6 +530,86 @@ for (const root of roots) {
     }
   });
 
+  test(`${root.name} preserves inaccessible associations while editing visible content`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      const created = await call('POST', '/committee-history', 6, { title: '关联测试', relatedRecordIds: [10, 11] });
+      const id = (await created.json()).id;
+      const visible = await (await call('GET', `/committee-history/${id}`, 5)).json();
+      assert.deepEqual(visible.related_record_ids, [10]);
+      assert.equal((await call('PUT', `/committee-history/${id}`, 5, { body: 'edited', relatedRecordIds: [] })).status, 200);
+      assert.deepEqual(JSON.parse(adapter.database.prepare('SELECT related_record_ids FROM committee_history WHERE id=?').get(id).related_record_ids), [11]);
+      assert.equal((await call('PUT', `/committee-history/${id}`, 5, { relatedRecordIds: [11] }, { ifMatch: 2 })).status, 400);
+      adapter.database.prepare("INSERT INTO biographies (id, owner_user_id, title, related_record_ids) VALUES (50, 3, '列传', '[10,11]')").run();
+      const bioBefore = await (await call('GET', '/biographies', 5)).json();
+      assert.deepEqual(bioBefore.find(row => row.id === 50).related_record_ids, [10]);
+      assert.equal((await call('PUT', '/biographies/50', 5, { body: 'edited', relatedRecordIds: [] })).status, 200);
+      assert.deepEqual(JSON.parse(adapter.database.prepare('SELECT related_record_ids FROM biographies WHERE id=50').get().related_record_ids), [11]);
+      const revisions = await (await call('GET', '/biographies/50/revisions', 5)).json();
+      assert.ok(revisions.length > 0);
+      assert.ok(revisions.every(row => !JSON.parse(row.snapshot).relatedRecordIds.includes(11)));
+      assert.equal((await call('PUT', '/topics/20', 5, { recordIds: [] })).status, 200);
+      assert.deepEqual(adapter.database.prepare('SELECT record_id FROM topic_records WHERE topic_id=20').all().map(row => row.record_id), [11]);
+      adapter.database.prepare("INSERT INTO topics (id,title,access_level,status,created_by) VALUES (22,'已撤回',0,'withdrawn',5)").run();
+      adapter.database.prepare("UPDATE commemorations SET related_topic_ids='[20,21,22]' WHERE id=30").run();
+      const commemoration = (await (await call('GET', '/commemorations?all=1', 5)).json()).find(row => row.id === 30);
+      assert.deepEqual(commemoration.related_topic_ids, [20]);
+      assert.equal((await call('PUT', '/commemorations/30', 5, { title: '纪念', month: 4, day: 2, relatedRecordIds: [], relatedTopicIds: [], enabled: true })).status, 200);
+      const row = adapter.database.prepare('SELECT related_record_ids, related_topic_ids FROM commemorations WHERE id=30').get();
+      assert.deepEqual(JSON.parse(row.related_record_ids), [11]);
+      assert.deepEqual(JSON.parse(row.related_topic_ids), [21, 22]);
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} biography owner cannot read or associate inaccessible drafts`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [4, 5]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      adapter.database.prepare("INSERT INTO records (id,title,grade,content,date,type,status,access_level,author_id) VALUES (12,'draft','八上','private','2026-04-02','zhengshi','draft',0,5)").run();
+      assert.equal((await call('POST', '/biographies/me', 4, { title: {}, body: 'text' })).status, 400,
+        'malformed titles are rejected without an internal error');
+      assert.equal((await call('POST', '/biographies/me', 4, { body: 'text', relatedRecordIds: [12] })).status, 400);
+      const created = await call('POST', '/biographies/me', 4, { body: 'text', relatedRecordIds: [10] });
+      assert.equal(created.status, 201);
+      const id = (await created.json()).id;
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { title: {} })).status, 400);
+      adapter.database.prepare("UPDATE biographies SET related_record_ids='[10,12]' WHERE id=?").run(id);
+      const addRevision = adapter.database.prepare("INSERT INTO biography_revisions (biography_id,editor_user_id,editor_kind,snapshot) VALUES (?,5,'committee',?)");
+      addRevision.run(id, JSON.stringify({accessLevel:0, relatedRecordIds:[10,12]}));
+      addRevision.run(id, JSON.stringify({accessLevel:2, body:'SYNTHETIC-RESTRICTED-REVISION', relatedRecordIds:[]}));
+      addRevision.run(id, JSON.stringify({body:'SYNTHETIC-UNKNOWN-LEVEL', relatedRecordIds:[]}));
+      assert.deepEqual((await (await call('GET', '/biographies/me', 4)).json()).related_record_ids, [10]);
+      const revisions = await (await call('GET', `/biographies/${id}/revisions`, 4)).json();
+      assert.ok(revisions.every(row => !JSON.parse(row.snapshot).relatedRecordIds.includes(12)));
+      assert.ok(revisions.some(row => JSON.parse(row.snapshot).relatedRecordIds.includes(10)));
+      assert.ok(!JSON.stringify(revisions).includes('SYNTHETIC-RESTRICTED-REVISION'));
+      assert.ok(!JSON.stringify(revisions).includes('SYNTHETIC-UNKNOWN-LEVEL'));
+      adapter.database.prepare('UPDATE users SET access_level=2 WHERE id=4').run();
+      const elevatedRevisions = await (await call('GET', `/biographies/${id}/revisions`, 4)).json();
+      assert.ok(JSON.stringify(elevatedRevisions).includes('SYNTHETIC-RESTRICTED-REVISION'));
+      assert.ok(!JSON.stringify(elevatedRevisions).includes('SYNTHETIC-UNKNOWN-LEVEL'));
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { relatedRecordIds: [12] })).status, 400);
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { relatedRecordIds: [] })).status, 200);
+      assert.deepEqual(JSON.parse(adapter.database.prepare('SELECT related_record_ids FROM biographies WHERE id=?').get(id).related_record_ids), [12]);
+    } finally { adapter.close(); }
+  });
+
   test(`${root.name} scopes idempotent editorial writes and rejects stale revisions`, async () => {
     const module = await root.load();
     const adapter = initializeDatabase();
@@ -632,5 +712,308 @@ for (const root of roots) {
     } finally {
       adapter.close();
     }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} filters committee events by verified term dates and access`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import('../worker/src/utils.js');
+    const tokens = { 2: await signJWT({ userId: 2 }, JWT_SECRET), 5: await signJWT({ userId: 5 }, JWT_SECRET) };
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (path, userId = null) => appCall(implementation, env, 'GET', path, userId);
+    try {
+      const insert = adapter.database.prepare('INSERT INTO committee_history (id,title,event_date,status,access_level) VALUES (?,?,?,?,?)');
+      const future = adapter.database.prepare("SELECT date('now', '+8 hours', '+1 day') AS day").get().day;
+      const entries = [
+        [40, '2025-09-03', 'published', 0], [41, '2025-09-04', 'published', 0],
+        [42, '2026-01-21', 'published', 0], [43, '2026-01-22', 'published', 0],
+        [44, '2026-03-02', 'published', 0], [45, '2026-06-26', 'published', 0],
+        [46, '2026-06-27', 'published', 0], [47, '2026-09-01', 'published', 0],
+        [48, '2026-04-02', 'draft', 0], [49, '2026-04-02', 'published', 2],
+        [50, '', 'published', 0], [51, future, 'published', 0],
+      ];
+      for (const [id, date, status, level] of entries) insert.run(id, `Synthetic ${id}`, date, status, level);
+      const map = adapter.database.prepare("INSERT INTO timeline_entries (source_type,source_id,summary,created_by) VALUES ('committee_history',?,'synthetic',5)");
+      for (const [id] of entries) map.run(id);
+      const ids = rows => rows.filter(row => row.source_type === 'committee_history').map(row => row.source_id).sort((a, b) => a - b);
+      assert.deepEqual(ids(await (await call('/timeline?semester=七上')).json()), [41, 42]);
+      assert.deepEqual(ids(await (await call('/timeline?semester=七上&year=2025')).json()), [41]);
+      assert.deepEqual(ids(await (await call('/timeline?semester=七下&year=2026')).json()), [44, 45]);
+      assert.deepEqual(ids(await (await call('/timeline?semester=七下&year=2026', 5)).json()), [44, 45, 48]);
+      const committeeOnly = await (await call('/timeline?semester=八上&year=2026&source=committee_history')).json();
+      assert.deepEqual(committeeOnly.map(row => row.source_type), ['committee_history']);
+      assert.deepEqual(ids(committeeOnly), [47]);
+      const recordOnly = await (await call('/timeline?semester=八上&year=2026&source=record')).json();
+      assert.ok(recordOnly.length > 0 && recordOnly.every(row => row.source_type === 'record'));
+      assert.equal((await call('/timeline?source=unknown')).status, 400);
+      assert.deepEqual(ids(await (await call('/timeline?semester=八上')).json()), [47]);
+      assert.deepEqual(ids(await (await call('/timeline?semester=八下')).json()), []);
+      assert.ok((await (await call('/timeline?semester=八上')).json()).some(row => row.source_type === 'record' && row.source_id === 10),
+        'record semester remains based on its explicit grade');
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} requires independent roster verification for character associations`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [2, 4, 5]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      adapter.database.prepare("INSERT INTO characters (id,name) VALUES (70,'Synthetic person'),(71,'Wrong person')").run();
+      adapter.database.prepare("INSERT INTO biographies (id,owner_user_id,character_id,title,body,related_record_ids) VALUES (80,4,71,'Synthetic biography','body','malformed')").run();
+      const path = '/roster/0424251558/character';
+      assert.equal((await call('POST', path, 5, { characterId: 70, biographyRevision: 1 })).status, 403,
+        'roster managers below Lv.5 cannot probe restricted character assignments');
+      adapter.database.prepare('UPDATE users SET access_level=5 WHERE id IN (2,4,5)').run();
+      for (const role of ['user', 'MaterialCollector', 'DraftWriter', 'Reviewer', 'SupervisorGeneral', 'DeputySupervisor', 'Chairperson', 'ExecutiveDeputyChair']) {
+        adapter.database.prepare('UPDATE users SET role=? WHERE id=2').run(role);
+        const attempt = await call('POST', path, 2, { characterId: 71, biographyRevision: 1 });
+        assert.equal(attempt.status, ['SupervisorGeneral', 'DeputySupervisor', 'Chairperson', 'ExecutiveDeputyChair'].includes(role) ? 400 : 403,
+          `${role} follows the roster-management boundary`);
+      }
+      assert.equal((await call('POST', path, 4, { characterId: 70, biographyRevision: 1 })).status, 403);
+      adapter.database.prepare("UPDATE users SET role='SupervisorGeneral' WHERE id=4").run();
+      assert.equal((await call('POST', path, 4, { characterId: 70, biographyRevision: 1 })).status, 403,
+        'a privileged owner cannot verify their own identity');
+      adapter.database.prepare("UPDATE users SET role='user' WHERE id=4").run();
+      assert.equal((await call('POST', path, 5, { characterId: 71, biographyRevision: 1 })).status, 400);
+      const before = await (await call('GET', '/biographies', null)).json();
+      assert.equal(before.find(row => row.id === 80).character_id, null, 'legacy association is not trusted');
+      assert.equal(before.find(row => row.id === 80).person_name, null, 'a mismatched legacy association is not attributed to a person');
+      const response = await call('POST', path, 5, { characterId: 70, biographyRevision: 1 }, { ifMatch: 1 });
+      assert.equal(response.status, 200);
+      const corrected = adapter.database.prepare('SELECT character_id,revision FROM biographies WHERE id=80').get();
+      assert.equal(corrected.character_id, 70);
+      assert.equal(corrected.revision, 2);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM biography_revisions WHERE biography_id=80').get().count, 1);
+      assert.equal(JSON.parse(adapter.database.prepare('SELECT snapshot FROM biography_revisions WHERE biography_id=80').get().snapshot).relatedRecordIdsRaw, 'malformed',
+        'a malformed legacy association is retained for recovery');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='verify_biography_identity'").get().count, 1);
+      const identityAudit = JSON.parse(adapter.database.prepare("SELECT details FROM audit_logs WHERE action='verify_biography_identity'").get().details);
+      assert.equal(identityAudit.characterId, 70);
+      assert.equal(identityAudit.biographyCharacterId, 71);
+      assert.match(identityAudit.rosterHash, /^[a-f0-9]{64}$/);
+      const after = await (await call('GET', '/biographies', null)).json();
+      assert.equal(after.find(row => row.id === 80).character_id, 70);
+      assert.equal(after.find(row => row.id === 80).person_name, 'Synthetic person');
+      assert.equal((await call('PUT', '/characters/70', 5, { name: 'Changed' })).status, 409,
+        'verified characters cannot be renamed behind the roster administrator');
+      assert.equal((await call('DELETE', '/characters/70', 5)).status, 409,
+        'deleting a character cannot cascade-delete its biography');
+      assert.equal((await call('PUT', '/biographies/80', 4, { characterId: 71 }, { ifMatch: 2 })).status, 403);
+      adapter.database.prepare('UPDATE biographies SET access_level=5 WHERE id=80').run();
+      adapter.database.prepare('UPDATE users SET access_level=0 WHERE id=5').run();
+      const limitedRoster = await (await call('GET', '/roster', 5)).json();
+      assert.equal(limitedRoster.find(row => row.exam_no === '0424251558').biography_id, null,
+        'a roster administrator cannot read a biography above their access level');
+      assert.equal((await call('DELETE', '/characters/70', 5)).status, 403,
+        'a lower-level administrator cannot probe restricted character associations by deletion');
+      assert.equal((await call('PUT', '/characters/70', 5, { name: 'Probe' })).status, 403,
+        'a lower-level editor cannot probe roster bindings by renaming');
+      assert.equal((await call('PUT', '/characters/70', 5, { name: 'Synthetic person', desc: 'updated synthetic description' })).status, 200,
+        'other character details remain editable at the existing role level');
+      adapter.database.prepare('UPDATE biographies SET access_level=0 WHERE id=80').run();
+      adapter.database.prepare('UPDATE users SET access_level=5 WHERE id=5').run();
+      assert.equal((await call('POST', path, 5, { characterId: null, biographyRevision: 1 }, { ifMatch: 2 })).status, 409);
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251559','Synthetic person',datetime('now'))").run();
+      assert.equal((await call('POST', '/roster/0424251559/character', 5, { characterId: 70, biographyRevision: null })).status, 409,
+        'the same character cannot be claimed by a second authenticated person');
+      adapter.database.prepare("UPDATE characters SET name='Renamed' WHERE id=70").run();
+      assert.equal((await (await call('GET', '/biographies', null)).json()).find(row => row.id === 80).character_id, null,
+        'a changed character name invalidates the verified association');
+      assert.equal((await call('POST', '/roster/0424251558/revoke', 5, {}, { ifMatch: 2 })).status, 200);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM roster_character_bindings').get().count, 0);
+      assert.equal((await call('PUT', '/biographies/80', 5, { characterId: null }, { ifMatch: 2 })).status, 200,
+        'a supervisor can release an orphaned association after revocation');
+      assert.equal(adapter.database.prepare('SELECT character_id FROM biographies WHERE id=80').get().character_id, null);
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} rejects an owner write when identity is revoked during the request`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [4, 5]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      adapter.database.prepare("INSERT INTO biographies (id,owner_user_id,title,body) VALUES (80,4,'Synthetic','before')").run();
+      let release, reached;
+      const gate = new Promise(resolve => { release = resolve; });
+      const paused = new Promise(resolve => { reached = resolve; });
+      const prepare = adapter.prepare.bind(adapter);
+      adapter.prepare = sql => {
+        const statement = prepare(sql);
+        if (sql !== 'SELECT * FROM biographies WHERE id=?') return statement;
+        return { ...statement, bind(...values) {
+          const bound = statement.bind(...values);
+          return { ...bound, async first() { const result = await bound.first(); reached(); await gate; return result; } };
+        } };
+      };
+      const pending = call('PUT', '/biographies/80', 4, { body: 'after' }, { ifMatch: 1 });
+      await paused;
+      assert.equal((await call('POST', '/roster/0424251558/revoke', 5, {}, { ifMatch: 1 })).status, 200);
+      release();
+      assert.equal((await pending).status, 409);
+      assert.equal(adapter.database.prepare('SELECT body FROM biographies WHERE id=80').get().body, 'before');
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} rejects biography creation when access is revoked during the request`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = { 4: await tokenModule.signJWT({ userId: 4 }, JWT_SECRET) };
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    try {
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      let release, reached;
+      const gate = new Promise(resolve => { release = resolve; });
+      const paused = new Promise(resolve => { reached = resolve; });
+      const batch = adapter.batch.bind(adapter);
+      adapter.batch = async statements => { reached(); await gate; return batch(statements); };
+      const pending = appCall(implementation, env, 'POST', '/biographies/me', 4, { body: 'synthetic' });
+      await paused;
+      adapter.database.prepare('UPDATE users SET access_level=0 WHERE id=4').run();
+      release();
+      assert.equal((await pending).status, 409);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM biographies').get().count, 0);
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} a stale revoke does not partially change identity after character verification`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import('../worker/src/utils.js');
+    const tokens = { 5: await signJWT({ userId: 5 }, JWT_SECRET) };
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, body, options) => appCall(implementation, env, method, path, 5, body, options);
+    try {
+      adapter.database.prepare('UPDATE users SET access_level=5 WHERE id=5').run();
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      adapter.database.prepare("INSERT INTO characters (id,name) VALUES (70,'Synthetic person')").run();
+      let release, reached;
+      const gate = new Promise(resolve => { release = resolve; });
+      const paused = new Promise(resolve => { reached = resolve; });
+      const prepare = adapter.prepare.bind(adapter);
+      adapter.prepare = sql => {
+        const statement = prepare(sql);
+        if (sql !== 'SELECT revision FROM roster_state WHERE id=1') return statement;
+        return { ...statement, async first() { const result = await statement.first(); reached(); await gate; return result; } };
+      };
+      const pending = call('POST', '/roster/0424251558/revoke', {}, { ifMatch: 1 });
+      await paused;
+      assert.equal((await call('POST', '/roster/0424251558/character', { characterId: 70, biographyRevision: null }, { ifMatch: 1 })).status, 200);
+      release();
+      assert.equal((await pending).status, 409);
+      assert.equal(adapter.database.prepare('SELECT revision FROM roster_state WHERE id=1').get().revision, 1);
+      assert.equal(adapter.database.prepare('SELECT roster_exam_no FROM users WHERE id=4').get().roster_exam_no, '0424251558');
+      assert.equal(adapter.database.prepare('SELECT character_id FROM roster_character_bindings WHERE exam_no=?').get('0424251558').character_id, 70);
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} rejects character verification if the administrator loses authority mid-request`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import('../worker/src/utils.js');
+    const tokens = { 5: await signJWT({ userId: 5 }, JWT_SECRET) };
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    try {
+      adapter.database.prepare('UPDATE users SET access_level=5 WHERE id=5').run();
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))").run();
+      adapter.database.prepare("INSERT INTO characters (id,name) VALUES (70,'Synthetic person')").run();
+      let release, reached;
+      const gate = new Promise(resolve => { release = resolve; });
+      const paused = new Promise(resolve => { reached = resolve; });
+      const prepare = adapter.prepare.bind(adapter);
+      adapter.prepare = sql => {
+        const statement = prepare(sql);
+        if (sql !== 'SELECT id FROM characters WHERE id=? AND name=?') return statement;
+        return { ...statement, bind(...values) {
+          const bound = statement.bind(...values);
+          return { ...bound, async first() { const result = await bound.first(); reached(); await gate; return result; } };
+        } };
+      };
+      const pending = appCall(implementation, env, 'POST', '/roster/0424251558/character', 5,
+        { characterId: 70, biographyRevision: null }, { ifMatch: 1 });
+      await paused;
+      adapter.database.prepare("UPDATE users SET role='user', access_level=0 WHERE id=5").run();
+      release();
+      assert.equal((await pending).status, 409);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM roster_character_bindings').get().count, 0);
+    } finally { adapter.close(); }
+  });
+
+  test(`${root.name} biography ownership and timeline semester regressions`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      adapter.database.prepare("INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic character',datetime('now'))").run();
+      adapter.database.prepare("INSERT INTO characters (id, name) VALUES (70, 'Synthetic character')").run();
+      assert.equal((await call('POST', '/biographies/me', 4, { body: 'synthetic', characterId: 70 })).status, 403);
+      const created = await call('POST', '/biographies/me', 4, { title: 'Synthetic biography', body: 'synthetic body' });
+      assert.equal(created.status, 201);
+      const id = (await created.json()).id;
+      assert.equal(adapter.database.prepare('SELECT character_id FROM biographies WHERE id=?').get(id).character_id, null);
+      adapter.database.prepare('UPDATE biographies SET character_id=70 WHERE id=?').run(id);
+      assert.equal((await call('PUT', `/biographies/${id}`, 5, { status: 'hidden' }, { ifMatch: 1 })).status, 200);
+      const ownBody = { body: 'synthetic edit', status: 'published' };
+      const ownOptions = { ifMatch: 2, idempotencyKey: 'synthetic-biography-owner-retry-001' };
+      const owner = await call('PUT', `/biographies/${id}`, 4, ownBody, ownOptions);
+      assert.equal(owner.status, 200);
+      assert.equal((await owner.json()).status, 'hidden');
+      const replay = await call('PUT', `/biographies/${id}`, 4, ownBody, ownOptions);
+      assert.equal(replay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal((await replay.json()).status, 'hidden');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='edit_own_biography' AND target_id=?").get(id).count, 1);
+      assert.equal((await call('PUT', `/biographies/${id}`, 5, { status: 'withdrawn' }, { ifMatch: 3 })).status, 200);
+      adapter.database.prepare("UPDATE users SET role='SupervisorGeneral' WHERE id=4").run();
+      const privilegedOwner = await call('PUT', `/biographies/${id}`, 4, { body: 'synthetic self edit', status: 'published' }, { ifMatch: 4 });
+      assert.equal(privilegedOwner.status, 200);
+      assert.equal((await privilegedOwner.json()).status, 'withdrawn');
+      assert.equal((await call('PUT', `/biographies/${id}`, 4, { body: 'stale' }, { ifMatch: 4 })).status, 409);
+      assert.equal((await call('PUT', `/biographies/${id}`, 5, { status: 'published' }, { ifMatch: 5 })).status, 200);
+      assert.equal(adapter.database.prepare('SELECT status FROM biographies WHERE id=?').get(id).status, 'published');
+      assert.equal(adapter.database.prepare('SELECT character_id FROM biographies WHERE id=?').get(id).character_id, 70,
+        'an existing association is retained without reassignment');
+      assert.deepEqual(adapter.database.prepare('SELECT editor_kind FROM biography_revisions WHERE biography_id=? ORDER BY id').all(id).map(row => row.editor_kind), ['owner', 'committee', 'owner', 'committee', 'owner', 'committee']);
+      adapter.database.prepare("INSERT INTO committee_history (id,title,event_date,status,access_level) VALUES (40,'SYNTHETIC COMMITTEE','2026-04-02','published',0)").run();
+      adapter.database.prepare("INSERT INTO timeline_entries (source_type,source_id,summary,created_by) VALUES ('committee_history',40,'synthetic',5)").run();
+      const all = await (await call('GET', '/timeline', 2)).json();
+      assert.ok(all.some(row => row.source_type === 'committee_history' && row.source_id === 40));
+      const semester = await (await call('GET', '/timeline?semester=八上', 2)).json();
+      assert.ok(semester.some(row => row.source_type === 'record' && row.source_id === 10));
+      assert.equal(semester.some(row => row.source_type === 'committee_history'), false);
+      const spring = await (await call('GET', '/timeline?semester=七下&year=2026', 2)).json();
+      assert.ok(spring.some(row => row.source_type === 'committee_history' && row.source_id === 40),
+        'the committee event of 2026-04-02 belongs to the seventh-grade spring term');
+    } finally { adapter.close(); }
   });
 }

@@ -2,6 +2,7 @@
 const { safeFileUrl, escHtml, escAttr, fmtDate, typeLabel, typeIcon } = window.adminUtils;
 const API_BASE = "/api";
 let currentUser = null;
+let editorialController = null;
 
 // ===================== Auth =====================
 function getToken() { return localStorage.getItem("admin_token"); }
@@ -54,6 +55,10 @@ async function login() {
 }
 
 function logout() {
+  if (editorialController?.isSaving()) return;
+  if (editorialController?.hasUnsavedChanges() && !confirm("当前编辑尚未保存，确定退出吗？")) return;
+  editorialController?.destroy();
+  editorialController = null;
   clearToken();
   currentUser = null;
   document.getElementById("loginPage").hidden = false;
@@ -115,49 +120,67 @@ function isAtLeast(role) {
 // ===================== 导航 =====================
 function buildNav() {
   const nav = document.getElementById("sidebarNav");
-  const items = [];
-
-  items.push({ id: "dashboard", icon: "📊", label: "工作台" });
-
-  if (isAtLeast("SupervisorGeneral")) {
-    items.push({ id: "records", icon: "📜", label: "全部史事" });
-  }
-  if (isAtLeast("MaterialCollector")) {
-    items.push({ id: "materials", icon: "📁", label: "素材" });
-  }
-  if (isAtLeast("DraftWriter")) {
-    items.push({ id: "drafts", icon: "✍️", label: "草稿" });
-  }
-  if (isAtLeast("Reviewer")) {
-    items.push({ id: "review", icon: "🔍", label: "待审核", badge: true });
-  }
-  if (isAtLeast("SupervisorGeneral")) {
-    items.push({ id: "characters", icon: "👥", label: "全部人物" });
-    items.push({ id: "users", icon: "👤", label: "职员管理" });
-    items.push({ id: "editorial", icon: "📚", label: "编纂管理" });
-  }
-  if (currentUser.role === "Chairperson" || currentUser.role === "ExecutiveDeputyChair") {
-    items.push({ id: "system", icon: "⚙️", label: "系统" });
-  }
-
-  nav.innerHTML = items.map(i =>
-    `<button type="button" data-nav="${i.id}" aria-label="${i.label}" title="${i.label}">
-      ${i.icon} <span>${i.label}</span>
-      ${i.badge ? "<span class=\"badge\" id=\"reviewBadge\"></span>" : ""}
-    </button>`
-  ).join("");
-
+  const groups = [
+    { label: "概览", items: [{ id: "dashboard", icon: "📊", label: "工作台" }] },
+    { label: "史事管理", items: [
+      ...(isAtLeast("SupervisorGeneral") ? [{ id: "records", icon: "📜", label: "全部史事" }] : []),
+      ...(isAtLeast("MaterialCollector") ? [{ id: "materials", icon: "📁", label: "素材" }] : []),
+      ...(isAtLeast("DraftWriter") ? [{ id: "drafts", icon: "✍️", label: "草稿" }] : []),
+      ...(isAtLeast("Reviewer") ? [{ id: "review", icon: "🔍", label: "待审核", badge: true }] : []),
+      ...(isAtLeast("SupervisorGeneral") ? [{ id: "characters", icon: "👥", label: "相关人物" }] : []),
+    ] },
+    { label: "编纂管理", items: isAtLeast("DraftWriter") ? [["committee", "委员会史"], ["biography", "列传管理"], ["timeline", "大事年表"], ["topics", "专题史"], ["commemorations", "纪念日"], ["versions", "阅读版本与关联"]].map(([id, label]) => ({ id, icon: "📚", label })) : [] },
+    { label: "组织与权限", items: [
+      ...(isAtLeast("SupervisorGeneral") ? [{ id: "roster", icon: "👥", label: "班级名册" }, { id: "users", icon: "👤", label: "职员管理" }, { id: "access", icon: "🔐", label: "访问等级" }] : []),
+      ...(["Chairperson", "ExecutiveDeputyChair"].includes(currentUser.role) ? [{ id: "system", icon: "⚙️", label: "系统设置" }] : []),
+    ] },
+  ];
+  nav.innerHTML = groups.filter(group => group.items.length).map(group => `<section class="sidebar-group"><h3>${group.label}</h3>${group.items.map(i =>
+    `<button type="button" data-nav="${i.id}" aria-label="${i.label}" title="${i.label}">${i.icon} <span>${i.label}</span>${i.badge ? "<span class=\"badge\" id=\"reviewBadge\"></span>" : ""}</button>`).join("")}</section>`).join("");
   nav.querySelectorAll("[data-nav]").forEach(button => button.addEventListener("click", () => navigate(button.dataset.nav)));
-
-  // 更新待审核数量
   if (isAtLeast("Reviewer")) updateReviewBadge();
 }
 
-function navigate(view) {
-  document.querySelectorAll(".sidebar-nav [data-nav]").forEach(a => { a.classList.remove("active"); a.removeAttribute("aria-current"); });
-  const link = document.querySelector(`[data-nav="${view}"]`);
-  if (link) { link.classList.add("active"); link.setAttribute("aria-current", "page"); }
+const mobileSidebar = window.matchMedia("(max-width: 768px)");
+function setSidebarOpen(open) {
+  const sidebar = document.getElementById("adminSidebar");
+  const toggle = document.querySelector("[data-sidebar-toggle]");
+  const main = document.getElementById("mainContent");
+  const expanded = mobileSidebar.matches && open;
+  if (mobileSidebar.matches && !expanded && sidebar.contains(document.activeElement)) toggle.focus();
+  sidebar.classList.toggle("is-open", expanded);
+  toggle.setAttribute("aria-expanded", String(expanded));
+  sidebar.inert = mobileSidebar.matches && !expanded;
+  main.inert = expanded;
+  toggle.textContent = expanded ? "× 关闭菜单" : "☰ 管理菜单";
+}
+mobileSidebar.addEventListener("change", () => setSidebarOpen(false));
+setSidebarOpen(false);
 
+document.querySelector("[data-sidebar-toggle]").addEventListener("click", () => {
+  const toggle = document.querySelector("[data-sidebar-toggle]");
+  setSidebarOpen(toggle.getAttribute("aria-expanded") !== "true");
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && document.getElementById("adminSidebar").classList.contains("is-open")) {
+    setSidebarOpen(false);
+    document.querySelector("[data-sidebar-toggle]").focus();
+  }
+});
+document.addEventListener("click", event => {
+  if (document.getElementById("adminSidebar").classList.contains("is-open") &&
+      !event.target.closest("#adminSidebar, [data-sidebar-toggle]")) setSidebarOpen(false);
+});
+
+function navigate(view) {
+  const link = document.querySelector(`.sidebar-nav [data-nav="${view}"]`);
+  if (!link || editorialController?.isSaving()) return false;
+  if (editorialController?.hasUnsavedChanges() && !confirm("当前编辑尚未保存，确定离开吗？")) return false;
+  editorialController?.destroy();
+  editorialController = null;
+  setSidebarOpen(false);
+  document.querySelectorAll(".sidebar-nav [data-nav]").forEach(a => { a.classList.remove("active"); a.removeAttribute("aria-current"); });
+  link.classList.add("active"); link.setAttribute("aria-current", "page");
   const main = document.getElementById("mainContent");
   switch (view) {
     case "dashboard": renderDashboard(main); break;
@@ -168,8 +191,11 @@ function navigate(view) {
     case "characters": renderCharacters(main); break;
     case "users": renderUsers(main); break;
     case "system": renderSystem(main); break;
-    case "editorial": window.location.href = "editorial.html?embedded=1"; break;
+    case "committee": case "biography": case "timeline": case "topics": case "commemorations": case "versions": case "roster": case "access":
+      main.innerHTML = `<div class="admin-editorial"><div id="notice" class="notice" role="status" aria-live="polite"></div><nav id="tabs" hidden></nav><section id="workspace" class="workspace" aria-live="polite"></section></div>`;
+      editorialController = window.mountEditorial(main.querySelector(".admin-editorial"), { admin: true, user: currentUser, token: getToken(), tab: view }); break;
   }
+  return true;
 }
 
 // ===================== 模态框 =====================
@@ -260,8 +286,8 @@ async function renderDashboard(main) {
       <div class="card">
         <h3>📋 快捷操作</h3>
         <div class="btn-group" style="margin-top:12px">
-          ${isAtLeast("DraftWriter") ? "<button class=\"btn btn-primary\" onclick=\"navigate('drafts');showCreateDraftModal()\">✍️ 撰写新史事</button>" : ""}
-          ${isAtLeast("MaterialCollector") ? "<button class=\"btn btn-success\" onclick=\"navigate('materials');showCreateMaterialModal()\">📁 上传素材</button>" : ""}
+          ${isAtLeast("DraftWriter") ? "<button class=\"btn btn-primary\" onclick=\"if(navigate('drafts'))showCreateDraftModal()\">✍️ 撰写新史事</button>" : ""}
+          ${isAtLeast("MaterialCollector") ? "<button class=\"btn btn-success\" onclick=\"if(navigate('materials'))showCreateMaterialModal()\">📁 上传素材</button>" : ""}
           ${isAtLeast("Reviewer") ? "<button class=\"btn btn-warning\" onclick=\"navigate('review')\">🔍 审核稿件</button>" : ""}
         </div>
       </div>
@@ -778,7 +804,7 @@ async function renderCharacters(main) {
               <div class="btn-group">
                 <button class="btn btn-sm btn-primary" onclick="viewChar(${Number(c.id) || 0})">查看</button>
                 <button class="btn btn-sm btn-success" onclick="editChar(${Number(c.id) || 0})">编辑</button>
-                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteChar(${Number(c.id) || 0})">删除</button>` : ""}
+                ${isAtLeast("SupervisorGeneral") ? `<button class="btn btn-sm btn-danger" onclick="deleteChar(${Number(c.id) || 0})" ${Number(currentUser.accessLevel || 0) < 5 ? 'disabled title="删除人物需要 Lv.5"' : ""}>删除</button>` : ""}
               </div>
             </td>
           </tr>`).join("")}</tbody>
@@ -833,7 +859,7 @@ async function editChar(id) {
   if (!c) return;
   const nicks = (c.nicknames || []).join(", ");
   showModal("编辑人物", `
-    <div class="form-group"><label for="charName">姓名</label><input id="charName" value="${escAttr(c.name)}" /></div>
+    <div class="form-group"><label for="charName">姓名${Number(currentUser.accessLevel || 0) < 5 ? "（修改需要 Lv.5）" : ""}</label><input id="charName" value="${escAttr(c.name)}" ${Number(currentUser.accessLevel || 0) < 5 ? "readonly" : ""} /></div>
     <div class="form-group"><label for="charNicks">别号（逗号分隔）</label><input id="charNicks" value="${escAttr(nicks)}" /></div>
     <div class="form-group"><label for="charGender">性别</label><select id="charGender">${["", "男", "女"].map(g => `<option value="${g}" ${(c.gender||"")===g?"selected":""}>${g||"不详"}</option>`).join("")}</select></div>
     <div class="form-group"><label for="charAge">初龄</label><input id="charAge" value="${escAttr(String(c.firstAge || c.first_age || ""))}" /></div>
