@@ -326,8 +326,9 @@ async function verifyReaderAndAdmin(browser) {
       await selectAdminSection(page, 'timeline');
       await page.locator('#timelineFilter input[name="year"]').fill('2026');
       await page.locator('#timelineFilter select[name="semester"]').selectOption('八上');
+      await page.locator('#timelineFilter select[name="source"]').selectOption('record');
       await page.locator('#timelineFilter button[type="submit"]').click();
-      await page.waitForFunction(() => location.search.includes('year=2026') && location.search.includes('semester='));
+      await page.waitForFunction(() => location.search.includes('year=2026') && location.search.includes('semester=') && location.search.includes('source=record'));
       await page.locator('#workspace form#editorForm select[name="sourceId"]').selectOption('10');
       await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic timeline summary');
       await page.locator('#workspace form#editorForm button[type="submit"]').click();

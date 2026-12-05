@@ -284,7 +284,7 @@ export async function renderReadingSection(view, host, isCurrent) {
             observePreviews(host);
             bindDetails(host, current, { committee: items }); await restoreDetail(view, { committee: items }, current);
         } else if (view === "timeline") {
-            host.innerHTML = `<section class="reading-section"><h1>大事年表</h1><form class="reading-controls" data-filter><label>年份 <input name="year" type="number" min="1900" max="9999" inputmode="numeric"></label><label>学期 <select name="semester"><option value="">全部</option>${columns.map(x => `<option>${x}</option>`).join("")}</select></label><button type="submit">筛选</button><button type="reset">重置</button></form><div data-items role="status">正在加载…</div></section>`;
+            host.innerHTML = `<section class="reading-section"><h1>大事年表</h1><form class="reading-controls" data-filter><label>年份 <input name="year" type="number" min="1900" max="9999" inputmode="numeric"></label><label>学期 <select name="semester"><option value="">全部</option>${columns.map(x => `<option>${x}</option>`).join("")}</select></label><label>来源 <select name="source"><option value="">全部</option><option value="record">史事</option><option value="committee_history">委员会史</option></select></label><button type="submit">筛选</button><button type="reset">重置</button></form><div data-items role="status">正在加载…</div></section>`;
             let sequence = 0;
             const form = host.querySelector("[data-filter]");
             const update = async () => {
@@ -297,7 +297,7 @@ export async function renderReadingSection(view, host, isCurrent) {
                     const historyIds = new Set(allowedHistories.map(row => Number(row.id)));
                     const visible = items.filter(item => item.source_type === "record" ? allowedRecords.has(Number(item.source_id)) : item.source_type === "committee_history" && historyIds.has(Number(item.source_id))).sort((a, b) => String(a.event_date || "9999").localeCompare(String(b.event_date || "9999")) || Number(a.display_order || 0) - Number(b.display_order || 0));
                     stopPreviews(host);
-                    const unconfirmed = params.get("semester") && !["七上", "七下", "八上"].includes(params.get("semester"));
+                    const unconfirmed = params.get("source") !== "record" && params.get("semester") && !["七上", "七下", "八上"].includes(params.get("semester"));
                     host.querySelector("[data-items]").innerHTML = (unconfirmed ? '<p>该学期日期尚未确认，委员会史暂不参与筛选。</p>' : "") +
                         (timelineYears(visible) || '<p class="error-state">暂无年表条目。</p>');
                     observePreviews(host);

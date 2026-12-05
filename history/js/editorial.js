@@ -437,7 +437,8 @@ async function renderTimeline() {
   const query = new URLSearchParams(location.search);
   const year = query.get("year") || "";
   const semester = query.get("semester") || "";
-  const suffix = year || semester ? `?${new URLSearchParams({ ...(year ? { year } : {}), ...(semester ? { semester } : {}) })}` : "";
+  const source = query.get("source") || "";
+  const suffix = year || semester || source ? `?${new URLSearchParams({ ...(year ? { year } : {}), ...(semester ? { semester } : {}), ...(source ? { source } : {}) })}` : "";
   const items = await api(`/timeline${suffix}`);
   const allItems = suffix ? await api("/timeline") : items;
   const [records, committee] = manager() ? await Promise.all([api("/records"), api("/committee-history")]) : [[], []];
@@ -445,8 +446,8 @@ async function renderTimeline() {
     `${item.source_type === "record" ? "史事" : "委员会史"} · 重要程度 ${item.importance}\n${item.summary}`,
     manager() ? `<button type="button" data-delete-timeline="${item.id}" data-revision="${item.revision}">移除年表条目</button>` : "")).join("") || `<p class="empty">暂无年表条目。</p>`;
   const fields = `<label>来源类型<select name="sourceType"><option value="record">史事</option><option value="committee_history">委员会史</option></select></label>${singlePicker("来源", "sourceId", records)}${field("摘要", "summary", "", "textarea")}${field("重要程度（0–5）", "importance", 0, "number")}${field("排序", "displayOrder", 0, "number")}`;
-  const filters = `<form id="timelineFilter" class="toolbar">${field("年份", "year", year, "number", "例如 2026")}<label>学期<select name="semester"><option value="">全部学期</option>${["七上", "七下", "八上", "八下", "九上", "九下"].map(value => `<option value="${value}" ${value === semester ? "selected" : ""}>${value}</option>`).join("")}</select></label><button type="submit">筛选</button><button type="button" id="clearTimelineFilter">清除</button></form>`;
-  const termHint = semester && !["七上", "七下", "八上"].includes(semester) ? '<p class="hint">该学期日期尚未确认，委员会史暂不参与筛选。</p>' : "";
+  const filters = `<form id="timelineFilter" class="toolbar">${field("年份", "year", year, "number", "例如 2026")}<label>学期<select name="semester"><option value="">全部学期</option>${["七上", "七下", "八上", "八下", "九上", "九下"].map(value => `<option value="${value}" ${value === semester ? "selected" : ""}>${value}</option>`).join("")}</select></label><label>来源<select name="source"><option value="">全部来源</option><option value="record" ${source === "record" ? "selected" : ""}>史事</option><option value="committee_history" ${source === "committee_history" ? "selected" : ""}>委员会史</option></select></label><button type="submit">筛选</button><button type="button" id="clearTimelineFilter">清除</button></form>`;
+  const termHint = source !== "record" && semester && !["七上", "七下", "八上"].includes(semester) ? '<p class="hint">该学期日期尚未确认，委员会史暂不参与筛选。</p>' : "";
   $("#workspace").innerHTML = `<section class="panel"><h1>大事年表</h1>${filters}${termHint}<div class="list">${rows}</div></section>${manager() ? formPanel("添加 / 更新年表来源", fields) : ""}`;
   if (manager()) {
     const form = $("#editorForm");
@@ -474,8 +475,9 @@ async function renderTimeline() {
     const params = new URLSearchParams();
     if (values.year) params.set("year", values.year);
     if (values.semester) params.set("semester", values.semester);
+    if (values.source) params.set("source", values.source);
     const destination = new URL(location.href);
-    for (const key of ["year", "semester"]) destination.searchParams.delete(key);
+    for (const key of ["year", "semester", "source"]) destination.searchParams.delete(key);
     for (const [key, value] of params) destination.searchParams.set(key, value);
     history.replaceState(null, "", destination);
     void render();
@@ -486,6 +488,7 @@ async function renderTimeline() {
     const url = new URL(location.href);
     url.searchParams.delete("year");
     url.searchParams.delete("semester");
+    url.searchParams.delete("source");
     history.replaceState(null, "", url);
     void render();
   });

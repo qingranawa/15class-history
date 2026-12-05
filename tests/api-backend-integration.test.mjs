@@ -731,6 +731,12 @@ for (const root of roots) {
       assert.deepEqual(ids(await (await call('/timeline?semester=七上&year=2025')).json()), [41]);
       assert.deepEqual(ids(await (await call('/timeline?semester=七下&year=2026')).json()), [44, 45]);
       assert.deepEqual(ids(await (await call('/timeline?semester=七下&year=2026', 5)).json()), [44, 45, 48]);
+      const committeeOnly = await (await call('/timeline?semester=八上&year=2026&source=committee_history')).json();
+      assert.deepEqual(committeeOnly.map(row => row.source_type), ['committee_history']);
+      assert.deepEqual(ids(committeeOnly), [47]);
+      const recordOnly = await (await call('/timeline?semester=八上&year=2026&source=record')).json();
+      assert.ok(recordOnly.length > 0 && recordOnly.every(row => row.source_type === 'record'));
+      assert.equal((await call('/timeline?source=unknown')).status, 400);
       assert.deepEqual(ids(await (await call('/timeline?semester=八上')).json()), [47]);
       assert.deepEqual(ids(await (await call('/timeline?semester=八下')).json()), []);
       assert.ok((await (await call('/timeline?semester=八上')).json()).some(row => row.source_type === 'record' && row.source_id === 10),
