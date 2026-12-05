@@ -181,7 +181,9 @@ async function bindCharacter(request, env, user, examNo) {
     const statements = [env.DB.prepare(`UPDATE class_roster SET revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
       WHERE exam_no=? AND revision=? AND bound_at IS NOT NULL AND revoked_at IS NULL
         AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no=class_roster.exam_no AND is_active=1)
-        AND ${bioCondition} ${candidateCondition}`).bind(token, examNo, expected.value, row.owner_id, ...args,
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND is_active=1 AND access_level=5
+          AND role IN ('SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair'))
+        AND ${bioCondition} ${candidateCondition}`).bind(token, examNo, expected.value, row.owner_id, user.id, ...args,
         ...(body.characterId === null ? [] : [body.characterId])),
     env.DB.prepare(`DELETE FROM roster_character_bindings WHERE exam_no=? AND EXISTS
       (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`).bind(examNo, examNo, token)];
