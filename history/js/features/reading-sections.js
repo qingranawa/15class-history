@@ -1,6 +1,6 @@
 import { showRecordModal, showCharacterModal } from "../ui/modal.js?v=20261202-relations";
 import { onModalOpen, closeModal, bindModalClose, safeCharacters } from "../core/common.js?v=20261120-frontend";
-import { escapeHtml, formatCalendarDate, formatContent } from "../utils.js?v=20261120-frontend";
+import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
 
 let renderGeneration = 0;
 let detailGeneration = 0;
@@ -30,15 +30,73 @@ async function read(path) {
     return response.json();
 }
 
-// Escape all source text first; only emit links with an HTTP(S) destination.
-function markdown(value) {
-    return formatContent(value).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_all, text, url) =>
-        `<a href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`)
-        .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-        .replace(/\n/g, "<br>");
+// Parse source text into DOM nodes; generated markup is never parsed as text.
+function readingContent(value) {
+    const input = String(value || "").replace(/\r\n?/g, "\n");
+    const stack = [{ children: [] }];
+    const tags = /\[(\/?)(b|l|=|poem)\]/g;
+    let pos = 0, match;
+    while ((match = tags.exec(input))) {
+        stack[stack.length - 1].children.push(input.slice(pos, match.index));
+        pos = tags.lastIndex;
+        if (!match[1] && stack.length < 65) {
+            stack.push({ tag: match[2], literal: match[0], children: [] });
+        } else if (match[1] && stack.length > 1 && stack[stack.length - 1].tag === match[2]) {
+            const node = stack.pop();
+            stack[stack.length - 1].children.push(node);
+        } else {
+            stack[stack.length - 1].children.push(match[0]);
+        }
+    }
+    stack[stack.length - 1].children.push(input.slice(pos));
+    while (stack.length > 1) {
+        const node = stack.pop();
+        stack[stack.length - 1].children.push(node.literal, ...node.children);
+    }
+
+    const fragment = document.createDocumentFragment();
+    function appendText(parent, text) {
+        const syntax = /\[([^\]\n]+)\]\(([^)\n]*)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|\n/g;
+        let last = 0, token;
+        while ((token = syntax.exec(text))) {
+            parent.append(document.createTextNode(text.slice(last, token.index)));
+            if (token[1] !== undefined) {
+                let url;
+                try {
+                    if (/\s/.test(token[2])) throw new Error("invalid URL");
+                    url = new URL(token[2]);
+                    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error("invalid URL");
+                } catch { url = null; }
+                if (url) {
+                    const link = document.createElement("a");
+                    link.href = url.href;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+                    link.textContent = token[1];
+                    parent.append(link);
+                } else parent.append(document.createTextNode(token[0]));
+            } else if (token[3] !== undefined || token[4] !== undefined) {
+                const node = document.createElement(token[3] !== undefined ? "strong" : "code");
+                node.textContent = token[3] ?? token[4];
+                parent.append(node);
+            } else parent.append(document.createElement("br"));
+            last = syntax.lastIndex;
+        }
+        parent.append(document.createTextNode(text.slice(last)));
+    }
+    function appendChildren(parent, children) {
+        for (const child of children) {
+            if (typeof child === "string") { appendText(parent, child); continue; }
+            const node = document.createElement(child.tag === "b" ? "strong" : child.tag === "l" ? "em" : "div");
+            if (child.tag === "=") node.style.textAlign = "center";
+            if (child.tag === "poem") node.className = "poem";
+            appendChildren(node, child.children);
+            parent.append(node);
+        }
+    }
+    appendChildren(fragment, stack[0].children);
+    return fragment;
 }
-function note(value) { return value ? `<section class="notes-section"><h3>注释</h3><p>${markdown(value)}</p></section>` : ""; }
 function preview(value, limit = 180) { const text = String(value || "").replace(/\s+/g, " "); return label(limit === null ? text : text.slice(0, limit)); }
 function cover(value) {
     if (!value) return '<span class="reading-topic-cover" aria-hidden="true">专题史</span>';
@@ -117,12 +175,15 @@ function openSection(kind, id, data, push = true) {
     stopPreviews(detail);
     const title = label(data.title || "无标题");
     if (kind === "topic") {
-        detail.innerHTML = `<article class="detail-card"><h2>${title}</h2><div class="content">${markdown(data.summary)}</div></article><h3>专题史事</h3><ul class="timeline reading-timeline">${(data.records || []).map(row => timelineCard(row, "record")).join("") || '<li class="error-state">暂无可阅读史事。</li>'}</ul>`;
+        detail.innerHTML = `<article class="detail-card"><h2>${title}</h2><div class="content" data-reading-body></div></article><h3>专题史事</h3><ul class="timeline reading-timeline">${(data.records || []).map(row => timelineCard(row, "record")).join("") || '<li class="error-state">暂无可阅读史事。</li>'}</ul>`;
         bindDetails(detail, () => !modal.classList.contains("hidden"));
     } else {
-        detail.innerHTML = `<article class="detail-card"><h2>${title}</h2>${data.event_date ? `<p>${label(formatCalendarDate(data.event_date))}</p>` : ""}<div class="content">${markdown(data.body)}</div>${data.commentary ? `<div class="honorific">${markdown(data.commentary)}</div>` : ""}</article>${note(data.notes)}${Array.isArray(data.related_record_ids) && data.related_record_ids.length ? `<section class="related-chars-section"><h3>关联史事</h3><div data-related>正在加载…</div></section>` : ""}`;
+        detail.innerHTML = `<article class="detail-card"><h2>${title}</h2>${data.event_date ? `<p>${label(formatCalendarDate(data.event_date))}</p>` : ""}<div class="content" data-reading-body></div>${data.commentary ? '<div class="honorific" data-reading-commentary></div>' : ""}</article>${data.notes ? '<section class="notes-section"><h3>注释</h3><p data-reading-notes></p></section>' : ""}${Array.isArray(data.related_record_ids) && data.related_record_ids.length ? `<section class="related-chars-section"><h3>关联史事</h3><div data-related>正在加载…</div></section>` : ""}`;
         if (data.related_record_ids?.length) void loadRelated(detail, data.related_record_ids, kind, id);
     }
+    detail.querySelector("[data-reading-body]").replaceChildren(readingContent(kind === "topic" ? data.summary : data.body));
+    detail.querySelector("[data-reading-commentary]")?.replaceChildren(readingContent(data.commentary));
+    detail.querySelector("[data-reading-notes]")?.replaceChildren(readingContent(data.notes));
     if (push) history.pushState({ readingSectionEntry: true }, "", historyURL(kind, id));
     modal.dataset.readingKind = kind;
     modal.dataset.readingId = String(id);
