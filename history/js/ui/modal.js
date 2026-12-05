@@ -1,5 +1,6 @@
 // js/modal.js
-import { escapeHtml, formatContent, formatCalendarDate, calendarDateKey } from "../utils.js?v=20261120-frontend";
+import { readingContent } from "./reading-content.js";
+import { escapeHtml, formatCalendarDate, calendarDateKey } from "../utils.js?v=20261120-frontend";
 import {
     EXTERNAL_LINKS,
     safeHistoryData,
@@ -78,9 +79,10 @@ export function showRecordModal(record, { onClose, onRelatedRecord, onRelatedCha
     document.getElementById("modalDetailCard").innerHTML = `
         <h2>${escapeHtml(record.title)}</h2>
         ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
-        <div class="content">${formatContent(record.content)}</div>
+        <div class="content" data-record-body></div>
         <div class="honorific">${escapeHtml(record.honorific).replace(/\n/g, "<br>")}</div>
     `;
+    document.querySelector("#modalDetailCard [data-record-body]").replaceChildren(readingContent(record.content));
     modal.dataset.recordId = String(record.id || "");
     const versionsBar = modal.querySelector("#readerVersions");
     if (versionsBar) { versionsBar.replaceChildren(); versionsBar.hidden = true; }
@@ -157,8 +159,9 @@ async function loadRecordAdditions(modal, record) {
                 const detail = modal.querySelector("#modalDetailCard");
                 detail.innerHTML = `<h2>${escapeHtml(record.title)}${version.name === "原文" ? "" : ` · ${escapeHtml(version.name)}`}</h2>
                     ${formatCalendarDate(record.date) ? `<p>${formatCalendarDate(record.date)}</p>` : ""}
-                    <div class="content">${formatContent(version.body)}</div>
+                    <div class="content" data-record-body></div>
                     ${version.commentary ? `<div class="honorific">${escapeHtml(version.commentary).replace(/\n/g, "<br>")}</div>` : ""}`;
+                detail.querySelector("[data-record-body]").replaceChildren(readingContent(version.body));
                 const notes = modal.querySelector("#modalNotesContent");
                 const noteText = formatNoteLines(version.notes);
                 const note = document.createElement("p");
@@ -656,10 +659,11 @@ export function showRandomModal() {
                 const rec = pool[Math.floor(Math.random() * pool.length)];
                 displayDiv.innerHTML = `
                     <h4>${escapeHtml(rec.title)}</h4>
-                    <div class="content">${formatContent(rec.content)}</div>
+                    <div class="content" data-record-body></div>
                     <div class="honorific">${escapeHtml(rec.honorific)}</div>
                     <button type="button" class="search-action-btn primary">阅读全文</button>
                 `;
+                displayDiv.querySelector("[data-record-body]").replaceChildren(readingContent(rec.content));
                 const onClick = () => {
                     closeModal();
                     showRecordModal(rec);

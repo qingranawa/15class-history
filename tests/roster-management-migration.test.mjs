@@ -22,6 +22,9 @@ test('follow-up migrations add roster safety and an explicit default reading ver
     database.exec(fs.readFileSync(path.join(root, 'worker/migration-class-history-2.sql'), 'utf8'));
     database.exec(fs.readFileSync(path.join(root, 'worker/migration-roster-management-safety.sql'), 'utf8'));
     database.exec(fs.readFileSync(path.join(root, 'worker/migration-default-reading-version.sql'), 'utf8'));
+    database.exec(fs.readFileSync(path.join(root, 'worker/migration-roster-character-bindings.sql'), 'utf8'));
+    assert.equal(database.prepare('SELECT COUNT(*) AS count FROM roster_character_bindings').get().count, 0,
+      'existing identities are not automatically assigned to characters');
 
     const columns = table => new Set(database.prepare(`PRAGMA table_info(${table})`).all().map(column => column.name));
     for (const name of ['revision', 'last_mutation_token', 'is_active', 'deleted_at']) assert.ok(columns('users').has(name));

@@ -29,7 +29,7 @@ async function installFixture(page, role) {
     else if (endpoint === '/records/10') result = record;
     else if (endpoint === '/records/10/relations') result = [{ relation_type: '后续', target_record_id: 11, title: secondRecord.title }];
     else if (endpoint === '/records/11') result = secondRecord;
-    else if (endpoint === '/biographies') result = [{ id: 2, character_id: 7, title: '合成人物列传', body: '合成列传正文。', related_record_ids: [10], status: 'published', access_level: 0 }];
+    else if (endpoint === '/biographies') result = [{ id: 2, character_id: 7, person_name: '合成人物', title: '合成人物列传', body: '合成列传正文。', related_record_ids: [10], status: 'published', access_level: 0 }];
     else if (endpoint === '/biographies/me') result = biography;
     else if (endpoint === '/biographies/2' && route.request().method() === 'PUT') {
       const values = route.request().postDataJSON();
@@ -70,7 +70,8 @@ async function verifyBiographyDisplay(browser) {
     ] }));
     await page.goto(`${base}/?view=biographies`);
     const card = page.locator('[data-open-kind="biography"][data-open-id="8"]');
-    await card.getByRole('heading', { name: '未关联人物 · 列传 8' }).waitFor();
+    await page.getByRole('heading', { name: '待核验的历史列传' }).waitFor();
+    await card.getByRole('heading', { name: '合成独立标题' }).waitFor();
     assert.match(await card.textContent(), /合成独立标题/);
     await card.click();
     const detail = page.locator('#sectionReader:not(.hidden)');
@@ -84,6 +85,15 @@ async function verifyBiographyDisplay(browser) {
     assert.equal(await detail.locator('script').count(), 0, 'raw HTML is not executed');
     assert.match(await detail.locator('.content').textContent(), /<script>blocked<\/script>/);
     assert.ok(await detail.locator('.content br').count() > 0, 'line breaks are retained');
+    await page.route('**/api/records/10', route => route.fulfill({ json: { ...record, content: body } }));
+    await page.goto(`${base}/?view=timeline`);
+    await page.locator('[data-items] [data-open-kind="record"]').first().click();
+    const recordBody = page.locator('#recordModal:not(.hidden) #modalDetailCard .content');
+    await recordBody.waitFor();
+    assert.equal(await recordBody.locator('strong').count(), 2, 'ordinary record shares the content renderer');
+    assert.equal(await recordBody.locator('a[href="https://example.invalid/"]').count(), 1);
+    assert.equal(await recordBody.locator('script').count(), 0);
+    assert.match(await recordBody.textContent(), /<script>blocked<\/script>/);
     console.log(`${engine} unbound biography and safe content: passed`);
   } finally { await page.close(); }
 }
@@ -127,6 +137,50 @@ async function verifyRecordFailure(browser) {
     assert.equal(await error.count(), 0, 'retry clears the error and opens the reader');
     console.log(`${engine} record failure race and retry: passed`);
   } finally { releaseFirst(); await page.close(); }
+}
+async function verifyRelatedLoadRetry(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  let attempts = 0;
+  try {
+    await installFixture(page, 'guest');
+    await page.route('**/api/records/10', route => {
+      attempts += 1;
+      return attempts === 1 ? route.fulfill({ status: 503, json: { error: 'synthetic failure' } }) : route.fulfill({ json: record });
+    });
+    await page.goto(`${base}/?view=biographies`);
+    const card = page.locator('[data-open-kind="biography"]').first();
+    const original = await card.textContent();
+    await card.click();
+    const related = page.locator('#sectionReader [data-related]');
+    await related.getByText('部分关联史事加载失败。').waitFor();
+    assert.equal(await card.textContent(), original, 'failed related request preserves original card');
+    await related.getByRole('button', { name: '重试' }).click();
+    await related.getByRole('button', { name: record.title }).waitFor();
+    assert.equal(attempts, 2, 'retry requests the related record again');
+  } finally { await page.close(); }
+}
+async function verifyPartialRelatedLoadRetry(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 850 } });
+  let firstRequests = 0, secondRequests = 0;
+  try {
+    await installFixture(page, 'guest');
+    await page.route('**/api/biographies', route => route.fulfill({ json: [{ id: 2, character_id: 7,
+      person_name: '合成人物', title: '合成人物列传', body: '正文', related_record_ids: [10, 11], status: 'published' }] }));
+    await page.route('**/api/records/10', route => { firstRequests++; return route.fulfill({ json: record }); });
+    await page.route('**/api/records/11', route => {
+      secondRequests++;
+      return secondRequests === 1 ? route.fulfill({ status: 503, json: { error: 'synthetic failure' } }) : route.fulfill({ json: secondRecord });
+    });
+    await page.goto(`${base}/?view=biographies`);
+    await page.locator('[data-open-kind="biography"]').first().click();
+    const related = page.locator('#sectionReader [data-related]');
+    await related.getByRole('button', { name: record.title }).waitFor();
+    await related.getByRole('button', { name: '重试' }).click();
+    await related.getByRole('button', { name: secondRecord.title }).waitFor();
+    assert.equal(await related.getByRole('button', { name: record.title }).count(), 1, 'previously loaded card remains');
+    assert.equal(firstRequests, 1, 'retry only loads failed associations');
+    assert.equal(secondRequests, 2);
+  } finally { await page.close(); }
 }
 function contrastRatio(color, background) {
   const luminance = css => {
@@ -312,6 +366,8 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await verifyBiographyDisplay(browser);
     if (process.env.BIOGRAPHY_DISPLAY_ONLY === '1') return;
     await verifyRecordFailure(browser);
+    await verifyRelatedLoadRetry(browser);
+    await verifyPartialRelatedLoadRetry(browser);
     if (process.env.RECORD_FAILURE_ONLY === '1') return;
     for (const scheme of schemes) for (const width of widths) {
       const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });

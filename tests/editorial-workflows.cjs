@@ -201,7 +201,7 @@ async function verifyReaderAndAdmin(browser) {
     const url = new URL(route.request().url()); const endpoint = url.pathname.replace(/^\/api/, '');
     let data = [];
     if (endpoint === '/auth/me') data = { id: 1, username: 'synthetic', role, accessLevel: 1, rosterVerified: true };
-    else if (endpoint === '/biographies') data = [{ id: 2, character_id: 7, title: 'Synthetic biography', body: 'Synthetic biography body', status: 'published' }];
+    else if (endpoint === '/biographies') data = [{ id: 2, character_id: 7, person_name: 'Synthetic person', title: 'Synthetic biography', body: 'Synthetic biography body', status: 'published' }];
     else if (endpoint === '/biographies/me') data = { id: 2, title: 'Synthetic biography', body: 'Synthetic biography body', related_record_ids: [], revision: 1, status: 'published', access_level: 0 };
     else if (endpoint === '/characters') data = [character];
     else if (endpoint === '/committee-history') data = [{ id: 3, title: 'Synthetic committee', body: 'Synthetic committee body', status: 'published' }];
