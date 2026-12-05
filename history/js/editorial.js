@@ -128,7 +128,7 @@ function manager() { return !ownMode && (roleLevels[currentUser?.role] || 0) >= 
 
 const tabs = [
   ["committee", "委员会史", 0], ["biography", "本人列传", 0], ["timeline", "大事年表", 0],
-  ["versions", "阅读版本与关联", 0], ["topics", "专题史", 0], ["commemorations", "纪念日", 0],
+  ["relations", "史事关联", 0], ["topics", "专题史", 0], ["commemorations", "纪念日", 0],
   ["roster", "班级名册", 4], ["access", "访问等级", 4],
 ];
 
@@ -501,153 +501,49 @@ async function renderTimeline() {
   });
 }
 
-async function renderVersions() {
+async function renderRelations() {
   const records = await api("/records");
-  const fields = `${singlePicker("史事", "recordId", records)}<p class="hint" data-immutable-hint="recordId" hidden>所属史事在创建后不可修改。</p>${field("阅读版本", "name", "原文")}${field("正文", "body", "", "textarea")}${field("注释", "notes", "", "textarea")}${field("评语", "commentary", "", "textarea")}${field("访问等级", "accessLevel", 0, "number")}${field("排序", "sortOrder", 0, "number")}<label>状态<select name="status"><option value="published">发布</option><option value="draft">草稿</option><option value="withdrawn">撤回</option></select></label>`;
-  const relationFields = `${singlePicker("来源史事", "relationSource", records)}${singlePicker("关联史事", "targetRecordId", records)}<label>关联类型（可自定义）<input name="relationType" value="前因" list="relationTypePresets" /><datalist id="relationTypePresets"><option value="前因"></option><option value="后果"></option><option value="人物关联"></option><option value="地点关联"></option><option value="同期事件"></option></datalist></label>`;
-  $("#workspace").innerHTML = `<section class="panel"><h1>阅读版本与结构化关联</h1><p class="hint">版本等级不得比母史事更公开。查询版本时，仅返回当前用户可访问的正文。关联目标也由服务端逐条校验。</p><form id="readVersions">${singlePicker("史事", "recordId", records)}<button type="submit">查看版本与关联</button></form><div id="relatedList" class="list"></div></section>${manager() ? formPanel("添加阅读版本", fields, "保存", true) + formPanel("建立史事关联", relationFields) : ""}`;
-  $("#workspace").querySelectorAll("form").forEach(form => bindAssociationPickers(form));
-  let activeRecordId = null;
-  let requestedRecordId = null;
-  let loadedVersions = [];
-  let loadedRelations = [];
-  const renderRelated = () => {
-    const versions = loadedVersions.map(row => card(`${row.name}${row.is_default ? " · 默认阅读版本" : ""} · 顺序 ${row.sort_order}`, `Lv.${row.access_level} · ${row.status}\n${row.body}`,
-      manager() ? `<button type="button" data-edit-version="${row.id}">编辑版本</button>${row.status === "published" && !row.is_default ? `<button type="button" data-default-version="${row.id}">设为默认</button>` : ""}<button type="button" data-delete-version="${row.id}" ${row.is_original ? "disabled" : ""}>删除版本</button>` : "")).join("");
-    const relations = loadedRelations.map(row => card(`${row.relation_type} · ${row.title}`,
-      row.date || "日期未录",
-      manager() ? `<button type="button" data-unlink-relation="${row.id}">解除关联</button>` : "")).join("");
-    $("#relatedList").innerHTML = versions + relations || `<p class="empty">没有可访问的阅读版本或关联。</p>`;
+  const picker = (name, label) => `<label>${label}<select name="${name}" required>${records.map(row =>
+    `<option value="${Number(row.id)}">${esc(row.title)} · ${esc(row.grade)}</option>`).join("")}</select></label>`;
+  const relationTypes = ["前因", "后果", "人物关联", "地点关联", "同期事件"];
+  $("#workspace").innerHTML = `<section class="panel"><h1>史事关联</h1><p class="hint">关联记录会在史事阅读页展示，目标内容仍按各自访问权限读取。</p>
+    <form id="relationLookup">${picker("sourceId", "史事")}<button type="submit">查看关联</button></form>
+    ${manager() ? `<form id="relationCreate">${picker("sourceId", "来源史事")}${picker("targetRecordId", "关联史事")}<label>关联类型<input name="relationType" value="前因" list="relationTypePresets" required /><datalist id="relationTypePresets">${relationTypes.map(type => `<option value="${type}"></option>`).join("")}</datalist></label><button type="submit">建立关联</button></form>` : ""}
+      <div id="relationList" class="list" aria-live="polite"></div></section>`;
+  let selectedId = null;
+  const list = $("#relationList");
+  const load = async id => {
+    const relations = await api(`/records/${id}/relations`);
+    selectedId = id;
+    list.innerHTML = relations.map(row => card(`${row.relation_type} · ${row.title}`, row.date || "日期未录",
+      manager() ? `<button type="button" data-unlink="${Number(row.id)}" data-revision="${Number(row.revision)}">解除关联</button>` : "")).join("") || `<p class="empty">暂无关联史事。</p>`;
   };
-  let relatedRequest = 0;
-  const relatedHost = $("#relatedList");
-  const loadRelated = async recordId => {
-    const request = ++relatedRequest;
-    requestedRecordId = recordId;
-    activeRecordId = null;
-    loadedVersions = [];
-    loadedRelations = [];
-    relatedHost.setAttribute("aria-busy", "true");
-    relatedHost.innerHTML = '<p role="status">正在加载版本与关联…</p>';
-    try {
-      const [versions, relations] = await Promise.all([api(`/records/${recordId}/versions`), api(`/records/${recordId}/relations`)]);
-      if (disposed || !relatedHost.isConnected || request !== relatedRequest) return;
-      activeRecordId = recordId;
-      loadedVersions = versions;
-      loadedRelations = relations;
-      renderRelated();
-    } catch (error) {
-      if (disposed || !relatedHost.isConnected || request !== relatedRequest) return;
-      relatedHost.innerHTML = '<p class="error">列表加载失败，请重新查询。</p>';
-      throw error;
-    } finally {
-      if (request === relatedRequest) relatedHost.removeAttribute("aria-busy");
-    }
-  };
-  $("#readVersions").addEventListener("submit", async event => {
+  $("#relationLookup").addEventListener("submit", async event => {
     event.preventDefault();
-    const id = Number(new FormData(event.currentTarget).get("recordId"));
-    if (!id || saving || loading) return;
-    try { await loadRelated(id); }
-    catch (error) { notice(error.message, "error"); }
+    try { await load(Number(new FormData(event.currentTarget).get("sourceId"))); }
+    catch (error) { list.innerHTML = `<p class="error" role="alert">${esc(error.message)}</p>`; }
   });
-  const forms = $("#workspace").querySelectorAll("#editorForm");
-  $("#relatedList").addEventListener("click", async event => {
-    const editButton = event.target.closest("[data-edit-version]");
-    const defaultButton = event.target.closest("[data-default-version]");
-    const deleteButton = event.target.closest("[data-delete-version]");
-    const unlinkButton = event.target.closest("[data-unlink-relation]");
-    if (editButton) {
-      const row = loadedVersions.find(version => version.id === Number(editButton.dataset.editVersion));
-      const form = forms[0];
-      if (!beginEdit(form, row, row?.name)) return;
-      for (const [key, value] of Object.entries({ recordId: row.record_id, name: row.name, body: row.body, notes: row.notes,
-        commentary: row.commentary, accessLevel: row.access_level, sortOrder: row.sort_order, status: row.status })) {
-        if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value ?? "";
-      }
-      form.dataset.recordId = row.record_id;
-      lockSinglePicker(form, "recordId", true);
-      form.elements.namedItem("name")?.focus();
-      notice(`正在编辑阅读版本「${row.name}」`);
-      return;
-    }
-    if (defaultButton) {
-      const row = loadedVersions.find(version => version.id === Number(defaultButton.dataset.defaultVersion));
-      if (!row || !activeRecordId) return;
-      const recordId = activeRecordId;
-      await withSave(null, async () => {
-        await api(`/records/${recordId}/default-version`, { versionId: row.id, versionRevision: row.revision },
-          "PUT", Number(row.default_revision));
-        try { await loadRelated(recordId); notice(`已将「${row.name}」设为默认阅读版本`, "success"); }
-        catch { notice("默认阅读版本已保存，但列表刷新失败。", "error"); }
-      });
-      return;
-    }
-    if (deleteButton) {
-      const row = loadedVersions.find(version => version.id === Number(deleteButton.dataset.deleteVersion));
-      if (!row || row.is_original || !activeRecordId || saving || loading) return;
-      const form = forms[0];
-      const editing = Number(form?.dataset.id) === Number(row.id);
-      if (!confirm(`删除阅读版本「${row.name}」？${editing && dirtyForms.has(form) ? "该版本未保存的修改也将丢失。" : ""}`)) return;
-      const recordId = activeRecordId;
-      await withSave(null, async () => {
-        await api(`/record-versions/${row.id}`, {}, "DELETE", Number(row.revision));
-        if (editing) { form.reset(); lockSinglePicker(form, "recordId", false); delete form.dataset.recordId; resetPickerFilters(form); delete form.dataset.id; delete form.dataset.revision; clearDirty(form); form.querySelector("[data-edit-state]").hidden = true; }
-        try { await loadRelated(recordId); notice("阅读版本已删除", "success"); }
-        catch { notice("阅读版本已删除，但列表刷新失败。", "error"); }
-      });
-      return;
-    }
-    if (unlinkButton && confirm("解除这条史事关联？")) {
-      const row = loadedRelations.find(relation => relation.id === Number(unlinkButton.dataset.unlinkRelation));
-      if (!row || !activeRecordId) return;
-      const recordId = activeRecordId;
-      await withSave(null, async () => {
-        await api(`/relations/${row.id}`, {}, "DELETE", Number(row.revision));
-        try { await loadRelated(recordId); notice("史事关联已解除", "success"); }
-        catch { notice("史事关联已解除，但列表刷新失败。", "error"); }
-      });
-    }
-  });
-  if (!manager()) return;
-  bindNewEntry(forms[0]);
-  forms[0].addEventListener("submit", async event => {
+  $("#relationCreate")?.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
-    const values = formData(event.currentTarget);
-    const id = Number(form.dataset.recordId || values.recordId);
-    delete values.recordId;
-    values.accessLevel = Number(values.accessLevel);
-    values.sortOrder = Number(values.sortOrder);
-    const versionId = form.dataset.id;
-    await withSave(form, async () => {
-      await api(versionId ? `/record-versions/${versionId}` : `/records/${id}/versions`, values,
-        versionId ? "PUT" : "POST", versionId ? Number(form.dataset.revision) : undefined);
-      clearDirty(form);
-      form.reset();
-      lockSinglePicker(form, "recordId", false);
-      delete form.dataset.recordId;
-      delete form.dataset.id;
-      delete form.dataset.revision;
-      resetPickerFilters(form);
-      form.querySelector("[data-edit-state]").hidden = true;
-      try { if (requestedRecordId === id) await loadRelated(id); notice("阅读版本已保存", "success"); }
-      catch { notice("阅读版本已保存，但列表刷新失败。", "error"); }
-    });
-  });
-  forms[1].addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = formData(form);
-    const id = Number(values.relationSource);
-    delete values.relationSource;
+    const values = Object.fromEntries(new FormData(form));
+    const sourceId = Number(values.sourceId);
     values.targetRecordId = Number(values.targetRecordId);
-    await withSave(form, async () => {
-      await api(`/records/${id}/relations`, values);
-      clearDirty(form);
-      try { if (requestedRecordId === id) await loadRelated(id); notice("史事关联已保存", "success"); }
-      catch { notice("史事关联已保存，但列表刷新失败。", "error"); }
-    });
+    delete values.sourceId;
+    try {
+      await api(`/records/${sourceId}/relations`, values);
+      await load(sourceId);
+      notice("史事关联已保存", "success");
+    } catch (error) { notice(error.message, "error"); }
+  });
+  list.addEventListener("click", async event => {
+    const button = event.target.closest("[data-unlink]");
+    if (!button || !selectedId || !confirm("解除这条史事关联？")) return;
+    try {
+      await api(`/relations/${button.dataset.unlink}`, {}, "DELETE", Number(button.dataset.revision));
+      await load(selectedId);
+      notice("史事关联已解除", "success");
+    } catch (error) { notice(error.message, "error"); }
   });
 }
 
@@ -838,7 +734,7 @@ async function render() {
     if (activeTab === "committee") await renderCommittee();
     else if (activeTab === "biography") await renderBiography();
     else if (activeTab === "timeline") await renderTimeline();
-    else if (activeTab === "versions") await renderVersions();
+    else if (activeTab === "relations") await renderRelations();
     else if (activeTab === "topics") await renderTopics();
     else if (activeTab === "commemorations") await renderCommemorations();
     else if (activeTab === "roster") await renderRoster();

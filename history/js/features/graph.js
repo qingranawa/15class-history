@@ -1,8 +1,8 @@
 // js/graph.js — 关系图谱
 /* global historyData, extraHistory, dramaHistory, characters, vis */
-import { indexGraph } from "./graph-data.js?v=20261202-relations";
+import { indexGraph } from "./graph-data.js?v=20261205-record-version-tabs";
 import { loadScript, escapeHtml } from "../utils.js?v=20261120-frontend";
-import { showCharacterModal } from "../ui/modal.js?v=20261202-relations";
+import { showCharacterModal } from "../ui/modal.js?v=20261205-record-version-tabs";
 import { onModalOpen, bindModalClose, closeModal } from "../core/common.js?v=20261120-frontend";
 
 let networkInstance = null;

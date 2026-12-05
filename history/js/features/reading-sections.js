@@ -1,4 +1,5 @@
-import { showRecordModal, showCharacterModal } from "../ui/modal.js?v=20261202-relations";
+import { showRecordModal, showCharacterModal } from "../ui/modal.js?v=20261205-record-version-tabs";
+import { EMPTY_RECORDS_MESSAGE } from "../ui/render.js?v=20261205-record-version-tabs";
 import { readingContent } from "../ui/reading-content.js";
 import { onModalOpen, closeModal, bindModalClose, safeCharacters } from "../core/common.js?v=20261120-frontend";
 import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
@@ -280,7 +281,7 @@ export async function renderReadingSection(view, host, isCurrent) {
             const items = (await read("/committee-history")).filter(item => item.status === "published");
             if (!current()) return;
             items.sort((a, b) => String(a.event_date || "9999").localeCompare(String(b.event_date || "9999")));
-            host.innerHTML = `<section class="reading-section"><h1>委员会史</h1><ul class="timeline reading-timeline">${items.map(item => timelineCard(item, "committee")).join("") || '<li class="error-state">暂无委员会史。</li>'}</ul></section>`;
+            host.innerHTML = `<section class="reading-section"><h1>委员会史</h1><ul class="timeline reading-timeline">${items.map(item => timelineCard(item, "committee")).join("") || `<li class="error-state">📭 ${EMPTY_RECORDS_MESSAGE}</li>`}</ul></section>`;
             observePreviews(host);
             bindDetails(host, current, { committee: items }); await restoreDetail(view, { committee: items }, current);
         } else if (view === "timeline") {

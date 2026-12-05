@@ -197,7 +197,7 @@ async function loadRecordAdditions(modal, record) {
                 });
                 bar.appendChild(tab);
             });
-            bar.hidden = versions.length <= 1;
+            bar.hidden = versions.length === 0;
             renderVersion(versions[defaultVersionIndex]);
         }
         if (Array.isArray(relations) && relations.length) {

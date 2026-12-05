@@ -78,10 +78,36 @@ const browsers = requestedEngines
         await page.keyboard.press('Escape');
         const closed = await page.locator('#recordModal').evaluate(node => node.classList.contains('hidden'));
         const focus = await card.evaluate(node => node === document.activeElement);
-        await page.locator('#viewFilterToggle').click();
-        await page.locator('[data-type="characters"]').click();
-        if (await page.locator('#viewFilter').evaluate(node => node.open)) throw new Error('Filter did not close');
-        if (!(await page.locator('#viewFilterCurrent').innerText()).includes('人物')) throw new Error('Filter label did not update');
+        const chooseFilter = async selector => {
+          if (width < 768) await page.locator('#viewFilterToggle').click();
+          await page.locator(selector).click();
+        };
+        if (width >= 768) {
+          const directFilter = await page.evaluate(() => {
+            const panel = document.querySelector('.view-filter-panel');
+            const search = document.querySelector('.search-trigger-box').getBoundingClientRect();
+            return { summaryHidden: getComputedStyle(document.querySelector('#viewFilterToggle')).display === 'none',
+              panelVisible: panel.getBoundingClientRect().height > 0,
+              panelPosition: getComputedStyle(panel).position,
+              belowSearch: document.querySelector('.view-filter-bar').getBoundingClientRect().top >= search.bottom };
+          });
+          if (!directFilter.summaryHidden || !directFilter.panelVisible || directFilter.panelPosition !== 'static' || !directFilter.belowSearch) {
+            throw new Error('Desktop filter is not expanded below search: ' + JSON.stringify(directFilter));
+          }
+        }
+        await chooseFilter('[data-type="latest"]');
+        if (!await page.locator('#gradeSubmenu').evaluate(node => node.classList.contains('hidden'))) throw new Error('Grade filters should be hidden outside 正史');
+        await chooseFilter('[data-type="zhengshi"]');
+        if (await page.locator('#gradeSubmenu').evaluate(node => node.classList.contains('hidden'))) throw new Error('Selecting 正史 should reveal grade filters');
+        await chooseFilter('[data-grade="七下"]');
+        const gradeEmpty = await page.locator('#chronicleGrid .error-state').innerText();
+        await chooseFilter('[data-type="committee"]');
+        const committeeEmpty = await page.locator('.reading-section .error-state').innerText();
+        if (gradeEmpty !== '📭 暂无史事记录' || committeeEmpty !== gradeEmpty) throw new Error('Empty states should share 暂无史事记录');
+        await chooseFilter('[data-type="zhengshi"]');
+        await chooseFilter('[data-type="characters"]');
+        if (width < 768 && await page.locator('#viewFilter').evaluate(node => node.open)) throw new Error('Filter did not close');
+        if (width < 768 && !(await page.locator('#viewFilterCurrent').innerText()).includes('人物')) throw new Error('Filter label did not update');
         await page.locator('.character-card').first().waitFor();
         await checkSortAlignment('#characterSortContainer');
         await page.goBack();

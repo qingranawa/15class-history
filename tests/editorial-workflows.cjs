@@ -336,49 +336,56 @@ async function verifyReaderAndAdmin(browser) {
       assert.equal(timelineWrite.ifMatch, '"1"');
       assert.equal(fixture.log.some(item => item.endpoint.startsWith('/timeline?year=2026')), true);
 
-      await selectAdminSection(page, 'versions');
-      const versionForm = page.locator('#workspace form#editorForm').nth(0);
-      await versionForm.locator('[name="recordId"]').selectOption('10');
-      await versionForm.locator('[name="name"]').fill('Synthetic alternate version');
-      await versionForm.locator('[name="body"]').fill('synthetic version body');
-      await versionForm.locator('[name="accessLevel"]').fill('0');
-      await versionForm.locator('button[type="submit"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/records/10/versions' && item.method === 'POST', 'POST /records/10/versions');
-      const relationForm = page.locator('#workspace form#editorForm').nth(1);
-      assert.equal(await relationForm.locator('datalist#relationTypePresets option').count(), 5,
+      await selectAdminSection(page, 'relations');
+      await page.locator('#relationCreate').waitFor();
+      assert.equal(await page.locator('#workspace datalist#relationTypePresets option').count(), 5,
         'relationship editor offers presets and leaves the input editable');
-      await relationForm.locator('[name="relationSource"]').selectOption('10');
+      const relationForm = page.locator('#relationCreate');
+      await relationForm.locator('[name="sourceId"]').selectOption('10');
       await relationForm.locator('[name="targetRecordId"]').selectOption('11');
       await relationForm.locator('[name="relationType"]').fill('synthetic correction');
-      await page.locator('#readVersions select[name="recordId"]').selectOption('10');
-      await page.locator('#readVersions button[type="submit"]').click();
-      await page.locator('#relatedList').waitFor();
+      await page.locator('#relationLookup [name="sourceId"]').selectOption('10');
+      await page.locator('#relationLookup button[type="submit"]').click();
+      await page.locator('#relationList').waitFor();
       await relationForm.locator('button[type="submit"]').click();
       await waitForLog(fixture, item => item.endpoint === '/records/10/relations' && item.method === 'POST', 'POST /records/10/relations');
-      await page.locator('#relatedList').getByText('Synthetic related event').waitFor();
+      await page.locator('#relationList').getByText('Synthetic related event').waitFor();
       assert.equal(fixture.log.filter(item => item.endpoint === '/records/10/relations' && item.method === 'GET').length, 2,
         'saving a relation reloads an already displayed history immediately');
-      const defaultAction = page.locator('#relatedList [data-default-version="2"]');
+      await page.locator('#relationList [data-unlink="1"]').click();
+      assert.equal((await waitForLog(fixture, item => item.endpoint === '/relations/1' && item.method === 'DELETE', 'DELETE /relations/1')).ifMatch, '"1"');
+      await selectAdminSection(page, 'records');
+      assert.equal(await page.locator('#sidebarNav [data-nav="versions"]').count(), 0,
+        'reading versions are managed from the manuscript editor instead of a management tab');
+      await page.locator('button[onclick="editDraft(10)"]').click();
+      await page.locator('#draftTitle').fill('Synthetic unsaved parent title');
+      const newVersion = page.locator('#newDraftVersion');
+      await page.locator('#modalContent .draft-version-item').last().locator('summary').click();
+      await newVersion.locator('[name="name"]').fill('Synthetic alternate version');
+      await newVersion.locator('[name="body"]').fill('synthetic version body');
+      await newVersion.locator('[name="status"]').selectOption('published');
+      await newVersion.locator('button[type="submit"]').click();
+      await waitForLog(fixture, item => item.endpoint === '/records/10/versions' && item.method === 'POST', 'POST /records/10/versions');
+      assert.equal(await page.locator('#draftTitle').inputValue(), 'Synthetic unsaved parent title',
+        'saving a reading version preserves unsaved manuscript edits');
+      await page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' }).locator('summary').click();
+      const defaultAction = page.locator('#modalContent [data-set-default="2"]');
+      await defaultAction.waitFor();
       await defaultAction.click();
       const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
       assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
       assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
-      assert.match(setDefault.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
-      await page.locator('#relatedList').getByText('Synthetic alternate version · 默认阅读版本').waitFor();
-      await page.locator('#relatedList [data-edit-version="2"]').click();
-      assert.equal(await versionForm.locator('[name="recordId"]').isDisabled(), true);
-      await page.locator('#workspace form#editorForm').nth(0).locator('[name="sortOrder"]').fill('4');
-      await page.locator('#workspace form#editorForm').nth(0).locator('button[type="submit"]').click();
+      const alternateEditor = page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' });
+      await alternateEditor.locator('[name="sortOrder"]').fill('4');
+      await alternateEditor.locator('button[type="submit"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
         'PUT /record-versions/2')).ifMatch, '"1"');
-      await page.waitForFunction(() => !document.querySelector('#workspace form#editorForm [name="recordId"]').disabled);
-      await page.locator('#relatedList [data-delete-version="2"]').click();
+      await page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' }).locator('summary').click();
+      await page.locator('#modalContent [data-delete-version="2"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'DELETE',
         'DELETE /record-versions/2')).ifMatch, '"2"',
         'deletion uses the revised version returned after the preceding update');
-      await page.locator('#relatedList [data-unlink-relation="1"]').click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/relations/1' && item.method === 'DELETE', 'DELETE /relations/1')).ifMatch, '"1"');
-
+      await page.locator('#modalContent .modal-actions button').first().click();
       await selectAdminSection(page, 'topics');
       const topicPicker = page.locator('#workspace [data-association-picker="recordIds"]');
       await topicPicker.waitFor();
@@ -507,6 +514,8 @@ async function verifyReaderAndAdmin(browser) {
     }, baseURL);
     const versionBar = readerPage.locator('#readerVersions');
     await versionBar.locator('[role="tab"]').nth(6).waitFor();
+    assert.equal(await versionBar.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('#modalDetailCard')?.querySelector('h2') || node) & Node.DOCUMENT_POSITION_FOLLOWING)), true,
+      'the version tabs sit above the record title');
     assert.equal(await versionBar.locator('[aria-selected="true"]').textContent(), '当前默认合成阅读版本标签很长',
       'the reader opens the explicitly selected default version');
     const scrollState = await versionBar.evaluate(node => {
@@ -524,6 +533,15 @@ async function verifyReaderAndAdmin(browser) {
     assert.equal(await versionBar.locator('[aria-selected="true"]').textContent(),
       '后续合成版本 5：这是一个较长的版本标签，用于检查横向滚动');
     assert.match(await readerPage.locator('#modalDetailCard .content').textContent(), /synthetic-body-7/);
+    await readerPage.evaluate(async baseURL => {
+      window.siteAuth = { apiFetch: async path => path.endsWith('/versions')
+        ? [{ id: 1, name: '原文', body: 'synthetic-original-only', is_default: 1 }] : [] };
+      const { showRecordModal } = await import(`${baseURL}/js/ui/modal.js?v=20261205-record-version-tabs`);
+      showRecordModal({ id: 1000, title: 'Synthetic single-version record', content: 'synthetic body', notes: '', honorific: '', date: '2026-04-02' });
+    }, baseURL);
+    await versionBar.locator('[role="tab"]').waitFor();
+    assert.equal(await versionBar.isVisible(), true, 'a single available version is still shown above the title');
+    assert.equal(await versionBar.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('#modalDetailCard h2')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
     assert.deepEqual(readerErrors, []);
     console.log(`${browserName} reader versions 320px: passed`);
     await readerPage.close();

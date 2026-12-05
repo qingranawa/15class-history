@@ -1,6 +1,8 @@
 // js/render.js
 import { escapeHtml, formatCalendarDate } from "../utils.js?v=20261120-frontend";
-import { showRecordModal } from "./modal.js?v=20261202-relations";
+import { showRecordModal } from "./modal.js?v=20261205-record-version-tabs";
+
+export const EMPTY_RECORDS_MESSAGE = "暂无史事记录";
 
 let previewObserver;
 
@@ -49,7 +51,7 @@ export function renderCards(records, container) {
 
         // 空数据直接显示提示，不显示骨架屏
         if (records.length === 0) {
-            showEmpty(container, "暂无史事记录");
+            showEmpty(container, EMPTY_RECORDS_MESSAGE);
             return;
         }
 
