@@ -738,7 +738,7 @@ async function renderRoster() {
     });
   }));
   $("#workspace").querySelectorAll("[data-bind-character]").forEach(button => button.addEventListener("click", async () => {
-    if (saving || loading || !confirm("已核对该名册身份与所选人物档案的真实归属？")) return;
+    if (saving || loading || !confirm(`已核对该名册身份与所选人物档案的真实归属？${dirty ? "当前未保存的名册编辑也将丢失。" : ""}`)) return;
     const select = $("#workspace").querySelector(`[data-character-select="${button.dataset.bindCharacter}"]`);
     const characterId = select.value ? Number(select.value) : null;
     const biographyRevision = button.dataset.biographyRevision ? Number(button.dataset.biographyRevision) : null;

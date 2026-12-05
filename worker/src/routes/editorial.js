@@ -609,16 +609,19 @@ async function biographiesRoute(request, env, path) {
       br.created_at, u.username AS editor_name FROM biography_revisions br
       LEFT JOIN users u ON u.id=br.editor_user_id WHERE br.biography_id=? ORDER BY br.id DESC LIMIT 100`)
       .bind(id).all();
+    const visibleRevisions = [];
     for (const revision of results) {
       const snapshot = safeJson(revision.snapshot);
-      if (snapshot && !Array.isArray(snapshot) && typeof snapshot === "object") {
+      if (snapshot && !Array.isArray(snapshot) && typeof snapshot === "object" &&
+          Number.isInteger(snapshot.accessLevel) && snapshot.accessLevel >= 0 && snapshot.accessLevel <= level) {
         const related = await readableRecordIds(env.DB, snapshot.relatedRecordIds || [], level, manager);
         snapshot.relatedRecordIds = related.value || [];
         delete snapshot.relatedRecordIdsRaw;
         revision.snapshot = JSON.stringify(snapshot);
-      } else revision.snapshot = "{}";
+        visibleRevisions.push(revision);
+      }
     }
-    return jsonResponse(results);
+    return jsonResponse(visibleRevisions);
   }
   if (request.method === "GET" && path === "/api/biographies") {
     const { results } = await env.DB.prepare(`SELECT b.id,
