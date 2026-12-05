@@ -23,7 +23,7 @@ async function installFixture(page, role) {
     let result = [];
     if (endpoint === '/auth/me') {
       if (role === 'guest') return route.fulfill({ status: 401, json: { error: 'synthetic guest' } });
-      result = { id: 1, username: 'synthetic-user', role: role === 'admin' ? 'Chairperson' : 'user', accessLevel: role === 'unverified' ? 0 : 1, rosterVerified: role !== 'unverified' };
+      result = { id: 1, username: 'synthetic-user', role: role === 'admin' ? 'Chairperson' : 'user', accessLevel: role === 'admin' ? 5 : role === 'unverified' ? 0 : 1, rosterVerified: role !== 'unverified' };
     } else if (endpoint === '/characters') result = [person];
     else if (endpoint === '/records') result = url.searchParams.get('type') && url.searchParams.get('type') !== 'zhengshi' ? [] : [record];
     else if (endpoint === '/records/10') result = record;
@@ -31,6 +31,16 @@ async function installFixture(page, role) {
     else if (endpoint === '/records/11') result = secondRecord;
     else if (endpoint === '/biographies') result = [{ id: 2, character_id: 7, person_name: '合成人物', title: '合成人物列传', body: '合成列传正文。', related_record_ids: [10], status: 'published', access_level: 0 }];
     else if (endpoint === '/biographies/me') result = biography;
+    else if (endpoint === '/roster/meta') result = { revision: 1, count: 1 };
+    else if (endpoint === '/roster') result = [{ exam_no: '0424251558', legal_name: person.name, username: 'synthetic-owner',
+      bound_at: '2026-04-02', activation_attempts: 0, revision: 1, character_id: null, biography_id: 2,
+      biography_character_id: null, biography_revision: 1 }];
+    else if (endpoint === '/roster/0424251558/character') {
+      assert.equal(route.request().method(), 'POST');
+      assert.deepEqual(route.request().postDataJSON(), { characterId: 7, biographyRevision: 1 });
+      assert.equal(route.request().headers()['if-match'], '"1"');
+      result = { message: '人物归属已更新', revision: 2 };
+    }
     else if (endpoint === '/biographies/2' && route.request().method() === 'PUT') {
       const values = route.request().postDataJSON();
       Object.assign(biography, { title: values.title, body: values.body, revision: biography.revision + 1 });
@@ -72,6 +82,7 @@ async function verifyBiographyDisplay(browser) {
     const card = page.locator('[data-open-kind="biography"][data-open-id="8"]');
     await page.getByRole('heading', { name: '待核验的历史列传' }).waitFor();
     await card.getByRole('heading', { name: '合成独立标题' }).waitFor();
+    await capture(page, `${engine}-unverified-history.png`);
     assert.match(await card.textContent(), /合成独立标题/);
     await card.click();
     const detail = page.locator('#sectionReader:not(.hidden)');
@@ -301,6 +312,18 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     const identityBox = await admin.locator('#sidebarUser').boundingBox();
     assert.ok(headingBox && identityBox && identityBox.y >= headingBox.y + headingBox.height, 'identity appears below committee title');
     await capture(admin, `${prefix}-admin-navigation.png`);
+    await admin.locator('#sidebarNav [data-nav="roster"]').click();
+    const identitySelect = admin.locator('[data-character-select="0424251558"]');
+    await identitySelect.waitFor();
+    await identitySelect.selectOption('7');
+    await capture(admin, `${prefix}-admin-roster.png`);
+    const confirmIdentity = admin.waitForEvent('dialog').then(dialog => dialog.accept());
+    const identitySave = admin.waitForResponse(response => response.url().endsWith('/roster/0424251558/character') && response.request().method() === 'POST');
+    await admin.locator('[data-bind-character="0424251558"]').click();
+    await confirmIdentity;
+    assert.equal((await identitySave).status(), 200, 'verified roster association saves');
+    await admin.waitForFunction(() => !document.querySelector('#workspace[aria-busy=true]'));
+    if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
     const semanticColors = await admin.evaluate(() => {
       const host = document.createElement('div');
       document.body.appendChild(host);
