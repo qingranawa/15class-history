@@ -1017,3 +1017,77 @@ for (const root of roots) {
     } finally { adapter.close(); }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name} recovers orphaned legacy bodies without bypassing reading-version permissions`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, userId, body) => appCall(implementation, env, method, path, userId, body);
+    try {
+      const insert = adapter.database.prepare(`INSERT INTO records
+        (id,title,grade,content,honorific,notes,status,access_level,author_id)
+        VALUES (?, ?, '八上', ?, 'synthetic commentary', 'synthetic notes', ?, ?, 5)`);
+      insert.run(80, 'synthetic orphan published', 'synthetic orphan body', 'approved', 0);
+      insert.run(81, 'synthetic orphan pending', 'synthetic pending body', 'pending_review', 0);
+      insert.run(82, 'synthetic orphan restricted', 'synthetic restricted orphan body', 'approved', 2);
+      insert.run(83, 'synthetic withdrawn', 'synthetic stale legacy body', 'approved', 0);
+      insert.run(84, 'synthetic empty legacy', '', 'approved', 0);
+      insert.run(85, 'synthetic alternate only', 'synthetic stale alternate legacy body', 'approved', 0);
+      adapter.database.prepare(`INSERT INTO record_versions
+        (record_id,name,body,status,is_original) VALUES (83,'原文','synthetic withdrawn body','withdrawn',1),
+        (85,'其他版本','synthetic alternate body','published',0)`).run();
+      const before = await (await call('GET', '/records/80', 2)).json();
+      assert.equal(before.content, '', 'missing versions fail closed before repair');
+      const beforePending = await (await call('GET', '/records?status=pending_review', 5)).json();
+      assert.equal(beforePending.find(r => r.id === 81).content, '');
+      const repair = fs.readFileSync(new URL('../worker/migration-repair-missing-original-versions.sql', import.meta.url), 'utf8');
+      adapter.database.exec(repair);
+      const repaired = adapter.database.prepare(`SELECT v.record_id,v.body,v.notes,v.commentary,v.status,v.access_level,v.is_original,d.version_id
+        FROM record_versions v JOIN record_default_versions d ON d.record_id=v.record_id AND d.version_id=v.id
+        WHERE v.record_id BETWEEN 80 AND 82 ORDER BY v.record_id`).all();
+      assert.equal(repaired.length, 3);
+      assert.deepEqual(repaired.map(v => [v.record_id,v.status,v.access_level,v.is_original]),
+        [[80,'published',0,1],[81,'draft',0,1],[82,'published',2,1]]);
+      assert.equal(repaired[0].notes, 'synthetic notes');
+      assert.equal(repaired[0].commentary, 'synthetic commentary');
+      const snapshot = JSON.stringify(adapter.database.prepare('SELECT * FROM record_versions ORDER BY id').all());
+      adapter.database.exec(repair);
+      assert.equal(JSON.stringify(adapter.database.prepare('SELECT * FROM record_versions ORDER BY id').all()), snapshot,
+        'repeated repair does not alter existing versions');
+      const published = await (await call('GET', '/records/80', 2)).json();
+      assert.equal(published.content, 'synthetic orphan body');
+      assert.equal(published.notes, 'synthetic notes');
+      assert.equal(published.honorific, 'synthetic commentary');
+      const pending = await (await call('GET', '/records?status=pending_review', 5)).json();
+      assert.equal(pending.find(r => r.id === 81).content, 'synthetic pending body');
+      assert.equal((await call('GET', '/records/81', 2)).status, 404);
+      assert.equal((await call('GET', '/records/82', 2)).status, 404);
+      assert.equal((await (await call('GET', '/records/82', 3)).json()).content, 'synthetic restricted orphan body');
+      assert.equal((await (await call('GET', '/records/83', 2)).json()).content, '');
+      assert.equal((await (await call('GET', '/records/85', 2)).json()).content, 'synthetic alternate body');
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM record_versions WHERE record_id=84').get().count, 0);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM record_versions WHERE record_id=85').get().count, 1);
+      const approved = await call('POST', '/records/81/review', 5, {action:'approve'});
+      assert.equal(approved.status, 200);
+      assert.equal((await (await call('GET', '/records/81', 2)).json()).content, 'synthetic pending body');
+      const created = await call('POST', '/records', 5, {title:'synthetic API submission', grade:'八上', content:'synthetic new API body', status:'pending_review'});
+      assert.equal(created.status, 201);
+      const createdId = (await created.json()).id;
+      const createdRow = adapter.database.prepare('SELECT body,status FROM record_versions WHERE record_id=? AND is_original=1').get(createdId);
+      assert.equal(createdRow.body, 'synthetic new API body');
+      assert.equal(createdRow.status, 'draft');
+      assert.equal((await call('GET', `/records/${createdId}`, 2)).status, 404);
+      assert.equal((await call('POST', `/records/${createdId}/review`, 5, {action:'approve'})).status, 200);
+      assert.equal((await (await call('GET', `/records/${createdId}`, 2)).json()).content, 'synthetic new API body');
+      assert.deepEqual(adapter.database.prepare('PRAGMA foreign_key_check').all(), []);
+    } finally {
+      adapter.close();
+    }
+  });
+}
