@@ -46,3 +46,20 @@ Pages 公开目录禁止放入 SQL/SQLite/数据库转储、CSV 名册、激活�
 ## 编纂工作台浏览器验收
 
 本地先用 `python3 -m http.server 8765 --directory history --bind 127.0.0.1` 提供静态文件，再运行 `npm run test:editorial-workflow` 做 Chromium 工作流验收。安装 Playwright 浏览器后，`npm run test:editorial-cross-engine` 会用同一套合成 API 工作流依次运行 Chromium 与 Firefox。仓库的 `Editorial browser engines` GitHub Actions 工作流也会在相关 PR 文件变更时安装两种浏览器并执行该命令。本地当前环境的 Firefox 尚未验证通过；CI 路径提供可复现的跨引擎验收，不代表本地 Firefox 已通过。
+
+## 紧急补迁移：旧写入路径未创建原文版本
+
+若前台详情与待审核列表均出现空正文，但旧 `records.content` 非空，先核对实际生产 API 与 D1 绑定（Worker、Pages、MCP 必须使用同一服务与数据库）。检查候选记录：
+
+```sql
+SELECT r.id, r.status, r.access_level, length(r.content) AS legacy_body_length
+FROM records r
+WHERE NOT EXISTS (SELECT 1 FROM record_versions v WHERE v.record_id=r.id)
+  AND NOT EXISTS (SELECT 1 FROM record_default_versions d WHERE d.record_id=r.id)
+  AND r.status IN ('approved','draft','pending_review','rejected')
+  AND length(COALESCE(r.content,''))>0;
+```
+
+仅在维护人备份生产 D1、逐条核验候选确属旧路径遗漏（非故意撤回、非权限隔离）并确认已有默认版本迁移后，执行 `worker/migration-repair-missing-original-versions.sql`。该补迁移不修改 `records`、既有版本或默认选择；完全没有版本且旧正文非空的候选将建立原文，继承母记录等级，已发布稿建立 published 版本，未发布稿建立 draft 版本；原文默认版本由已有触发器建立。重复执行不覆盖已有数据。有其他版本或异常默认指针的记录需要单独核对，不能自动修复。运行后再次检查上述候选为空，并核对每条恢复记录原文、注释、评语、状态、等级与默认指针，分别验收两套 API 的已发布详情、审核列表和访问等级隔离。
+
+MCP 必须使用现行受授权的 POST /api/records（在同一批处理中建立原文版本）及审核接口，不得通过旧服务或直接写 D1。若 MCP 写入后仍产生孤立史事，应暂停该写入路径，核对适配器部署版本及目标后修复；仅补历史数据不能证明适配器已修复。禁止通过返回旧字段、取消清空或放宽版本权限来掩盖故障。
