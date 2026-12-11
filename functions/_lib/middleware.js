@@ -12,6 +12,10 @@ function extractToken(request) {
 export function pluginScope(request) {
   const path = new URL(request.url).pathname;
   const method = request.method;
+  if (path === "/api/roster/meta" && method === "GET") return "roster:read";
+  if (path === "/api/roster" && method === "GET") return "roster:read";
+  if (path === "/api/roster" && method === "POST") return "roster:write";
+  if (/^\/api\/roster\/04242515(?:0[1-9]|[1-5][0-9]|60)\/(?:revoke|character)$/.test(path) && method === "POST") return "roster:write";
   if (path === "/api/auth/me" && method === "GET") return "identity:read";
   if (path === "/api/auth/password" && method === "PUT") return "identity:password";
   if (path === "/api/auth/register" && method === "POST") return "users:create";
@@ -21,6 +25,7 @@ export function pluginScope(request) {
   if (/^\/api\/records\/\d+$/.test(path) && method === "DELETE") return "records:delete";
   if (/^\/api\/records\/\d+\/submit-review$/.test(path) && method === "POST") return "records:submit";
   if (/^\/api\/records\/\d+\/review$/.test(path) && method === "POST") return "records:review";
+  if (path === "/api/records/access-level" && method === "PUT") return "records:update";
   if (path === "/api/characters" && method === "GET") return "characters:read";
   if (path === "/api/characters" && method === "POST") return "characters:create";
   if (/^\/api\/characters\/\d+$/.test(path) && method === "PUT") return "characters:update";
@@ -32,12 +37,29 @@ export function pluginScope(request) {
   if (/^\/api\/materials\/\d+\/decision$/.test(path) && method === "PUT") return "materials:decision";
   if (path === "/api/users" && method === "GET") return "users:read";
   if (/^\/api\/users\/\d+\/role$/.test(path) && method === "PUT") return "users:role";
+  if (/^\/api\/users\/\d+\/access-level$/.test(path) && method === "PUT") return "users:role";
   if (/^\/api\/users\/\d+$/.test(path) && method === "DELETE") return "users:delete";
+  if (method === "GET" && /^\/api\/(?:committee-history(?:\/\d+)?|biographies(?:\/me|\/\d+\/revisions)?|topics|timeline|commemorations(?:\/today)?|records\/\d+\/(?:versions|relations)|record-versions\/\d+)$/.test(path)) return "editorial:read";
+  if (method === "POST" && (/^\/api\/(?:committee-history|biographies\/me|topics|timeline|commemorations)$/.test(path) ||
+      /^\/api\/records\/\d+\/(?:versions|relations)$/.test(path))) return "editorial:create";
+  if ((method === "PUT" && /^\/api\/(?:committee-history|biographies|topics|commemorations)\/\d+$/.test(path)) ||
+      (method === "POST" && /^\/api\/commemorations\/\d+$/.test(path)) ||
+      (method === "PUT" && /^\/api\/(?:record-versions|records\/\d+\/default-version)$/.test(path))) return "editorial:update";
+  if (method === "DELETE" && /^\/api\/(?:record-versions|relations|timeline)\/\d+$/.test(path)) return "editorial:delete";
   if (path === "/api/logs" && method === "GET") return "audit:read";
   if (path === "/api/config" && method === "GET") return "config:read";
   if (path === "/api/config" && method === "PUT") return "config:update";
   return null;
 }
+
+const COMPATIBLE_PLUGIN_SCOPES = {
+  "editorial:read": ["editorial:read", "records:read"],
+  "editorial:create": ["editorial:create", "records:create"],
+  "editorial:update": ["editorial:update", "records:update"],
+  "editorial:delete": ["editorial:delete", "records:delete"],
+  "roster:read": ["roster:read", "users:read"],
+  "roster:write": ["roster:write", "users:role"],
+};
 
 /** 认证中间件：验证 JWT 并将 user 附加到 request */
 export async function withAuth(request, env) {
@@ -56,7 +78,8 @@ export async function withAuth(request, env) {
     const requiredScope = pluginScope(request);
     let scopes;
     try { scopes = JSON.parse(credential.scopes); } catch { return { error: "插件凭证无效", status: 401 }; }
-    if (!requiredScope || !Array.isArray(scopes) || !scopes.includes(requiredScope)) {
+    const acceptedScopes = COMPATIBLE_PLUGIN_SCOPES[requiredScope] || [requiredScope];
+    if (!requiredScope || !Array.isArray(scopes) || !acceptedScopes.some(scope => scopes.includes(scope))) {
       return { error: "插件凭证权限不足", status: 403 };
     }
     const user = await env.DB.prepare(`SELECT id, username, role, access_level, roster_exam_no, is_active

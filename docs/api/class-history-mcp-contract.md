@@ -1,30 +1,64 @@
-# 班史 API 适配合同（MCP 本地适配验收）
+# 班史 2.0 MCP API 契约
 
-本合同对应网站 API 与本地 MCP 适配分支的接口实现。它不代表线上 MCP 已更新、生产密钥已配置或生产接口已验证。
+本文件以当前 `main` 的 Worker API、Pages Functions 镜像及 MCP Site 源码为准。适配器只能调用 `/api/*` 业务 API；不得直接读写业务 D1，不得从静态 `data.js` 回退，也不得以 Site 用户绑定替代 API 的角色、访问等级和资源所有权检查。Worker 与 Pages Functions 必须保持同一条路由与权限语义。
 
-适配器必须使用与 Web 相同的 Worker 或 Pages Functions `/api/*` 服务和身份令牌。不得直连 D1、读取 Pages 的 `data.js` 作为 API 回退、用管理角色替代 `accessLevel`，也不得自行缓存 API 响应。内容列表、详情、阅读版本、史事关联、人物档案、委员会史、列传、专题、年表、纪念日、统计和导出均必须调用对应 API；服务端必须过滤目标内容及派生关联。所有 JSON 响应当前均带 `Cache-Control: private, no-store`。
+生产状态、部署提交和真实 ChatGPT 调用结果由独立 MCP Site 适配器仓库的 `docs/feature-parity.md` 记录；本地测试不代表已部署。
 
-班史 2.0 编纂 API 的写入（委员会史、本人/委员会列传、阅读版本、史事关联、专题、年表、纪念日）沿用 Web 端相同的角色、资源所有权、访问等级和审计策略。一般历史事件、人物和素材 API 不因本合同获得新的并发/幂等协议。
+## 认证与授权
 
-## 名册和账号权限管理
+- 网站会话使用现行 JWT；MCP 限定凭据使用 `hpc_<64 位小写十六进制>`。数据库只保存其 SHA-256 摘要。每次请求验证凭据存在、未撤销、未过期、请求 scope 合法，并重新读取账号 `is_active`、角色和访问等级。
+- 禁止无凭据回退。凭据失效返回 401；scope 或业务权限不足返回 403；不可见或不存在的受限内容按 API 规则返回 404；并发冲突返回 409 及 `currentRevision`；缺少写入幂等键返回 428；无效参数返回 400。客户端应保留 API 的错误类别，不把 4xx 伪装成成功或普通服务故障。
+- 新增 `editorial:read/create/update/delete` 与 `roster:read/write` scope。为保留已发放的 MCP 凭据，现有 `records:read/create/update/delete` 分别兼容相应 `editorial:*` 范围，`users:read` 与 `users:role` 分别兼容 `roster:read/write`。兼容只延续原有授权，不提升网站角色或访问等级；其他 scope 不自动扩权。
+- 记录和人物/素材/栏目/年表/名册/账号/配置 API 按具体方法和路径映射 scope。未映射路由默认拒绝。scope 是凭据上限，API 的当前角色、所有权和等级仍是最终权限边界。
+- MCP Site 还要求 `oai-authenticated-user-id` 与唯一配置的 Site owner ID 一致，并核对 Bearer 对应的班史账号。此绑定限制 Site 会话，不构成多用户逐人授权。Site 注入身份头的生产信任边界须单独验收。
 
-- 此节只适用于既有的管理路由 `/api/roster*`、`/api/users/:id/role`、`/api/users/:id/access-level` 与 `/api/users/:id`。每次写入都按当前 SupervisorGeneral 及更高角色、用户管理层级和绑定状态重新授权，并将修订校验、变更和审计写入同一 D1 batch。
-- `/api/roster/meta` 只返回集合 `revision` 与总数。私有管理界面可通过受限的 `GET /api/roster` 读取名册；MCP 不调用或暴露该列表。
-- 名册导入使用 `If-Match: "<roster revision>"` 与 `Idempotency-Key`。导入行仅允许候选考号和姓名。API 仅在身份未绑定时写入。激活凭据由 `ROSTER_CREDENTIAL_SECRET` 进行 HMAC 派生，数据库只存 SHA-256 摘要，幂等响应中只保存数量摘要；活动凭据只在已经绑定的 Site 私有表单上短暂显示，不写入 MCP 状态或审计详情。该 secret 必须至少 32 字节，并在目标 Worker 与 Pages 环境分别安全配置。
-- 撤销身份绑定需携带名册行 `revision` 和幂等键；撤销会清理激活凭据、清除该账号的班级绑定并将访问等级设为 Lv.0。激活尝试、激活成功、导入与撤销都会推进名册集合版本。
-- 用户列表包含 `revision`，但 MCP 输出会去掉 `roster_exam_no`。角色、访问等级和停用写入用用户 `revision`、`If-Match` 和 `Idempotency-Key`。停用采用软删除，保留账号、史事引用和审计历史，并阻止登录与后续 API 认证；仍绑定名册的账号必须先撤销身份。
-- 历史栏目（委员会史、列传、专题和纪念日）硬删除仍未提供。年表提供软移除单条年表映射的 API：设置 `removed_at` 并推进修订号，来源史事或委员会史及映射历史行都保留；可用 `If-Match: "0"` 再次添加该映射。
+## 班史 2.0 路由覆盖
 
-这些账号与名册管理接口是单独的显式管理合同，不改变其他旧 API 的权限、响应或幂等范围。
+| 业务 | API 路由 | 写入权限与边界 |
+| --- | --- | --- |
+| 史事查询 | `GET /records[/:id]` | API 按角色、访问等级、作者、状态过滤；未登录仅可读公开已发布内容 |
+| 史事主记录 | `POST /records`、`PUT/DELETE /records/:id` | 创建/编辑/删除分别要求对应 `records:*` scope；继续由 API 校验角色、作者和等级 |
+| 投稿审核发布 | `POST /records/:id/submit-review`、`POST /records/:id/review` | 作者提交本人稿；Reviewer 及以上审核；通过同时发布原文版本，退回保留稿件供修改 |
+| 原文与阅读版本 | `GET/POST /records/:id/versions`、`GET/PUT/DELETE /record-versions/:id`、`PUT /records/:id/default-version` | 新增/管理版本由管理角色 API 校验；子版本等级不得低于母史事；原文不得删除或独立更新；默认指针只指向当前可读的已发布版本 |
+| 史事关系 | `GET/POST /records/:id/relations`、`DELETE /relations/:id` | 两端史事都须存在且对操作者可见；撤销关系带关系 revision |
+| 人物 | `GET/POST /characters`、`PUT/DELETE /characters/:id` | 创建/编辑由 DraftWriter 及以上；删除由 SupervisorGeneral 及以上且 Lv.5；有关联的人物拒绝删除 |
+| 素材 | `GET/POST /materials`、`PUT/DELETE /materials/:id`、`PUT /materials/:id/decision` | 投稿需登录；修改按本人/管理角色；删除按本人/管理员和角色；采纳决定需 MaterialCollector 及以上 |
+| 委员会史 | `GET/POST /committee-history[/:id]`、`PUT /committee-history/:id` | 管理角色、访问等级与关联史事由 API 校验；状态支持 `draft/published/withdrawn`；无硬删除路由 |
+| 人物列传 | `GET /biographies`、`GET/POST /biographies/me`、`GET /biographies/:id/revisions`、`PUT /biographies/:id` | 创建本人列传须完成班级身份认证；本人编辑与委员会管理编辑分开校验；状态支持 `published/hidden/withdrawn`；无硬删除路由 |
+| 专题史 | `GET/POST /topics`、`PUT /topics/:id` | 管理角色、等级、发布状态及专题内史事关联由 API 校验；状态支持 `draft/published/withdrawn`；无硬删除路由 |
+| 大事年表 | `GET/POST /timeline`、`DELETE /timeline/:id` | 来源只允许史事或委员会史；移除仅设置 `removed_at`，保留来源；新建/更新/移除都有 revision |
+| 纪念日 | `GET /commemorations`、`GET /commemorations/today`、`POST /commemorations`、`POST/PUT /commemorations/:id` | API 校验管理角色、日期、访问等级及史事/专题关联；停用用 `enabled=false`；没有按 ID 的 GET 或删除路由 |
+| 用户、角色、等级、停用 | `GET /users`、`POST /auth/register`、`PUT /users/:id/role`、`PUT /users/:id/access-level`、`DELETE /users/:id` | 用户管理层级、Lv.1 班级身份、同级限制和软停用由 API 校验；用户名列表剔除名册敏感字段 |
+| 班级身份名册 | `GET /roster/meta`、私有管理 `GET /roster`、`POST /roster`、`POST /roster/:examNo/revoke|character` | SupervisorGeneral 及以上；MCP 不返回名册列表或激活凭据，只提供绑定 Site 的私有表单 |
+| 当前身份、密码 | `GET /auth/me`、`PUT /auth/password` | 本人身份和密码由 API 校验；密码经私有表单输入，不进入模型参数或 MCP 操作记录 |
+| 审计、系统配置 | `GET /logs`、`GET/PUT /config` | 审计和配置按现有管理角色校验；配置 revision 来自 `update_config` 审计记录 |
 
-## 编纂写入重试与并发协议
+未发现 `/api/comments` 路由，因此不开放评论读写工具；分享图、下载及其他仅在浏览器执行的能力也不冒充 API 功能。史事本身没有撤回审核或发布撤回 API，MCP 不将硬删除伪装成撤回。栏目和子版本按其现行状态字段执行撤回。
 
-- 上述编纂写请求必须提供 `Idempotency-Key`，长度 16–128 个 ASCII 安全字符；建议用 UUID。服务端按当前认证用户和键唯一化，并把 HTTP 方法、URL 路径/查询、原始请求体和 `If-Match` 一起计算摘要。相同用户、相同键、相同请求重放已保存的状态码与 JSON 响应，并返回 `Idempotency-Replayed: true`；同一键配不同请求返回 409。其他用户的同键请求互相隔离。
-- 服务端先重新认证操作者，并重新校验当前角色、列传所有权、目标内容等级及关联两端可见性，再查幂等结果。因此权限或等级变化后，旧结果不能通过重放取回。写入结果及其审计只执行一次。
-- 更新和删除必须带 `If-Match: "<revision>"`。读取结果提供当前 `revision`。年表的 POST upsert 以 `If-Match: "0"` 表示预期尚无条目，已有条目则携带读取到的修订号。过期修订返回 409 和 `currentRevision`；调用方应重新读取、合并后以新键提交，不能盲目覆盖。
-- 结果为 5xx 或服务进程在 mutation journal 完成前异常时，幂等项可能保持 `processing`。再次使用该键只会等待短暂窗口，之后返回 409，不会再次执行副作用。当前不自动清理/重跑 pending 行；客户端把它当作结果未知，重新读取目标并由管理员核对。已完成的键不自动过期。
-- Web 编纂工作台为这些操作生成稳定键；发生网络异常时保留原键用于同一请求重试。MCP 适配器也应保留键直到得到确定响应；请求体或 If-Match 改变时使用新键。
+`PUT /records/access-level` 虽为网站批量管理路由，但当前不开放 MCP：它会影响多条史事，且没有适用于该批量操作的逐条修订号协议。插件凭据签发/撤销、登录会话撤销、登录和激活也不属于日常 MCP 业务工具；不得从 MCP 暴露会改变现有认证状态的入口。名册明细只能通过受限管理页面处理。
 
-编纂协议覆盖双端 Web API 的 2.0 编纂路由；本节另覆盖列出的名册及账号权限管理路由。公开 MCP 适配工具另有 Site 身份绑定与响应脱敏要求。
+## 版本、幂等和数据联动
 
-适配验收需针对同一隔离 D1，比较 Worker 与 Pages Functions 的状态码、可见 ID 集合和派生字段；覆盖 Lv.0–5、仅有管理角色但 Lv.0、无管理角色但 Lv.2、列传所有权、激活凭据一次消费、隐藏/撤回、版本母子等级、关系两端等级、统计/年表/专题/纪念关联过滤、同键重放/异体冲突、不同操作者隔离、过期修订和等级变化后的重试。网站 API 的 Worker 与 Pages 隔离测试及本地插件 `/mcp` 入口测试分别维护；生产 Site 身份注入、密钥与 API 尚未验收。
+- `POST /records` 创建主记录、`record_versions.is_original=1` 原文版本和 `record_default_versions` 指针；原文中的 `body/notes/commentary` 分别对应主记录 `content/notes/honorific`。提交审核、通过、退回以及史事编辑通过同一业务路由同步主记录和原文版本状态与字段。
+- 原文版本只能由史事 API 修改。独立 `PUT /record-versions/:id` 对原文返回 409；这样避免主记录内容、史评、注释和阅读版本分离。其他阅读版本拥有自己的 revision、状态、等级和字段。删除当前默认的非原文版本时，API 先将指针恢复到原文，再删除版本。
+- 史事删除通过 API 清理默认指针、阅读版本、人物/专题/史事关系及可联动 JSON 引用；年表只软移除来源映射。人物若仍被名册、列传、史事或委员会史引用，API 返回 409，不产生悬空人物 ID。
+- 插件凭据的写请求使用 16–128 位安全 ASCII `Idempotency-Key`。MCP 统一以 `operation_id` 作为该键；重复键同请求回放已保存响应，异体请求返回 409。账号身份、scope、当前角色、访问等级和所有权在回放前重检。MCP 的 Site 本地操作账本只按 Site owner 隔离；业务幂等权威是 API。
+- 更新/删除带 `If-Match: "<revision>"`。版本、角色、等级、配置和关系使用各自 API 返回的当前 revision；过期值返回 409 `currentRevision`。年表首次 upsert 使用 `If-Match: "0"`。冲突后重新读取并以新的 operation ID 提交合并结果。
+- 史事 revision 由主记录字段维护；人物、素材和系统配置 revision 从相应追加审计记录派生。此设计没有新增生产 D1 schema 要求。审计表作为 revision 的权威来源，不得从 MCP 直接写入。
+- 5xx 或处理进程在操作账本完成前失败时，写入结果按不确定处理；客户端不得生成新键盲目重试，须用相同参数和键重试或先核对业务记录与审计。
+
+## 2.0 内容字段
+
+- 史事：`content` 是正文，`honorific` 是评语/史称，`notes` 是注释、来源或背景。史官曰、史臣曰等论赞写在正文，以 `[=]史臣曰……[/=]` 标记；史称写 `honorific`，不混入正文。
+- 阅读版本：`body`、`notes`、`commentary` 分别是版本正文、注释、评语。原文版本 `commentary` 映射至史事 `honorific`；其他版本独立维护。
+- 委员会史：`body`、`notes`、`commentary`、`event_date`、人物和史事关联分别维护；`commentary` 是委员会史评语，并非史事 `honorific`。
+- 列传：人物归属须由名册核验；正文只填 `body`，关联史事使用 `relatedRecordIds`。
+- 专题：简介填 `summary`，成员通过 `recordIds` 维护；排序按 `sortMode`。
+- 年表：条目包含来源类型/ID、摘要、重要度和排序，不复制来源史事正文。
+- 纪念日：说明填 `description`，`relatedRecordIds` 与 `relatedTopicIds` 只引用 API 可见的实体。
+- 正文解析器以 `history/js/ui/reading-content.js` 为准，支持 `[b]…[/b]`、`[l]…[/l]`、`[=]…[/=]`、`[poem]…[/poem]`、Markdown `**粗体**`、反引号行内代码、安全 HTTP/HTTPS Markdown 链接及换行。错误闭合标记显示为原文本；不得编造其他 HTML/标签能力。
+- 人物首次出现用人物档案全名或规范称谓；教师采用“科目＋姓＋老师”。史事日期用实际发生日期 `YYYY-MM-DD`，不详留空；`grade` 用实际学期；`type` 仅用 `zhengshi/waishi/xishi`。
+
+## 验收要求
+
+Worker 与 Pages Functions 需在相同隔离 D1 上验证路由、可见 ID、状态、版本字段及错误分类一致；测试包括角色与 Lv.0–5、账号停用、凭据过期/撤销/错误 scope、不同操作者隔离、读写冲突、同键回放、原文同步、默认版本指针、关联清理、隐藏/撤回过滤、分页和隐私脱敏。线上部署和真实 ChatGPT MCP 调用另行验收，不以本地测试替代。

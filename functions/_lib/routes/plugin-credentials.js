@@ -4,6 +4,7 @@ import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 const allowedScopes = new Set([
   "identity:read", "identity:password", "users:create", "users:read", "users:role", "users:delete",
   "records:read", "records:create", "records:update", "records:delete", "records:submit", "records:review",
+  "editorial:read", "editorial:create", "editorial:update", "editorial:delete", "roster:read", "roster:write",
   "characters:read", "characters:create", "characters:update", "characters:delete",
   "materials:read", "materials:create", "materials:update", "materials:delete", "materials:decision",
   "comments:read", "comments:create", "comments:delete", "audit:read", "config:read", "config:update",
