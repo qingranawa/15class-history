@@ -7,6 +7,7 @@ import { handleCharactersRoute } from "./routes/characters.js";
 import { handleMaterialsRoute } from "./routes/materials.js";
 import { handleUsersRoute } from "./routes/users.js";
 import { handleRosterRoute, handleUpdateAccessLevel } from "./routes/roster.js";
+import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
 
 export default {
   async fetch(request, env, ctx) {
@@ -21,7 +22,11 @@ export default {
     // API 路由
     let response;
     try {
-      if (path === "/api/auth/login" && method === "POST") {
+      if (path === "/api/plugin-credentials" || path.startsWith("/api/plugin-credentials/")) {
+        response = await handlePluginCredentials(request, env, path);
+      } else if (path === "/api/auth/revoke-session" && method === "POST") {
+        response = await handleRevokeSession(request, env);
+      } else if (path === "/api/auth/login" && method === "POST") {
         response = await handleLogin(request, env);
       } else if (path === "/api/auth/register" && method === "POST") {
         response = await handleRegister(request, env);

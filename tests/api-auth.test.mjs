@@ -77,7 +77,10 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
       let listQuery;
       const env = { JWT_SECRET, DB: { batch(statements) { return Promise.all(statements.map(statement => statement.run())); }, prepare(sql) {
         return { bind(...args) { return {
-          async first() { return { id: 1, username: 'test', role: 'Chairperson', access_level: accessLevel }; },
+          async first() {
+            if (sql.includes('revoked_session_tokens')) return null;
+            return { id: 1, username: 'test', role: 'Chairperson', access_level: accessLevel };
+          },
           async all() { listQuery = { sql, args }; return { results: [] }; },
         }; } };
       } } };
@@ -115,6 +118,7 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
         return { bind() {
           return {
             async first() {
+              if (sql.includes('revoked_session_tokens')) return null;
               if (sql.includes('FROM users')) return {id:1,username:'test',role};
               return {id:71,author_id:1,status:'approved',title:'old',grade:'八上',type:'zhengshi',content:'old'};
             },
@@ -150,6 +154,7 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
         return {bind(...args) {
           return {
             async first() {
+              if (sql.includes('revoked_session_tokens')) return null;
               if (sql.includes('FROM users')) return {id:1,role:'Chairperson'};
               return {id:71,author_id:1,status:'approved',title:'old',grade:'八上',type:'zhengshi',content:'old',revision:1};
             },
