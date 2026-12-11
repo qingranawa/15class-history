@@ -332,7 +332,7 @@ async function committeeHistoryRoute(request, env, path) {
       .bind(body.title.trim(), body.body || "", body.eventDate || "", body.notes || "", body.commentary || "",
         JSON.stringify(characters.value || []), JSON.stringify(related.value || []), access.value, status, auth.user.id).run();
     await createAuditLog(env.DB, auth.user.id, "create_committee_history", "committee_history", result.meta.last_row_id, "创建委员会史");
-    return jsonResponse({ id: result.meta.last_row_id }, 201);
+    return jsonResponse({ id: result.meta.last_row_id, revision: 1, status, accessLevel: access.value }, 201);
   }
 
   if (request.method === "PUT" && idMatch) {
@@ -367,7 +367,7 @@ async function committeeHistoryRoute(request, env, path) {
     }
     await createAuditLog(env.DB, auth.user.id, access.value !== old.access_level ? "change_access_level" : "update_committee_history",
       "committee_history", id, access.value !== old.access_level ? `访问等级 ${old.access_level} → ${access.value}` : "更新委员会史");
-    return jsonResponse({ message: "已更新" });
+    return jsonResponse({ id, revision: expected.value + 1, status, accessLevel: access.value });
   }
   return errorResponse("路由不存在", 404);
 }
@@ -413,7 +413,7 @@ async function recordRelatedRoute(request, env, path) {
         .bind(recordId, body.name.trim(), body.body || "", body.notes || "", body.commentary || "",
           Number.isInteger(body.sortOrder) ? body.sortOrder : 0, access.value, status).run();
       await createAuditLog(env.DB, auth.user.id, "create_record_version", "record_version", result.meta.last_row_id, `为史事 ${recordId} 创建阅读版本`);
-      return jsonResponse({ id: result.meta.last_row_id }, 201);
+      return jsonResponse({ id: result.meta.last_row_id, revision: 1, status }, 201);
     }
   }
 
@@ -503,8 +503,26 @@ async function recordRelatedRoute(request, env, path) {
       if (Number(result.meta?.changes || 0) > 0) {
         await createAuditLog(env.DB, auth.user.id, "link_records", "record_relation", result.meta?.last_row_id || null, "建立史事关联");
       }
-      return jsonResponse({ message: "关联已保存" }, 201);
+      const relation = await env.DB.prepare(`SELECT id, revision FROM record_relations
+        WHERE source_record_id=? AND target_record_id=? AND relation_type=?`)
+        .bind(sourceId, body.targetRecordId, body.relationType.trim()).first();
+      if (!relation) return errorResponse("关联保存后无法读取", 500);
+      return jsonResponse({ id: relation.id, revision: Number(relation.revision), sourceRecordId: sourceId,
+        targetRecordId: body.targetRecordId, relationType: body.relationType.trim(), created: Number(result.meta?.changes || 0) > 0 }, 201);
     }
+  }
+
+  if (versionIdMatch && request.method === "GET") {
+    const row = await env.DB.prepare(`SELECT v.*,
+      CASE WHEN v.id=d.version_id THEN 1 ELSE 0 END AS is_default,
+      ${hasManageRole(user) ? "d.revision" : "NULL"} AS default_revision
+      FROM record_versions v JOIN records r ON r.id=v.record_id
+      LEFT JOIN record_default_versions d ON d.record_id=v.record_id
+      WHERE v.id=? AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
+      ${hasManageRole(user) ? "" : "AND r.status='approved' AND v.status='published'"}`)
+      .bind(Number(versionIdMatch[1]), levelOf(user), levelOf(user)).first();
+    if (!row) return errorResponse("阅读版本不存在或当前不可访问", 404);
+    return jsonResponse(row);
   }
 
   if (versionIdMatch && ["PUT", "DELETE"].includes(request.method)) {
@@ -541,8 +559,9 @@ async function recordRelatedRoute(request, env, path) {
           .bind(id, expected.value, levelOf(auth.user), version.record_id, levelOf(auth.user), version.record_id, id),
       ]);
       if (Number(deleted[2]?.meta?.changes || 0) !== 1) return databaseRevisionConflict(env.DB, "record_versions", id);
-      return jsonResponse({ message: "版本已删除" });
+      return jsonResponse({ id, deleted: true, restoredDefaultVersionId: original.id });
     }
+    if (version.is_original) return errorResponse("原文版本须通过史事 API 修改，以保持主记录与原文版本一致", 409);
     const body = await parseBody(request);
     if (!body) return errorResponse("请求体无效", 400);
     const access = checkedLevel(body.accessLevel, version.access_level);
@@ -564,7 +583,7 @@ async function recordRelatedRoute(request, env, path) {
       await createAuditLog(env.DB, auth.user.id, "change_access_level", "record_version", id,
         `访问等级 ${version.access_level} → ${access.value}`);
     }
-    return jsonResponse({ message: "版本已更新" });
+    return jsonResponse({ id, revision: expected.value + 1, status });
   }
 
   if (relationIdMatch && request.method === "DELETE") {
@@ -584,7 +603,7 @@ async function recordRelatedRoute(request, env, path) {
     const deleted = await env.DB.prepare("DELETE FROM record_relations WHERE id=? AND revision=?").bind(id, expected.value).run();
     if (Number(deleted.meta?.changes || 0) !== 1) return databaseRevisionConflict(env.DB, "record_relations", id);
     await createAuditLog(env.DB, auth.user.id, "unlink_records", "record_relation", id, "解除史事关联");
-    return jsonResponse({ message: "关联已解除" });
+    return jsonResponse({ id, deleted: true, revision: Number(current.revision) });
   }
 
   return null;
@@ -685,7 +704,7 @@ async function biographiesRoute(request, env, path) {
       const result = results[0];
       if (Number(result.meta?.changes || 0) !== 1) return errorResponse("身份归属已改变，请重新读取", 409);
       await createAuditLog(env.DB, user.id, "create_biography", "biography", result.meta.last_row_id, "创建本人列传");
-      return jsonResponse({ id: result.meta.last_row_id, status: "published" }, 201);
+      return jsonResponse({ id: result.meta.last_row_id, revision: 1, status: "published" }, 201);
     } catch {
       return errorResponse("列传已存在或无法保存", 409);
     }
@@ -746,7 +765,7 @@ async function biographiesRoute(request, env, path) {
       await createAuditLog(env.DB, user.id, "change_access_level", "biography", id,
         `访问等级 ${old.access_level} → ${access.value}`);
     }
-    return jsonResponse({ message: "列传已保存", status: next.status });
+    return jsonResponse({ id, revision: expected.value + 1, status: next.status });
   }
   return errorResponse("路由不存在", 404);
 }
@@ -804,7 +823,7 @@ async function topicsRoute(request, env, path) {
     const results = await env.DB.batch(statements);
     const insert = results[0];
     await createAuditLog(env.DB, user.id, "create_topic", "topic", insert.meta.last_row_id, "创建专题史");
-    return jsonResponse({ id: insert.meta.last_row_id }, 201);
+    return jsonResponse({ id: insert.meta.last_row_id, revision: 1, status }, 201);
   }
   if (request.method === "PUT" && idMatch) {
     if (auth.error) return errorResponse(auth.error, auth.status);
@@ -849,7 +868,7 @@ async function topicsRoute(request, env, path) {
     await createAuditLog(env.DB, user.id, access.value !== Number(old.access_level || 0) ? "change_access_level" : "update_topic",
       "topic", id, access.value !== Number(old.access_level || 0)
         ? `访问等级 ${old.access_level} → ${access.value}` : "更新专题史");
-    return jsonResponse({ message: "专题已更新" });
+    return jsonResponse({ id, revision: expected.value + 1, status });
   }
   return errorResponse("路由不存在", 404);
 }
@@ -936,7 +955,7 @@ async function timelineRoute(request, env, path) {
       }
       return revisionConflict(current.revision);
     }
-    return jsonResponse({ message: "年表条目已移除", id, revision: expected.value + 1 });
+    return jsonResponse({ message: "年表条目已移除", id, removed: true, revision: expected.value + 1 });
   }
   if (request.method === "POST" && path === "/api/timeline") {
     if (auth.error) return errorResponse(auth.error, auth.status);
@@ -984,7 +1003,9 @@ async function timelineRoute(request, env, path) {
     }
     await createAuditLog(env.DB, user.id, "upsert_timeline_entry", "timeline_entry",
       existing?.id ?? result.meta?.last_row_id ?? null, "更新年表条目");
-    return jsonResponse({ message: "年表条目已保存" }, 201);
+    return jsonResponse({ id: existing?.id ?? result.meta?.last_row_id ?? null,
+      sourceType: body.sourceType, sourceId: body.sourceId,
+      revision: expected.value === 0 ? Number(existing?.revision || 0) + 1 : expected.value + 1 }, 201);
   }
   return errorResponse("路由不存在", 404);
 }
@@ -1071,14 +1092,14 @@ async function commemorationsRoute(request, env, path) {
       await createAuditLog(env.DB, user.id, access.value !== Number(existing.access_level || 0) ? "change_access_level" : "update_commemoration",
         "commemoration", id, access.value !== Number(existing.access_level || 0)
           ? `访问等级 ${existing.access_level} → ${access.value}` : "更新纪念日");
-      return jsonResponse({ message: "纪念日已更新" });
+      return jsonResponse({ id, revision: expected.value + 1, enabled: Boolean(body.enabled), accessLevel: access.value });
     }
     const result = await env.DB.prepare(`INSERT INTO commemorations
       (title, month, day, event_year, description, related_record_ids, related_topic_ids, access_level,
        display_from, display_until, enabled, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(...fields, user.id).run();
     await createAuditLog(env.DB, user.id, "create_commemoration", "commemoration", result.meta.last_row_id, "创建纪念日");
-    return jsonResponse({ id: result.meta.last_row_id }, 201);
+    return jsonResponse({ id: result.meta.last_row_id, revision: 1, enabled: Boolean(body.enabled), accessLevel: access.value }, 201);
   }
   return errorResponse("路由不存在", 404);
 }
