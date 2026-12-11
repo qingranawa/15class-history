@@ -15,7 +15,13 @@ let nextSyntheticMutation = 0;
 
 function isEditorialWrite(method, apiPath) {
   const path = apiPath.split('?')[0];
-  return (method === 'POST' && /^\/(?:committee-history|topics|timeline|commemorations)$/.test(path)) ||
+  return (method === 'POST' && /^\/(?:committee-history|topics|timeline|commemorations|records)$/.test(path)) ||
+    ((method === 'PUT' || method === 'DELETE') && /^\/records\/\d+$/.test(path)) ||
+    (method === 'PUT' && path === '/config') ||
+    (method === 'POST' && /^\/records\/\d+\/(?:submit-review|review)$/.test(path)) ||
+    ((method === 'POST' && /^\/(?:characters|materials)$/.test(path)) ||
+      ((method === 'PUT' || method === 'DELETE') && /^\/(?:characters|materials)\/\d+$/.test(path)) ||
+      (method === 'PUT' && /^\/materials\/\d+\/decision$/.test(path))) ||
     (method === 'POST' && /^\/(?:biographies\/me|records\/\d+\/(?:versions|relations))$/.test(path)) ||
     (method === 'PUT' && /^\/(?:committee-history|topics|biographies|commemorations)\/\d+$/.test(path)) ||
     (method === 'POST' && /^\/commemorations\/\d+$/.test(path)) ||
@@ -83,6 +89,32 @@ async function appCall(implementation, env, method, apiPath, userId, body, optio
       const id = Number(apiPath.split('/')[2]);
       const user = await env.DB.prepare('SELECT revision FROM users WHERE id=?').bind(id).first();
       headers.set('If-Match', `"${user.revision}"`);
+    }
+    else if ((method === 'PUT' || method === 'DELETE') && /^\/records\/\d+$/.test(apiPath.split('?')[0])) {
+      const id = Number(apiPath.split('/')[2]);
+      const record = await env.DB.prepare('SELECT revision FROM records WHERE id=?').bind(id).first();
+      if (record) headers.set('If-Match', `"${record.revision}"`);
+    }
+    else if (method === 'POST' && /^\/records\/\d+\/(?:submit-review|review)$/.test(apiPath.split('?')[0])) {
+      const id = Number(apiPath.split('/')[2]);
+      const record = await env.DB.prepare('SELECT revision FROM records WHERE id=?').bind(id).first();
+      if (record) headers.set('If-Match', `"${record.revision}"`);
+    }
+    else if (method === 'PUT' && apiPath.split('?')[0] === '/config') {
+      const revision = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
+        WHERE target_type='config' AND action='update_config'`).first();
+      headers.set('If-Match', `"${options.ifMatch ?? revision.revision}"`);
+    }
+    else if ((method === 'PUT' || method === 'DELETE') && /^\/(?:characters|materials)\/\d+(?:\/decision)?$/.test(apiPath.split('?')[0])) {
+      const [, resource, id] = apiPath.split('/');
+      const table = resource === 'characters' ? 'characters' : 'materials';
+      const row = await env.DB.prepare(`SELECT id FROM ${table} WHERE id=?`).bind(Number(id)).first();
+      if (row) {
+        const revision = resource === 'characters'
+          ? await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs WHERE target_type='character' AND target_id=? AND action IN ('create_character','update_character','delete_character')`).bind(Number(id)).first()
+          : await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs WHERE target_type='material' AND target_id=? AND action IN ('create_material','update_material','update_material_decision','delete_material')`).bind(Number(id)).first();
+        headers.set('If-Match', `"${revision.revision}"`);
+      }
     }
     else if (method === 'PUT' || method === 'DELETE') headers.set('If-Match', '"1"');
   }
@@ -176,6 +208,302 @@ for (const root of roots) {
       assert.equal(denied.status, 403, 'a non-manager cannot set the default');
       assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='set_default_record_version'").get().count, 3,
         'authorization failures and stale writes do not create audit rows');
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} enforces event revisions, idempotency, publication and deletion links`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      const createdBody = {
+        title: 'SYNTHETIC-MCP-2.0-LIFECYCLE', grade: '八上', date: '2026-04-02', type: 'waishi',
+        content: 'SYNTHETIC ORIGINAL BODY', notes: 'SYNTHETIC NOTES', honorific: 'SYNTHETIC HONORIFIC',
+      };
+      const created = await call('POST', '/records', 1, createdBody, { idempotencyKey: 'synthetic-create-event-0001' });
+      assert.equal(created.status, 201);
+      const createdResult = await created.json();
+      const recordId = createdResult.id;
+      assert.equal(createdResult.revision, 0);
+      const repeatedCreate = await call('POST', '/records', 1, createdBody, { idempotencyKey: 'synthetic-create-event-0001' });
+      assert.equal(repeatedCreate.status, 201);
+      assert.equal(repeatedCreate.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal((await repeatedCreate.json()).id, recordId);
+      const reusedKey = await call('POST', '/records', 1, { ...createdBody, title: 'DIFFERENT SYNTHETIC BODY' },
+        { idempotencyKey: 'synthetic-create-event-0001' });
+      assert.equal(reusedKey.status, 409);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE target_type='record' AND target_id=? AND action='create_record'").get(recordId).count, 1);
+
+      const originalBefore = adapter.database.prepare('SELECT id,revision,status,body,notes,commentary FROM record_versions WHERE record_id=? AND is_original=1').get(recordId);
+      const defaultBefore = adapter.database.prepare('SELECT version_id,revision FROM record_default_versions WHERE record_id=?').get(recordId);
+      assert.ok(originalBefore?.id);
+      assert.equal(defaultBefore.version_id, originalBefore.id);
+      assert.equal(defaultBefore.revision, 1);
+      const originalRead = await call('GET', `/record-versions/${originalBefore.id}`, 5);
+      assert.equal(originalRead.status, 200);
+      assert.equal((await originalRead.json()).is_original, 1);
+      const invalidOriginalEdit = await call('PUT', `/record-versions/${originalBefore.id}`, 5,
+        { body: 'SYNTHETIC-UNSYNCHRONIZED-ORIGINAL' },
+        { idempotencyKey: 'synthetic-original-version-edit-001', ifMatch: 1 });
+      assert.equal(invalidOriginalEdit.status, 409, 'the original version can only be edited through the event API');
+      assert.equal(adapter.database.prepare('SELECT body FROM record_versions WHERE id=?').get(originalBefore.id).body,
+        'SYNTHETIC ORIGINAL BODY');
+
+      const updatedBody = { content: 'SYNTHETIC REVISED BODY', notes: 'SYNTHETIC REVISED NOTES', honorific: 'SYNTHETIC REVISED HONORIFIC' };
+      const updated = await call('PUT', `/records/${recordId}`, 1, updatedBody,
+        { idempotencyKey: 'synthetic-update-event-0001', ifMatch: 0 });
+      assert.equal(updated.status, 200);
+      assert.equal((await updated.json()).revision, 1);
+      const repeatedUpdate = await call('PUT', `/records/${recordId}`, 1, updatedBody,
+        { idempotencyKey: 'synthetic-update-event-0001', ifMatch: 0 });
+      assert.equal(repeatedUpdate.status, 200);
+      assert.equal(repeatedUpdate.headers.get('Idempotency-Replayed'), 'true');
+      const staleUpdate = await call('PUT', `/records/${recordId}`, 1, { content: 'STALE SYNTHETIC BODY' },
+        { idempotencyKey: 'synthetic-stale-update-event-0001', ifMatch: 0 });
+      assert.equal(staleUpdate.status, 409);
+      assert.equal((await staleUpdate.json()).currentRevision, 1);
+
+      let original = adapter.database.prepare('SELECT id,revision,status,body,notes,commentary FROM record_versions WHERE record_id=? AND is_original=1').get(recordId);
+      assert.deepEqual([original.revision, original.status, original.body, original.notes, original.commentary],
+        [2, 'draft', 'SYNTHETIC REVISED BODY', 'SYNTHETIC REVISED NOTES', 'SYNTHETIC REVISED HONORIFIC']);
+      const submitted = await call('POST', `/records/${recordId}/submit-review`, 1, {},
+        { idempotencyKey: 'synthetic-submit-event-0001', ifMatch: 1 });
+      assert.equal(submitted.status, 200);
+      assert.equal((await submitted.json()).revision, 2);
+      const approved = await call('POST', `/records/${recordId}/review`, 5, { action: 'approve', comment: 'synthetic approval' },
+        { idempotencyKey: 'synthetic-review-event-0001', ifMatch: 2 });
+      assert.equal(approved.status, 200);
+      assert.equal((await approved.json()).revision, 3);
+      original = adapter.database.prepare('SELECT id,revision,status FROM record_versions WHERE record_id=? AND is_original=1').get(recordId);
+      assert.deepEqual([original.revision, original.status], [3, 'published']);
+      const publicRecord = await (await call('GET', `/records/${recordId}`, 2)).json();
+      assert.deepEqual([publicRecord.status, publicRecord.type, publicRecord.content, publicRecord.notes, publicRecord.honorific],
+        ['approved', 'waishi', 'SYNTHETIC REVISED BODY', 'SYNTHETIC REVISED NOTES', 'SYNTHETIC REVISED HONORIFIC']);
+
+      const alternateResponse = await call('POST', `/records/${recordId}/versions`, 5, {
+        name: 'Synthetic reading version', body: 'SYNTHETIC ALTERNATE BODY', notes: 'SYNTHETIC ALTERNATE NOTES',
+        commentary: 'SYNTHETIC ALTERNATE HONORIFIC', status: 'published', accessLevel: 0,
+      });
+      assert.equal(alternateResponse.status, 201);
+      const alternate = await alternateResponse.json();
+      const switchDefault = await call('PUT', `/records/${recordId}/default-version`, 5,
+        { versionId: alternate.id, versionRevision: 1 }, { idempotencyKey: 'synthetic-default-alt-0001', ifMatch: 1 });
+      assert.equal(switchDefault.status, 200);
+      const alternateRead = await (await call('GET', `/records/${recordId}`, 2)).json();
+      assert.equal(alternateRead.content, 'SYNTHETIC ALTERNATE BODY');
+      const restoreDefault = await call('PUT', `/records/${recordId}/default-version`, 5,
+        { versionId: original.id, versionRevision: original.revision }, { idempotencyKey: 'synthetic-default-orig-0001', ifMatch: 2 });
+      assert.equal(restoreDefault.status, 200);
+      assert.equal((await (await call('GET', `/records/${recordId}`, 2)).json()).content, 'SYNTHETIC REVISED BODY');
+
+      adapter.database.prepare(`INSERT INTO biographies (owner_user_id,title,related_record_ids) VALUES (3,'SYNTHETIC-LINKED-BIO',?)`)
+        .run(JSON.stringify([recordId]));
+      adapter.database.prepare(`INSERT INTO committee_history (title,body,related_record_ids,status,author_id)
+        VALUES ('SYNTHETIC-LINKED-COMMITTEE','synthetic',?,'published',1)`).run(JSON.stringify([recordId]));
+      adapter.database.prepare(`INSERT INTO commemorations (title,month,day,related_record_ids,enabled)
+        VALUES ('SYNTHETIC-LINKED-COMMEMORATION',4,2,?,1)`).run(JSON.stringify([recordId]));
+      adapter.database.prepare('INSERT INTO topic_records (topic_id,record_id,display_order) VALUES (20,?,0)').run(recordId);
+      adapter.database.prepare(`INSERT INTO record_relations (source_record_id,target_record_id,relation_type,created_by)
+        VALUES (?,10,'synthetic deletion relation',5)`).run(recordId);
+      adapter.database.prepare(`INSERT INTO timeline_entries (source_type,source_id,summary,created_by)
+        VALUES ('record',?,'SYNTHETIC-LINKED-TIMELINE',5)`).run(recordId);
+
+      const deletion = await call('DELETE', `/records/${recordId}`, 5, undefined,
+        { idempotencyKey: 'synthetic-delete-event-0001', ifMatch: 3 });
+      assert.equal(deletion.status, 200);
+      assert.equal((await deletion.json()).deleted, true);
+      const repeatedDeletion = await call('DELETE', `/records/${recordId}`, 5, undefined,
+        { idempotencyKey: 'synthetic-delete-event-0001', ifMatch: 3 });
+      assert.equal(repeatedDeletion.status, 200);
+      assert.equal(repeatedDeletion.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM records WHERE id=?').get(recordId).count, 0);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM record_versions WHERE record_id=?').get(recordId).count, 0);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM record_default_versions WHERE record_id=?').get(recordId).count, 0);
+      assert.equal(adapter.database.prepare('SELECT related_record_ids FROM biographies WHERE owner_user_id=3').get().related_record_ids, '[]');
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM biography_revisions WHERE biography_id=(SELECT id FROM biographies WHERE owner_user_id=3)').get().count, 1);
+      assert.equal(adapter.database.prepare("SELECT related_record_ids FROM committee_history WHERE title='SYNTHETIC-LINKED-COMMITTEE'").get().related_record_ids, '[]');
+      assert.equal(adapter.database.prepare("SELECT related_record_ids FROM commemorations WHERE title='SYNTHETIC-LINKED-COMMEMORATION'").get().related_record_ids, '[]');
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM topic_records WHERE record_id=?').get(recordId).count, 0);
+      assert.equal(adapter.database.prepare('SELECT removed_at FROM timeline_entries WHERE source_type=\'record\' AND source_id=?').get(recordId).removed_at !== null, true);
+      assert.equal(adapter.database.prepare('SELECT COUNT(*) AS count FROM record_relations WHERE source_record_id=? OR target_record_id=?').get(recordId, recordId).count, 0);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='delete_record' AND target_id=?").get(String(recordId)).count, 1);
+      assert.deepEqual(adapter.database.prepare('PRAGMA foreign_key_check').all(), []);
+
+      const concurrentCreate = await call('POST', '/records', 1,
+        { title: 'SYNTHETIC-CONCURRENT-REVISION', grade: '八上', content: 'SYNTHETIC BASE' },
+        { idempotencyKey: 'synthetic-concurrent-create-0001' });
+      const concurrentId = (await concurrentCreate.json()).id;
+      const concurrentResults = await Promise.all([
+        call('PUT', `/records/${concurrentId}`, 1, { content: 'SYNTHETIC CONCURRENT A' },
+          { idempotencyKey: 'synthetic-concurrent-write-0001', ifMatch: 0 }),
+        call('PUT', `/records/${concurrentId}`, 1, { content: 'SYNTHETIC CONCURRENT B' },
+          { idempotencyKey: 'synthetic-concurrent-write-0002', ifMatch: 0 }),
+      ]);
+      assert.deepEqual(concurrentResults.map(response => response.status).sort(), [200, 409]);
+      assert.equal(adapter.database.prepare('SELECT revision FROM records WHERE id=?').get(concurrentId).revision, 1);
+      const winnerIndex = concurrentResults.findIndex(response => response.status === 200);
+      const expectedConcurrentBody = winnerIndex === 0 ? 'SYNTHETIC CONCURRENT A' : 'SYNTHETIC CONCURRENT B';
+      assert.equal(adapter.database.prepare('SELECT body FROM record_versions WHERE record_id=? AND is_original=1').get(concurrentId).body,
+        expectedConcurrentBody);
+      const conflict = await concurrentResults.find(response => response.status === 409).json();
+      assert.equal(conflict.currentRevision, 1);
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} protects system-config updates with revision checks and idempotency`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = { 1: await tokenModule.signJWT({ userId: 1 }, JWT_SECRET) };
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, body, options) => appCall(implementation, env, method, path, 1, body, options);
+    try {
+      const before = await call('GET', '/config');
+      assert.equal(before.status, 200);
+      assert.equal((await before.json()).configRevision, 0);
+
+      const missingKey = await call('PUT', '/config', { defaultGrade: '八下' }, { idempotencyKey: null, ifMatch: 0 });
+      assert.equal(missingKey.status, 428);
+
+      const saved = await call('PUT', '/config', { defaultGrade: '八下' }, {
+        idempotencyKey: 'synthetic-config-update-001', ifMatch: 0,
+      });
+      assert.equal(saved.status, 200);
+      assert.equal((await saved.json()).revision, 1);
+      const replay = await call('PUT', '/config', { defaultGrade: '八下' }, {
+        idempotencyKey: 'synthetic-config-update-001', ifMatch: 0,
+      });
+      assert.equal(replay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal((await replay.json()).revision, 1);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='update_config'").get().count, 1);
+
+      const stale = await call('PUT', '/config', { defaultGrade: '九上' }, {
+        idempotencyKey: 'synthetic-config-stale-001', ifMatch: 0,
+      });
+      assert.equal(stale.status, 409);
+      assert.equal((await stale.json()).currentRevision, 1);
+      const after = await call('GET', '/config');
+      const finalConfig = await after.json();
+      assert.equal(finalConfig.defaultGrade, '八下');
+      assert.equal(finalConfig.configRevision, 1);
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} returns auditable revisions for character and material writes`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const tokenModule = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 3, 4, 5, 6]) tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    adapter.database.prepare(`INSERT INTO users (id,username,password_hash,role,access_level)
+      VALUES (7,'synthetic-lv5-chair','synthetic-only','Chairperson',5)`).run();
+    tokens[7] = await tokenModule.signJWT({ userId: 7 }, JWT_SECRET);
+    const implementation = {
+      app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages',
+      tokens,
+    };
+    const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
+    try {
+      const characterBody = { name: 'SYNTHETIC-CHARACTER', nicknames: ['synthetic alias'], gender: '未注明', firstAge: '', traits: '', desc: 'SYNTHETIC-DESCRIPTION' };
+      const characterCreate = await call('POST', '/characters', 1, characterBody,
+        { idempotencyKey: 'synthetic-character-create-001' });
+      assert.equal(characterCreate.status, 201);
+      const character = await characterCreate.json();
+      assert.equal(character.revision, 1);
+      const characterReplay = await call('POST', '/characters', 1, characterBody,
+        { idempotencyKey: 'synthetic-character-create-001' });
+      assert.equal(characterReplay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal((await characterReplay.json()).id, character.id);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='create_character' AND target_id=?").get(character.id).count, 1);
+      assert.equal((await (await call('GET', '/characters', null)).json()).find(row => row.id === character.id).revision, 1);
+
+      const characterUpdate = await call('PUT', `/characters/${character.id}`, 1, { desc: 'SYNTHETIC-UPDATED-DESCRIPTION' },
+        { idempotencyKey: 'synthetic-character-update-001', ifMatch: 1 });
+      assert.equal(characterUpdate.status, 200);
+      assert.equal((await characterUpdate.json()).revision, 2);
+      const staleCharacter = await call('PUT', `/characters/${character.id}`, 1, { desc: 'STALE-CHARACTER-DESCRIPTION' },
+        { idempotencyKey: 'synthetic-character-stale-001', ifMatch: 1 });
+      assert.equal(staleCharacter.status, 409);
+      assert.equal((await staleCharacter.json()).currentRevision, 2);
+      adapter.database.prepare(`INSERT INTO records
+        (title, grade, content, honorific, notes, date, type, status, access_level, author_id, related_character_ids)
+        VALUES ('SYNTHETIC-CHARACTER-LINK', '八上', 'SYNTHETIC-BODY', '', '', '2026-04-02', 'zhengshi', 'approved', 0, 5, ?)`)
+        .run(JSON.stringify([character.id]));
+      adapter.database.prepare(`INSERT INTO committee_history (title, related_character_ids, author_id)
+        VALUES ('SYNTHETIC-COMMITTEE-LINK', ?, 5)`).run(JSON.stringify([character.id]));
+      const linkedCharacterDelete = await call('DELETE', `/characters/${character.id}`, 7, undefined,
+        { idempotencyKey: 'synthetic-character-linked-delete-001', ifMatch: 2 });
+      assert.equal(linkedCharacterDelete.status, 409, 'linked people cannot be deleted and leave dangling ids');
+      assert.match((await linkedCharacterDelete.json()).error, /史事或委员会史/);
+      adapter.database.prepare('UPDATE records SET related_character_ids=? WHERE title=?')
+        .run('[]', 'SYNTHETIC-CHARACTER-LINK');
+      adapter.database.prepare('UPDATE committee_history SET related_character_ids=? WHERE title=?')
+        .run('[]', 'SYNTHETIC-COMMITTEE-LINK');
+      const characterDelete = await call('DELETE', `/characters/${character.id}`, 7, undefined,
+        { idempotencyKey: 'synthetic-character-delete-001', ifMatch: 2 });
+      assert.equal(characterDelete.status, 200);
+      const characterDeleteReplay = await call('DELETE', `/characters/${character.id}`, 7, undefined,
+        { idempotencyKey: 'synthetic-character-delete-001', ifMatch: 2 });
+      assert.equal(characterDeleteReplay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='delete_character' AND target_id=?").get(character.id).count, 1);
+
+      const materialBody = { title: 'SYNTHETIC-MATERIAL', content: 'SYNTHETIC-MATERIAL-CONTENT', materialType: 'text' };
+      const materialCreate = await call('POST', '/materials', 2, materialBody,
+        { idempotencyKey: 'synthetic-material-create-001' });
+      assert.equal(materialCreate.status, 201);
+      const material = await materialCreate.json();
+      assert.equal(material.revision, 1);
+      const materialReplay = await call('POST', '/materials', 2, materialBody,
+        { idempotencyKey: 'synthetic-material-create-001' });
+      assert.equal(materialReplay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal((await materialReplay.json()).id, material.id);
+      assert.equal((await (await call('GET', '/materials?mine=1', 2)).json()).find(row => row.id === material.id).revision, 1);
+
+      const materialUpdate = await call('PUT', `/materials/${material.id}`, 2, { content: 'SYNTHETIC-MATERIAL-UPDATED' },
+        { idempotencyKey: 'synthetic-material-update-001', ifMatch: 1 });
+      assert.equal(materialUpdate.status, 200);
+      assert.equal((await materialUpdate.json()).revision, 2);
+      const decision = await call('PUT', `/materials/${material.id}/decision`, 1, { decision: 'accepted' },
+        { idempotencyKey: 'synthetic-material-decision-001', ifMatch: 2 });
+      assert.equal(decision.status, 200);
+      assert.deepEqual([(await decision.json()).decision, (await call('GET', '/materials?mine=1', 2).then(response => response.json())).find(row => row.id === material.id).revision],
+        ['accepted', 3]);
+      const materialDelete = await call('DELETE', `/materials/${material.id}`, 2, undefined,
+        { idempotencyKey: 'synthetic-material-delete-001', ifMatch: 3 });
+      assert.equal(materialDelete.status, 200);
+      const materialDeleteReplay = await call('DELETE', `/materials/${material.id}`, 2, undefined,
+        { idempotencyKey: 'synthetic-material-delete-001', ifMatch: 3 });
+      assert.equal(materialDeleteReplay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE target_type='material' AND target_id=?").get(material.id).count, 4);
+      assert.deepEqual(adapter.database.prepare('PRAGMA foreign_key_check').all(), []);
     } finally {
       adapter.close();
     }
@@ -323,10 +651,10 @@ for (const root of roots) {
       assert.equal((await call('GET', '/records/11', 3)).status, 200);
 
       const restrictedRecord = { title: 'SYNTHETIC-GATED-CREATE', grade: '八上', content: 'test-only', accessLevel: 2 };
-      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+      assert.equal((await call('POST', '/records', 6, restrictedRecord)).status, 409,
         'nonzero record levels remain disabled with the binding absent');
-      assert.equal((await call('PUT', '/records/10', 1, { accessLevel: 2 })).status, 409);
-      assert.equal((await call('PUT', '/records/access-level', 1, { recordIds: [10], accessLevel: 2 })).status, 409);
+      assert.equal((await call('PUT', '/records/10', 6, { accessLevel: 2 })).status, 409);
+      assert.equal((await call('PUT', '/records/access-level', 6, { recordIds: [10], accessLevel: 2 })).status, 409);
       assert.equal((await call('POST', '/records/10/relations', 1,
         { targetRecordId: 11, relationType: 'synthetic-hidden-link' })).status, 404,
       'role alone cannot create a relation to an inaccessible record');
@@ -334,20 +662,20 @@ for (const root of roots) {
         { title: 'SYNTHETIC-INVALID-TOPIC', recordIds: [10, 11], status: 'published' })).status, 400,
       'topic writes reject inaccessible record references');
       env.ALLOW_RESTRICTED_RECORD_ACCESS = 'TRUE';
-      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+      assert.equal((await call('POST', '/records', 6, restrictedRecord)).status, 409,
         'the opt-in must be the exact lowercase string true');
 
       env.ALLOW_RESTRICTED_RECORD_ACCESS = 'true';
-      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+      assert.equal((await call('POST', '/records', 6, restrictedRecord)).status, 409,
         'the runtime write switch alone cannot bypass release artifact approval');
       env.PUBLIC_ARTIFACT_RELEASE_APPROVED = 'TRUE';
-      assert.equal((await call('POST', '/records', 1, restrictedRecord)).status, 409,
+      assert.equal((await call('POST', '/records', 6, restrictedRecord)).status, 409,
         'release artifact approval also requires exact lowercase true');
       env.PUBLIC_ARTIFACT_RELEASE_APPROVED = 'true';
-      const createdResponse = await call('POST', '/records', 1, restrictedRecord);
+      const createdResponse = await call('POST', '/records', 6, restrictedRecord);
       assert.equal(createdResponse.status, 201);
       assert.ok((await createdResponse.json()).id > 0);
-      const updatedResponse = await call('PUT', '/records/10', 1, { accessLevel: 2 });
+      const updatedResponse = await call('PUT', '/records/10', 6, { accessLevel: 2 });
       assert.equal(updatedResponse.status, 200);
       const bulkTargetResponse = await call('POST', '/records', 1, {
         title: 'SYNTHETIC-BULK-TARGET', grade: '八上', content: 'test-only', accessLevel: 0,
@@ -707,7 +1035,10 @@ for (const root of roots) {
         sourceType: 'record', sourceId: 10, summary: 'SYNTHETIC-RESTORED-MAPPING',
       }, { idempotencyKey: 'synthetic-timeline-restore-key-001', ifMatch: 0 });
       assert.equal(timelineRestore.status, 201, 'an editor can re-add a removed mapping without recreating the source');
-      assert.equal((await timelineRestore.json()).message, '年表条目已保存');
+      const restoredBody = await timelineRestore.json();
+      assert.equal(restoredBody.id, timelineEntry.id);
+      assert.equal(restoredBody.revision, timelineEntry.revision + 2,
+        'restoring a soft-removed timeline mapping returns its latest revision');
       assert.equal((await (await call('GET', '/timeline', 5)).json()).some(entry => entry.id === timelineEntry.id), true);
     } finally {
       adapter.close();

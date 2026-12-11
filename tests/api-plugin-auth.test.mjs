@@ -43,19 +43,20 @@ function seedCredential(db, id, userId, scopes, expiresAt = Math.floor(Date.now(
   return token;
 }
 
-function request(path, method, token, body) {
+function request(path, method, token, body, extraHeaders = {}) {
   return new Request(`https://test.invalid/api${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...extraHeaders,
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 
-async function call(implementation, app, env, path, method, token, body) {
-  const req = request(path, method, token, body);
+async function call(implementation, app, env, path, method, token, body, extraHeaders) {
+  const req = request(path, method, token, body, extraHeaders);
   if (implementation.kind === 'worker') return app.fetch(req, env, {});
   const segments = path.split('/').filter(Boolean);
   return app.onRequest({ request: req, env, params: { path: segments } });
@@ -70,6 +71,9 @@ for (const implementation of implementations) {
     const valid = seedCredential(db, 1, 1, ['identity:read', 'records:read']);
     const wrongScope = seedCredential(db, 2, 1, ['records:read']);
     const expired = seedCredential(db, 3, 1, ['identity:read'], Math.floor(Date.now() / 1000) - 1);
+    const revoked = seedCredential(db, 9, 1, ['identity:read']);
+    db.database.prepare('UPDATE plugin_credentials SET revoked_at=? WHERE token_hash=?')
+      .run(Math.floor(Date.now() / 1000), createHash('sha256').update(revoked).digest('hex'));
 
     const profile = await call(implementation, app, env, '/auth/me', 'GET', valid);
     assert.equal(profile.status, 200);
@@ -78,6 +82,25 @@ for (const implementation of implementations) {
     });
     assert.equal((await call(implementation, app, env, '/auth/me', 'GET', wrongScope)).status, 403);
     assert.equal((await call(implementation, app, env, '/auth/me', 'GET', expired)).status, 401);
+    assert.equal((await call(implementation, app, env, '/auth/me', 'GET', revoked)).status, 401);
+
+    const characterReader = seedCredential(db, 10, 1, ['characters:read']);
+    const characters = await call(implementation, app, env, '/characters', 'GET', characterReader);
+    assert.equal(characters.status, 200);
+    const characterWriter = seedCredential(db, 11, 1, ['characters:create']);
+    const missingIdempotency = await call(implementation, app, env, '/characters', 'POST', characterWriter, {
+      name: 'SYNTHETIC-PLUGIN-CHARACTER-MISSING-KEY',
+    });
+    assert.equal(missingIdempotency.status, 428);
+    const createdCharacter = await call(implementation, app, env, '/characters', 'POST', characterWriter, {
+      name: 'SYNTHETIC-PLUGIN-CHARACTER', nicknames: [],
+    }, { 'Idempotency-Key': 'synthetic-plugin-character-001' });
+    assert.equal(createdCharacter.status, 201);
+    const character = await createdCharacter.json();
+    assert.equal(character.revision, 1);
+    assert.equal((await call(implementation, app, env, '/characters', 'POST', characterReader, {
+      name: 'SYNTHETIC-DENIED-CHARACTER',
+    }, { 'Idempotency-Key': 'synthetic-plugin-character-denied-001' })).status, 403);
 
     db.database.prepare('UPDATE users SET is_active=0 WHERE id=1').run();
     assert.equal((await call(implementation, app, env, '/auth/me', 'GET', valid)).status, 401);
@@ -129,7 +152,7 @@ for (const implementation of implementations) {
     const created = await call(implementation, app, env, '/records', 'POST', writer, {
       title: 'SYNTHETIC-MCP-RECORD', grade: '八上', date: '2026-04-02',
       type: 'zhengshi', content: 'SYNTHETIC-ORIGINAL-CONTENT', status: 'draft',
-    });
+    }, { 'Idempotency-Key': 'synthetic-plugin-create-001' });
     assert.equal(created.status, 201);
     const { id } = await created.json();
     const listed = await call(implementation, app, env, '/records', 'GET', writer);
@@ -152,22 +175,34 @@ for (const implementation of implementations) {
     };
     assertVersionState({ content: 'SYNTHETIC-ORIGINAL-CONTENT', status: 'draft' });
 
+    const createdRecord = await call(implementation, app, env, '/records', 'POST', writer, {
+      title: 'SYNTHETIC-MISSING-IDEMPOTENCY', grade: '八上', date: '2026-04-02',
+      type: 'zhengshi', content: 'SYNTHETIC-MISSING-IDEMPOTENCY-CONTENT', status: 'draft',
+    });
+    assert.equal(createdRecord.status, 428, 'scoped plugin writes require an idempotency key');
+
     assert.equal((await call(implementation, app, env, `/records/${id}`, 'PUT', writer, {
       content: 'SYNTHETIC-EDITED-BEFORE-REVIEW',
-    })).status, 200);
+    }, { 'If-Match': '"0"', 'Idempotency-Key': 'synthetic-plugin-edit-001' })).status, 200);
     assertVersionState({ content: 'SYNTHETIC-EDITED-BEFORE-REVIEW', status: 'draft' });
 
-    assert.equal((await call(implementation, app, env, `/records/${id}/submit-review`, 'POST', writer)).status, 200);
+    assert.equal((await call(implementation, app, env, `/records/${id}/submit-review`, 'POST', writer, undefined,
+      { 'If-Match': '"1"', 'Idempotency-Key': 'synthetic-plugin-submit-001' })).status, 200);
     assertVersionState({ content: 'SYNTHETIC-EDITED-BEFORE-REVIEW', status: 'pending_review' });
-    const review = await call(implementation, app, env, `/records/${id}/review`, 'POST', reviewer, { action: 'approve' });
+    const review = await call(implementation, app, env, `/records/${id}/review`, 'POST', reviewer, { action: 'approve' },
+      { 'If-Match': '"2"', 'Idempotency-Key': 'synthetic-plugin-review-001' });
     assert.equal(review.status, 200);
     assertVersionState({ content: 'SYNTHETIC-EDITED-BEFORE-REVIEW', status: 'approved' });
     assert.equal(db.database.prepare('SELECT status FROM record_versions WHERE record_id=? AND is_original=1').get(id).status, 'published');
 
     assert.equal((await call(implementation, app, env, `/records/${id}`, 'PUT', chair, {
       content: 'SYNTHETIC-EDITED-AFTER-PUBLISH',
-    })).status, 200);
+    }, { 'If-Match': '"3"', 'Idempotency-Key': 'synthetic-plugin-published-edit-001' })).status, 200);
     assertVersionState({ content: 'SYNTHETIC-EDITED-AFTER-PUBLISH', status: 'approved' });
+
+    const legacyEditorialRead = seedCredential(db, 8, 1, ['records:read']);
+    const editorialRead = await call(implementation, app, env, '/topics', 'GET', legacyEditorialRead);
+    assert.equal(editorialRead.status, 200, 'legacy records:read scope continues to authorize editorial reads');
     db.close();
   });
 }

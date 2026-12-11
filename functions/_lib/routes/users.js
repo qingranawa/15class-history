@@ -1,6 +1,6 @@
 // ===================== 用户管理路由 =====================
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
-import { withAuth, requireRole, canManageUser, createAuditLog } from "../middleware.js";
+import { withAuth, requireRole, canManageUser } from "../middleware.js";
 import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
 
 const ADMIN_ROLES = [
@@ -168,6 +168,8 @@ export async function handleGetConfig(request, env) {
   const userCount = await env.DB.prepare("SELECT COUNT(*) as count FROM users").first();
   const recordCount = await env.DB.prepare("SELECT COUNT(*) as count FROM records WHERE access_level <= ?").bind(Math.max(0, Math.min(5, Number(auth.user.access_level) || 0))).first();
   const materialCount = await env.DB.prepare("SELECT COUNT(*) as count FROM materials").first();
+  const configRevision = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
+    WHERE target_type='config' AND action='update_config'`).first();
 
   return jsonResponse({
     users: userCount.count,
@@ -175,6 +177,7 @@ export async function handleGetConfig(request, env) {
     materials: materialCount.count,
     roles: ADMIN_ROLES,
     defaultGrade: await getDefaultGrade(env),
+    configRevision: Number(configRevision?.revision || 0),
   });
 }
 
@@ -192,20 +195,40 @@ export async function handleUpdateConfig(request, env) {
     return errorResponse("默认年级无效", 400);
   }
 
-  await env.DB.prepare(
-    "INSERT OR REPLACE INTO system_config (config_key, config_value, updated_at) VALUES ('default_grade', ?, datetime('now'))"
-  ).bind(body.defaultGrade).run();
+  const strict = auth.credentialType === "plugin" || request.headers.has("Idempotency-Key") || request.headers.has("If-Match");
+  const expected = strict ? expectedRevision(request, true) : { value: undefined };
+  if (expected.response) return expected.response;
+  const current = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
+    WHERE target_type='config' AND action='update_config'`).first();
+  const currentRevision = Number(current?.revision || 0);
+  if (expected.value !== undefined && expected.value !== currentRevision) return revisionConflict(currentRevision);
 
-  await createAuditLog(
-    env.DB,
-    auth.user.id,
-    "update_config",
-    "config",
-    null,
-    `将首页默认年级更新为 ${body.defaultGrade}`
-  );
+  const statements = expected.value === undefined
+    ? [
+        env.DB.prepare(`INSERT INTO system_config (config_key, config_value, updated_at)
+          VALUES ('default_grade', ?, datetime('now')) ON CONFLICT(config_key)
+          DO UPDATE SET config_value=excluded.config_value, updated_at=datetime('now')`).bind(body.defaultGrade),
+        env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+          VALUES (?, 'update_config', 'config', NULL, ?)`).bind(auth.user.id, `将首页默认年级更新为 ${body.defaultGrade}`),
+      ]
+    : [
+        env.DB.prepare(`INSERT INTO system_config (config_key, config_value, updated_at)
+          SELECT 'default_grade', ?, datetime('now') WHERE (SELECT COUNT(*) FROM audit_logs
+            WHERE target_type='config' AND action='update_config')=?
+          ON CONFLICT(config_key) DO UPDATE SET config_value=excluded.config_value, updated_at=datetime('now')`)
+          .bind(body.defaultGrade, expected.value),
+        env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+          SELECT ?, 'update_config', 'config', NULL, ? WHERE changes()=1`)
+          .bind(auth.user.id, `将首页默认年级更新为 ${body.defaultGrade}`),
+      ];
+  const result = await env.DB.batch(statements);
+  if (expected.value !== undefined && Number(result[0]?.meta?.changes || 0) !== 1) {
+    const latest = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
+      WHERE target_type='config' AND action='update_config'`).first();
+    return revisionConflict(latest?.revision);
+  }
 
-  return jsonResponse({ message: "首页默认年级已更新", defaultGrade: body.defaultGrade });
+  return jsonResponse({ message: "首页默认年级已更新", defaultGrade: body.defaultGrade, revision: currentRevision + 1 });
 }
 
 /** 路由分发 */
@@ -216,7 +239,14 @@ export async function handleUsersRoute(request, env, path) {
   if (method === "GET" && path === "/api/users") return handleListUsers(request, env);
   if (method === "GET" && path === "/api/logs") return handleListLogs(request, env);
   if (method === "GET" && path === "/api/config") return handleGetConfig(request, env);
-  if (method === "PUT" && path === "/api/config") return handleUpdateConfig(request, env);
+  if (method === "PUT" && path === "/api/config") {
+    const auth = await withAuth(request, env);
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    if (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key") || request.headers.has("If-Match")) {
+      return executeIdempotentMutation(request, env, auth.user, () => handleUpdateConfig(request, env));
+    }
+    return handleUpdateConfig(request, env);
+  }
 
   const roleMatch = path.match(/^\/api\/users\/(\d+)\/role$/);
   if (roleMatch && method === "PUT") {
