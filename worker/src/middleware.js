@@ -8,13 +8,70 @@ function extractToken(request) {
   return auth.slice(7);
 }
 
+/** 将 MCP 限定凭据映射到单一 API 权限；未列出的操作一律拒绝。 */
+export function pluginScope(request) {
+  const path = new URL(request.url).pathname;
+  const method = request.method;
+  if (path === "/api/auth/me" && method === "GET") return "identity:read";
+  if (path === "/api/auth/password" && method === "PUT") return "identity:password";
+  if (path === "/api/auth/register" && method === "POST") return "users:create";
+  if (path === "/api/records" && method === "GET") return "records:read";
+  if (path === "/api/records" && method === "POST") return "records:create";
+  if (/^\/api\/records\/\d+$/.test(path) && method === "PUT") return "records:update";
+  if (/^\/api\/records\/\d+$/.test(path) && method === "DELETE") return "records:delete";
+  if (/^\/api\/records\/\d+\/submit-review$/.test(path) && method === "POST") return "records:submit";
+  if (/^\/api\/records\/\d+\/review$/.test(path) && method === "POST") return "records:review";
+  if (path === "/api/characters" && method === "GET") return "characters:read";
+  if (path === "/api/characters" && method === "POST") return "characters:create";
+  if (/^\/api\/characters\/\d+$/.test(path) && method === "PUT") return "characters:update";
+  if (/^\/api\/characters\/\d+$/.test(path) && method === "DELETE") return "characters:delete";
+  if (path === "/api/materials" && method === "GET") return "materials:read";
+  if (path === "/api/materials" && method === "POST") return "materials:create";
+  if (/^\/api\/materials\/\d+$/.test(path) && method === "PUT") return "materials:update";
+  if (/^\/api\/materials\/\d+$/.test(path) && method === "DELETE") return "materials:delete";
+  if (/^\/api\/materials\/\d+\/decision$/.test(path) && method === "PUT") return "materials:decision";
+  if (path === "/api/users" && method === "GET") return "users:read";
+  if (/^\/api\/users\/\d+\/role$/.test(path) && method === "PUT") return "users:role";
+  if (/^\/api\/users\/\d+$/.test(path) && method === "DELETE") return "users:delete";
+  if (path === "/api/logs" && method === "GET") return "audit:read";
+  if (path === "/api/config" && method === "GET") return "config:read";
+  if (path === "/api/config" && method === "PUT") return "config:update";
+  return null;
+}
+
 /** 认证中间件：验证 JWT 并将 user 附加到 request */
 export async function withAuth(request, env) {
   const token = extractToken(request);
   if (!token) return { error: "未提供认证令牌", status: 401 };
 
+  if (token.startsWith("hpc_")) {
+    if (!/^hpc_[0-9a-f]{64}$/.test(token)) return { error: "插件凭证无效", status: 401 };
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+    const tokenHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+    const credential = await env.DB.prepare(`SELECT user_id, scopes, expires_at, revoked_at
+      FROM plugin_credentials WHERE token_hash=?`).bind(tokenHash).first();
+    if (!credential || credential.revoked_at != null || credential.expires_at <= Math.floor(Date.now() / 1000)) {
+      return { error: "插件凭证已失效", status: 401 };
+    }
+    const requiredScope = pluginScope(request);
+    let scopes;
+    try { scopes = JSON.parse(credential.scopes); } catch { return { error: "插件凭证无效", status: 401 }; }
+    if (!requiredScope || !Array.isArray(scopes) || !scopes.includes(requiredScope)) {
+      return { error: "插件凭证权限不足", status: 403 };
+    }
+    const user = await env.DB.prepare(`SELECT id, username, role, access_level, roster_exam_no, is_active
+      FROM users WHERE id=?`).bind(credential.user_id).first();
+    if (!user || user.is_active === 0) return { error: "用户不存在或已停用", status: 401 };
+    return { user, credentialType: "plugin" };
+  }
+
   const payload = await verifyJWT(token, env.JWT_SECRET);
   if (!payload) return { error: "认证已过期或无效，请重新登录", status: 401 };
+
+  const sessionDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const sessionHash = [...new Uint8Array(sessionDigest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  const revoked = await env.DB.prepare("SELECT token_hash FROM revoked_session_tokens WHERE token_hash=?").bind(sessionHash).first();
+  if (revoked) return { error: "认证已撤销，请重新登录", status: 401 };
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
