@@ -120,9 +120,9 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
             async first() {
               if (sql.includes('revoked_session_tokens')) return null;
               if (sql.includes('FROM users')) return {id:1,username:'test',role};
-              return {id:71,author_id:1,status:'approved',title:'old',grade:'八上',type:'zhengshi',content:'old'};
+              return {id:71,author_id:1,status:'approved',title:'old',grade:'八上',type:'zhengshi',content:'old',revision:0};
             },
-            async run() { queries.push(sql); return {}; }
+            async run() { queries.push(sql); return {meta:{changes:sql.startsWith('UPDATE records') ? 1 : 0}}; }
           };
         } };
       } } };
@@ -159,7 +159,10 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
               return {id:71,author_id:1,status:'approved',title:'old',grade:'八上',type:'zhengshi',content:'old',revision:1};
             },
             async all() { return {results:args.filter(id => id === 2).map(id => ({id}))}; },
-            async run() { if (sql.startsWith('UPDATE records')) updates.push({sql,args}); return {}; }
+            async run() {
+              if (sql.startsWith('UPDATE records')) updates.push({sql,args});
+              return {meta:{changes:sql.startsWith('UPDATE records') ? 1 : 0}};
+            }
           };
         }};
       }}};
@@ -172,7 +175,7 @@ for (const root of ['../worker/src/', '../functions/_lib/']) {
         assert.equal(updates.length,1);
         assert.match(updates[0].sql,/related_character_ids=\?/);
         assert.match(updates[0].sql,/revision=revision\+1/);
-        assert.equal(updates[0].args.at(-2),stored);
+        assert.equal(updates[0].args[9],stored);
       } else assert.equal(updates.length,0);
     }
   });
