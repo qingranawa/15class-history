@@ -232,7 +232,7 @@ for (const root of roots) {
       const response = await call('GET', '/records', 2);
       const rows = await response.json();
       assert.equal(response.status, 200);
-      assert.equal(prepareCalls, 3, 'auth, list, and one batched version query replace per-row reads');
+      assert.equal(prepareCalls, 4, 'auth, revocation, list, and one batched version query replace per-row reads');
       assert.deepEqual(rows.filter(row => row.id >= 100).map(row => row.id).sort((a, b) => a - b),
         Array.from({ length: 20 }, (_, index) => index + 100));
       assert.equal(rows.find(row => row.id === 100).content, 'SYNTHETIC-ALTERNATE-100',
@@ -247,7 +247,7 @@ for (const root of roots) {
       prepareCalls = 0;
       const committeeResponse = await call('GET', '/committee-history', 2);
       const committeeRows = await committeeResponse.json();
-      assert.equal(prepareCalls, 3, 'many committee-history relations use one visibility query, not one query per row');
+      assert.equal(prepareCalls, 4, 'auth, revocation, list, and one visibility query replace per-row reads');
       assert.equal(committeeRows.length, 20);
       assert.equal(committeeRows.every(row => row.related_record_ids.length === 1 && row.related_record_ids[0] === 10), true,
         'committee history keeps visible relations and filters restricted records');
@@ -255,7 +255,7 @@ for (const root of roots) {
       prepareCalls = 0;
       const topicsResponse = await call('GET', '/topics', 2);
       const topicRows = await topicsResponse.json();
-      assert.equal(prepareCalls, 3, 'all topic memberships use one joined read, not one query per topic');
+      assert.equal(prepareCalls, 4, 'auth, revocation, list, and one joined read replace per-topic reads');
       const syntheticTopics = topicRows.filter(topic => topic.id >= 100 && topic.id < 120);
       assert.equal(syntheticTopics.length, 20);
       assert.equal(syntheticTopics.every(topic => topic.records.length === 1 && topic.records[0].id === 10), true,

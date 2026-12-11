@@ -8,6 +8,7 @@ import { handleCharactersRoute } from '../_lib/routes/characters.js';
 import { handleMaterialsRoute } from '../_lib/routes/materials.js';
 import { handleUsersRoute } from '../_lib/routes/users.js';
 import { handleRosterRoute, handleUpdateAccessLevel } from '../_lib/routes/roster.js';
+import { handlePluginCredentials, handleRevokeSession } from '../_lib/routes/plugin-credentials.js';
 
 export async function onRequest(context) {
   const { request, env, params } = context;
@@ -28,7 +29,11 @@ export async function onRequest(context) {
 
   let response;
   try {
-    if (path === '/api/auth/login' && method === 'POST') {
+    if (path === '/api/plugin-credentials' || path.startsWith('/api/plugin-credentials/')) {
+      response = await handlePluginCredentials(request, env, path);
+    } else if (path === '/api/auth/revoke-session' && method === 'POST') {
+      response = await handleRevokeSession(request, env);
+    } else if (path === '/api/auth/login' && method === 'POST') {
       response = await handleLogin(request, env);
     } else if (path === '/api/auth/register' && method === 'POST') {
       response = await handleRegister(request, env);
