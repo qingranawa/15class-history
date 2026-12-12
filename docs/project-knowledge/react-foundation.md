@@ -62,13 +62,13 @@ run #40 显示 WebKit 26.5 在 768px light/dark 下 `#viewFilter.open === true`�
 
 Editorial browser engines run #42 的失败 job 定向重跑后，三种引擎的编纂流程全通过，Chromium 与 Firefox UI matrix 全部通过；先前 Firefox 153、375px、dark 的导航超时未复现。WebKit 768px light/dark 读到 `#viewFilter.open === false`。UI matrix 只等待 `DOMContentLoaded`，而 `history/auth.js` 随后异步加载 API、配置和纪念横幅，再调用 `initHistory()`；因此先补上了等待 `window._historyInitialized` 的测试同步，保持原 10 秒默认等待和断言。定向 Chromium 768px light 通过。但 Editorial #43 在等待 readiness 后仍于 WebKit 768px light/dark 读到 `open === false`，说明初始化竞态并非完整解释。现已给该断言加入可观测状态（窗口/布局宽度、768px media query、open 属性、summary/panel 样式、应用 readiness），等待下一次针对性 CI 输出。没有据此修改旧版 UI。
 
-run #40 中 `open === true` 但 panel 不可见仍是另一个已观察到的 WebKit CSS 问题：旧版桌面规则隐藏唯一 `<summary>`。最小候选修复是将 `display:none` 换为 visually-hidden 并保留原生节点；这项旧版业务 UI 修改需要单独授权，不能据 #43 的 `open=false` 直接认定为充分修复。
+Editorial #44 在等待 readiness 后，WebKit 768px light/dark 的 `details.open` 断言及 panel 容器 `isVisible()` 均通过；之后点击 `[data-type="biographies"]` 超时，Playwright 日志显示按钮节点已找到但不可见。该矩阵其它 WebKit 宽度通过；三引擎编纂流程、Chromium/Firefox 全矩阵通过。结合 #40 的 panel 不可见观测，这将旧 CSS 兼容问题收敛到桌面 `display:none` 隐藏唯一 `<summary>` 后，WebKit 对 `<details>` 子内容的绘制或可交互状态异常。当前最小候选仍是用 visually-hidden 保留原生节点；没有修改旧版 UI，待单独授权后才能验证修复。
 
 run #41 在 Chromium 编纂工作流等待 `PUT /record-versions/2` 超时，未运行 UI matrix。同一工作流在 #40 通过；只对该 Chromium 用例做了本地定向复现，原始代码也通过。调用链核对发现测试等待 API fixture 标记响应完成后，马上继续操作版本表单；应用处理器此时还会异步执行 `refreshVersionEditor()` 并替换表单，原测试没有等待重新渲染完成。现已修正测试同步：等待“默认版本”状态出现在新 DOM 后再提交排序，校验输入 `sortOrder=4`、PUT 响应 200 和 `If-Match: "1"`；不延长 5 秒等待。超时诊断现在会打印匹配/最近 synthetic 请求的 method、path、body、revision 和响应状态。修正后的单项 Chromium 编纂用例通过：390px/1440px 工作流和 320px 阅读版本检查均通过。
 
 React foundation CI 原本只监听 `frontend/**` 和 workflow 自身，没有监听被预算校验读取的 `docs/qa/react-foundation-performance-baseline.json/.md`。现已把两份源报告加入 push/PR path filter；修改 `frontend/performance-budget.json` 仍由 `frontend/**` 覆盖。
 
-前一 HEAD `0393b9b` 的根 CI #18 与 React foundation #5 通过；后者包含构建、产物安全扫描、性能报告一致性和 Playwright smoke。Editorial #42 首次失败是 Firefox 375px dark 导航超时；只重跑该失败 job 后，该格及其他 Firefox 矩阵通过，但 WebKit 768px light/dark 触发上述初始化前读取竞态。测试现已等待应用 readiness，定向 Chromium 768px light 验证通过；本次改动的 PR CI 尚待执行。没有运行无关业务全量测试。
+前一 HEAD `a5907e4` 的根 CI #20 与 React foundation #7 通过；后者包含构建、产物安全扫描、性能报告一致性和 Playwright smoke。Editorial #44 的编纂流程、Chromium/Firefox UI matrix 通过；唯一失败是 WebKit 768px light/dark 下筛选按钮不可见/不可交互。此前 #42 Firefox 375px dark 导航超时在定向重跑中未复现。没有运行无关业务全量测试。
 
 ## 构建产物检查和发布边界
 
