@@ -16,6 +16,11 @@ for (const root of roots) {
   test(`${root.name}: character update trusts the conditional audit result, replays once, and preserves conflicts`, async () => {
     const adapter = new IsolatedD1();
     adapter.database.exec(fs.readFileSync(new URL('../worker/schema.sql', import.meta.url), 'utf8'));
+    adapter.database.exec(`ALTER TABLE characters ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+      CREATE TRIGGER characters_revision_after_update AFTER UPDATE ON characters
+      WHEN NEW.revision = OLD.revision BEGIN
+        UPDATE characters SET revision = OLD.revision + 1 WHERE id = NEW.id;
+      END;`);
     adapter.database.prepare(`INSERT INTO users (id, username, password_hash, role, access_level)
       VALUES (1, 'synthetic-character-editor', 'synthetic-only', 'DraftWriter', 5)`).run();
     adapter.database.prepare(`INSERT INTO characters (id, name, description)
@@ -38,8 +43,8 @@ for (const root of roots) {
       if (statements[0]?.sql?.includes('UPDATE characters SET')) {
         characterUpdateBatches += 1;
         // The audit insert is guarded by changes() in this same atomic batch.
-        // Model a D1 update-result metadata mismatch while preserving the committed audit result.
-        results[0].meta.changes = 0;
+        // The production revision trigger changes the row once more inside the update statement.
+        results[0].meta.changes = 2;
       }
       return results;
     };
@@ -104,6 +109,11 @@ for (const root of roots) {
   test(`${root.name}: material update, decision, and delete use their guarded audit results`, async () => {
     const adapter = new IsolatedD1();
     adapter.database.exec(fs.readFileSync(new URL('../worker/schema.sql', import.meta.url), 'utf8'));
+    adapter.database.exec(`ALTER TABLE materials ADD COLUMN revision INTEGER NOT NULL DEFAULT 0;
+      CREATE TRIGGER materials_revision_after_update AFTER UPDATE ON materials
+      WHEN NEW.revision = OLD.revision BEGIN
+        UPDATE materials SET revision = OLD.revision + 1 WHERE id = NEW.id;
+      END;`);
     adapter.database.prepare(`INSERT INTO users (id, username, password_hash, role, access_level)
       VALUES (1, 'synthetic-material-editor', 'synthetic-only', 'MaterialCollector', 5)`).run();
     adapter.database.prepare(`INSERT INTO materials (id, title, submitter_id)
@@ -123,9 +133,12 @@ for (const root of roots) {
     let materialWriteBatches = 0;
     adapter.batch = async statements => {
       const results = await batch(statements);
-      if (statements[0]?.sql?.includes('UPDATE materials SET') || statements[0]?.sql?.includes('DELETE FROM materials')) {
+      if (statements[0]?.sql?.includes('UPDATE materials SET')) {
         materialWriteBatches += 1;
-        results[0].meta.changes = 0;
+        // The production revision trigger changes the row once more inside the update statement.
+        results[0].meta.changes = 2;
+      } else if (statements[0]?.sql?.includes('DELETE FROM materials')) {
+        materialWriteBatches += 1;
       }
       return results;
     };
