@@ -42,7 +42,7 @@ baseline_commit: 886b4ed3c154f4216ac194651843ee90160cfb89
 
 不引入 Next.js、Redux、Zustand、微前端或缺乏明确业务需求的其他架构/依赖。全局交互状态优先使用 React 原生状态及组合；只有实际跨域需求成立时再提出新方案。任何核心选型变更须另行批准。
 
-Tailwind CSS 官方兼容说明将 v4 基线列为 Chrome 111、Safari 16.4、Firefox 128。当前最低支持目标明确为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 或更新版本；这仍是待班级维护人确认的兼容承诺，低于该基线不承诺 Tailwind 4 支持。Stage 6 在这些最低版本及当前稳定版本上验收。Playwright WebKit 不等同 Apple Safari。依赖组件若要求更高基线，需在锁定版本和验收矩阵中显式记录。参考：[Tailwind CSS Compatibility](https://tailwindcss.com/docs/compatibility)。
+Tailwind CSS 官方兼容说明将 v4 基线列为 Chrome 111、Safari 16.4、Firefox 128。当前最低支持建议为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 或更新版本；这仍是待班级维护人批准的兼容承诺，低于该基线不承诺 Tailwind 4 支持。`frontend/vite.config.ts` 的 JS/CSS 构建目标已按此候选下限显式设置；该 target 只约束构建输出，不提供运行时 API polyfill，也不代表这些浏览器已实测或获得维护人批准。Stage 6 在批准的最低版本及当前稳定版本上验收。Playwright WebKit 不等同 Apple Safari。依赖组件若要求更高基线，需在锁定版本和验收矩阵中显式记录。参考：[Tailwind CSS Compatibility](https://tailwindcss.com/docs/compatibility)。
 
 ## 3. 当前实现调查（基线：`main@886b4ed`）
 
@@ -116,6 +116,7 @@ Tailwind CSS 官方兼容说明将 v4 基线列为 Chrome 111、Safari 16.4、Fi
 - Pages 当前 output directory `history` 与仓库 release build 输出 `dist/release` 不同，Cloudflare 项目元数据中 build command 为空；实际部署 artifact 是否已清理静态 archive、是否执行文件扫描及审批，需 Pages 发布负责人核对。Stage 2 不改项目设置、不触发部署。
 - `worker/src/routes/materials.js` 的本人素材更新路径允许请求体覆盖 `status`；MaterialCollector 角色检查只在专门的 decision 路由。该行为与素材整理责任描述存在差异，业务维护人需确认提交者是否能设置 `organized`、`in_use` 或 `archived`；如不允许，应另行授权 API 权限整改，不能靠 React 隐藏控件补偿。
 - 最低浏览器目标已明确为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；当前尚未取得最低发行版实机验证，也未取得班级设备使用情况确认。此目标不代表 Stage 2 已验证兼容。
+- Worker 与 Pages Functions 的 `withAuth`/`pluginScope` 镜像分别位于 `worker/src/middleware.js` 和 `functions/_lib/middleware.js`：插件凭据校验摘要、撤销/过期状态、路由 scope 与账号停用状态；MCP 契约要求适配器只调用 `/api/*` 并复用 Worker/Pages 的 API 权限语义，禁止直连业务 D1（见[班史 MCP API 契约](../api/class-history-mcp-contract.md)）。这只证明仓库代码和契约，不证明外部 MCP Site 的已部署版本或真实线上调用。仓库未找到 CODEOWNERS/CONTRIBUTING 责任人名单；后续需按安全整改登记中的 Worker/Cloudflare、素材权限、Pages 发布和 MCP 维护角色取得负责人的具体确认。
 
 ## 4. 目标架构与目录规划
 
