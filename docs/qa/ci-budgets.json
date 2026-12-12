@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "pagesRelease": {
+    "maxTotalBytes": 2000000,
+    "maxSingleScriptBytes": 750000,
+    "extensions": [".css", ".html", ".js"]
+  },
+  "visualRegression": {
+    "maxChangedPixelPercent": 2,
+    "viewportWidths": [320, 360, 390, 430, 768, 1024, 1440, 1920]
+  },
+  "notes": "Limits apply to the static legacy Pages release artifact. React/Vite assets must also satisfy frontend/performance-budget.json when that project is present. Update only with before/after evidence and review."
+}
