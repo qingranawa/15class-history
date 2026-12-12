@@ -56,9 +56,9 @@ Playwright 默认对构建后的 preview 运行；设置 `REACT_TEST_DEV_SERVER=
 
 ## PR #19 复审补充验证
 
-初审时 Editorial browser engines workflow 的 Chromium、Firefox、WebKit 编纂流程均通过；失败仅出现在 Chromium light/dark、768px/1440px 四个 UI matrix cell。日志显示这些桌面宽度下 `#viewFilterToggle` 按响应式规则隐藏，测试却仍尝试点击该窄屏折叠按钮。修正后的 `tests/ui-matrix.cjs` 在 768px 及以上断言面板直接可见，窄屏才点击折叠按钮；本地仅重跑原失败的四个 Chromium cell，均通过。该结果只验证自动化测试的断点选择，不把 Playwright WebKit 当作 Safari 验收。
+初审 Editorial browser engines run #38 的 Chromium/Firefox/WebKit 编纂流程均通过；UI matrix 仅在 Chromium light/dark 的 768px/1440px 尝试点击桌面布局隐藏的窄屏折叠按钮。修复该点击后，run #39 的 Chromium、Firefox 全部 matrix 通过；WebKit 仅在 768px light/dark 仍触发测试断言 `#viewFilterToggle` 必须隐藏，其他 matrix case 通过。此断言把浏览器对 `<summary>` 可见性的细节当成业务行为。现将 768px 及以上检查改为断言 disclosure 已打开且筛选面板可用，窄屏才点击折叠按钮；不修改业务 UI。Playwright WebKit 仅是 WebKit 自动化结果，不代表 Safari 验收。
 
-本次必要验证通过：React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查还会核对 Markdown 表格、机器测量 JSON 与预算 JSON。未运行无关业务全量测试。更新后的 PR head 上 Editorial workflow 结果以 GitHub Actions 为准。
+本次 React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查还会核对 Markdown 表格、机器测量 JSON 与预算 JSON。Editorial 的 768px/1440px Chromium light/dark 定向复测通过；本机没有安装 WebKit Playwright browser binary，因此 WebKit 断点调整由 PR CI 专项验证。未运行无关业务全量测试。
 
 ## 构建产物检查和发布边界
 
