@@ -127,7 +127,10 @@ let activeTrace = false;
   try {
     await browser?.close();
   } catch (closeError) {
-    console.error("Could not close browser after component failure:", closeError);
+    console.error(
+      "Could not close browser after component failure:",
+      closeError,
+    );
   }
   process.exitCode = 1;
 });
