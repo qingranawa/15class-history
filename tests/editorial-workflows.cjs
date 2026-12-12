@@ -387,8 +387,15 @@ async function verifyReaderAndAdmin(browser) {
       assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
       assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
       const alternateEditor = page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' });
-      await alternateEditor.locator('[name="sortOrder"]').fill('4');
-      await alternateEditor.locator('button[type="submit"]').click();
+      const sortOrderInput = alternateEditor.locator("[name='sortOrder']");
+      await sortOrderInput.fill("4");
+      await sortOrderInput.press("Tab");
+      assert.equal(
+        await sortOrderInput.inputValue(),
+        "4",
+        "the version order edit commits the entered value before submission",
+      );
+      await alternateEditor.locator("button[type='submit']").click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
         'PUT /record-versions/2')).ifMatch, '"1"');
       await page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' }).locator('summary').click();
