@@ -13,6 +13,7 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    manifest: ".vite/manifest.json",
     sourcemap: false,
     target: "es2022",
   },

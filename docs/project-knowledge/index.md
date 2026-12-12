@@ -10,6 +10,7 @@ covers_branch: feat/react-foundation
 - [react-migration-plan.md](react-migration-plan.md) — React 迁移准备与七阶段实施规划。基线：`main@886b4ed`；第一阶段已合并，第二阶段基础架构建设分支进行中。
 - [react-foundation.md](react-foundation.md) — 第二阶段实际架构、依赖、产物安全、检查结果及遗留门槛。
 - [react-foundation-performance-baseline.md](../qa/react-foundation-performance-baseline.md) — legacy 与 React 空壳五轮冷/暖加载基线、构建字节预算及测量局限。
+- [react-migration-security-remediation.md](react-migration-security-remediation.md) — 独立 P1 安全/发布事项、当前证据、责任人确认与整改门槛。
 - [architecture.md](architecture.md) — Serverless 单服务 + 静态前端结构。Key points: 7角色权限系统, Record/Material 双 FSM, 登录→API→回退数据流。
 - [tech-stack.md](tech-stack.md) — Cloudflare Workers/D1 + 原生 JS 前端。Key points: wrangler ^4.0.0, Chart.js/vis-network CDN, 无构建工具。
 - [features.md](features.md) — 8 项已实现能力。Key points: 史事审核发布, 素材四步流转, 权限分级, 静态回退。

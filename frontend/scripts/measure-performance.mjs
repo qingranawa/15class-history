@@ -15,6 +15,12 @@ const reactRoot = path.join(projectRoot, "dist");
 const reportPath = path.join(repositoryRoot, "docs", "qa", "react-foundation-performance-baseline.json");
 const rounds = Number(process.env.PERF_ROUNDS || 5);
 assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 20, "PERF_ROUNDS must be an integer from 1 to 20");
+const scope = process.env.PERF_SCOPE || "all";
+assert.ok(["all", "react-foundation"].includes(scope), "PERF_SCOPE must be all or react-foundation");
+const previousReport = scope === "all" ? null : JSON.parse(fs.readFileSync(reportPath, "utf8"));
+if (previousReport) {
+  assert.equal(previousReport.methodology.rounds, rounds, "partial measurement refresh must preserve the existing sample count");
+}
 
 function contentType(file) {
   const extension = path.extname(file).toLowerCase();
@@ -324,20 +330,42 @@ assert.match(fs.readFileSync(path.join(legacyRoot, "data.js"), "utf8"), /records
 const executablePath = process.env.CHROMIUM_PATH || (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
 const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}), args: ["--no-sandbox"] });
 const chromiumVersion = browser.version();
+const surfaces = [
+  { label: "legacy-home-desktop", root: legacyRoot, entry: "/index.html", mobile: false, legacy: true },
+  { label: "legacy-home-mobile-emulated", root: legacyRoot, entry: "/index.html", mobile: true, legacy: true },
+  { label: "react-foundation-desktop", root: reactRoot, entry: "/", mobile: false, legacy: false },
+  { label: "react-foundation-mobile-emulated", root: reactRoot, entry: "/", mobile: true, legacy: false },
+];
+const selectedSurfaces = scope === "all" ? surfaces : surfaces.filter(surface => surface.label.startsWith("react-foundation-"));
 const results = [];
 try {
-  results.push(await measureSurface(browser, { label: "legacy-home-desktop", root: legacyRoot, entry: "/index.html", mobile: false, legacy: true }));
-  results.push(await measureSurface(browser, { label: "legacy-home-mobile-emulated", root: legacyRoot, entry: "/index.html", mobile: true, legacy: true }));
-  results.push(await measureSurface(browser, { label: "react-foundation-desktop", root: reactRoot, entry: "/", mobile: false, legacy: false }));
-  results.push(await measureSurface(browser, { label: "react-foundation-mobile-emulated", root: reactRoot, entry: "/", mobile: true, legacy: false }));
+  for (const surface of selectedSurfaces) results.push(await measureSurface(browser, surface));
 } finally {
   await browser.close();
 }
 
 const cpus = os.cpus();
 const packageManifest = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"));
+const measuredAt = new Date().toISOString();
+const measuredResults = results.map(result => ({ ...result, measuredAt }));
+let reportResults = measuredResults;
+if (previousReport) {
+  assert.equal(previousReport.runtime.chromium, chromiumVersion, "partial measurement refresh requires the same Chromium build");
+  assert.equal(previousReport.runtime.playwright, packageManifest.devDependencies["@playwright/test"], "partial measurement refresh requires the same Playwright version");
+  const resultByLabel = new Map(previousReport.results.map(result => [
+    result.label,
+    { ...result, measuredAt: result.measuredAt || previousReport.measuredAt },
+  ]));
+  for (const result of measuredResults) resultByLabel.set(result.label, result);
+  reportResults = surfaces.map(surface => {
+    const result = resultByLabel.get(surface.label);
+    assert.ok(result, `existing performance report is missing ${surface.label}`);
+    return result;
+  });
+}
 const report = {
-  measuredAt: new Date().toISOString(),
+  measuredAt,
+  refreshScope: scope,
   runtime: {
     node: process.version,
     platform: `${os.type()} ${os.release()} (${process.arch})`,
@@ -350,16 +378,16 @@ const report = {
   },
   methodology: {
     rounds,
-    coldAndWarm: "Five fresh contexts each; one initial navigation and one reload per context.",
+    coldAndWarm: `${rounds} fresh contexts per surface; one initial navigation and one reload per context.`,
     mobileEmulation: { viewport: "390x844", deviceScaleFactor: 1, cpuSlowdown: 4, rttMs: 150, downloadBytesPerSecond: 200000, uploadBytesPerSecond: 93750, physicalDevice: false },
     desktopViewport: "1365x900",
     data: "Local sanitized legacy release files; fetch requests to /api/** return empty synthetic responses or a synthetic 401, external fetches are rejected, and no production API or data is used.",
     measures: ["navigation response start", "DOMContentLoaded", "load", "FCP", "LCP", "CLS", "long tasks", "resource transfer bytes", "Event Timing INP", "click-to-next-paint for available legacy controls"],
   },
-  results,
+  results: reportResults,
 };
 
 fs.mkdirSync(path.dirname(reportPath), { recursive: true });
 fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
 process.stdout.write(`Wrote reproducible performance sample to ${path.relative(repositoryRoot, reportPath)}\n`);
-process.stdout.write(`${JSON.stringify({ runtime: report.runtime, results }, null, 2)}\n`);
+process.stdout.write(`${JSON.stringify({ runtime: report.runtime, refreshScope: scope, results: measuredResults }, null, 2)}\n`);

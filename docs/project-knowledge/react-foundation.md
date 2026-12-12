@@ -54,22 +54,28 @@ npm run check
 
 Playwright 默认对构建后的 preview 运行；设置 `REACT_TEST_DEV_SERVER=1` 时改用 Vite dev server。React CI 仅在 `frontend/` 安装与检查，不取代根目录旧版检查。PR 若涉及两边，分别安装对应 lockfile。
 
+## PR #19 复审补充验证
+
+初审时 Editorial browser engines workflow 的 Chromium、Firefox、WebKit 编纂流程均通过；失败仅出现在 Chromium light/dark、768px/1440px 四个 UI matrix cell。日志显示这些桌面宽度下 `#viewFilterToggle` 按响应式规则隐藏，测试却仍尝试点击该窄屏折叠按钮。修正后的 `tests/ui-matrix.cjs` 在 768px 及以上断言面板直接可见，窄屏才点击折叠按钮；本地仅重跑原失败的四个 Chromium cell，均通过。该结果只验证自动化测试的断点选择，不把 Playwright WebKit 当作 Safari 验收。
+
+本次必要验证通过：React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查还会核对 Markdown 表格、机器测量 JSON 与预算 JSON。未运行无关业务全量测试。更新后的 PR head 上 Editorial workflow 结果以 GitHub Actions 为准。
+
 ## 构建产物检查和发布边界
 
-构建先清理并确认输出路径位于 `frontend/`，再执行 TypeScript 检查和 Vite build。递归 scanner 检查输出目录内所有文件（含入口、动态 chunk、CSS、HTML 和静态资源），拒绝非普通文件及符号链接、禁止的数据/归档文件类型和文件名、公开 source map，以及已知私有 canary、JWT/凭据、名册和受限等级字段特征。随后为发布文件生成 SHA-256 `BUILD-MANIFEST.txt` 和扫描状态记录 `RELEASE-ARTIFACT-APPROVAL.txt`；该记录固定为 `production-approval=not-granted`。CI 再次校验扫描和 hash，并执行文件体积预算。
+构建先清理并确认输出路径位于 `frontend/`，再执行 TypeScript 检查和 Vite build。递归 scanner 检查输出目录内所有文件（含入口、动态 chunk、CSS、HTML、静态资源和 `.vite/manifest.json`），只对该精确 Vite manifest 路径例外允许 `.json` 扩展名，仍扫描其内容。scanner 拒绝非普通文件及符号链接、其它禁止的数据/归档文件类型和文件名、公开 source map，以及已知私有 canary、JWT/凭据、名册和受限等级字段特征。随后为发布文件生成 SHA-256 `BUILD-MANIFEST.txt` 和扫描状态记录 `RELEASE-ARTIFACT-APPROVAL.txt`；该记录固定为 `production-approval=not-granted`。CI 再次校验扫描和 hash，并执行文件体积预算。
 
 此 scanner 是已知模式扫描，不可能证明任意未知私有文本都不存在。它不能替代生产史事只由 API 获取、构建不携带生产数据、后端执行权限判断及现有 Pages 发布审批。Vite 产物检查没有改动或取代旧版 `scripts/public-artifact.mjs`。本仓库未配置 React Pages deploy job，也未触发部署。
 
 ## 浏览器和性能基线
 
-Tailwind CSS 4 对应的当前目标下限为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；这是待维护人确认的支持承诺。Playwright Chromium/WebKit 自动化通过不等同于在这些最低发行版浏览器上实测，特别是 WebKit 不等同 Apple Safari。本地环境没有最低发行版真实浏览器和真实中端移动设备，相关验收仍待完成。
+Tailwind CSS 4 对应的当前目标下限为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；这是待维护人确认的支持承诺。Playwright Chromium/WebKit 自动化通过不等同于在这些最低发行版浏览器上实测，特别是 WebKit 不等同 Apple Safari。本地环境没有最低发行版真实浏览器和真实中端移动设备，相关验收仍待完成，也不能以 Chromium 移动模拟替代实机基线。
 
-五轮 legacy release 与 React 空壳 Chromium 冷/暖缓存报告和方法见 [性能基线及预算](../qa/react-foundation-performance-baseline.md) 及机器可读报告 [react-foundation-performance-baseline.json](../qa/react-foundation-performance-baseline.json)。`frontend/performance-budget.json` 冻结了当前空壳 HTML/JS/CSS 和总输出体积上限，并由 React 构建检查执行。现有业务路由、动态分包和可见页面尚不存在；不能把零 async chunk 或空壳无 FCP/LCP 当作未来业务页面达标，业务性能门槛需在实际路由迁移时重新匹配并审查。
+五轮 legacy release 与 React 空壳 Chromium 冷/暖缓存报告和方法见 [性能基线及预算](../qa/react-foundation-performance-baseline.md) 及机器可读报告 [react-foundation-performance-baseline.json](../qa/react-foundation-performance-baseline.json)。预算检查读取 Vite manifest 的传递静态依赖、CSS、素材和嵌套动态路由路径上的累计父子依赖闭包；也解析 HTML 本地 script/link/media/srcset/inline style 和 CSS `url()` 引用，计入首屏及动态路由增量资源。manifest 缺失、引用的文件缺失或未归类 JS 会失败。构建时还逐项比较测量 JSON、`performance-budget.json` 的 legacy p75 与 React 空壳 runtime 指标，防止数据漂移。React shell 最近一次五轮测量的长任务 p75 为桌面 63ms、移动模拟 121ms；Markdown、机器报告和预算 JSON 已统一。现有业务路由和可见页面尚不存在；不能把零 async chunk 或空壳无 FCP/LCP 当作未来业务页面达标，业务性能门槛需在实际路由迁移时重新匹配并审查。
 
 ## 核验事项和待办
 
-Cloudflare 只读核验发现 Worker 及 Pages preview/production 的 JWT 和 CORS 变量类型为 `plain_text`，CORS 当前是通配符。Pages 项目配置的生产分支为 `main`、output directory 为 `history`、build command 为空；最新成功部署对应 `main@a43eafc`。实际上传内容是否经仓库的 archive 清理、扫描和审批无法由元数据证明。另发现素材本人更新路由可提交 `status` 字段，业务维护人须确认其权限语义。
+Cloudflare 只读核验发现 Worker 及 Pages preview/production 的 JWT 和 CORS 变量类型为 `plain_text`，CORS 当前是通配符。Pages 项目配置的生产分支为 `main`、output directory 为 `history`、build command 为空；最新成功部署对应 `main@a43eafc`。实际上传内容是否经仓库的 archive 清理、扫描和审批无法由元数据证明。另发现素材本人更新路由可提交 `status` 字段，业务维护人须确认其权限语义。证据、优先级及责任人确认门槛集中记录在[独立安全整改登记](react-migration-security-remediation.md)。
 
 上述情况仅记录为待负责人确认或单独授权的安全/发布事项。本阶段没有修改 JWT/CORS、素材 API、Workers、D1、MCP 或 Pages 配置，也没有把密钥写入文档或前端。
 
-本阶段专门检查已执行的范围和结果以实际 PR 检查与本地构建结果为准。真实最低版本浏览器核验、真实移动设备基线、生产 Pages 产物来源和发布审批证据、JWT/CORS 处置、素材状态责任确认仍是遗留项。第二阶段不得据此宣告已完全验收；完成独立 PR 审查后仍须先关闭其阶段门槛，再由后续授权启动第三阶段。
+第二阶段退出条件包括：班级维护人批准最低浏览器范围；实际最低版本浏览器专项完成；真实中端移动设备性能基线记录并据此复核预算；JWT/CORS、素材状态权限、Pages 发布门禁及 MCP 接口分别有责任人确认、决定和后续处理记录。实机、最低版本及负责人确认均未完成时，第二阶段维持“实施中/待验收”，不得由模拟测试或 PR 合并替代。第三阶段尚未授权。
