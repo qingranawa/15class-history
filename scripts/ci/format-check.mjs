@@ -63,7 +63,7 @@ function gitFile(ref, file) {
   }
 }
 
-function changedLineRanges(file) {
+function changedLineSummary(file) {
   const diffArgs = worktreeMode
     ? ["diff", "--unified=0", "--no-color", "HEAD", "--", file]
     : ["diff", "--unified=0", "--no-color", `${base}...${head}`, "--", file];
@@ -71,14 +71,26 @@ function changedLineRanges(file) {
   try {
     diff = runGit(diffArgs);
   } catch {
-    return [];
+    return {
+      available: false,
+      ranges: [],
+      hasAddedLines: false,
+      hasDeletedLines: false,
+    };
   }
-  return [...diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)]
+  const hunks = [...diff.matchAll(/^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)];
+  const ranges = [...diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)]
     .map((match) => ({
       startLine: Number(match[1]),
       lineCount: Number(match[2] || 1),
     }))
     .filter(({ lineCount }) => lineCount > 0);
+  return {
+    available: true,
+    ranges,
+    hasAddedLines: hunks.some((match) => Number(match[2] || 1) > 0),
+    hasDeletedLines: hunks.some((match) => Number(match[1] || 1) > 0),
+  };
 }
 
 function hasOnlyLowEntropyIdempotencyFixtureReplacements(file) {
@@ -206,12 +218,17 @@ for (const file of files) {
     continue;
   }
 
-  const ranges = changedLineRanges(file);
-  if (!ranges.length) {
+  const changes = changedLineSummary(file);
+  if (!changes.available) {
+    errors.push(`${file}: changed-line diff unavailable for format-check`);
+    continue;
+  }
+  if (!changes.hasAddedLines && changes.hasDeletedLines) continue;
+  if (!changes.ranges.length) {
     errors.push(`${file}: no added source lines available to format-check`);
     continue;
   }
-  for (const { startLine, lineCount } of ranges) {
+  for (const { startLine, lineCount } of changes.ranges) {
     const start = lineOffset(source, startLine);
     const end = lineOffset(source, startLine + lineCount);
     if (!(await isFormattedRange(source, file, options, start, end)))
