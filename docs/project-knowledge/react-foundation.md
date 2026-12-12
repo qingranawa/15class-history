@@ -56,11 +56,15 @@ Playwright 默认对构建后的 preview 运行；设置 `REACT_TEST_DEV_SERVER=
 
 ## PR #19 复审补充验证
 
-初审 Editorial browser engines run #38 的 Chromium/Firefox/WebKit 编纂流程均通过；UI matrix 仅在 Chromium light/dark 的 768px/1440px 尝试点击桌面布局隐藏的窄屏折叠按钮。修正按视口选择控件后，run #39 的 Chromium、Firefox 全部 matrix 通过；WebKit 仅在 768px light/dark 触发了“`#viewFilterToggle` 必须隐藏”的断言。此断言依赖浏览器对 `<summary>` 的呈现细节，故调整为断言桌面 disclosure 已打开、筛选面板可见，窄屏才点击折叠按钮。
+初审 Editorial browser engines run #38 的 Chromium/Firefox/WebKit 编纂流程均通过；UI matrix 仅在 Chromium light/dark 的 768px/1440px 尝试点击桌面布局隐藏的窄屏折叠按钮。修正按视口选择控件后，run #39 的 Chromium、Firefox 全部 matrix 通过；WebKit 仅在 768px light/dark 触发了“`#viewFilterToggle` 必须隐藏”的旧断言。该断言依赖浏览器对 `<summary>` 的呈现细节，故调整为断言桌面 disclosure 已打开、筛选面板可见，窄屏才点击折叠按钮。
 
-最新 Editorial browser engines run #40 的 Chromium、Firefox 全部 matrix 及 WebKit 编纂流程和其余断点均通过；但 WebKit 26.5 在 768px light/dark 的筛选面板可见性断言实际失败。日志显示 `#viewFilter.open === true`，而 `.view-filter-panel.isVisible()` 为 false。当前旧版实现的控制代码在 `history/js/core/controls.js:476-479` 于该断点打开 `<details>`，CSS 在 `history/css/museum-details.css:443-471` 隐藏 `<summary>` 并将面板改为静态布局，因此这次失败不是已移除的 summary 断言，而是 WebKit 测试中观察到的旧版 UI 兼容问题。保留该失败和证据，不用放宽断言掩盖；本阶段不改旧版业务 UI，需在维护人确认浏览器支持范围后安排针对性兼容处理。它只说明 Playwright WebKit 26.5 的结果，不等同 Apple Safari 的结果。
+run #40 显示 WebKit 26.5 在 768px light/dark 下 `#viewFilter.open === true`，但面板仍不可见；Chromium/Firefox 全矩阵、WebKit 其他断点及编纂流程通过。根因定位到旧版 `<details>` 结构：`history/js/core/controls.js:476-479` 在桌面断点设置 `open=true`，而 `history/css/museum-details.css:443-471` 对其唯一 `<summary>` 使用 `display:none`，同时要求 WebKit 显示非 summary 子内容。该引擎在此组合下仍隐藏面板，说明是旧版浏览器兼容缺陷，不是测试断言问题。最小修复候选是只把桌面 summary 从 `display:none` 改为 visually-hidden 样式，保留其原生 summary 节点和 `<details open>`，不改面板结构或视觉布局；待单独授权后再改，并以 WebKit 768px light/dark、Chromium/Firefox 断点回归验证。Playwright WebKit 不等同 Apple Safari。本 Cloud 环境下载了 WebKit 26.5 测试构建，但缺少 GTK/Graphene 等运行库，不能本地启动；现有 CI #40 提供该引擎的直接失败证据。
 
-本次 React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查还会核对 Markdown 表格、机器测量 JSON 与预算 JSON。根 CI #16 与 React foundation #3 通过。Editorial #40 的唯一失败范围为 WebKit 26.5、768px、light/dark 两个 cell；本机没有安装 WebKit Playwright browser binary，故以 CI 日志和对应源码完成定向调查。未运行无关业务全量测试。
+run #41 在 Chromium 编纂工作流等待 `PUT /record-versions/2` 超时，未运行 UI matrix。同一工作流在 #40 通过；只对该 Chromium 用例做了本地定向复现，原始代码也通过。调用链核对发现测试等待 API fixture 标记响应完成后，马上继续操作版本表单；应用处理器此时还会异步执行 `refreshVersionEditor()` 并替换表单，原测试没有等待重新渲染完成。现已修正测试同步：等待“默认版本”状态出现在新 DOM 后再提交排序，校验输入 `sortOrder=4`、PUT 响应 200 和 `If-Match: "1"`；不延长 5 秒等待。超时诊断现在会打印匹配/最近 synthetic 请求的 method、path、body、revision 和响应状态。修正后的单项 Chromium 编纂用例通过：390px/1440px 工作流和 320px 阅读版本检查均通过。
+
+React foundation CI 原本只监听 `frontend/**` 和 workflow 自身，没有监听被预算校验读取的 `docs/qa/react-foundation-performance-baseline.json/.md`。现已把两份源报告加入 push/PR path filter；修改 `frontend/performance-budget.json` 仍由 `frontend/**` 覆盖。
+
+React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查逐项核对 Markdown、机器测量 JSON 和预算 JSON。当前代码 HEAD 的根 CI #17 与 React foundation #4 通过；Editorial #41 仍是失败运行，失败为上述可复现同步竞态，测试已修正，等待更新后的 PR CI。没有运行无关业务全量测试。
 
 ## 构建产物检查和发布边界
 
@@ -80,4 +84,4 @@ Cloudflare 只读核验发现 Worker 及 Pages preview/production 的 JWT 和 CO
 
 上述情况仅记录为待负责人确认或单独授权的安全/发布事项。本阶段没有修改 JWT/CORS、素材 API、Workers、D1、MCP 或 Pages 配置，也没有把密钥写入文档或前端。
 
-第二阶段退出条件包括：班级维护人批准最低浏览器范围；实际最低版本浏览器专项完成；真实中端移动设备性能基线记录并据此复核预算；JWT/CORS、素材状态权限、Pages 发布门禁及 MCP 接口分别有责任人确认、决定和后续处理记录。实机、最低版本及负责人确认均未完成时，第二阶段维持“实施中/待验收”，不得由模拟测试或 PR 合并替代。第三阶段尚未授权。
+第二阶段五项退出条件及各自需要的设备、维护人决定和权限已在[迁移规划退出条件表](react-migration-plan.md#第二阶段退出条件均需留证)逐项拆分。报告 CI 依赖、请求竞态和可由本分支完成的脚本/证据由本阶段继续推进；最低浏览器范围审批、最低发行版/Safari 设备、真实中端手机、安全/Pages 负责人决定和 MCP 维护人信息需要外部提供。条件未完成时阶段保持“实施中/待验收”，不得由模拟测试或 PR 合并替代。第三阶段尚未授权。

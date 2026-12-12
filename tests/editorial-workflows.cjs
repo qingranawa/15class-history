@@ -179,7 +179,11 @@ async function waitForLog(fixture, predicate, description) {
     if (match) return match;
     await new Promise(resolve => setTimeout(resolve, 20));
   }
-  throw new Error(`Timed out waiting for synthetic API request: ${description}`);
+  const summarize = item => ({ method: item.method, endpoint: item.endpoint, body: item.body,
+    ifMatch: item.ifMatch, responseStatus: item.responseStatus, responseCompleted: item.responseCompleted });
+  const observed = fixture.log.filter(predicate).map(summarize);
+  const recent = fixture.log.slice(-5).map(summarize);
+  throw new Error(`Timed out waiting for successful synthetic API request: ${description}; matching=${JSON.stringify(observed)}; recent=${JSON.stringify(recent)}`);
 }
 
 async function selectAdminSection(page, id) {
@@ -375,11 +379,19 @@ async function verifyReaderAndAdmin(browser) {
       const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
       assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
       assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
+      // The API response completes before the click handler finishes refreshVersionEditor(); wait for its rendered state before editing the replaced form.
+      await page.getByText('Synthetic alternate version · 默认 · published', { exact: true }).waitFor();
+      await page.locator('#modalContent [data-set-default="2"]').waitFor({ state: 'detached' });
       const alternateEditor = page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' });
-      await alternateEditor.locator('[name="sortOrder"]').fill('4');
+      const sortOrder = alternateEditor.locator('[name="sortOrder"]');
+      await sortOrder.waitFor({ state: 'visible' });
+      await sortOrder.fill('4');
+      assert.equal(await sortOrder.inputValue(), '4');
       await alternateEditor.locator('button[type="submit"]').click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
-        'PUT /record-versions/2')).ifMatch, '"1"');
+      const versionUpdate = await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT', 'PUT /record-versions/2');
+      assert.equal(versionUpdate.responseStatus, 200);
+      assert.equal(versionUpdate.body.sortOrder, 4, 'version update sends the requested sort order');
+      assert.equal(versionUpdate.ifMatch, '"1"', 'version update uses the current version revision');
       await page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' }).locator('summary').click();
       await page.locator('#modalContent [data-delete-version="2"]').click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'DELETE',
