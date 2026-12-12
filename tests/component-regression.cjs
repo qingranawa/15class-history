@@ -12,6 +12,45 @@ let browser;
 let activePage;
 let activeCharacterCount;
 let activeTrace = false;
+
+async function handleComponentFailure(error) {
+  console.error(
+    `Component regression failed with ${activeCharacterCount} characters.`,
+  );
+  console.error(error);
+  if (activePage && !activePage.isClosed()) {
+    fs.mkdirSync(artifactsDir, { recursive: true });
+    const screenshotPath = path.join(artifactsDir, "component-failure.png");
+    try {
+      await activePage.screenshot({ path: screenshotPath, fullPage: true });
+      console.error(`Component failure screenshot: ${screenshotPath}`);
+    } catch (captureError) {
+      console.error(
+        "Could not capture component failure screenshot:",
+        captureError,
+      );
+    }
+    if (activeTrace) {
+      const tracePath = path.join(artifactsDir, "component-failure-trace.zip");
+      try {
+        await activePage.context().tracing.stop({ path: tracePath });
+        console.error(`Component failure trace: ${tracePath}`);
+      } catch (traceError) {
+        console.error("Could not save component failure trace:", traceError);
+      }
+    }
+  }
+  try {
+    await browser?.close();
+  } catch (closeError) {
+    console.error(
+      "Could not close browser after component failure:",
+      closeError,
+    );
+  }
+  process.exitCode = 1;
+}
+
 (async () => {
   const executable = process.env.CHROMIUM_PATH || (process.platform === 'linux' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
   browser = await chromium.launch({
@@ -99,40 +138,4 @@ let activeTrace = false;
     activePage = undefined;
   }
   await browser.close();
-})().catch(async (error) => {
-  console.error(
-    `Component regression failed with ${activeCharacterCount} characters.`,
-  );
-  console.error(error);
-  if (activePage && !activePage.isClosed()) {
-    fs.mkdirSync(artifactsDir, { recursive: true });
-    const screenshotPath = path.join(artifactsDir, "component-failure.png");
-    try {
-      await activePage.screenshot({ path: screenshotPath, fullPage: true });
-      console.error(`Component failure screenshot: ${screenshotPath}`);
-    } catch (captureError) {
-      console.error(
-        "Could not capture component failure screenshot:",
-        captureError,
-      );
-    }
-    if (activeTrace) {
-      const tracePath = path.join(artifactsDir, "component-failure-trace.zip");
-      try {
-        await activePage.context().tracing.stop({ path: tracePath });
-        console.error(`Component failure trace: ${tracePath}`);
-      } catch (traceError) {
-        console.error("Could not save component failure trace:", traceError);
-      }
-    }
-  }
-  try {
-    await browser?.close();
-  } catch (closeError) {
-    console.error(
-      "Could not close browser after component failure:",
-      closeError,
-    );
-  }
-  process.exitCode = 1;
-});
+})().catch(handleComponentFailure);
