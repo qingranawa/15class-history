@@ -269,7 +269,7 @@ frontend/
 | 文档索引落后实际代码 | `docs/project-knowledge/index.md`/架构/技术栈/功能等部分元数据仍指向 2026-05 或旧 commit，描述旧的静态 fallback、页面和工具；`CLAUDE.md` 也含不完整/过时的 API 和部署指引。此计划以当前代码为证，后续维护需再更新权威知识文档。 | 本次仅添加本规划索引；全面修订其它知识文档另行纳入维护任务。 |
 | CI 运行时及浏览器覆盖不一致 | 旧版跨浏览器 workflow 原来使用 Node 22；目前根 CI、旧编辑浏览器 workflow 和 React 专项 workflow 均固定 Node 24.15.0。Playwright Chromium/Firefox/WebKit 自动化只代表对应测试构建，不代表 Chrome/Firefox/Safari 的最低发行版验证。 | Node 基线本阶段已统一；真实最低版本浏览器单独留在 Stage 6。 |
 | 页面 UI/无障碍未完全验证 | QA 文档多数问题记录为已修复，但登录后台所有工作流、真实屏幕阅读器、iOS 手势/保存及部分异常 URL 组合仍标为未验证；`design-qa.md` 为历史导航/图谱对照，不能替代新版 UI 验收。 | 按模块在 Stage 4/5/6 复查；旧问题先入清单，不以迁移顺手重设计。 |
-| WebKit 768px 旧版筛选面板失败 | Editorial #40/#44 显示 WebKit 对桌面 `<details>` 子内容存在不可见/不可交互问题，旧 CSS 隐藏唯一 `<summary>` 是触发因素。#46 还显示 WebKit light 的请求/innerWidth=768 时 clientWidth=763，`matchMedia('(min-width:768px)')` 为 false；该格实际是窄屏布局，旧测试误按名义宽度走桌面分支。WebKit dark 768px 的筛选按钮在首版样式下仍不可见。 | 维护人已于 2026-12-12 单独授权；桌面 summary 已改为文档流内零尺寸 clipped visually-hidden 样式，focus-visible 时恢复控件视觉样式；UI matrix 按真实 media query 判断布局并输出 WebKit 768px 几何/样式诊断。Chromium/Firefox light/dark 768px 定向矩阵通过。更新后 Editorial CI 待验证 WebKit；本地 WebKit 因 GTK 4/Graphene 等库缺失不可运行。CI WebKit 不等同 Safari，Safari 仍需真实设备验收。 |
+| WebKit 768px 旧版筛选面板失败 | Editorial #40/#44 曾显示面板或按钮不可见，但没有祖先链样式/几何数据，故 `display:none` summary 是历史触发因素假设而非已证明的唯一根因。#46 记录 WebKit light `innerWidth=768`、`clientWidth=763`、`matchMedia('(min-width:768px)')=false`；名义宽度与实际响应式分支不同。当前同一业务代码在 WebKit 请求 768px 的 light/dark 单格以及请求 773px、实际 `clientWidth=768` 的 dark 桌面单格均通过；截图前后目标可见、面板外移对照可见且真实点击成功。具体 CI 结果与历史失败限制见 [React foundation 记录](react-foundation.md#pr-19-复审补充验证)。 | 维护人已于 2026-12-12 单独授权；桌面 summary 已改为文档流内零尺寸 clipped visually-hidden 样式，focus-visible 时恢复控件视觉样式；UI matrix 按实际 media query 选择布局。当前 WebKit 自动化目标格已通过；旧失败的唯一历史根因不能由原始日志确认。Playwright WebKit 不等同 Safari；Safari 及最低版本真实设备仍需另验。 |
 | 生产环境仍有未证实的发布细节 | Cloudflare 只读配置和最新 Pages production deployment 已核实；实际发布物是否经过 `dist/release` 清理、是否有在线 scanner/审批门禁、历史链接来源及回滚职责未核实。D1 名称和 Worker 部署可见，MCP adapter/线上版本无法由本仓库确认。 | Stage 6 前由 Pages/Worker/MCP 负责人核实；不能用 CI/本地构建替代。 |
 
 ## 10. 测试、验收与发布标准
@@ -281,7 +281,7 @@ frontend/
 | 条件 | 可自主完成的工作 | 需要的外部输入 | 当前状态与下一步 |
 | --- | --- | --- | --- |
 | 最低浏览器范围获班级维护人确认 | 保留已查明的兼容下限候选和版本矩阵；不能替班级作支持承诺 | 班级维护人批准 Chrome/Edge、Firefox、Safari/iOS Safari 的发行版下限并指定责任人 | 待维护人决策；当前候选为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 |
-| 最低版本浏览器专项实测 | 准备自动化脚本、记录模板；获得可用版本后执行 Linux Chromium/Firefox 部分并整理结果 | 提供批准范围内的目标最低发行版浏览器和对应 OS；Safari/iOS Safari 需 Apple 平台设备/浏览器。Playwright WebKit 不能替代 | 未完成；当前 WebKit 26.5 768px 筛选面板失败须按[已知兼容项](#9-技术债务已知问题与迁移风险)处理；真实最低版本尚无设备/浏览器访问 |
+| 最低版本浏览器专项实测 | 自动化脚本/记录模板及 WebKit 26.5 目标格已准备并通过；获得可用版本后执行 Linux Chromium/Firefox 部分并整理结果 | 提供维护人批准范围内的最低发行版浏览器和对应 OS；Safari/iOS Safari 需 Apple 平台设备/浏览器。Playwright WebKit 不能替代 | 未完成；WebKit 26.5 的当前筛选回归通过不代表最低版 Safari 或目标最低发行版浏览器已验收。真实最低版本尚无设备/浏览器访问 |
 | 真实中端移动设备性能测量 | 测量 harness、预算核对和结果分析可由本分支执行 | 提供可实际操作的中端 Android/iOS 设备及其 OS/浏览器；必要时提供固定网络条件。云端视口模拟不计实机 | 未完成；390×844 Chromium emulation 不能通过此项 |
 | 安全/发布责任人确认 | 只读代码/Cloudflare 证据与 P1 整改登记已整理；可在收到授权后准备独立技术变更 | Worker/Cloudflare 安全、素材权限、Pages 发布三类负责人给出决策；实际 secret/CORS/API/Pages 配置整改还需相应权限和单独授权 | 待确认；未改生产配置或 Workers/API；证据和优先级见[安全整改登记](react-migration-security-remediation.md) |
 | MCP 服务维护人确认 | 整理仓库中现有 MCP 调用边界，准备兼容核对清单 | MCP 维护人提供部署版本、现有 API 契约/权限边界，并确认无需直连 D1 | 待确认；线上 adapter 不在本仓库可验证范围内 |
