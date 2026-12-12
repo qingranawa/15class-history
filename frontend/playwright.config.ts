@@ -1,0 +1,29 @@
+import { defineConfig } from "@playwright/test";
+
+const browserPath = process.env.CHROMIUM_PATH;
+const devServer = process.env.REACT_TEST_DEV_SERVER === "1";
+const previewPort = devServer ? 4174 : 4173;
+const baseURL = `http://127.0.0.1:${previewPort}`;
+
+export default defineConfig({
+  testDir: "./tests",
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  retries: process.env.CI ? 1 : 0,
+  reporter: "list",
+  use: {
+    baseURL,
+    browserName: "chromium",
+    headless: true,
+    launchOptions: browserPath ? { executablePath: browserPath, args: ["--no-sandbox"] } : {},
+    trace: "retain-on-failure",
+  },
+  webServer: {
+    command: devServer
+      ? `npm run dev -- --port ${previewPort}`
+      : `npm run preview -- --port ${previewPort}`,
+    url: baseURL,
+    reuseExistingServer: !process.env.CI,
+    timeout: 30_000,
+  },
+});
