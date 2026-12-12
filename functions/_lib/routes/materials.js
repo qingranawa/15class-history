@@ -106,7 +106,7 @@ export async function handleUpdateMaterial(request, env, matId) {
       SELECT ?, 'update_material', 'material', ?, ? WHERE changes()=1`)
       .bind(auth.user.id, matId, `修改素材「${title}」`),
   ]);
-  if (Number(updated[0]?.meta?.changes || 0) !== 1) return revisionConflict(await materialRevision(env.DB, matId));
+  if (Number(updated[1]?.meta?.changes || 0) !== 1) return revisionConflict(await materialRevision(env.DB, matId));
 
   return jsonResponse({ message: "素材修改成功", revision: (expected.value ?? revision) + 1 });
 }
@@ -144,7 +144,7 @@ export async function handleUpdateMaterialDecision(request, env, matId) {
       SELECT ?, 'update_material_decision', 'material', ?, ? WHERE changes()=1`)
       .bind(auth.user.id, matId, `将素材「${existing.title}」标记为${decisionLabel}`),
   ]);
-  if (Number(updated[0]?.meta?.changes || 0) !== 1) return revisionConflict(await materialRevision(env.DB, matId));
+  if (Number(updated[1]?.meta?.changes || 0) !== 1) return revisionConflict(await materialRevision(env.DB, matId));
 
   return jsonResponse({ message: `投稿已标记为${decisionLabel}`, decision, revision: (expected.value ?? revision) + 1 });
 }
@@ -180,7 +180,7 @@ export async function handleDeleteMaterial(request, env, matId) {
       SELECT ?, 'delete_material', 'material', ?, ? WHERE changes()=1`)
       .bind(auth.user.id, matId, `删除素材「${existing.title}」`),
   ]);
-  if (Number(deleted[0]?.meta?.changes || 0) !== 1) {
+  if (Number(deleted[1]?.meta?.changes || 0) !== 1) {
     const current = await env.DB.prepare("SELECT id FROM materials WHERE id=?").bind(matId).first();
     if (!current) return errorResponse("素材不存在", 404);
     return revisionConflict(await materialRevision(env.DB, matId));
