@@ -406,34 +406,71 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         const openFilter = async () => {
           const toggle = page.locator('#viewFilterToggle');
           const panel = page.locator('.view-filter-panel');
-          let desktopState = null;
-          if (width < 768) {
-            assert.equal(await toggle.isVisible(), true, `compact filter toggle is visible at ${width}px`);
+          const desktopState = await page.locator('#viewFilter').evaluate(details => ({
+            innerWidth,
+            clientWidth: document.documentElement.clientWidth,
+            visualViewportWidth: window.visualViewport?.width,
+            desktopMediaMatches: window.matchMedia('(min-width: 768px)').matches,
+            open: details.open,
+            openAttribute: details.hasAttribute('open'),
+            historyInitialized: window._historyInitialized === true,
+          }));
+          if (!desktopState.desktopMediaMatches) {
+            assert.equal(await toggle.isVisible(), true, `compact filter toggle is visible at requested ${width}px: ${JSON.stringify(desktopState)}`);
             await toggle.click();
           } else {
-            desktopState = await page.locator('#viewFilter').evaluate(details => {
+            const styles = await page.locator('#viewFilter').evaluate(details => {
               const summary = details.querySelector(':scope > summary');
               const panel = details.querySelector('.view-filter-panel');
               return {
-                innerWidth,
-                clientWidth: document.documentElement.clientWidth,
-                visualViewportWidth: window.visualViewport?.width,
-                desktopMediaMatches: window.matchMedia('(min-width: 768px)').matches,
-                open: details.open,
-                openAttribute: details.hasAttribute('open'),
                 summaryDisplay: summary ? getComputedStyle(summary).display : null,
                 panelDisplay: panel ? getComputedStyle(panel).display : null,
-                historyInitialized: window._historyInitialized === true,
               };
             });
-            assert.equal(desktopState.open, true, `desktop filter disclosure is open at ${width}px: ${JSON.stringify(desktopState)}`);
+            assert.equal(desktopState.open, true, `desktop filter disclosure is open at requested ${width}px: ${JSON.stringify({ ...desktopState, ...styles })}`);
           }
           const panelVisible = await panel.isVisible();
-          assert.equal(panelVisible, true, `filter panel is available at ${width}px${desktopState ? `: ${JSON.stringify(desktopState)}` : ''}`);
+          assert.equal(panelVisible, true, `filter panel is available at requested ${width}px: ${JSON.stringify(desktopState)}`);
         };
         const select = async type => { await openFilter(); await page.locator(`[data-type="${type}"]`).click(); };
         const prefix = `${engine}-${scheme}-${width}`;
         await openFilter();
+        if (engine === 'webkit' && width === 768) {
+          const button = page.locator('[data-type="biographies"]');
+          const targetVisible = await button.isVisible();
+          const diagnostic = await page.locator('#viewFilter').evaluate(details => {
+            const summary = details.querySelector(':scope > summary');
+            const panel = details.querySelector('.view-filter-panel');
+            const target = panel?.querySelector('[data-type="biographies"]');
+            const describe = element => {
+              if (!element) return null;
+              const style = getComputedStyle(element);
+              const rect = element.getBoundingClientRect();
+              return {
+                display: style.display,
+                visibility: style.visibility,
+                opacity: style.opacity,
+                position: style.position,
+                clipPath: style.clipPath,
+                rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+              };
+            };
+            const rect = target?.getBoundingClientRect();
+            const hit = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return {
+              innerWidth,
+              clientWidth: document.documentElement.clientWidth,
+              visualViewportWidth: window.visualViewport?.width,
+              desktopMediaMatches: window.matchMedia('(min-width: 768px)').matches,
+              detailsOpen: details.open,
+              summary: describe(summary),
+              panel: describe(panel),
+              button: describe(target),
+              centerHit: hit ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ''}` : null,
+            };
+          });
+          console.log(`webkit ${scheme} 768 filter diagnostic: ${JSON.stringify({ targetVisible, ...diagnostic })}`);
+        }
         await capture(page, `${prefix}-filter.png`);
         await page.locator('[data-type="biographies"]').click();
         await page.locator('[data-open-kind="biography"]').first().waitFor();
