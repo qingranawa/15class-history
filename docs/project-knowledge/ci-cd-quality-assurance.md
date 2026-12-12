@@ -237,7 +237,7 @@ flowchart TD
 
 所有模式只运行本地静态页和合成 fixture。手动执行 L3 使用 Release Validation workflow；不提供部署目标或生产写入选项。正式默认分支中启用后，workflow_dispatch 触发运行会保留日志、截图/trace 和模块、视口、主题选择。
 
-视觉截图使用固定 Chromium 引擎和仓库内 PNG 基线，以免跨引擎字体与栅格差异伪装为页面回归。截图测试拦截外部 Google Fonts 请求；所有使用 Playwright 的 CI、巡检、手动及跨浏览器 Job 都运行 `scripts/ci/install-test-fonts.sh`，安装并检查固定版本 `fonts-noto-cjk=1:20240730+repack1-1`，避免 runner 使用 WenQuanYi 等不同 CJK 回退字体造成像素误报。更换字体版本须先在同一字体环境中核验差异，再提交审阅过的基线。手动选择 visual suite 时，所选浏览器、`WIDTHxHEIGHT` 视口和主题会先运行布局检查；截图比较使用所选宽度对应的仓库基线，截图高度固定 900px。自定义宽高由布局扫描按原始数值执行。
+视觉截图使用固定 Chromium 引擎和仓库内 PNG 基线，以免跨引擎字体与栅格差异伪装为页面回归。截图测试拦截外部 Google Fonts 请求；所有使用 Playwright 的 CI、巡检、手动及跨浏览器 Job 都运行 `scripts/ci/install-test-fonts.sh`，安装并检查上游版本 `1:20240730+repack1-1` 的 `fonts-noto-cjk`。Ubuntu 发行版可为同一上游版本添加 `build1` 打包修订；脚本仅接受这两个已核对版本，并检查 Noto Sans/Serif CJK SC 回退字体，避免 runner 使用 WenQuanYi 等不同 CJK 字体造成像素误报。更换字体版本须先在同一字体环境中核验差异，再提交审阅过的基线。手动选择 visual suite 时，所选浏览器、`WIDTHxHEIGHT` 视口和主题会先运行布局检查；截图比较使用所选宽度对应的仓库基线，截图高度固定 900px。自定义宽高由布局扫描按原始数值执行。
 
 ## 12. PR Acceptance、失败和证据复用
 
