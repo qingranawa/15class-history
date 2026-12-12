@@ -1,13 +1,13 @@
 ---
 last_updated: 2026-12-12
-status: preparation-plan
+status: stage-2-foundation-in-progress
 baseline_branch: main
 baseline_commit: 886b4ed3c154f4216ac194651843ee90160cfb89
 ---
 
 # 班史 2.0 React 架构迁移准备与规划
 
-> **状态说明：** 本文件记录已批准的技术决策、截至基准提交的代码调查结论和未来实施要求。第一阶段（迁移准备）已完成；React 应用、迁移代码和部署切换均尚未实施。本规划不授权开始第二阶段或之后的工作。
+> **状态说明：** 本文件记录已批准的技术决策、第一阶段代码调查结论及后续实施要求。第一阶段（迁移准备）已完成；第二阶段基础结构正在 `feat/react-foundation` 分支建设，尚待独立复审及剩余验收项；业务页面、后端契约和生产部署均未迁移。本分支不授权开始第三阶段或之后的工作。
 
 ## 1. 目标、范围与决策状态
 
@@ -21,7 +21,7 @@ baseline_commit: 886b4ed3c154f4216ac194651843ee90160cfb89
 | **已调查** | 有当前仓库代码或配置证据的现状；不以旧规划代替代码。 |
 | **待落实/待验收** | 后续阶段必须完成的工作。目录、兼容范围和验收项是实施规划，不代表代码已经具备这些能力。 |
 
-本次工作只执行第一阶段的代码调查、风险整理和文档编制，不安装依赖，不搭建 React，不改业务/API/部署配置，不迁移数据库，不删除旧前端，也不运行与文档变更无关的业务或浏览器测试。
+第一阶段的调查和规划交付见本文件历史基线。当前第二阶段仅建设独立 React 工程基础、开发/预览构建、产物检查、CI 与性能基线；不迁移业务页面，不改变信息架构，不修改 Workers、D1、MCP、API 契约或生产 Pages 配置，不删除旧前端。执行和验证现状见 [React foundation 实施记录](react-foundation.md)。
 
 ## 2. 已批准的完整技术栈
 
@@ -42,7 +42,7 @@ baseline_commit: 886b4ed3c154f4216ac194651843ee90160cfb89
 
 不引入 Next.js、Redux、Zustand、微前端或缺乏明确业务需求的其他架构/依赖。全局交互状态优先使用 React 原生状态及组合；只有实际跨域需求成立时再提出新方案。任何核心选型变更须另行批准。
 
-Tailwind CSS 官方兼容说明将 v4 基线列为 Chrome 111、Safari 16.4、Firefox 128。迁移计划采用不低于 Chrome/Edge 111、Safari/iOS Safari 16.4、Firefox 128 的最低支持目标；Stage 1 期间需核对班级实际用户设备需求，Stage 6 在这些最低版本及当前稳定版本上验收。低于该基线不承诺 Tailwind 4 支持。依赖组件若要求更高基线，需在锁定版本和验收矩阵中显式记录。参考：[Tailwind CSS Compatibility](https://tailwindcss.com/docs/compatibility)。
+Tailwind CSS 官方兼容说明将 v4 基线列为 Chrome 111、Safari 16.4、Firefox 128。当前最低支持目标明确为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 或更新版本；这仍是待班级维护人确认的兼容承诺，低于该基线不承诺 Tailwind 4 支持。Stage 6 在这些最低版本及当前稳定版本上验收。Playwright WebKit 不等同 Apple Safari。依赖组件若要求更高基线，需在锁定版本和验收矩阵中显式记录。参考：[Tailwind CSS Compatibility](https://tailwindcss.com/docs/compatibility)。
 
 ## 3. 当前实现调查（基线：`main@886b4ed`）
 
@@ -52,7 +52,7 @@ Tailwind CSS 官方兼容说明将 v4 基线列为 Chrome 111、Safari 16.4、Fi
 - 页面入口实际包括 `index.html`、`login.html`、`account.html`、`submit.html`、`admin.html`、`editorial.html`、`contribute.html`、`joinus.html`、`guide.html`、`disclaimer.html`。其中 `editorial.html` 需有 `embedded=1` 或 `own=1` 参数才开放；未授权入口会回到首页。
 - 首页入口 `history/index.html` 依序载入静态 `data.js`、`auth.js` 和 `js/core/main.js`，并保留全局 `historyData`、`extraHistory`、`dramaHistory`、`characters` 等变量。页面和模块之间仍有 `window` 全局函数/状态、直接 DOM 读写、事件监听和动态 HTML 生成。`admin.js`、`editorial.js` 承载较多业务交互。
 - CSS 已按 base/layout/components/effects 分目录，另有账户、管理、编辑工作台和博物馆主题样式；当前仍存在页面级规则、多个响应式断点及旧样式并存。
-- 根目录 npm 项目用于 lint、构建安全扫描和测试。`build:pages:development`、`build:pages:release` 通过 `scripts/build-pages.mjs` 将 `history/` 复制至 `dist/development` 或 `dist/release`。现有 Pages 外部配置/域名和实际已部署版本不在仓库内，本次没有读取生产环境。
+- 根目录 npm 项目用于旧前端 lint、构建、安全扫描和测试。`build:pages:development`、`build:pages:release` 通过 `scripts/build-pages.mjs` 将 `history/` 复制至 `dist/development` 或 `dist/release`；Stage 2 已分别重跑两种旧端构建，仍独立于 `frontend/dist`。
 
 ### 3.2 已实现业务与信息架构
 
@@ -103,12 +103,19 @@ Tailwind CSS 官方兼容说明将 v4 基线列为 Chrome 111、Safari 16.4、Fi
 
 ### 3.6 CI、测试、部署及产物安全
 
-- `.github/workflows/ci.yml` 在 `main` push 和 PR 上安装依赖并运行 `npm run check`。单独的 `editorial-cross-engine.yml` 在指定前端路径变化的 PR 上跑编辑工作流及合成数据 UI 矩阵，并安装 Chromium/Firefox/WebKit。其 Node 设置为 22，而根 `package.json` 声明 Node `>=24.15.0`，两者基线不一致，须在基础架构阶段统一。
+- `.github/workflows/ci.yml` 在 `main` push 和 PR 上以根目录 `npm ci` 运行旧端 `npm run check`。单独的 `editorial-cross-engine.yml` 在指定前端路径变化的 PR 上跑编辑工作流及合成数据 UI 矩阵，并安装 Chromium/Firefox/WebKit。Stage 2 已将两者及 React 专项工作流统一固定至 Node 24.15.0；React CI 只在 `frontend/` 执行独立 `npm ci`、构建、安全预算和基础 Playwright 检查。
 - 仓库有 Node 单元/API 集成、安全产物、静态链接测试，以及 Playwright 浏览器烟测、URL、交互、失败、登录、编辑工作流、组件、视觉对比脚本。当前 `npm run check` 不包含所有浏览器脚本；完整浏览器覆盖不是每次 CI 的默认结果。测试主要以合成 API/数据库为主。现有前端工作流没有单独的 React 构建/预览/生产切换 pipeline。
-- 当前仓库没有可复现的前端加载性能基线、Vite 产物体积预算或首屏/移动端交互性能门槛。旧页面的截图和浏览器烟测不等同于性能测量；Stage 2 开始时要先建立可比较的 legacy 基线，之后再锁定数值预算。
+- Stage 2 已新增可复现的五轮 Chromium 冷/暖缓存基线脚本和报告，详见 [性能基线及预算](../qa/react-foundation-performance-baseline.md)。React foundation 不含真实页面，故自身 FCP/LCP/CLS/INP 及业务动态分包不可测；只冻结当前基础壳产物预算，并将首页/业务路由和真实设备的性能门槛保留为阶段验收项。
 - `scripts/build-pages.mjs` 的 release profile 将 `data.js` 替换为空壳，并要求旧公开档案数为 0，生成 `BUILD-MANIFEST.txt`、哈希及 `RELEASE-ARTIFACT-APPROVAL.txt`。`scripts/public-artifact.mjs` 会拒绝私有材料扩展名/名称及符号链接，并解析 `data.js` 检查记录等级、状态和名册凭据字段。
-- 当前扫描器不是通用 JavaScript/CSS 产物隐私扫描：它不识别 Vite 的 entry/chunk/dynamic chunk/source map 结构，也不检查任意 bundle 文本中意外打包的私有记录/名册/凭据。Vite 迁移必须对最终发布目录（包括静态文件、所有 chunk、动态分包、压缩/映射源文件）升级检查；生产 source map 默认不得公开，确需使用时须存入受控私有位置并确认不进入 Pages 包。
-- GitHub Actions CI 对 Worker 部署权限只读，未见仓库内生产部署工作流；Cloudflare Pages git integration、构建目录及审批门禁存在于仓库外。`docs/operations/class-history-v2-rollout.md` 记录了要求的 release 命令、人工核对和门禁，但没有证据表明线上配置已按文档运行。
+- 旧扫描器仍只负责旧 Pages release；React 另有递归产物扫描，检查所有公开文件及入口/普通/动态 chunk/source map 内容，拒绝 source map 发布、数据文件、已知凭据/名册/受限级别模式和 canary，并重验清单 SHA-256。扫描器不能识别未知形式的任意私有文本，仍须结合空静态数据和 API-only 生产数据原则。React 扫描/预算只接入新 CI，未更改 Pages 发布配置。
+- GitHub Actions CI 对 Worker 部署权限只读，未见仓库内生产部署工作流。Cloudflare 只读核对确认 Pages 项目 production branch 为 `main`，当前配置的根目录和 build command 为空、output directory 为 `history`；最新成功 production deployment 对应 `main@a43eafc`。目前未核实该目录产物如何经过现有 release 清理/审批、预览与生产是否使用同一发布门禁及回滚操作人；不得因 React CI 通过推断 Pages 生产发布已受同等扫描保护。
+
+### 3.7 部署配置及安全待确认项（只读核验：2026-12-12）
+
+- Cloudflare Worker 当前绑定 `JWT_SECRET` 为 `plain_text`，`CORS_ORIGIN` 为 `plain_text` 且值为通配符 `*`。Cloudflare Pages 的 preview 和 production 环境也都配置这两个变量，元数据类型均为 `plain_text`，CORS 同为通配符。密钥/CORS 值不写入此文档或构建；现有明文 `worker/wrangler.toml` 只作为仓库风险证据，不复制到 React 环境。是否已被实际凭据使用、轮换方案、最终允许的 CORS origin 仍需负责人确认与单独授权整改。
+- Pages 当前 output directory `history` 与仓库 release build 输出 `dist/release` 不同，Cloudflare 项目元数据中 build command 为空；实际部署 artifact 是否已清理静态 archive、是否执行文件扫描及审批，需 Pages 发布负责人核对。Stage 2 不改项目设置、不触发部署。
+- `worker/src/routes/materials.js` 的本人素材更新路径允许请求体覆盖 `status`；MaterialCollector 角色检查只在专门的 decision 路由。该行为与素材整理责任描述存在差异，业务维护人需确认提交者是否能设置 `organized`、`in_use` 或 `archived`；如不允许，应另行授权 API 权限整改，不能靠 React 隐藏控件补偿。
+- 最低浏览器目标已明确为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；当前尚未取得最低发行版实机验证，也未取得班级设备使用情况确认。此目标不代表 Stage 2 已验证兼容。
 
 ## 4. 目标架构与目录规划
 
@@ -140,8 +147,8 @@ frontend/
 
 - 采用独立 npm 项目，不采用 npm workspace。保留根目录 `package.json` 和 `package-lock.json` 管理旧前端 lint、现有测试及 Pages 产物检查；`frontend/package.json` 与 `frontend/package-lock.json` 独立管理 React 应用依赖。React 依赖不得加入根 lockfile，也不得依赖 workspace hoisting。
 - 两个 `package-lock.json` 均纳入版本控制。改依赖时只在对应项目目录更新其 manifest 与 lockfile；CI、预览和 release 安装统一使用 `npm ci`，禁止用无 lockfile 约束的 `npm install` 作为 CI 安装步骤。
-- 旧端检查 job 在仓库根目录执行根 `npm ci`，不安装 React 依赖；React job 的 working directory 设为 `frontend/` 并执行 `npm ci`、类型/构建/对应的 React 检查。需要同时验证旧端与 React 的 PR 才运行两个独立安装步骤；缓存 key 分别由根和 `frontend/package-lock.json` 生成。Pages React 构建只安装 `frontend/` 依赖，产物扫描仍覆盖最终发布目录。
-- 这样在迁移期能独立复现两套构建与依赖，不把新依赖、安装脚本或 lockfile 变更意外引入旧端 CI；这只是规划决定，尚未新增前端包或改 CI。
+- 旧端检查 job 在仓库根目录执行根 `npm ci`，不安装 React 依赖；React job 的 working directory 设为 `frontend/` 并执行独立 `npm ci`、类型/构建/专项检查。PR 若同时改旧端和 React，会分别安装两套依赖；缓存 key 分别由根和 `frontend/package-lock.json` 生成。React 产物扫描不替代旧 Pages scanner。
+- Stage 2 已建立独立 `frontend/package.json` 与 `frontend/package-lock.json`，未加入 npm workspace；React 包未写入根 lockfile。根 CI、旧浏览器工作流和 React 专项工作流均固定 Node 24.15.0，两个项目声明最低 Node `>=24.15.0`。
 
 `features/` 以实际边界拆分为 `records`、`characters`、`biographies`、`committee-history`、`topics`、`timeline`、`commemorations`、`search`、`statistics`、`relations`、`auth`、`account`、`contributions/materials`、`review`、`roster`、`user-management`、`access-control-display`。拆分以代码归属和稳定复用为准，不要求每个领域都机械建立相同层级文件，也不重复定义服务端规则。
 
@@ -229,18 +236,17 @@ frontend/
 
 ### 7.3 构建、产物和发布安全
 
-- 保留 development/release 产物物理隔离、release 公开档案清除、release 文件清单、SHA-256 完整性、审批标记及生产审批门禁。
-- Vite 配置不得以 `define` 注入秘密或敏感生产数据。生产 source map 默认不公开；若另行保存，产物必须确证不含敏感内容且不进入 Pages 发布目录。
-- 将 `public-artifact` 检查升级为对 Vite 最终输出做全面扫描：入口、每个静态/动态 chunk、静态文件、CSS、HTML、source map（如被允许）、manifest 和压缩副本；阻断已知私有字段/凭据模式、生产数据特征或未经批准的公开映射。测试要有安全合成 canary，验证扫描对各分包和映射失败时 fail closed。
-- 发布清单覆盖所有实际公开文件并可重复；将构建模式、commit、文件 SHA-256 和扫描结果纳入审批证据。不能因更换工具跳过 release 检查、门禁或回滚准备。
-- 现有 [Pages release 流程](../operations/class-history-v2-rollout.md)说明仓库外 Pages 配置的重要约束。该文件以及 `worker/wrangler.toml` 中的当前明文配置需维护人复核；本次不修改或读取生产绑定。
+- 旧版 `dist/development` 与 `dist/release` 构建和 scanner 保持原样；React 输出隔离于 `frontend/dist`。新 scanner 递归检查所有输出，包括 `.js` 入口/动态 chunk、CSS、HTML、其它静态文件和 source map 内容；公开 `.map`、私有 canary/凭据/名册/受限级别特征、敏感数据文件名/后缀、符号链接均阻断构建。此扫描只覆盖已知特征，不能替代不嵌入生产数据的架构约束。
+- React 生产 source map 关闭。Vite 构建后写入 `BUILD-MANIFEST.txt`，涵盖每个发布文件的 SHA-256；`RELEASE-ARTIFACT-APPROVAL.txt` 记录 scan 与清单 hash，并明确 `production-approval=not-granted`。CI 重验文件和 hash；没有设置 Cloudflare Pages 部署/生产批准动作。
+- 新 CI 对 scanner 的入口/动态 chunk/map canary 有合成故障注入检查。React 产物预算用实际基础壳构建值冻结；当前没有业务异步 chunk。各业务路由/动态 chunk 预算需随真实迁移页面的匹配 legacy 基线另行建立并验收。
+- Cloudflare Pages 当前报告 output directory `history`、空 build command，与安全 release 流程文档中 `dist/release` 不同。发布负责人需单独确认实际上传来源、生产 archive 清理及审批/回滚证据；此项不属于本次修改生产配置的授权。
 
 ## 8. 七阶段实施路线与授权边界
 
 | 阶段 | 范围和完成门槛 | 当前状态/授权 |
 | --- | --- | --- |
-| **一、迁移准备** | 调查当前实现；建立迁移、技术债务、风险及验收清单；形成目标架构、兼容及安全规划。交付经审阅的正式规划文件。 | **已完成本次准备工作。** React 迁移尚未开始。 |
-| **二、基础架构建设** | 在独立 npm 项目 `frontend/` 建 React 19/Vite/TS strict/TanStack Router/Query/Tailwind4/shadcn 基础；先测旧版性能基线，再确定并记录前端预算；建立独立预览构建；旧版仍可构建运行；锁定依赖并完成产物安全扫描接入。 | 尚未开始；需另行明确授权。 |
+| **一、迁移准备** | 调查当前实现；建立迁移、技术债务、风险及验收清单；形成目标架构、兼容及安全规划。交付经审阅的正式规划文件。 | **已完成并由 PR #17 合并。** |
+| **二、基础架构建设** | 在独立 npm 项目 `frontend/` 建 React 19/Vite/TS strict/TanStack Router/Query/Tailwind4/shadcn 基础；先测旧版性能基线，再确定并记录前端预算；建立独立预览构建；旧版仍可构建运行；锁定依赖并完成产物安全扫描接入。 | **本分支实施中，基础结构、独立 lockfile/CI、产物扫描/预算及本地验证已完成；真实最低版本设备核验、真实中端移动设备基线和业务路由/动态 chunk 性能预算仍待完成，故阶段未关闭。仅提交本阶段 PR，不进入第三阶段。** |
 | **三、公共模块迁移** | 迁移应用壳、导航、会话/API 客户端、权限展示、主题、弹窗、通知、加载/错误状态和公共组件。 | 尚未开始；依赖第二阶段验收。 |
 | **四、业务功能迁移** | 按本计划清单和依赖顺序迁移所有只读、账户、投稿、编纂、审核、管理模块；API/MCP 不变。 | 尚未开始；依赖公共模块和逐模块验收。 |
 | **五、UI 优化** | 集中处理已记录 UI 瑕疵；统一 token/组件状态；改善移动端、交互一致性和必要动画；按需评估高级组件。 | 尚未开始；与迁移功能验收分别记录。 |
@@ -253,21 +259,21 @@ frontend/
 
 | 事项 | 当前证据与风险 | 建议时点 |
 | --- | --- | --- |
-| 仓库跟踪的明文 Worker JWT 配置 | `worker/wrangler.toml` 的 `[vars]` 中存在 `JWT_SECRET` 明文值。它不应作为生产密钥；若曾被用于任何实际环境，应按授权的密钥轮换程序处理。配置当前还以 `*` 作为 CORS 缺省值，需核对部署环境是否显式覆盖。迁移不得复制该值或扩大其暴露面。 | 作为安全前置由维护人先核实配置用途/暴露并安排妥善轮换与 CORS 限定；本任务不改部署配置或轮换凭据。 |
+| 仓库与部署均有明文 Worker JWT 配置 | 只读检查确认 `worker/wrangler.toml` 跟踪 `JWT_SECRET` 普通文本；Cloudflare Worker 实际绑定以及 Pages preview/production 都将 `JWT_SECRET` 标为 `plain_text`。Worker 和 Pages 两种环境的 `CORS_ORIGIN` 均为通配符 `*`。未披露任何值。是否曾用于真实签名、暴露范围、轮换窗口及允许 origin 需负责人确认，并单独授权处理；React 构建不得复制这些变量。 | 登录/受限数据前置安全整改；本阶段仅记录，不更改、不部署、不轮换。 |
 | 投稿人可通过素材更新接口提交状态 | 当前 `materials/:id` 允许本人更新 `status`，而 API 契约描述的整理流程由 MaterialCollector 管理。需由业务维护人确认本人是否可改变 `organized/in_use/archived`；若不符合政策，属于独立 API 权限整改，不能靠 React 隐藏字段解决。 | React 投稿/素材管理开发前确认；如需修复单独授权后处理。 |
 | 前端全局状态和重复请求层 | `auth.js` 使用 `localStorage` token/全局变量；首页、阅读栏目、编辑器和旧管理面板各自发请求并处理错误。React Query 的缓存/身份隔离策略是新增安全风险点。 | 第二阶段建立共用层，第三阶段先迁移；需专项账户切换测试。 |
 | 旧首页兼容与动态 UI | 多页面入口、URL 状态、modal/DOM 代码和搜索状态不是同一 Router。漏掉 `reading*` 深链或 popstate 会破坏已分享链接/回退语义。 | 第一阶段补全历史链接样本；第二及第四阶段逐类覆盖。 |
-| 历史静态 archive | `data.js` 当前含 16 条公开旧档案；release 会清空并保留空壳。今后若遗漏 release 模式、缓存或构建扫描，会重新暴露已升权/删除的数据。 | 从第二阶段持续作为阻断门禁，Stage 6 用 canary 证明。 |
-| 产物扫描不覆盖 Vite bundle | 当前扫描可验证档案结构、受限等级/敏感名字段和禁止文件名/后缀，但不是任意 bundle/source map 泄露检测。Vite 会拆分/动态载入模块，扫单个入口或构建源目录不够。 | 第二阶段迁移 scanner 前置；未覆盖所有输出文件不得发布。 |
+| Pages 发布来源与清理配置未确认 | Cloudflare Pages 项目元数据显示 output directory 为 `history`、build command 为空；最新成功 production deployment 为 `main@a43eafc`。仓库安全 release build 输出则为 `dist/release` 并清空 `data.js`。当前未核实线上是否上传经过 release scanner 的目录，因此不能确认 production 没有旧静态 archive，也不能把现有门禁视为已在线执行。 | Pages owner 在任何 React 预览/生产切换前确认实际构建/上传来源、release 扫描证据及审批/回滚操作人；本阶段不改配置。 |
+| Vite 产物安全扫描 | React 专用递归 scanner 已扫描当前构建中的所有公开文件、入口/动态 chunk 和 source-map 内容；默认拒绝 source map、已知敏感特征和符号链接，并核验 SHA-256 manifest/批准状态。未知/未标注的私有内容无法由模式扫描器穷尽识别，仍需 API-only 数据流与清理构建约束。 | 本阶段已接入 React CI；随新增资源格式和安全 canary 更新规则。生产 Pages 门禁仍待 owner 确认。 |
 | Worker/Pages Functions API 双份实现 | 两个业务源目前逐文件一致，变更仍可能漂移；现行 API 集成测试覆盖两端。迁移期间仍要做契约回归，不能只连到其中一套 API。 | 第四阶段及 Stage 6 对两种后端运行相关契约矩阵。 |
 | 文档索引落后实际代码 | `docs/project-knowledge/index.md`/架构/技术栈/功能等部分元数据仍指向 2026-05 或旧 commit，描述旧的静态 fallback、页面和工具；`CLAUDE.md` 也含不完整/过时的 API 和部署指引。此计划以当前代码为证，后续维护需再更新权威知识文档。 | 本次仅添加本规划索引；全面修订其它知识文档另行纳入维护任务。 |
-| CI 运行时及浏览器覆盖不一致 | 主 CI 使用 Node 24；编辑跨浏览器 workflow 使用 Node 22，低于仓库 engine 声明。`npm run check` 不运行所有现有浏览器流程。 | 第二阶段对齐 Node 24.15+ 并按变更范围选择 Playwright 覆盖，不增加无目的全量运行。 |
+| CI 运行时及浏览器覆盖不一致 | 旧版跨浏览器 workflow 原来使用 Node 22；目前根 CI、旧编辑浏览器 workflow 和 React 专项 workflow 均固定 Node 24.15.0。Playwright Chromium/Firefox/WebKit 自动化只代表对应测试构建，不代表 Chrome/Firefox/Safari 的最低发行版验证。 | Node 基线本阶段已统一；真实最低版本浏览器单独留在 Stage 6。 |
 | 页面 UI/无障碍未完全验证 | QA 文档多数问题记录为已修复，但登录后台所有工作流、真实屏幕阅读器、iOS 手势/保存及部分异常 URL 组合仍标为未验证；`design-qa.md` 为历史导航/图谱对照，不能替代新版 UI 验收。 | 按模块在 Stage 4/5/6 复查；旧问题先入清单，不以迁移顺手重设计。 |
-| 生产环境状态不在本仓库 | Pages 域名/构建配置、部署审批、线上 Workers/D1/MCP 版本不受当前 Git 工作区验证。 | 第六阶段由维护人核对预览/生产绑定和发布审批，不能以本地或 CI 结果代替。 |
+| 生产环境仍有未证实的发布细节 | Cloudflare 只读配置和最新 Pages production deployment 已核实；实际发布物是否经过 `dist/release` 清理、是否有在线 scanner/审批门禁、历史链接来源及回滚职责未核实。D1 名称和 Worker 部署可见，MCP adapter/线上版本无法由本仓库确认。 | Stage 6 前由 Pages/Worker/MCP 负责人核实；不能用 CI/本地构建替代。 |
 
 ## 10. 测试、验收与发布标准
 
-本次文档变更不运行无关业务测试。未来变更采用和实际风险匹配的检查，优先复用测试与 CI 结果，避免无目的全量或重复执行。
+本阶段实施已按实际变更验证 React 构建、TS strict、基础组件、Router/Query Provider、React 产物 scanner、浏览器 smoke 和旧版 release/development 两种构建；未运行无关旧业务测试。
 
 | 检查层 | 计划覆盖 |
 | --- | --- |
@@ -277,8 +283,8 @@ frontend/
 | 端到端 Playwright 自动化 | 使用锁定的 Playwright 及其 Chromium、Firefox、WebKit 测试构建覆盖首页浏览与筛选、搜索/排序/URL/back-forward、史事及版本阅读、列传/栏目深链、登录/退出/账户切换、迟到响应、投稿/审核/管理工作流；可用合成服务端数据，不依赖生产名册/史事。Playwright WebKit 只算 WebKit 自动化覆盖，不算 Safari 验收 |
 | 最低版本真实浏览器专项 | 在实际 Chrome/Edge 111、Firefox 128、Safari 16.4/iOS Safari 目标版本记录设备/OS/浏览器完整版本和验证结果；覆盖核心历史链接、认证、阅读、浏览器历史、触摸和布局。无法取得最低版本真实浏览器时保留为未通过的发布门槛，不能由 Playwright WebKit 替代 |
 | 响应式与无障碍 | 自动化与人工检查宽度至少 320/390/640/768/1024/1440/1920px；键盘、焦点、减少动态效果、主要无障碍语义；移动端另按真实设备覆盖触摸目标与核心操作 |
-| 性能基线及预算 | Stage 2 在相同页面、合成数据、浏览器/设备、CPU/网络配置下测量 legacy 与 React 初版：完整 release 产物及首屏 HTML/JS/CSS、字体/资源传输量（含原始、gzip/brotli）、初始 JS 执行/长任务、route chunk 和最大动态 chunk、FCP、首屏主要内容可见时间/LCP、INP 和 CLS；分别对冷/暖缓存重复采样并保存报告。先据 legacy 实测值及明确记录的 React 基础运行时开销，冻结整体/各路由首屏传输、JS/CSS、异步 chunk、FCP/LCP/INP/CLS 的数值上限；预算表不得留空或仅写“优化”，任何超限须记录原因并经阶段评审明确接受后才可继续。数值在测量前不虚构，本计划不预设任意 KB/ms 阈值 |
-| 移动端交互性能 | 在选定的真实中端移动设备和真实最低版本浏览器，以固定合成数据测量搜索输入/筛选、打开/关闭史事详情、栏目切换及 back/forward 的输入到下一帧反馈、主线程长任务和滚动流畅度；用相同设备/条件对比 legacy 基线。Stage 2 冻结可重复的数值门槛，Stage 4/5/6 按模块回归，关键交互不得比经批准的 baseline-relative 上限退化 |
+| 性能基线及预算 | 已用相同 Chromium、相同本地 HTTP server、相同空 API 合成响应，对 legacy sanitized release 与 React foundation 做五轮冷/暖缓存测量，记录传输字节、首屏 HTML/JS/CSS、FCP/LCP/CLS、长任务、搜索/筛选点击到下一帧、Event Timing INP；压缩体积由相同 gzip/Brotli 算法复算。报告见 `docs/qa/react-foundation-performance-baseline.json`，预算见 `frontend/performance-budget.json`，构建 CI 强制当前基础壳预算。React 当前无可见业务内容，因此 React FCP/LCP/CLS/INP 不适用；业务首屏和动态 chunk 数值须等真实迁移路由后按 legacy 页面另行冻结。 |
+| 移动端交互性能 | 本环境只提供 Chromium 桌面 VM，已对 390x844 viewport 使用 CPU 4x slowdown、150ms RTT、1.6Mbps 下行和 0.75Mbps 上行模拟，记录 legacy 搜索/筛选及长任务。它不是中端实机，也不是 Safari/iOS。真实中端设备及最低发行版浏览器样本尚缺，性能基线退出门槛未满足；后续应在固定真实设备补测并与模拟结果区分。 |
 | 产物安全 | 对 release 最终目录全部文件及所有 bundle/chunk/map 扫描；release 不含静态生产史事、名册、凭据/密钥；manifest 与哈希可复核；Canary 必须触发 fail closed |
 | 发布/回滚 | 独立预览环境与生产配置隔离；验证旧 `.html` URL、Pages fallback、API/MCP 稳定；留存前一版 release/部署 id，演练切回旧 Pages 版本并确认 D1/API 无需回滚 |
 
@@ -295,12 +301,12 @@ frontend/
 
 ## 12. 正式迁移启动前待解决事项
 
-- 维护人核实 `worker/wrangler.toml` 跟踪的 JWT 配置是否曾用于真实环境，并按授权安排密钥处理；明确部署环境最终 CORS origin。该事项在解决前不得复制到 React 构建/环境变量。
-- 班级维护人确认最低浏览器基线可接受；Tailwind 4 要求已明确为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 或以上。
+- 负责人核实 JWT 普通文本变量是否曾用于真实签名并评估轮换；明确 Worker 和 Pages preview/production 最终 CORS allowlist。只读观察到三种环境配置都存有 plain-text JWT binding、通配符 CORS；未经单独授权不修改。React 运行时不得依赖这些前端变量。
+- 班级维护人确认最低浏览器目标可接受：Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 或以上。Playwright WebKit 不作为 Safari 验收，最低发行版专项须有真实浏览器证据。
 - 班级维护人确认素材提交者是否可以更新内部 `status`；若不可以，在 React UI 工作前单独修订并验证 API 权限。
-- 明确现有 Pages 正式/预览项目配置、旧链接实际来源、生产审批责任人及回滚操作人；这些均未从当前仓库证明。
+- Pages 只读配置已知生产分支 `main`、输出目录 `history`、空 build command，最新 production 部署 `main@a43eafc` 成功；仍需确认 production/preview 实际产物是否经 release 清理和安全门禁、旧链接来源、审批责任人及回滚操作人。不得误将 React PR CI 视为生产发布验收。
 - 与现有 MCP 服务维护人确认其线上版本/调用 API 契约。MCP 不属于本仓库，前端迁移期间不得要求 MCP 直连 D1 或切换接口。
-- Stage 2 按第 4.1 节使用独立 npm 项目、独立 lockfile 和分开的 CI `npm ci` 安装，保持根目录旧端检查和 Node 24.15+ 基线一致。
-- Stage 2 需生成 legacy/React 可比较的性能基线报告并冻结首屏资源体积、异步分包、LCP/INP/CLS 及移动端交互的具体数值预算；仓库当前没有这些测量值，本次只规定测量方法和验收门槛，不编造阈值。预算未形成、未评审前不得将 Stage 2 标记完成。
+- Stage 2 基础产物已按实际 build 冻结体积预算，Node/npm/CI 与旧 build 独立；业务 route/dynamic chunk 和 React 可见内容尚不存在，相关门槛在实施具体路由时补齐。
+- 五轮 Chromium 的本地与移动 emulation 基线已保存，但未能验证最低发行版浏览器或真实中端移动设备；按原验收要求，阶段性能门槛仍未全部关闭。
 
-完成上述确认不自动授权第二阶段；第二阶段仍需另行明确批准。本文件记录的当前进度为：**第一阶段迁移准备已完成，尚未实施 React 迁移。**
+安全密钥、CORS、素材状态和 Pages 发布整改均超出本阶段授权。第二阶段当前基础工作完成后仍须独立复审并清理上述阶段门槛；本文件记录的当前进度为：**第一阶段已完成；第二阶段基础工作实施中/待阶段门槛；第三阶段及业务迁移未开始。**

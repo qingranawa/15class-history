@@ -1,0 +1,77 @@
+{
+  "status": "frozen",
+  "frozenAt": "2026-12-12",
+  "measurementReport": "../docs/qa/react-foundation-performance-baseline.json",
+  "measurement": {
+    "browser": "Chromium 154.0.8037.57",
+    "playwright": "1.66.0",
+    "coldWarmSamplesPerSurface": 5,
+    "compression": "gzip level 9 and Node Brotli defaults on built files",
+    "note": "These artifact budgets describe the empty React foundation shell. Business route budgets must be derived when matching routes and dynamic chunks exist."
+  },
+  "artifact": {
+    "initialHtmlRawBytes": 466,
+    "initialHtmlGzipBytes": 324,
+    "initialHtmlBrotliBytes": 212,
+    "initialJavaScriptRawBytes": 319409,
+    "initialJavaScriptGzipBytes": 100810,
+    "initialJavaScriptBrotliBytes": 87655,
+    "initialCssRawBytes": 8244,
+    "initialCssGzipBytes": 2582,
+    "initialCssBrotliBytes": 2248,
+    "largestAsyncChunkRawBytes": 0,
+    "largestAsyncChunkGzipBytes": 0,
+    "largestAsyncChunkBrotliBytes": 0,
+    "totalOutputBytes": 328637
+  },
+  "legacyP75RegressionCaps": {
+    "desktop": {
+      "coldFcpMs": 720,
+      "coldLcpMs": 748,
+      "cls": 0,
+      "inpMs": 16,
+      "longTaskTotalMs": 60,
+      "searchToNextPaintMs": 33.7
+    },
+    "mobileEmulated": {
+      "coldFcpMs": 4052,
+      "coldLcpMs": 4112,
+      "cls": 0,
+      "inpMs": 64,
+      "longTaskTotalMs": 267,
+      "searchToNextPaintMs": 119.9,
+      "filterToNextPaintMs": 49.1,
+      "viewport": "390x844",
+      "cpuSlowdown": 4,
+      "rttMs": 150,
+      "downloadBytesPerSecond": 200000,
+      "uploadBytesPerSecond": 93750,
+      "physicalDevice": false
+    }
+  },
+  "foundationMeasuredRuntime": {
+    "desktop": {
+      "coldFcpMs": null,
+      "coldLcpMs": null,
+      "cls": 0,
+      "longTaskTotalMs": 56,
+      "transferBytes": 328253,
+      "javascriptTransferBytes": 319709,
+      "cssTransferBytes": 8544
+    },
+    "mobileEmulated": {
+      "coldFcpMs": null,
+      "coldLcpMs": null,
+      "cls": 0,
+      "longTaskTotalMs": 187,
+      "transferBytes": 328253,
+      "javascriptTransferBytes": 319709,
+      "cssTransferBytes": 8544
+    }
+  },
+  "limitations": [
+    "Foundation has no user-visible page or interaction, so its FCP/LCP and INP are not applicable; future equivalent pages must meet the legacy P75 regression caps.",
+    "The mobile run is Chromium device emulation on a Linux VM, not a physical midrange device or minimum-version browser. Real-device measurements remain a Stage 2 exit blocker.",
+    "No React business route or asynchronous route chunk exists yet; the current zero-chunk budget represents this shell only and must be reviewed with actual route measurements before business migration."
+  ]
+}
