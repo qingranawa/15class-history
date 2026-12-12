@@ -1,12 +1,13 @@
 ---
-last_updated: 2026-05-24
-updated_by: superpowers-memory:rebuild
+last_updated: 2026-12-12
+updated_by: codex-react-migration-planning
 triggered_by_plan: null
-covers_branch: main@e757c82
+covers_branch: main@886b4ed
 ---
 
 # Project Knowledge Index
 
+- [react-migration-plan.md](react-migration-plan.md) — React 迁移准备与七阶段实施规划。基线：`main@886b4ed`；第一阶段已完成，迁移尚未实施。
 - [architecture.md](architecture.md) — Serverless 单服务 + 静态前端结构。Key points: 7角色权限系统, Record/Material 双 FSM, 登录→API→回退数据流。
 - [tech-stack.md](tech-stack.md) — Cloudflare Workers/D1 + 原生 JS 前端。Key points: wrangler ^4.0.0, Chart.js/vis-network CDN, 无构建工具。
 - [features.md](features.md) — 8 项已实现能力。Key points: 史事审核发布, 素材四步流转, 权限分级, 静态回退。
