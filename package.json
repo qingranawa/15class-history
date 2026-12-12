@@ -7,7 +7,7 @@
     "check:html": "html-validate 'history/*.html'",
     "test:unit": "node --test tests/history-utils.test.mjs tests/api-auth.test.mjs tests/static-links.test.mjs tests/admin-utils.test.mjs tests/graph-data.test.mjs",
     "check:public-artifact": "node --test tests/public-artifact.test.mjs tests/public-build.test.mjs",
-    "test:integration": "node --test tests/migration-rehearsal.test.mjs tests/roster-management-migration.test.mjs tests/api-backend-integration.test.mjs tests/api-plugin-auth.test.mjs",
+    "test:integration": "node --test tests/migration-rehearsal.test.mjs tests/roster-management-migration.test.mjs tests/api-backend-integration.test.mjs tests/api-plugin-auth.test.mjs tests/api-character-update.test.mjs",
     "build:pages:development": "node scripts/build-pages.mjs development",
     "build:pages:release": "node scripts/build-pages.mjs release",
     "test:editorial-workflow": "node tests/editorial-workflows.cjs",
