@@ -119,9 +119,49 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.28.0 \
             detect --source=/repo --log-opts="$BASE_SHA...$HEAD_SHA" --redact --no-banner --exit-code=1
 
+  l1-component-states:
+    name: L1 component states and content stress
+    needs: scope
+    if: needs.scope.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Prepare pinned test-only CDN assets
+        run: |
+          mkdir -p /tmp/history-deps
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
+      - name: Start local static fixture server
+        run: |
+          python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
+          echo "$!" > /tmp/history-pages.pid
+          for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent http://127.0.0.1:8765/index.html >/dev/null && exit 0; sleep 1; done
+          cat /tmp/history-pages.log
+          exit 1
+      - name: Component states and content stress
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+        run: npm run test:components
+      - name: Preserve component test server diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l1-component-state-evidence
+          path: /tmp/history-pages.log
+          if-no-files-found: ignore
+          retention-days: 14
+
   l1-frontend:
     name: L1 frontend regression
-    needs: scope
+    needs: [scope, l1-component-states]
     if: needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     container:
@@ -185,10 +225,6 @@ jobs:
           for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent http://127.0.0.1:8765/index.html >/dev/null && exit 0; sleep 1; done
           cat /tmp/history-pages.log
           exit 1
-      - name: Component states and content stress
-        env:
-          HISTORY_TEST_URL: http://127.0.0.1:8765
-        run: npm run test:components
       - name: Layout, viewport overflow, container overflow, clipping and console checks
         env:
           HISTORY_TEST_URL: http://127.0.0.1:8765
