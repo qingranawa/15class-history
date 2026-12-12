@@ -56,9 +56,11 @@ Playwright 默认对构建后的 preview 运行；设置 `REACT_TEST_DEV_SERVER=
 
 ## PR #19 复审补充验证
 
-初审 Editorial browser engines run #38 的 Chromium/Firefox/WebKit 编纂流程均通过；UI matrix 仅在 Chromium light/dark 的 768px/1440px 尝试点击桌面布局隐藏的窄屏折叠按钮。修复该点击后，run #39 的 Chromium、Firefox 全部 matrix 通过；WebKit 仅在 768px light/dark 仍触发测试断言 `#viewFilterToggle` 必须隐藏，其他 matrix case 通过。此断言把浏览器对 `<summary>` 可见性的细节当成业务行为。现将 768px 及以上检查改为断言 disclosure 已打开且筛选面板可用，窄屏才点击折叠按钮；不修改业务 UI。Playwright WebKit 仅是 WebKit 自动化结果，不代表 Safari 验收。
+初审 Editorial browser engines run #38 的 Chromium/Firefox/WebKit 编纂流程均通过；UI matrix 仅在 Chromium light/dark 的 768px/1440px 尝试点击桌面布局隐藏的窄屏折叠按钮。修正按视口选择控件后，run #39 的 Chromium、Firefox 全部 matrix 通过；WebKit 仅在 768px light/dark 触发了“`#viewFilterToggle` 必须隐藏”的断言。此断言依赖浏览器对 `<summary>` 的呈现细节，故调整为断言桌面 disclosure 已打开、筛选面板可见，窄屏才点击折叠按钮。
 
-本次 React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查还会核对 Markdown 表格、机器测量 JSON 与预算 JSON。Editorial 的 768px/1440px Chromium light/dark 定向复测通过；本机没有安装 WebKit Playwright browser binary，因此 WebKit 断点调整由 PR CI 专项验证。未运行无关业务全量测试。
+最新 Editorial browser engines run #40 的 Chromium、Firefox 全部 matrix 及 WebKit 编纂流程和其余断点均通过；但 WebKit 26.5 在 768px light/dark 的筛选面板可见性断言实际失败。日志显示 `#viewFilter.open === true`，而 `.view-filter-panel.isVisible()` 为 false。当前旧版实现的控制代码在 `history/js/core/controls.js:476-479` 于该断点打开 `<details>`，CSS 在 `history/css/museum-details.css:443-471` 隐藏 `<summary>` 并将面板改为静态布局，因此这次失败不是已移除的 summary 断言，而是 WebKit 测试中观察到的旧版 UI 兼容问题。保留该失败和证据，不用放宽断言掩盖；本阶段不改旧版业务 UI，需在维护人确认浏览器支持范围后安排针对性兼容处理。它只说明 Playwright WebKit 26.5 的结果，不等同 Apple Safari 的结果。
+
+本次 React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查还会核对 Markdown 表格、机器测量 JSON 与预算 JSON。根 CI #16 与 React foundation #3 通过。Editorial #40 的唯一失败范围为 WebKit 26.5、768px、light/dark 两个 cell；本机没有安装 WebKit Playwright browser binary，故以 CI 日志和对应源码完成定向调查。未运行无关业务全量测试。
 
 ## 构建产物检查和发布边界
 
