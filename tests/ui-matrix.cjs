@@ -406,13 +406,30 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         const openFilter = async () => {
           const toggle = page.locator('#viewFilterToggle');
           const panel = page.locator('.view-filter-panel');
+          let desktopState = null;
           if (width < 768) {
             assert.equal(await toggle.isVisible(), true, `compact filter toggle is visible at ${width}px`);
             await toggle.click();
           } else {
-            assert.equal(await page.locator('#viewFilter').evaluate(details => details.open), true, `desktop filter disclosure is open at ${width}px`);
+            desktopState = await page.locator('#viewFilter').evaluate(details => {
+              const summary = details.querySelector(':scope > summary');
+              const panel = details.querySelector('.view-filter-panel');
+              return {
+                innerWidth,
+                clientWidth: document.documentElement.clientWidth,
+                visualViewportWidth: window.visualViewport?.width,
+                desktopMediaMatches: window.matchMedia('(min-width: 768px)').matches,
+                open: details.open,
+                openAttribute: details.hasAttribute('open'),
+                summaryDisplay: summary ? getComputedStyle(summary).display : null,
+                panelDisplay: panel ? getComputedStyle(panel).display : null,
+                historyInitialized: window._historyInitialized === true,
+              };
+            });
+            assert.equal(desktopState.open, true, `desktop filter disclosure is open at ${width}px: ${JSON.stringify(desktopState)}`);
           }
-          assert.equal(await panel.isVisible(), true, `filter panel is available at ${width}px`);
+          const panelVisible = await panel.isVisible();
+          assert.equal(panelVisible, true, `filter panel is available at ${width}px${desktopState ? `: ${JSON.stringify(desktopState)}` : ''}`);
         };
         const select = async type => { await openFilter(); await page.locator(`[data-type="${type}"]`).click(); };
         const prefix = `${engine}-${scheme}-${width}`;
