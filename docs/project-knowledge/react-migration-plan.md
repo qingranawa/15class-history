@@ -269,7 +269,7 @@ frontend/
 | 文档索引落后实际代码 | `docs/project-knowledge/index.md`/架构/技术栈/功能等部分元数据仍指向 2026-05 或旧 commit，描述旧的静态 fallback、页面和工具；`CLAUDE.md` 也含不完整/过时的 API 和部署指引。此计划以当前代码为证，后续维护需再更新权威知识文档。 | 本次仅添加本规划索引；全面修订其它知识文档另行纳入维护任务。 |
 | CI 运行时及浏览器覆盖不一致 | 旧版跨浏览器 workflow 原来使用 Node 22；目前根 CI、旧编辑浏览器 workflow 和 React 专项 workflow 均固定 Node 24.15.0。Playwright Chromium/Firefox/WebKit 自动化只代表对应测试构建，不代表 Chrome/Firefox/Safari 的最低发行版验证。 | Node 基线本阶段已统一；真实最低版本浏览器单独留在 Stage 6。 |
 | 页面 UI/无障碍未完全验证 | QA 文档多数问题记录为已修复，但登录后台所有工作流、真实屏幕阅读器、iOS 手势/保存及部分异常 URL 组合仍标为未验证；`design-qa.md` 为历史导航/图谱对照，不能替代新版 UI 验收。 | 按模块在 Stage 4/5/6 复查；旧问题先入清单，不以迁移顺手重设计。 |
-| WebKit 768px 旧版筛选面板失败 | Editorial browser engines run #40 中 Playwright WebKit 26.5 的 768px light/dark 两个 matrix cell 均满足 `#viewFilter.open === true`，但 `.view-filter-panel` 不可见；同运行的 Chromium、Firefox 全矩阵及 WebKit 其他断点/编纂流程通过。旧版 `history/js/core/controls.js:476-479` 会在 `min-width:768px` 打开 disclosure，`history/css/museum-details.css:443-471` 同时隐藏 summary 并将面板改为静态布局。此结果证明 WebKit 自动化中的旧 UI 兼容缺陷，不能推断 Safari 结果。 | 不在第二阶段改旧版业务 UI；维护人确认最低浏览器范围后，在 UI/浏览器兼容工作中定向修复并以 WebKit 和真实最低版本浏览器分别验收。保留 CI 失败记录，不放宽面板可见性断言。 |
+| WebKit 768px 旧版筛选面板失败 | Editorial browser engines run #40 中 Playwright WebKit 26.5 的 768px light/dark 两个 matrix cell 均满足 `#viewFilter.open === true`，但 `.view-filter-panel` 不可见；同运行的 Chromium、Firefox 全矩阵及 WebKit 其他断点/编纂流程通过。旧版 `history/js/core/controls.js:476-479` 会在 `min-width:768px` 打开 disclosure，`history/css/museum-details.css:443-471` 同时将唯一 summary 设为 `display:none` 并要求 details 内容可见；WebKit 在此组合下仍隐藏子内容。该结果是 WebKit 自动化中的真实旧 UI 兼容缺陷，不能推断 Safari 结果。 | 最小候选为只把桌面 summary 改成 visually-hidden 样式，保留原生 `<summary>` 节点；需针对旧版业务 UI 提交独立授权请求。获得授权后以 WebKit 768px light/dark 和 Chromium/Firefox 对应断点验证；不放宽面板可见性断言。 |
 | 生产环境仍有未证实的发布细节 | Cloudflare 只读配置和最新 Pages production deployment 已核实；实际发布物是否经过 `dist/release` 清理、是否有在线 scanner/审批门禁、历史链接来源及回滚职责未核实。D1 名称和 Worker 部署可见，MCP adapter/线上版本无法由本仓库确认。 | Stage 6 前由 Pages/Worker/MCP 负责人核实；不能用 CI/本地构建替代。 |
 
 ## 10. 测试、验收与发布标准
@@ -278,13 +278,13 @@ frontend/
 
 ### 第二阶段退出条件（均需留证）
 
-| 条件 | 通过证据 | 当前状态 |
-| --- | --- | --- |
-| 最低浏览器范围获班级维护人确认 | 在知识文档中记录批准的 Chrome/Edge、Firefox、Safari/iOS Safari 最低发行版及责任人 | 待确认；当前目标为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 |
-| 最低版本浏览器专项实测 | 实际运行目标最低版本并保存浏览器/OS/设备完整版本及核心路由结果；Playwright WebKit 不可代替 Safari | 未完成 |
-| 真实中端移动设备性能测量 | 记录实机型号、OS/浏览器版本、网络条件、冷/暖样本及搜索/筛选/阅读交互；依据实测复核移动性能预算 | 未完成；390×844 Chromium emulation 不计为通过 |
-| 安全/发布责任人确认 | JWT/CORS、素材状态权限及 Pages release 来源/审批三项分别有具名责任人、决定及后续行动记录；必要整改按独立授权处理 | 待确认；证据和优先级见[安全整改登记](react-migration-security-remediation.md) |
-| MCP 服务维护人确认 | 记录当前 MCP adapter/线上版本、使用的既有 API 契约及 React 端兼容要求，确认无需更改接口或直连 D1 | 待确认；当前线上 MCP 版本不在本仓库可验证范围内 |
+| 条件 | 可自主完成的工作 | 需要的外部输入 | 当前状态与下一步 |
+| --- | --- | --- | --- |
+| 最低浏览器范围获班级维护人确认 | 保留已查明的兼容下限候选和版本矩阵；不能替班级作支持承诺 | 班级维护人批准 Chrome/Edge、Firefox、Safari/iOS Safari 的发行版下限并指定责任人 | 待维护人决策；当前候选为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4 |
+| 最低版本浏览器专项实测 | 准备自动化脚本、记录模板；获得可用版本后执行 Linux Chromium/Firefox 部分并整理结果 | 提供批准范围内的目标最低发行版浏览器和对应 OS；Safari/iOS Safari 需 Apple 平台设备/浏览器。Playwright WebKit 不能替代 | 未完成；当前 WebKit 26.5 768px 筛选面板失败须按[已知兼容项](#9-技术债务已知问题与迁移风险)处理；真实最低版本尚无设备/浏览器访问 |
+| 真实中端移动设备性能测量 | 测量 harness、预算核对和结果分析可由本分支执行 | 提供可实际操作的中端 Android/iOS 设备及其 OS/浏览器；必要时提供固定网络条件。云端视口模拟不计实机 | 未完成；390×844 Chromium emulation 不能通过此项 |
+| 安全/发布责任人确认 | 只读代码/Cloudflare 证据与 P1 整改登记已整理；可在收到授权后准备独立技术变更 | Worker/Cloudflare 安全、素材权限、Pages 发布三类负责人给出决策；实际 secret/CORS/API/Pages 配置整改还需相应权限和单独授权 | 待确认；未改生产配置或 Workers/API；证据和优先级见[安全整改登记](react-migration-security-remediation.md) |
+| MCP 服务维护人确认 | 整理仓库中现有 MCP 调用边界，准备兼容核对清单 | MCP 维护人提供部署版本、现有 API 契约/权限边界，并确认无需直连 D1 | 待确认；线上 adapter 不在本仓库可验证范围内 |
 
 任一条件未完成时，第二阶段保持“实施中/待验收”。不以模拟测试代替真实最低发行版或实机数据，不以 PR CI 结果代替 Cloudflare 线上发布门禁。
 
