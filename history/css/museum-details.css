@@ -148,6 +148,33 @@
     }
 }
 
+@media (min-width: 701px) and (max-width: 800px) {
+    .page-nav__links {
+        grid-template-columns: minmax(0, 1fr) auto minmax(80px, 1fr);
+        padding: 0 32px;
+        gap: 12px;
+    }
+
+    .page-nav__brand {
+        font-size: 16px;
+    }
+
+    .page-nav__primary {
+        gap: 16px;
+    }
+
+    .page-nav__primary .nav-btn {
+        font-size: 14px;
+    }
+
+    .page-nav__login {
+        min-width: 80px;
+        min-height: 44px;
+        padding: 10px 16px;
+        font-size: 15px;
+    }
+}
+
 @media (prefers-reduced-motion: reduce) {
     .page-nav__brand,
     .page-nav__primary .nav-btn,
@@ -406,6 +433,10 @@ button.result-item-compact .result-title-compact, button.result-item-compact .re
     border-radius: var(--radius-md);
     background: var(--museum-surface);
     box-shadow: var(--shadow-md);
+}
+
+.view-filter:not([open]) > .view-filter-panel {
+    display: none;
 }
 
 .view-filter-panel .extra-categories {

@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "principle": "A React route or domain migration must retain a legacy behavior test and add a React behavior test before status changes to implemented.",
+  "features": [
+    {
+      "id": "history-reading-search-filter",
+      "legacyEntry": "history/index.html",
+      "legacyEvidence": ["tests/browser-smoke.cjs", "tests/ui-matrix.cjs"],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "character-records-relationships",
+      "legacyEntry": "history/index.html",
+      "legacyEvidence": [
+        "tests/component-regression.cjs",
+        "tests/ui-matrix.cjs"
+      ],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "editorial-record-review-publish-withdraw",
+      "legacyEntry": "history/editorial.html",
+      "legacyEvidence": [
+        "tests/editorial-workflows.cjs",
+        "tests/api-backend-integration.test.mjs"
+      ],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "record-reading-versions-and-criticism",
+      "legacyEntry": "history/editorial.html",
+      "legacyEvidence": [
+        "tests/api-backend-integration.test.mjs",
+        "tests/ui-matrix.cjs"
+      ],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "biographies-and-character-associations",
+      "legacyEntry": "history/editorial.html",
+      "legacyEvidence": [
+        "tests/editorial-workflows.cjs",
+        "tests/ui-matrix.cjs"
+      ],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "material-submission-and-review",
+      "legacyEntry": "history/submit.html",
+      "legacyEvidence": [
+        "tests/api-backend-integration.test.mjs",
+        "tests/api-auth.test.mjs"
+      ],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "accounts-and-role-boundaries",
+      "legacyEntry": "history/login.html",
+      "legacyEvidence": [
+        "tests/api-auth.test.mjs",
+        "tests/api-plugin-auth.test.mjs",
+        "tests/login-regression.cjs"
+      ],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "roster-activation-and-audit",
+      "legacyEntry": "history/admin.html",
+      "legacyEvidence": [
+        "tests/roster-management-migration.test.mjs",
+        "tests/ui-matrix.cjs"
+      ],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    },
+    {
+      "id": "mcp-scoped-api-contract",
+      "legacyEntry": "worker/src/routes/plugin-credentials.js",
+      "legacyEvidence": ["tests/api-plugin-auth.test.mjs"],
+      "reactStatus": "not-migrated",
+      "reactEvidence": null
+    }
+  ]
+}
