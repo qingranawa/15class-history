@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -107,23 +108,11 @@ function artifactManifest(files) {
 
 function currentCommit() {
   if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA;
-  const gitEntry = path.join(repositoryRoot, ".git");
-  const metadata = fs.lstatSync(gitEntry);
-  const gitDirectory = metadata.isDirectory()
-    ? gitEntry
-    : path.resolve(repositoryRoot, fs.readFileSync(gitEntry, "utf8").match(/^gitdir:\s*(.+)\s*$/m)?.[1] || "");
-  const head = fs.readFileSync(path.join(gitDirectory, "HEAD"), "utf8").trim();
-  if (/^[a-f0-9]{40}$/i.test(head)) return head;
-  const reference = head.match(/^ref:\s*(.+)$/)?.[1];
-  assert.ok(reference, "Git HEAD must contain a commit or symbolic reference");
-  const looseReference = path.join(gitDirectory, reference);
-  if (fs.existsSync(looseReference)) return fs.readFileSync(looseReference, "utf8").trim();
-  const packedReferences = path.join(gitDirectory, "packed-refs");
-  if (fs.existsSync(packedReferences)) {
-    const match = fs.readFileSync(packedReferences, "utf8").match(new RegExp(`^([a-f0-9]{40}) ${reference.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"));
-    if (match) return match[1];
-  }
-  throw new Error(`Unable to resolve Git reference ${reference}`);
+  return execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 }
 
 function sourceMetadata() {

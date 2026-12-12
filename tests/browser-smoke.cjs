@@ -85,13 +85,17 @@ const browsers = requestedEngines
         if (width >= 768) {
           const directFilter = await page.evaluate(() => {
             const panel = document.querySelector('.view-filter-panel');
+            const summary = document.querySelector('#viewFilterToggle');
+            const summaryRect = summary.getBoundingClientRect();
+            const summaryStyle = getComputedStyle(summary);
             const search = document.querySelector('.search-trigger-box').getBoundingClientRect();
-            return { summaryHidden: getComputedStyle(document.querySelector('#viewFilterToggle')).display === 'none',
+            return { summaryVisuallyHidden: summaryRect.width <= 1 && summaryRect.height <= 1 &&
+                summaryStyle.overflow === 'hidden' && summaryStyle.clipPath !== 'none',
               panelVisible: panel.getBoundingClientRect().height > 0,
               panelPosition: getComputedStyle(panel).position,
               belowSearch: document.querySelector('.view-filter-bar').getBoundingClientRect().top >= search.bottom };
           });
-          if (!directFilter.summaryHidden || !directFilter.panelVisible || directFilter.panelPosition !== 'static' || !directFilter.belowSearch) {
+          if (!directFilter.summaryVisuallyHidden || !directFilter.panelVisible || directFilter.panelPosition !== 'static' || !directFilter.belowSearch) {
             throw new Error('Desktop filter is not expanded below search: ' + JSON.stringify(directFilter));
           }
         }
