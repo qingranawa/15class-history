@@ -100,9 +100,7 @@ let activeTrace = false;
   }
   await browser.close();
 })().catch(async (error) => {
-  console.error(
-    `Component regression failed with ${activeCharacterCount} characters.`,
-  );
+  console.error(`Component regression failed with ${activeCharacterCount} characters.`);
   console.error(error);
   if (activePage && !activePage.isClosed()) {
     fs.mkdirSync(artifactsDir, { recursive: true });
