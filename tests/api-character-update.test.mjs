@@ -93,3 +93,87 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name}: material update, decision, and delete use their guarded audit results`, async () => {
+    const adapter = new IsolatedD1();
+    adapter.database.exec(fs.readFileSync(new URL('../worker/schema.sql', import.meta.url), 'utf8'));
+    adapter.database.prepare(`INSERT INTO users (id, username, password_hash, role, access_level)
+      VALUES (1, 'synthetic-material-editor', 'synthetic-only', 'MaterialCollector', 5)`).run();
+    adapter.database.prepare(`INSERT INTO materials (id, title, submitter_id)
+      VALUES (702, 'SYNTHETIC-MATERIAL-702', 1)`).run();
+    adapter.database.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+      VALUES (1, 'create_material', 'material', 702, 'synthetic fixture')`).run();
+
+    const prepare = adapter.prepare.bind(adapter);
+    adapter.prepare = sql => Object.assign(prepare(sql), { sql });
+    const batch = adapter.batch.bind(adapter);
+    let materialWriteBatches = 0;
+    adapter.batch = async statements => {
+      const results = await batch(statements);
+      if (statements[0]?.sql?.includes('UPDATE materials SET') || statements[0]?.sql?.includes('DELETE FROM materials')) {
+        materialWriteBatches += 1;
+        results[0].meta.changes = 0;
+      }
+      return results;
+    };
+
+    try {
+      const { signJWT } = await import('../worker/src/utils.js');
+      const { handleMaterialsRoute } = await import(root.name === 'Worker'
+        ? '../worker/src/routes/materials.js'
+        : '../functions/_lib/routes/materials.js');
+      const token = await signJWT({ userId: 1 }, JWT_SECRET);
+      const env = { DB: adapter, JWT_SECRET };
+      const makeRequest = (path, method, operationId, expectedRevision, body) => new Request(
+        `https://history.test${path}`,
+        {
+          method,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            'If-Match': `"${expectedRevision}"`,
+            'Idempotency-Key': operationId,
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        },
+      );
+
+      const first = await handleMaterialsRoute(
+        makeRequest('/api/materials/702', 'PUT', 'synthetic-material-update-operation-001', 1, { title: 'SYNTHETIC-UPDATED' }),
+        env,
+        '/api/materials/702',
+      );
+      assert.equal(first.status, 200);
+      assert.equal((await first.json()).revision, 2);
+      const replay = await handleMaterialsRoute(
+        makeRequest('/api/materials/702', 'PUT', 'synthetic-material-update-operation-001', 1, { title: 'SYNTHETIC-UPDATED' }),
+        env,
+        '/api/materials/702',
+      );
+      assert.equal(replay.status, 200);
+      assert.equal(replay.headers.get('Idempotency-Replayed'), 'true');
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE target_type='material' AND target_id=702").get().count, 2);
+
+      const decision = await handleMaterialsRoute(
+        makeRequest('/api/materials/702/decision', 'PUT', 'synthetic-material-decision-operation-001', 2, { decision: 'accepted' }),
+        env,
+        '/api/materials/702/decision',
+      );
+      assert.equal(decision.status, 200);
+      assert.equal((await decision.json()).revision, 3);
+
+      const deletion = await handleMaterialsRoute(
+        makeRequest('/api/materials/702', 'DELETE', 'synthetic-material-delete-operation-001', 3),
+        env,
+        '/api/materials/702',
+      );
+      assert.equal(deletion.status, 200);
+      assert.equal(adapter.database.prepare('SELECT id FROM materials WHERE id=702').get(), undefined);
+      assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE target_type='material' AND target_id=702").get().count, 4);
+      assert.equal(materialWriteBatches, 3);
+    } finally {
+      adapter.close();
+    }
+  });
+}
