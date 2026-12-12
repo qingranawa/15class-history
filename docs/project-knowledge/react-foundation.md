@@ -64,13 +64,15 @@ Editorial browser engines run #42 的失败 job 定向重跑后，三种引擎�
 
 Editorial #44 在等待 readiness 后，WebKit 768px light/dark 的 `details.open` 断言及 panel 容器 `isVisible()` 均通过；之后点击 `[data-type="biographies"]` 超时，Playwright 日志显示按钮节点已找到但不可见。该矩阵其它 WebKit 宽度通过；三引擎编纂流程、Chromium/Firefox 全矩阵通过。结合 #40 的 panel 不可见观测，根因定位为桌面 CSS 隐藏唯一 `<summary>` 后，WebKit 对 `<details>` 子内容的绘制/交互异常。
 
-维护人于 2026-12-12 单独授权修改旧版筛选面板 CSS。现将桌面 `summary {display:none}` 改为 1px clipped visually-hidden 样式，保留原生节点；键盘 focus-visible 时恢复控件视觉样式。没有修改 DOM、Worker/API 或其它业务 UI。Playwright Chromium 和 Firefox 的 768px light/dark 定向矩阵均通过。当前 Cloud 主机缺少 GTK 4、Graphene、Harfbuzz ICU、Manette、Hyphen 与 GLESv2，不能启动本地 WebKit；PR Editorial workflow 将验证 WebKit 768px light/dark。该自动化结果不等同 Safari 验收。
+Editorial #46 显示 WebKit light 的请求宽度/`innerWidth` 是 768px，但 `clientWidth` 和 `visualViewport.width` 为 763px，`matchMedia('(min-width:768px)')` 为 false，因此该格实际使用窄屏布局；旧测试按请求宽度错误期待桌面 disclosure。WebKit dark 768px 仍遇到筛选按钮不可见。首版绝对定位的 clipped summary 未完全修复该交互。
+
+维护人于 2026-12-12 单独授权修改旧版筛选面板 CSS。桌面 summary 现改为文档流内零尺寸 clipped visually-hidden 样式，保留原生节点；键盘 focus-visible 时恢复控件视觉样式。matrix 按实际 768px media query 判断桌面/窄屏，WebKit 768px 会输出 viewport、summary/panel/button 样式与几何诊断。没有修改 DOM、Worker/API 或其它业务 UI。修订后 Playwright Chromium 和 Firefox 的 768px light/dark 定向矩阵均通过。当前 Cloud 主机缺少 GTK 4、Graphene、Harfbuzz ICU、Manette、Hyphen 与 GLESv2，不能启动本地 WebKit；修订后的 PR Editorial workflow 将验证 WebKit 768px light/dark。该自动化结果不等同 Safari 验收。
 
 run #41 在 Chromium 编纂工作流等待 `PUT /record-versions/2` 超时，未运行 UI matrix。同一工作流在 #40 通过；只对该 Chromium 用例做了本地定向复现，原始代码也通过。调用链核对发现测试等待 API fixture 标记响应完成后，马上继续操作版本表单；应用处理器此时还会异步执行 `refreshVersionEditor()` 并替换表单，原测试没有等待重新渲染完成。现已修正测试同步：等待“默认版本”状态出现在新 DOM 后再提交排序，校验输入 `sortOrder=4`、PUT 响应 200 和 `If-Match: "1"`；不延长 5 秒等待。超时诊断现在会打印匹配/最近 synthetic 请求的 method、path、body、revision 和响应状态。修正后的单项 Chromium 编纂用例通过：390px/1440px 工作流和 320px 阅读版本检查均通过。
 
 React foundation CI 原本只监听 `frontend/**` 和 workflow 自身，没有监听被预算校验读取的 `docs/qa/react-foundation-performance-baseline.json/.md`。现已把两份源报告加入 push/PR path filter；修改 `frontend/performance-budget.json` 仍由 `frontend/**` 覆盖。
 
-前一 HEAD `a5907e4` 的根 CI #20 与 React foundation #7 通过；Editorial #44 的唯一失败为 WebKit 768px light/dark 筛选按钮不可见/不可交互。授权后的 CSS 修复已完成，Chromium/Firefox 768px light/dark 定向矩阵通过；WebKit 依赖缺失，本地无法启动，更新后的 PR CI 待验证。没有运行无关业务全量测试。
+前一 HEAD `5106e13` 的根 CI #22 与 React foundation #9 通过；Editorial #46 在 WebKit 768px light/dark 仍有筛选交互失败。授权后的 CSS 与 viewport media-query 测试修正已完成，Chromium/Firefox 768px light/dark 定向矩阵通过；本地 WebKit 依赖缺失，修改后的 PR CI 尚待验证。没有运行无关业务全量测试。
 
 ## 构建产物检查和发布边界
 
