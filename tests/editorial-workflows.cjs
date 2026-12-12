@@ -8,6 +8,7 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
 
 function apiFixture() {
   const log = [];
+  const requestLogs = new WeakMap();
   const state = {
     committee: [{ id: 1, revision: 1, title: 'Synthetic committee record', event_date: '2026-04-02', body: 'synthetic body', notes: '', commentary: '',
       related_record_ids: [10], related_character_ids: [7], access_level: 0, status: 'draft' }],
@@ -36,7 +37,7 @@ function apiFixture() {
     ],
   };
   const respond = async (route, status, body) => {
-    const requestLog = log.at(-1);
+    const requestLog = requestLogs.get(route);
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (requestLog) {
       requestLog.responseStatus = status;
@@ -51,6 +52,7 @@ function apiFixture() {
     const body = request.postDataJSON?.() || {};
     log.push({ method, endpoint: `${endpoint}${url.search}`, body,
       idempotencyKey: request.headers()['idempotency-key'], ifMatch: request.headers()['if-match'] });
+    requestLogs.set(route, log.at(-1));
 
     if (endpoint === '/auth/me' && method === 'GET') return respond(route, 200,
       { id: 1, username: 'synthetic-chair', role: 'Chairperson', accessLevel: 0 });
@@ -175,11 +177,20 @@ function apiFixture() {
 async function waitForLog(fixture, predicate, description) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    const match = fixture.log.find(item => item.responseCompleted && item.responseStatus >= 200 && item.responseStatus < 300 && predicate(item));
+    const match = fixture.log.find(
+      (item) =>
+        item.responseCompleted &&
+        item.responseStatus >= 200 &&
+        item.responseStatus < 300 &&
+        predicate(item),
+    );
     if (match) return match;
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error(`Timed out waiting for synthetic API request: ${description}`);
+  console.error("Recent synthetic API requests:", fixture.log.slice(-8));
+  throw new Error(
+    `Timed out waiting for synthetic API request: ${description}`,
+  );
 }
 
 async function selectAdminSection(page, id) {
@@ -373,11 +384,20 @@ async function verifyReaderAndAdmin(browser) {
       await defaultAction.waitFor();
       await defaultAction.click();
       const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
+      await defaultAction.waitFor({ state: "detached" });
+      await page.waitForLoadState("networkidle");
       assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
       assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
       const alternateEditor = page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' });
-      await alternateEditor.locator('[name="sortOrder"]').fill('4');
-      await alternateEditor.locator('button[type="submit"]').click();
+      const sortOrderInput = alternateEditor.locator("[name='sortOrder']");
+      await sortOrderInput.fill("4");
+      await sortOrderInput.press("Tab");
+      assert.equal(
+        await sortOrderInput.inputValue(),
+        "4",
+        "the version order edit commits the entered value before submission",
+      );
+      await alternateEditor.locator("button[type='submit']").click();
       assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
         'PUT /record-versions/2')).ifMatch, '"1"');
       await page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' }).locator('summary').click();

@@ -1,0 +1,101 @@
+#!/usr/bin/env node
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
+  const frontendRoot = path.resolve(repositoryRoot, "frontend");
+  if (!fs.existsSync(path.join(frontendRoot, "package.json")))
+    return { applicable: false, reason: "React foundation is not present" };
+
+  const budgetPath = path.join(frontendRoot, "performance-budget.json");
+  assert.ok(
+    fs.existsSync(budgetPath),
+    "frontend/performance-budget.json is required when the React foundation is present",
+  );
+  const budget = JSON.parse(fs.readFileSync(budgetPath, "utf8"));
+  const artifactDirectory = budget.artifactDirectory || "dist";
+  assert.ok(
+    typeof artifactDirectory === "string" && artifactDirectory.length > 0,
+    "artifactDirectory must be a non-empty relative path",
+  );
+  const artifactRoot = path.resolve(frontendRoot, artifactDirectory);
+  assert.ok(
+    artifactRoot.startsWith(`${frontendRoot}${path.sep}`),
+    "artifactDirectory must stay inside frontend/",
+  );
+  assert.equal(
+    path.relative(frontendRoot, artifactRoot),
+    "dist",
+    "React CI artifact contract currently requires frontend/dist",
+  );
+  assert.ok(
+    Number.isSafeInteger(budget.maxTotalBytes) && budget.maxTotalBytes > 0,
+    "maxTotalBytes must be a positive integer",
+  );
+  assert.ok(
+    Number.isSafeInteger(budget.maxSingleAssetBytes) &&
+      budget.maxSingleAssetBytes > 0,
+    "maxSingleAssetBytes must be a positive integer",
+  );
+  const extensions = budget.extensions || [".css", ".html", ".js"];
+  assert.ok(
+    Array.isArray(extensions) &&
+      extensions.length > 0 &&
+      extensions.every((extension) => /^\.[a-z0-9]+$/i.test(extension)),
+    "extensions must contain file extensions such as .js and .css",
+  );
+  assert.ok(
+    fs.existsSync(artifactRoot) &&
+      fs.lstatSync(artifactRoot).isDirectory() &&
+      !fs.lstatSync(artifactRoot).isSymbolicLink(),
+    `React build artifact directory is missing: ${path.relative(repositoryRoot, artifactRoot)}`,
+  );
+
+  const assets = [];
+  function walk(directory) {
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      const file = path.join(directory, entry.name);
+      assert.ok(
+        !entry.isSymbolicLink(),
+        `symlink not allowed in build: ${file}`,
+      );
+      if (entry.isDirectory()) walk(file);
+      else if (
+        entry.isFile() &&
+        extensions.includes(path.extname(entry.name).toLowerCase())
+      ) {
+        assets.push({ file, bytes: fs.statSync(file).size });
+      }
+    }
+  }
+  walk(artifactRoot);
+  assert.ok(assets.length, "React build contains no budgeted assets");
+  const totalBytes = assets.reduce((sum, asset) => sum + asset.bytes, 0);
+  const oversizedAssets = assets.filter(
+    (asset) => asset.bytes > budget.maxSingleAssetBytes,
+  );
+  assert.ok(
+    totalBytes <= budget.maxTotalBytes,
+    `React assets total ${totalBytes} bytes exceeds ${budget.maxTotalBytes}`,
+  );
+  assert.deepEqual(
+    oversizedAssets,
+    [],
+    `React asset exceeds ${budget.maxSingleAssetBytes} bytes`,
+  );
+  return { applicable: true, assets: assets.length, totalBytes, budget };
+}
+
+if (
+  process.argv[1] &&
+  fileURLToPath(import.meta.url) === path.resolve(process.argv[1])
+) {
+  const result = checkReactBundleBudget();
+  process.stdout.write(
+    result.applicable
+      ? `React bundle budget passed: ${result.totalBytes} / ${result.budget.maxTotalBytes} bytes across ${result.assets} assets.\n`
+      : `React bundle budget not applicable: ${result.reason}.\n`,
+  );
+}

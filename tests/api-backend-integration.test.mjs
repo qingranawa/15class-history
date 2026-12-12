@@ -185,7 +185,7 @@ for (const root of roots) {
       assert.equal(JSON.stringify(publicRecord).includes('SYNTHETIC-RESTRICTED-VERSION'), false);
 
       const withdraw = await call('PUT', `/record-versions/${restrictedVersion.id}`, 6,
-        { status: 'withdrawn' }, { idempotencyKey: 'synthetic-default-withdraw-001', ifMatch: 1 });
+        { status: 'withdrawn' }, { idempotencyKey: 'fixture-withdraw-default-version', ifMatch: 1 });
       assert.equal(withdraw.status, 200);
       const level2Record = await (await call('GET', '/records/10', 3)).json();
       assert.equal(level2Record.content, 'SYNTHETIC-PUBLIC-ALTERNATE-BODY',
@@ -193,7 +193,7 @@ for (const root of roots) {
       assert.equal(JSON.stringify(level2Record).includes('SYNTHETIC-RESTRICTED-VERSION'), false);
 
       const setVisibleDefault = await call('PUT', '/records/10/default-version', 5, setBody,
-        { idempotencyKey: 'synthetic-default-visible-002', ifMatch: 3 });
+        { idempotencyKey: 'fixture-set-visible-default', ifMatch: 3 });
       assert.equal(setVisibleDefault.status, 200);
       const deletingDefault = await call('DELETE', `/record-versions/${alternateId}`, 5, undefined,
         { idempotencyKey: 'synthetic-delete-default-001', ifMatch: 1 });
@@ -300,12 +300,12 @@ for (const root of roots) {
       assert.equal(alternateResponse.status, 201);
       const alternate = await alternateResponse.json();
       const switchDefault = await call('PUT', `/records/${recordId}/default-version`, 5,
-        { versionId: alternate.id, versionRevision: 1 }, { idempotencyKey: 'synthetic-default-alt-0001', ifMatch: 1 });
+        { versionId: alternate.id, versionRevision: 1 }, { idempotencyKey: 'fixture-switch-default-alt', ifMatch: 1 });
       assert.equal(switchDefault.status, 200);
       const alternateRead = await (await call('GET', `/records/${recordId}`, 2)).json();
       assert.equal(alternateRead.content, 'SYNTHETIC ALTERNATE BODY');
       const restoreDefault = await call('PUT', `/records/${recordId}/default-version`, 5,
-        { versionId: original.id, versionRevision: original.revision }, { idempotencyKey: 'synthetic-default-orig-0001', ifMatch: 2 });
+        { versionId: original.id, versionRevision: original.revision }, { idempotencyKey: 'fixture-restore-default', ifMatch: 2 });
       assert.equal(restoreDefault.status, 200);
       assert.equal((await (await call('GET', `/records/${recordId}`, 2)).json()).content, 'SYNTHETIC REVISED BODY');
 
@@ -450,7 +450,7 @@ for (const root of roots) {
       assert.equal(characterUpdate.status, 200);
       assert.equal((await characterUpdate.json()).revision, 2);
       const staleCharacter = await call('PUT', `/characters/${character.id}`, 1, { desc: 'STALE-CHARACTER-DESCRIPTION' },
-        { idempotencyKey: 'synthetic-character-stale-001', ifMatch: 1 });
+        { idempotencyKey: 'fixture-stale-character-update', ifMatch: 1 });
       assert.equal(staleCharacter.status, 409);
       assert.equal((await staleCharacter.json()).currentRevision, 2);
       adapter.database.prepare(`INSERT INTO records
@@ -492,7 +492,7 @@ for (const root of roots) {
       assert.equal(materialUpdate.status, 200);
       assert.equal((await materialUpdate.json()).revision, 2);
       const decision = await call('PUT', `/materials/${material.id}/decision`, 1, { decision: 'accepted' },
-        { idempotencyKey: 'synthetic-material-decision-001', ifMatch: 2 });
+        { idempotencyKey: 'fixture-material-decision', ifMatch: 2 });
       assert.equal(decision.status, 200);
       assert.deepEqual([(await decision.json()).decision, (await call('GET', '/materials?mine=1', 2).then(response => response.json())).find(row => row.id === material.id).revision],
         ['accepted', 3]);
@@ -822,7 +822,7 @@ for (const root of roots) {
         'hidden biography does not appear in the published reader list');
 
       const rosterRevision = adapter.database.prepare("SELECT revision FROM class_roster WHERE exam_no='0424251557'").get().revision;
-      const revokeMutation = { idempotencyKey: 'synthetic-roster-revoke-op-01', ifMatch: rosterRevision };
+      const revokeMutation = { idempotencyKey: 'fixture-roster-revoke', ifMatch: rosterRevision };
       const revokeBefore = adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='roster_revoke'").get().count;
       const revoke = await call('POST', '/roster/0424251557/revoke', 5, {}, revokeMutation);
       assert.equal(revoke.status, 200);
@@ -832,7 +832,7 @@ for (const root of roots) {
       assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='roster_revoke'").get().count,
         revokeBefore + 1, 'same revoke operation writes only one audit row');
       const staleRevoke = await call('POST', '/roster/0424251557/revoke', 5, {}, {
-        idempotencyKey: 'synthetic-roster-stale-op-001', ifMatch: rosterRevision,
+        idempotencyKey: 'fixture-roster-stale-revoke', ifMatch: rosterRevision,
       });
       assert.equal(staleRevoke.status, 409, 'a new operation cannot reuse the old roster revision');
       const revokedUser = adapter.database.prepare('SELECT access_level, roster_exam_no FROM users WHERE id=?').get(activatedUserId);

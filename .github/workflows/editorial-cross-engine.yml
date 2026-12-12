@@ -1,52 +1,72 @@
 name: Editorial browser engines
 
 on:
-  pull_request:
-    paths:
-      - 'history/**'
-      - 'tests/editorial-workflows.cjs'
-      - 'tests/ui-matrix.cjs'
-      - 'scripts/test-editorial-engines.mjs'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/editorial-cross-engine.yml'
+  workflow_call:
+    inputs:
+      browser:
+        description: Browser engine to run; all includes Chromium, Firefox and WebKit.
+        required: false
+        type: string
+        default: all
+      width:
+        description: UI matrix viewport width in pixels or all supported widths.
+        required: false
+        type: string
+        default: all
+      theme:
+        description: light, dark, or all themes.
+        required: false
+        type: string
+        default: all
 
 permissions:
   contents: read
 
 jobs:
   editorial-workflows:
+    name: ${{ matrix.browser }} workflow and viewport matrix
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        browser: ${{ fromJSON(inputs.browser == 'all' && '["chromium","firefox","webkit"]' || format('["{0}"]', inputs.browser)) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.15.0
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - name: Run editorial workflow and synthetic reading matrix
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
+      - name: Run selected browser editorial workflows and synthetic reading matrix
         env:
           HISTORY_TEST_URL: http://127.0.0.1:8765
           UI_MATRIX_OUTPUT: ${{ github.workspace }}/ui-matrix-artifacts
+          PLAYWRIGHT_BROWSERS: ${{ matrix.browser }}
+          UI_MATRIX_WIDTH: ${{ inputs.width }}
+          UI_MATRIX_SCHEME: ${{ inputs.theme }}
         run: |
           python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid"' EXIT
-          for attempt in {1..20}; do
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for ((attempt = 1; attempt <= 20; attempt++)); do
             if curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null; then break; fi
             sleep 1
           done
           curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null
           npm run test:editorial-cross-engine
-          for browser in chromium firefox webkit; do
-            PLAYWRIGHT_BROWSER="$browser" node tests/ui-matrix.cjs
-          done
-      - name: Preserve synthetic screenshots
+          PLAYWRIGHT_BROWSER="${{ matrix.browser }}" node tests/ui-matrix.cjs
+      - name: Preserve synthetic screenshots and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ui-matrix-synthetic-screenshots
-          path: ui-matrix-artifacts/
-          if-no-files-found: warn
+          name: ui-matrix-${{ matrix.browser }}
+          path: |
+            ui-matrix-artifacts/
+            /tmp/history-pages.log
+          if-no-files-found: ignore
           retention-days: 14
