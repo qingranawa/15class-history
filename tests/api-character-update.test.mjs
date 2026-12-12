@@ -24,7 +24,13 @@ for (const root of roots) {
       VALUES (1, 'create_character', 'character', 701, 'synthetic fixture')`).run();
 
     const prepare = adapter.prepare.bind(adapter);
-    adapter.prepare = sql => Object.assign(prepare(sql), { sql });
+    adapter.prepare = sql => {
+      const statement = prepare(sql);
+      const bind = statement.bind;
+      statement.sql = sql;
+      statement.bind = (...values) => Object.assign(bind(...values), { sql });
+      return statement;
+    };
     const batch = adapter.batch.bind(adapter);
     let characterUpdateBatches = 0;
     adapter.batch = async statements => {
@@ -106,7 +112,13 @@ for (const root of roots) {
       VALUES (1, 'create_material', 'material', 702, 'synthetic fixture')`).run();
 
     const prepare = adapter.prepare.bind(adapter);
-    adapter.prepare = sql => Object.assign(prepare(sql), { sql });
+    adapter.prepare = sql => {
+      const statement = prepare(sql);
+      const bind = statement.bind;
+      statement.sql = sql;
+      statement.bind = (...values) => Object.assign(bind(...values), { sql });
+      return statement;
+    };
     const batch = adapter.batch.bind(adapter);
     let materialWriteBatches = 0;
     adapter.batch = async statements => {
@@ -177,3 +189,4 @@ for (const root of roots) {
     }
   });
 }
+
