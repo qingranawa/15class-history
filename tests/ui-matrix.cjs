@@ -403,13 +403,14 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
         const openFilter = async () => {
           const toggle = page.locator('#viewFilterToggle');
+          const panel = page.locator('.view-filter-panel');
           if (width < 768) {
             assert.equal(await toggle.isVisible(), true, `compact filter toggle is visible at ${width}px`);
             await toggle.click();
           } else {
-            assert.equal(await toggle.isVisible(), false, `desktop filter toggle is hidden at ${width}px`);
-            assert.equal(await page.locator('.view-filter-panel').isVisible(), true, `desktop filter panel is expanded at ${width}px`);
+            assert.equal(await page.locator('#viewFilter').evaluate(details => details.open), true, `desktop filter disclosure is open at ${width}px`);
           }
+          assert.equal(await panel.isVisible(), true, `filter panel is available at ${width}px`);
         };
         const select = async type => { await openFilter(); await page.locator(`[data-type="${type}"]`).click(); };
         const prefix = `${engine}-${scheme}-${width}`;
