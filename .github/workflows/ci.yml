@@ -124,8 +124,14 @@ jobs:
     needs: scope
     if: needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    container:
+      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     timeout-minutes: 60
     steps:
+      - name: Prepare pinned browser container tools
+        run: |
+          apt-get update -qq
+          apt-get install -qq --yes git curl python3
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -157,8 +163,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - run: npx playwright install --with-deps chromium
-      - name: Install pinned CJK fonts for stable browser layout
-        run: bash scripts/ci/install-test-fonts.sh
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Verify layout assertions detect an injected off-screen control
         env:
           LAYOUT_PROBE_TEST: "1"
@@ -289,8 +295,14 @@ jobs:
     needs: [scope, l1-frontend]
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.l2_required == 'true' && needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
+    container:
+      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     timeout-minutes: 90
     steps:
+      - name: Prepare pinned browser container tools
+        run: |
+          apt-get update -qq
+          apt-get install -qq --yes git curl python3
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -306,8 +318,8 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npx playwright install --with-deps chromium
-      - name: Install pinned CJK fonts for stable browser layout
-        run: bash scripts/ci/install-test-fonts.sh
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Prepare pinned test-only CDN assets
         run: |
           mkdir -p /tmp/history-deps
