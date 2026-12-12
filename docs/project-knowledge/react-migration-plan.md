@@ -269,6 +269,7 @@ frontend/
 | 文档索引落后实际代码 | `docs/project-knowledge/index.md`/架构/技术栈/功能等部分元数据仍指向 2026-05 或旧 commit，描述旧的静态 fallback、页面和工具；`CLAUDE.md` 也含不完整/过时的 API 和部署指引。此计划以当前代码为证，后续维护需再更新权威知识文档。 | 本次仅添加本规划索引；全面修订其它知识文档另行纳入维护任务。 |
 | CI 运行时及浏览器覆盖不一致 | 旧版跨浏览器 workflow 原来使用 Node 22；目前根 CI、旧编辑浏览器 workflow 和 React 专项 workflow 均固定 Node 24.15.0。Playwright Chromium/Firefox/WebKit 自动化只代表对应测试构建，不代表 Chrome/Firefox/Safari 的最低发行版验证。 | Node 基线本阶段已统一；真实最低版本浏览器单独留在 Stage 6。 |
 | 页面 UI/无障碍未完全验证 | QA 文档多数问题记录为已修复，但登录后台所有工作流、真实屏幕阅读器、iOS 手势/保存及部分异常 URL 组合仍标为未验证；`design-qa.md` 为历史导航/图谱对照，不能替代新版 UI 验收。 | 按模块在 Stage 4/5/6 复查；旧问题先入清单，不以迁移顺手重设计。 |
+| WebKit 768px 旧版筛选面板失败 | Editorial browser engines run #40 中 Playwright WebKit 26.5 的 768px light/dark 两个 matrix cell 均满足 `#viewFilter.open === true`，但 `.view-filter-panel` 不可见；同运行的 Chromium、Firefox 全矩阵及 WebKit 其他断点/编纂流程通过。旧版 `history/js/core/controls.js:476-479` 会在 `min-width:768px` 打开 disclosure，`history/css/museum-details.css:443-471` 同时隐藏 summary 并将面板改为静态布局。此结果证明 WebKit 自动化中的旧 UI 兼容缺陷，不能推断 Safari 结果。 | 不在第二阶段改旧版业务 UI；维护人确认最低浏览器范围后，在 UI/浏览器兼容工作中定向修复并以 WebKit 和真实最低版本浏览器分别验收。保留 CI 失败记录，不放宽面板可见性断言。 |
 | 生产环境仍有未证实的发布细节 | Cloudflare 只读配置和最新 Pages production deployment 已核实；实际发布物是否经过 `dist/release` 清理、是否有在线 scanner/审批门禁、历史链接来源及回滚职责未核实。D1 名称和 Worker 部署可见，MCP adapter/线上版本无法由本仓库确认。 | Stage 6 前由 Pages/Worker/MCP 负责人核实；不能用 CI/本地构建替代。 |
 
 ## 10. 测试、验收与发布标准
