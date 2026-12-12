@@ -43,7 +43,7 @@ GitHub `pull_request` 工作流在 PR 创建期间使用目标分支上已有的
 | `Quality Release Validation`   | `workflow_dispatch`                                                                                                    | 本地生产构建、产物扫描、迁移与备份演练；可选在线 GET 烟测                           | 在线部分只访问用户填写的 Pages 和 Worker URL；需要版本字段才通过      |
 | `Quality Scheduled Inspection` | 每周一 06:17 UTC、每月 1 日 07:17 UTC；也可手动选择巡检套件                                                            | 周期独立依赖检查，月度全回归、浏览器、视觉、安全、性能、许可证和恢复演练            | 仅默认分支自动调度；本地/合成验证；无生产写入                         |
 
-L1 的组件状态与内容压力测试在独立的 `l1-component-states`（`ubuntu-latest`）Job 运行；该套件验证空数据、单条数据、超长集合、图表交互和 PNG 下载，不比较像素。依赖固定字体的截图基线检查继续在固定 Trixie 容器执行。`l1-frontend` 依赖组件 Job 成功，因此组件失败会使前端 L1、L2 和 PR Acceptance 失败。
+L1 的组件状态与内容压力测试在独立的 `l1-component-states`（`ubuntu-latest`）Job 运行；该套件验证空数据、单条数据、超长集合、图表交互和 PNG 下载，不比较像素。依赖固定字体的截图基线检查继续在固定 Trixie 容器执行。 失败时会输出数据集计数及断言栈，并将页面截图和 Playwright trace 保存为保留 14 天的证据 artifact。`l1-frontend` 依赖组件 Job 成功，因此组件失败会使前端 L1、L2 和 PR Acceptance 失败。
 
 主 CI 不配置顶层 `paths` 过滤，避免 GitHub 永久等待一个从未创建的必需检查；纯文档变更由 scope Job 判断后跳过不适用代码套件。当前项目没有自动部署 Workflow，因此不使用 `workflow_run` 作为发布后门槛；加入真实部署流水线时，应在不触发此分支生产写入的前提下单独评估关联方式。所有 PR 都创建 Change scope 和 PR Acceptance；只跳过有明确“不适用”证明的代码套件。Workflow 内使用 `if` 和 `needs` 表达 Job 依赖，复用的浏览器流程使用 `workflow_call`。PR concurrency group 使用 PR number 并取消过期运行。失败日志、截图和矩阵证据保留 14 天；月度报告保留 30 天。
 
@@ -116,7 +116,7 @@ flowchart TD
 
 | 检查                          | 实际覆盖/命令                                                                                                                          | 触发与风险                            | 通过标准和误报边界                                                                                                                |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Component Tests               | `tests/component-regression.cjs` in `l1-component-states` (`ubuntu-latest`)；空/单条/120 条人物和史事、统计/关系图/导出；若 React 工程存在则 L1 执行 `frontend` unit suite        | `history/**`、React feature 变更；中  | 组件状态、交互和数据断言成功；使用固定 CDN 版本与合成数据；React 必须使用独立 lockfile                                            |
+| Component Tests               | `tests/component-regression.cjs`；空/单条/120 条人物和史事、统计/关系图/导出；若 React 工程存在则 L1 执行 `frontend` unit suite        | `history/**`、React feature 变更；中  | 组件状态、交互和数据断言成功；使用固定 CDN 版本与合成数据；React 必须使用独立 lockfile                                            |
 | Layout Integrity              | `tests/layout-integrity.cjs`；所有页面 320/390/768/1440px 与 light/dark；admin/editorial 使用合成委员身份并断言受保护应用已加载        | 前端 PR L1；中                        | 报告具体页面、浏览器、尺寸及 tag/id/class/bounds；未授权越界失败                                                                  |
 | Viewport / Container Overflow | 根 `scrollWidth`、视口内元素几何、可见控件遮挡、`tests/ui-matrix.cjs`                                                                  | CSS、页面、组件改动；中               | 页面不横向溢出；仅明确横向 `overflow:auto/scroll` 区域允许内部内容滚动；hidden/clip 不自动豁免                                    |
 | Unexpected Overlap            | `layout-integrity.cjs` 的主要组件矩形和控件覆盖检查；UI matrix 的面向组件断言                                                          | 弹窗、筛选器、工作台；中              | 记录相交双方 id/class 与覆盖者；带 `[data-ci-allow-overlap]` 等明确 overlay 选择器的设计覆盖不作为异常                            |
