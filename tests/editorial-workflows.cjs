@@ -177,11 +177,20 @@ function apiFixture() {
 async function waitForLog(fixture, predicate, description) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    const match = fixture.log.find(item => item.responseCompleted && item.responseStatus >= 200 && item.responseStatus < 300 && predicate(item));
+    const match = fixture.log.find(
+      (item) =>
+        item.responseCompleted &&
+        item.responseStatus >= 200 &&
+        item.responseStatus < 300 &&
+        predicate(item),
+    );
     if (match) return match;
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  throw new Error(`Timed out waiting for synthetic API request: ${description}`);
+  console.error("Recent synthetic API requests:", fixture.log.slice(-8));
+  throw new Error(
+    `Timed out waiting for synthetic API request: ${description}`,
+  );
 }
 
 async function selectAdminSection(page, id) {
