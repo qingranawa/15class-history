@@ -452,7 +452,28 @@ button.result-item-compact .result-title-compact, button.result-item-compact .re
     }
 
     .view-filter > summary {
-        display: none;
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .view-filter > summary:focus-visible {
+        position: static;
+        width: auto;
+        height: auto;
+        padding: 8px 14px;
+        margin: 0;
+        overflow: visible;
+        clip: auto;
+        clip-path: none;
+        white-space: normal;
     }
 
     .view-filter > .view-filter-panel,
