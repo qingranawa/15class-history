@@ -44,7 +44,7 @@ export function pluginScope(request) {
       /^\/api\/records\/\d+\/(?:versions|relations)$/.test(path))) return "editorial:create";
   if ((method === "PUT" && /^\/api\/(?:committee-history|biographies|topics|commemorations)\/\d+$/.test(path)) ||
       (method === "POST" && /^\/api\/commemorations\/\d+$/.test(path)) ||
-      (method === "PUT" && /^\/api\/(?:record-versions|records\/\d+\/default-version)$/.test(path))) return "editorial:update";
+      (method === "PUT" && /^\/api\/(?:record-versions\/\d+|records\/\d+\/default-version)$/.test(path))) return "editorial:update";
   if (method === "DELETE" && /^\/api\/(?:record-versions|relations|timeline)\/\d+$/.test(path)) return "editorial:delete";
   if (path === "/api/logs" && method === "GET") return "audit:read";
   if (path === "/api/config" && method === "GET") return "config:read";
