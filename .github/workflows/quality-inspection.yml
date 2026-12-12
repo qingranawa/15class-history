@@ -104,8 +104,8 @@ jobs:
           if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
           npm ci --prefix frontend
       - run: npx playwright install --with-deps chromium
-      - name: Install pinned CJK fonts for stable browser layout
-        run: bash scripts/ci/install-test-fonts.sh
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Lint, format, unit, production artifact and bundle checks
         run: |
           npm run check:js
@@ -144,8 +144,14 @@ jobs:
     name: Monthly visual regression against reviewed snapshots
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
     runs-on: ubuntu-latest
+    container:
+      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     timeout-minutes: 35
     steps:
+      - name: Prepare pinned browser container tools
+        run: |
+          apt-get update -qq
+          apt-get install -qq --yes git curl python3
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -153,8 +159,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Install pinned CJK fonts for stable browser layout
-        run: bash scripts/ci/install-test-fonts.sh
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Prepare pinned test-only CDN assets
         run: |
           mkdir -p /tmp/history-deps

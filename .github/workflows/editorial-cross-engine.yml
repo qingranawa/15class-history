@@ -40,8 +40,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Install pinned CJK fonts for stable browser layout
-        run: bash scripts/ci/install-test-fonts.sh
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Run selected browser editorial workflows and synthetic reading matrix
         env:
           HISTORY_TEST_URL: http://127.0.0.1:8765

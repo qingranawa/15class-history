@@ -83,8 +83,14 @@ jobs:
   manual-validation:
     name: Manual ${{ inputs.level }} ${{ inputs.module }} validation
     runs-on: ubuntu-latest
+    container:
+      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     timeout-minutes: 90
     steps:
+      - name: Prepare pinned browser container tools
+        run: |
+          apt-get update -qq
+          apt-get install -qq --yes git curl python3
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -116,7 +122,7 @@ jobs:
           else
             npx playwright install --with-deps chromium "$BROWSER_SELECTION"
           fi
-          bash scripts/ci/install-test-fonts.sh
+          bash scripts/ci/install-test-browser-runtime.sh
       - name: Prepare pinned test-only CDN assets
         if: inputs.test_type == 'visual' || ((inputs.test_type == 'browser' || inputs.test_type == 'full' || inputs.level == 'L2' || inputs.level == 'L4' || (inputs.test_type == 'related' && inputs.level != 'L0' && inputs.level != 'L3')) && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial'))
         run: |
