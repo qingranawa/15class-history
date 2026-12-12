@@ -384,6 +384,7 @@ async function verifyReaderAndAdmin(browser) {
       await defaultAction.waitFor();
       await defaultAction.click();
       const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
+      await defaultAction.waitFor({ state: "detached" });
       await page.waitForLoadState("networkidle");
       assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
       assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
