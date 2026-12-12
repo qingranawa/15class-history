@@ -72,7 +72,9 @@ run #41 在 Chromium 编纂工作流等待 `PUT /record-versions/2` 超时，未
 
 React foundation CI 原本只监听 `frontend/**` 和 workflow 自身，没有监听被预算校验读取的 `docs/qa/react-foundation-performance-baseline.json/.md`。现已把两份源报告加入 push/PR path filter；修改 `frontend/performance-budget.json` 仍由 `frontend/**` 覆盖。
 
-PR HEAD `e55cbd9` 的根 CI #22 与 React foundation #9 通过。Editorial run #47 在 Chromium light 390px 的 `page.goto(..., waitUntil: 'domcontentloaded')` 10 秒超时后结束，常规流程没有执行到 WebKit；这次 PR 状态仍是失败。为定位该单格，独立 run [#48981359740](https://github.com/qingranawa/15class-history/actions/runs/48981359740) 使用相同 Chromium/390px/light、fixture 和 10 秒导航限制复查，`DOMContentLoaded` 与 `_historyInitialized` 均通过；没有 `requestfailed` 或页面异常，Google Fonts CSS 返回 200，但有部分 gstatic 字体请求仍在后台。单次成功不能证明这些请求造成先前超时，故没有延长 timeout、放宽断言或改动业务代码。WebKit 当前状态以以上三个隔离运行作为实际目标验证；没有重跑 Editorial/Chromium/Firefox 全矩阵或基础架构检查。
+PR HEAD `e55cbd9` 的根 CI #22 与 React foundation #9 通过。Editorial run #47 在 Chromium light 390px 的 `page.goto(..., waitUntil: 'domcontentloaded')` 10 秒超时后结束，常规流程没有执行到 WebKit；这次 PR 状态仍是失败。为定位该单格，独立 run [#48981359740](https://github.com/qingranawa/15class-history/actions/runs/48981359740) 使用相同 Chromium/390px/light、fixture 和 10 秒导航限制复查，`DOMContentLoaded` 与 `_historyInitialized` 均通过；没有 `requestfailed` 或页面异常，Google Fonts CSS 返回 200，但有部分 gstatic 字体请求仍在后台。单次成功不能证明这些请求造成先前超时，故没有延长 timeout、放宽断言或改动业务代码。
+
+HEAD `44f0cfe` 的 Editorial browser engines run [#48981968258](https://github.com/qingranawa/15class-history/actions/runs/48981968258) 于 2026-12-12 13:50:52 UTC 启动，在取消前没有完成。日志显示 Chromium、Firefox、WebKit 的编纂流程均通过（各含 390px/1440px 工作流和 320px 阅读版本检查），Chromium 与 Firefox 的 light/dark UI matrix 全部通过；WebKit UI matrix 已通过首项 `unbound biography and safe content`。14:02:30.495Z，WebKit `verifyRecordFailure` 的 `page.goto(http://127.0.0.1:8765/?view=timeline)` 记录 connection refused；同秒的 14:02:30.529Z runner 记录 `The operation was canceled`，job 在 14:02:34Z 以 cancelled 结束。该任务由本轮操作者在运行中取消，workflow 使用后台本地 Python HTTP server，故时间关系更支持取消清理造成的连接中断；现有日志不能把它证明为独立产品缺陷。此 run 不计通过，也不再以“无步骤日志/runner 停滞”描述；未完成的 WebKit 剩余矩阵仍待适当时机复核。#41 的 `PUT /record-versions/2` 竞态修正包含在此前三个引擎均通过的编纂流程内，没有通过延长超时或放宽断言处理。
 
 ## 构建产物检查和发布边界
 
@@ -82,9 +84,9 @@ PR HEAD `e55cbd9` 的根 CI #22 与 React foundation #9 通过。Editorial run #
 
 ## 浏览器和性能基线
 
-Tailwind CSS 4 对应的当前目标下限为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；这是待维护人确认的支持承诺。Playwright Chromium/WebKit 自动化通过不等同于在这些最低发行版浏览器上实测，特别是 WebKit 不等同 Apple Safari。本地环境没有最低发行版真实浏览器和真实中端移动设备，相关验收仍待完成，也不能以 Chromium 移动模拟替代实机基线。
+Tailwind CSS 4 对应的当前候选下限为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；这是待维护人批准的支持承诺。`frontend/vite.config.ts` 对 JS 与 CSS 输出显式设置该暂定目标，但构建目标不 polyfill 浏览器 API。Playwright Chromium/WebKit 自动化通过不等同于在这些最低发行版浏览器上实测，特别是 WebKit 不等同 Apple Safari。本地环境没有最低发行版真实浏览器和真实中端移动设备，相关验收仍待完成，也不能以 Chromium 移动模拟替代实机基线。
 
-五轮 legacy release 与 React 空壳 Chromium 冷/暖缓存报告和方法见 [性能基线及预算](../qa/react-foundation-performance-baseline.md) 及机器可读报告 [react-foundation-performance-baseline.json](../qa/react-foundation-performance-baseline.json)。预算检查读取 Vite manifest 的传递静态依赖、CSS、素材和嵌套动态路由路径上的累计父子依赖闭包；也解析 HTML 本地 script/link/media/srcset/inline style 和 CSS `url()` 引用，计入首屏及动态路由增量资源。manifest 缺失、引用的文件缺失或未归类 JS 会失败。构建时还逐项比较测量 JSON、`performance-budget.json` 的 legacy p75 与 React 空壳 runtime 指标，防止数据漂移。React shell 最近一次五轮测量的长任务 p75 为桌面 63ms、移动模拟 121ms；Markdown、机器报告和预算 JSON 已统一。现有业务路由和可见页面尚不存在；不能把零 async chunk 或空壳无 FCP/LCP 当作未来业务页面达标，业务性能门槛需在实际路由迁移时重新匹配并审查。
+五轮 legacy release 与 React 空壳 Chromium 冷/暖缓存报告和方法见 [性能基线及预算](../qa/react-foundation-performance-baseline.md) 及机器可读报告 [react-foundation-performance-baseline.json](../qa/react-foundation-performance-baseline.json)。预算检查读取 Vite manifest 的传递静态依赖、CSS、素材和嵌套动态路由路径上的累计父子依赖闭包；也解析 HTML 本地 script/link/media/srcset/inline style 和 CSS `url()` 引用，计入首屏及动态路由增量资源。manifest 缺失、引用的文件缺失或未归类 JS 会失败。构建时还逐项比较测量 JSON、`performance-budget.json` 的 legacy p75 与 React 空壳 runtime 指标，防止数据漂移。按暂定浏览器目标更新后的 React shell 五轮长任务 p75 为桌面 78ms、移动模拟 163ms；Markdown、机器报告和预算 JSON 已同步，legacy 五轮样本未重测。现有业务路由和可见页面尚不存在；不能把零 async chunk 或空壳无 FCP/LCP 当作未来业务页面达标，业务性能门槛需在实际路由迁移时重新匹配并审查。
 
 ## 核验事项和待办
 

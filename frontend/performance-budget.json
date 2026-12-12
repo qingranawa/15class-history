@@ -12,27 +12,27 @@
   },
   "artifact": {
     "initialHtmlRawBytes": 466,
-    "initialHtmlGzipBytes": 325,
-    "initialHtmlBrotliBytes": 201,
+    "initialHtmlGzipBytes": 323,
+    "initialHtmlBrotliBytes": 212,
     "initialJavaScriptRawBytes": 319409,
     "initialJavaScriptGzipBytes": 100810,
     "initialJavaScriptBrotliBytes": 87655,
-    "initialCssRawBytes": 8161,
-    "initialCssGzipBytes": 2553,
-    "initialCssBrotliBytes": 2221,
+    "initialCssRawBytes": 8031,
+    "initialCssGzipBytes": 2551,
+    "initialCssBrotliBytes": 2220,
     "initialOtherAssetsRawBytes": 0,
     "initialOtherAssetsGzipBytes": 0,
     "initialOtherAssetsBrotliBytes": 0,
-    "initialResourcesRawBytes": 328036,
-    "initialResourcesGzipBytes": 103688,
-    "initialResourcesBrotliBytes": 90077,
+    "initialResourcesRawBytes": 327906,
+    "initialResourcesGzipBytes": 103684,
+    "initialResourcesBrotliBytes": 90087,
     "largestAsyncChunkRawBytes": 0,
     "largestAsyncChunkGzipBytes": 0,
     "largestAsyncChunkBrotliBytes": 0,
     "largestDynamicRouteRawBytes": 0,
     "largestDynamicRouteGzipBytes": 0,
     "largestDynamicRouteBrotliBytes": 0,
-    "totalOutputBytes": 328825
+    "totalOutputBytes": 328695
   },
   "legacyP75RegressionCaps": {
     "desktop": {
@@ -64,19 +64,19 @@
       "coldFcpMs": null,
       "coldLcpMs": null,
       "cls": 0,
-      "longTaskTotalMs": 63,
-      "transferBytes": 328170,
+      "longTaskTotalMs": 78,
+      "transferBytes": 328040,
       "javascriptTransferBytes": 319709,
-      "cssTransferBytes": 8461
+      "cssTransferBytes": 8331
     },
     "mobileEmulated": {
       "coldFcpMs": null,
       "coldLcpMs": null,
       "cls": 0,
-      "longTaskTotalMs": 121,
-      "transferBytes": 328170,
+      "longTaskTotalMs": 163,
+      "transferBytes": 328040,
       "javascriptTransferBytes": 319709,
-      "cssTransferBytes": 8461
+      "cssTransferBytes": 8331
     }
   },
   "limitations": [
