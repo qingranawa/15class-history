@@ -76,6 +76,8 @@ PR HEAD `e55cbd9` 的根 CI #22 与 React foundation #9 通过。Editorial run #
 
 HEAD `44f0cfe` 的 Editorial browser engines run [#48981968258](https://github.com/qingranawa/15class-history/actions/runs/48981968258) 于 2026-12-12 13:50:52 UTC 启动，在取消前没有完成。日志显示 Chromium、Firefox、WebKit 的编纂流程均通过（各含 390px/1440px 工作流和 320px 阅读版本检查），Chromium 与 Firefox 的 light/dark UI matrix 全部通过；WebKit UI matrix 已通过首项 `unbound biography and safe content`。14:02:30.495Z，WebKit `verifyRecordFailure` 的 `page.goto(http://127.0.0.1:8765/?view=timeline)` 记录 connection refused；同秒的 14:02:30.529Z runner 记录 `The operation was canceled`，job 在 14:02:34Z 以 cancelled 结束。该任务由本轮操作者在运行中取消，workflow 使用后台本地 Python HTTP server，故时间关系更支持取消清理造成的连接中断；现有日志不能把它证明为独立产品缺陷。此 run 不计通过，也不再以“无步骤日志/runner 停滞”描述；未完成的 WebKit 剩余矩阵仍待适当时机复核。#41 的 `PUT /record-versions/2` 竞态修正包含在此前三个引擎均通过的编纂流程内，没有通过延长超时或放宽断言处理。
 
+Codex 对 HEAD `b6eba19` 的复审发现两个 P2：React artifact scanner 在 branch-linked worktree 中手工解析 worktree admin directory，无法找到 common Git directory 的分支引用；现改用 `git rev-parse --verify HEAD`。把当前 scanner 放进临时分支 worktree 并 finalize 实际产物后，归档内 `source-commit` 与该 worktree 的 `HEAD` 完全相同；scanner 的 6 项现有单元测试通过。另一项是旧版桌面筛选 smoke 仍要求 summary `display:none`，与可聚焦的 clipped summary 样式不一致；断言已改为检查零尺寸、裁切与隐藏溢出，同时确认筛选面板可见且位于搜索框之后。只对 Chromium 跑旧版 browser smoke 的八个宽度（320–1920px），全部通过；没有重跑其余浏览器/业务矩阵。
+
 ## 构建产物检查和发布边界
 
 构建先清理并确认输出路径位于 `frontend/`，再执行 TypeScript 检查和 Vite build。递归 scanner 检查输出目录内所有文件（含入口、动态 chunk、CSS、HTML、静态资源和 `.vite/manifest.json`），只对该精确 Vite manifest 路径例外允许 `.json` 扩展名，仍扫描其内容。scanner 拒绝非普通文件及符号链接、其它禁止的数据/归档文件类型和文件名、公开 source map，以及已知私有 canary、JWT/凭据、名册和受限等级字段特征。随后为发布文件生成 SHA-256 `BUILD-MANIFEST.txt` 和扫描状态记录 `RELEASE-ARTIFACT-APPROVAL.txt`；该记录固定为 `production-approval=not-granted`。CI 再次校验扫描和 hash，并执行文件体积预算。
