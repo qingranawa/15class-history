@@ -165,11 +165,6 @@ function inspectLayout() {
     )
       return [];
     const style = getComputedStyle(element);
-    if (
-      style.textOverflow === "ellipsis" ||
-      Number.parseInt(style.webkitLineClamp, 10) > 0
-    )
-      return [];
     const hasClip =
       ["hidden", "clip"].includes(style.overflowX) ||
       ["hidden", "clip"].includes(style.overflowY) ||
@@ -309,6 +304,9 @@ function inspectLayout() {
           <div id="allowed-scroll" style="width:200px;overflow-x:auto"><div id="allowed-scroll-child" style="width:800px;height:20px">Intentional scroll</div></div>
           <div style="position:relative;width:200px;height:80px"><button id="overlap-control" data-ci-layout-component style="position:absolute;left:0;top:0;width:100px;height:50px;z-index:1">Target</button><div id="overlap-cover" data-ci-layout-component style="position:absolute;left:20px;top:0;width:100px;height:50px;z-index:2;background:#f00"></div></div>
           <div id="clipped-text" style="width:60px;height:20px;overflow:hidden">This text is intentionally too long to fit without clipping.</div>
+          <div id="ellipsis-clipped-text" style="width:60px;height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">An unexpectedly ellipsized title.</div>
+          <div id="line-clamp-clipped-text" style="width:60px;height:20px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1">An unexpectedly line-clamped title.</div>
+          <div class="editorial-card__preview" id="intentional-clipped-preview" style="width:60px;height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">An intentionally shortened preview.</div>
           <button id="invisible-control" style="position:absolute;width:0;height:0;padding:0;border:0;font-size:0">Hidden target</button>
         </main>`);
       const result = await page.evaluate(inspectLayout);
@@ -344,6 +342,23 @@ function inspectLayout() {
       assert.ok(
         result.clippedText.some((item) => item.id === "clipped-text"),
         "unexpected text clipping must be detected",
+      );
+      assert.ok(
+        result.clippedText.some((item) => item.id === "ellipsis-clipped-text"),
+        "ellipsis styling must not exempt an unexpected clipped title",
+      );
+      assert.ok(
+        result.clippedText.some(
+          (item) => item.id === "line-clamp-clipped-text",
+        ),
+        "line-clamp styling must not exempt an unexpected clipped title",
+      );
+      assert.equal(
+        result.clippedText.some(
+          (item) => item.id === "intentional-clipped-preview",
+        ),
+        false,
+        "a component on the explicit intentional clipping allowlist remains exempt",
       );
       assert.ok(
         result.invisibleControls.some(
