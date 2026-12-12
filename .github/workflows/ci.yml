@@ -89,6 +89,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: npm run format:check -- "$BASE_SHA" "$HEAD_SHA"
+      - name: Temporary Prettier diagnostic for component formatter range
+        if: failure()
+        run: npx prettier tests/component-regression.cjs
       - name: Type Check
         run: npm run check:type
       - name: Architecture Check
