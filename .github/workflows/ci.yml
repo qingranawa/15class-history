@@ -155,7 +155,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: l1-component-state-evidence
-          path: /tmp/history-pages.log
+          path: |
+            /tmp/history-pages.log
+            /tmp/component-state-artifacts/
+            /tmp/component-state-artifacts/
           if-no-files-found: ignore
           retention-days: 14
 

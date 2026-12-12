@@ -6,11 +6,25 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
 const deps = process.env.HISTORY_TEST_DEPS || '/tmp/history-deps';
+const artifactsDir =
+  process.env.COMPONENT_TEST_ARTIFACTS || "/tmp/component-state-artifacts";
+let browser;
+let activePage;
+let activeCharacterCount;
+let activeTrace = false;
 (async () => {
   const executable = process.env.CHROMIUM_PATH || (process.platform === 'linux' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
-  const browser = await chromium.launch({headless:true, ...(executable ? {executablePath:executable} : {}), args:['--no-sandbox']});
+  browser = await chromium.launch({headless:true, ...(executable ? {executablePath:executable} : {}), args:['--no-sandbox']});
   for (const count of [0, 1, 120]) {
+    activeCharacterCount = count;
     const page = await browser.newPage({viewport:{width:320,height:800}, acceptDownloads:true});
+    activePage = page;
+    await page.context().tracing.start({
+      screenshots: true,
+      snapshots: true,
+      sources: true,
+    });
+    activeTrace = true;
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const chars = Array.from({length:count},(_,i)=>({name:`人物${String(i).padStart(3,'0')}`,nicknames:[],desc:'档案'}));
@@ -75,7 +89,41 @@ const deps = process.env.HISTORY_TEST_DEPS || '/tmp/history-deps';
     }
     assert.deepEqual(errors, []);
     console.log(`chart, graph and share: ${count} character(s) passed`);
+    await page.context().tracing.stop();
+    activeTrace = false;
     await page.close();
+    activePage = undefined;
   }
   await browser.close();
-})().catch(error => { console.error(error); process.exitCode=1; });
+})().catch(async (error) => {
+  console.error(`Component regression failed with ${activeCharacterCount} characters.`);
+  console.error(error);
+  if (activePage && !activePage.isClosed()) {
+    fs.mkdirSync(artifactsDir, { recursive: true });
+    const screenshotPath = path.join(artifactsDir, "component-failure.png");
+    try {
+      await activePage.screenshot({ path: screenshotPath, fullPage: true });
+      console.error(`Component failure screenshot: ${screenshotPath}`);
+    } catch (captureError) {
+      console.error(
+        "Could not capture component failure screenshot:",
+        captureError,
+      );
+    }
+    if (activeTrace) {
+      const tracePath = path.join(artifactsDir, "component-failure-trace.zip");
+      try {
+        await activePage.context().tracing.stop({ path: tracePath });
+        console.error(`Component failure trace: ${tracePath}`);
+      } catch (traceError) {
+        console.error("Could not save component failure trace:", traceError);
+      }
+    }
+  }
+  try {
+    await browser?.close();
+  } catch (closeError) {
+    console.error("Could not close browser after component failure:", closeError);
+  }
+  process.exitCode = 1;
+});
