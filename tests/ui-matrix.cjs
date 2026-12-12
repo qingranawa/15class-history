@@ -9,6 +9,11 @@ if (!kind) throw new Error(`unsupported engine ${engine}`);
 const base = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
 const output = process.env.UI_MATRIX_OUTPUT || '/tmp/15class-ui-matrix';
 const widths = process.env.UI_MATRIX_WIDTH ? [Number(process.env.UI_MATRIX_WIDTH)] : [320, 375, 390, 430, 768, 1440];
+const matrixHeight = Number(process.env.UI_MATRIX_HEIGHT || 900);
+assert.ok(
+  Number.isInteger(matrixHeight) && matrixHeight >= 240 && matrixHeight <= 3000,
+  `invalid UI_MATRIX_HEIGHT: ${matrixHeight}`,
+);
 const schemes = process.env.UI_MATRIX_SCHEME ? [process.env.UI_MATRIX_SCHEME] : ['light', 'dark'];
 const record = { id: 10, title: '合成史事', content: '合成史事正文。', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'approved', notes: '合成注释', honorific: '', access_level: 0 };
 const secondRecord = { ...record, id: 11, title: '第二条合成史事' };
@@ -226,14 +231,20 @@ async function verifyRelatedRecord(page) {
   assert.notEqual(await button.evaluate(node => getComputedStyle(node).outlineStyle), 'none', 'keyboard focus is visible');
 }
 async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
-  const unverified = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  const unverified = await browser.newPage({
+    viewport: { width, height: matrixHeight },
+    colorScheme: scheme,
+  });
   try {
     await installFixture(unverified, 'unverified');
     await unverified.goto(`${base}/?view=biographies`);
     await unverified.locator('[data-open-kind="biography"]').first().waitFor();
     assert.equal(await unverified.locator('.reading-section .reading-own-entry').count(), 0, 'unverified user has no own-biography entry');
   } finally { await unverified.close(); }
-  const member = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  const member = await browser.newPage({
+    viewport: { width, height: matrixHeight },
+    colorScheme: scheme,
+  });
   try {
     await installFixture(member, 'member');
     await member.goto(`${base}/?view=biographies`);
@@ -294,7 +305,10 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     assert.equal(await member.locator('#adminApp').isVisible(), false, 'member is denied management');
   } finally { await member.close(); }
 
-  const admin = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  const admin = await browser.newPage({
+    viewport: { width, height: matrixHeight },
+    colorScheme: scheme,
+  });
   try {
     await installFixture(admin, 'admin');
     await admin.goto(`${base}/admin.html`);
@@ -393,7 +407,10 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await verifyPartialRelatedLoadRetry(browser);
     if (process.env.RECORD_FAILURE_ONLY === '1') return;
     for (const scheme of schemes) for (const width of widths) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+      const page = await browser.newPage({
+        viewport: { width, height: matrixHeight },
+        colorScheme: scheme,
+      });
       page.setDefaultTimeout(10000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
@@ -401,11 +418,14 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await installFixture(page, 'guest');
         // Wait for the filter control below, not for all page assets to finish loading.
         await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
-        const select = async type => { await page.locator('#viewFilterToggle').click(); await page.locator(`[data-type="${type}"]`).click(); };
+        const select = async (type) => {
+          const summary = page.locator("#viewFilterToggle");
+          if (await summary.isVisible()) await summary.click();
+          await page.locator(`[data-type="${type}"]`).click();
+        };
         const prefix = `${engine}-${scheme}-${width}`;
-        await page.locator('#viewFilterToggle').click();
         await capture(page, `${prefix}-filter.png`);
-        await page.locator('[data-type="biographies"]').click();
+        await select("biographies");
         await page.locator('[data-open-kind="biography"]').first().waitFor();
         assert.equal(await page.locator('.reading-section .reading-own-entry').count(), 0, 'guest has no own-biography entry');
         await page.locator('[data-person-search]').fill('合成人物');
