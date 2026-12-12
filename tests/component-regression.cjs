@@ -14,7 +14,11 @@ let activeCharacterCount;
 let activeTrace = false;
 (async () => {
   const executable = process.env.CHROMIUM_PATH || (process.platform === 'linux' && fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
-  browser = await chromium.launch({headless:true, ...(executable ? {executablePath:executable} : {}), args:['--no-sandbox']});
+  browser = await chromium.launch({
+    headless: true,
+    ...(executable ? { executablePath: executable } : {}),
+    args: ["--no-sandbox"],
+  });
   for (const count of [0, 1, 120]) {
     activeCharacterCount = count;
     const page = await browser.newPage({viewport:{width:320,height:800}, acceptDownloads:true});
@@ -96,7 +100,9 @@ let activeTrace = false;
   }
   await browser.close();
 })().catch(async (error) => {
-  console.error(`Component regression failed with ${activeCharacterCount} characters.`);
+  console.error(
+    `Component regression failed with ${activeCharacterCount} characters.`,
+  );
   console.error(error);
   if (activePage && !activePage.isClosed()) {
     fs.mkdirSync(artifactsDir, { recursive: true });

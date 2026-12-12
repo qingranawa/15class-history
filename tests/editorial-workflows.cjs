@@ -8,6 +8,7 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
 
 function apiFixture() {
   const log = [];
+  const requestLogs = new WeakMap();
   const state = {
     committee: [{ id: 1, revision: 1, title: 'Synthetic committee record', event_date: '2026-04-02', body: 'synthetic body', notes: '', commentary: '',
       related_record_ids: [10], related_character_ids: [7], access_level: 0, status: 'draft' }],
@@ -36,7 +37,7 @@ function apiFixture() {
     ],
   };
   const respond = async (route, status, body) => {
-    const requestLog = log.at(-1);
+    const requestLog = requestLogs.get(route);
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (requestLog) {
       requestLog.responseStatus = status;
@@ -51,6 +52,7 @@ function apiFixture() {
     const body = request.postDataJSON?.() || {};
     log.push({ method, endpoint: `${endpoint}${url.search}`, body,
       idempotencyKey: request.headers()['idempotency-key'], ifMatch: request.headers()['if-match'] });
+    requestLogs.set(route, log.at(-1));
 
     if (endpoint === '/auth/me' && method === 'GET') return respond(route, 200,
       { id: 1, username: 'synthetic-chair', role: 'Chairperson', accessLevel: 0 });
