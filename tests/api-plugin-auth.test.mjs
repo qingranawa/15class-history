@@ -195,6 +195,37 @@ for (const implementation of implementations) {
     assertVersionState({ content: 'SYNTHETIC-EDITED-BEFORE-REVIEW', status: 'approved' });
     assert.equal(db.database.prepare('SELECT status FROM record_versions WHERE record_id=? AND is_original=1').get(id).status, 'published');
 
+    const versionWriter = seedCredential(db, 12, 1, ['records:update']);
+    const versionReaderOnly = seedCredential(db, 13, 1, ['records:read']);
+    const versionCreated = await call(implementation, app, env, `/records/${id}/versions`, 'POST', writer, {
+      name: 'SYNTHETIC-ALTERNATE-READING', body: 'SYNTHETIC-ALTERNATE-CONTENT', status: 'published',
+    }, { 'Idempotency-Key': 'synthetic-plugin-version-create-001' });
+    assert.equal(versionCreated.status, 201);
+    const versionId = (await versionCreated.json()).id;
+    const updatedVersion = await call(implementation, app, env, `/record-versions/${versionId}`, 'PUT', versionWriter, {
+      body: 'SYNTHETIC-ALTERNATE-UPDATED',
+    }, { 'If-Match': '"1"', 'Idempotency-Key': 'synthetic-plugin-version-update-001' });
+    assert.equal(updatedVersion.status, 200, 'records:update scope authorizes reading-version updates');
+    const defaultedVersion = await call(implementation, app, env, `/records/${id}/default-version`, 'PUT', versionWriter, {
+      versionId, versionRevision: 2,
+    }, { 'If-Match': '"1"', 'Idempotency-Key': 'synthetic-plugin-version-default-001' });
+    assert.equal(defaultedVersion.status, 200, 'the same records:update scope authorizes default-version changes');
+    const deniedVersionUpdate = await call(implementation, app, env, `/record-versions/${versionId}`, 'PUT', versionReaderOnly, {
+      body: 'SYNTHETIC-DENIED-UPDATE',
+    }, { 'If-Match': '"2"', 'Idempotency-Key': 'synthetic-plugin-version-denied-update-001' });
+    assert.equal(deniedVersionUpdate.status, 403);
+    assert.equal((await deniedVersionUpdate.json()).error, '插件凭证权限不足');
+    const deniedDefaultChange = await call(implementation, app, env, `/records/${id}/default-version`, 'PUT', versionReaderOnly, {
+      versionId: 1, versionRevision: 1,
+    }, { 'If-Match': '"2"', 'Idempotency-Key': 'synthetic-plugin-version-denied-default-001' });
+    assert.equal(deniedDefaultChange.status, 403);
+    assert.equal((await deniedDefaultChange.json()).error, '插件凭证权限不足');
+    const originalVersion = db.database.prepare('SELECT id, revision FROM record_versions WHERE record_id=? AND is_original=1').get(id);
+    const restoredDefault = await call(implementation, app, env, `/records/${id}/default-version`, 'PUT', versionWriter, {
+      versionId: originalVersion.id, versionRevision: originalVersion.revision,
+    }, { 'If-Match': '"2"', 'Idempotency-Key': 'synthetic-plugin-version-default-restore-001' });
+    assert.equal(restoredDefault.status, 200);
+
     assert.equal((await call(implementation, app, env, `/records/${id}`, 'PUT', chair, {
       content: 'SYNTHETIC-EDITED-AFTER-PUBLISH',
     }, { 'If-Match': '"3"', 'Idempotency-Key': 'synthetic-plugin-published-edit-001' })).status, 200);
