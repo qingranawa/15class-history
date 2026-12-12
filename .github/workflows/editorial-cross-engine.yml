@@ -47,8 +47,8 @@ jobs:
           HISTORY_TEST_URL: http://127.0.0.1:8765
           UI_MATRIX_OUTPUT: ${{ github.workspace }}/ui-matrix-artifacts
           PLAYWRIGHT_BROWSERS: ${{ matrix.browser }}
-          UI_MATRIX_WIDTH: ${{ inputs.width == 'all' && '' || inputs.width }}
-          UI_MATRIX_SCHEME: ${{ inputs.theme == 'all' && '' || inputs.theme }}
+          UI_MATRIX_WIDTH: ${{ inputs.width }}
+          UI_MATRIX_SCHEME: ${{ inputs.theme }}
         run: |
           python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
           server_pid=$!
