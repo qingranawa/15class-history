@@ -56,6 +56,17 @@ test("scanner rejects serialized roster fields and restricted access values", ()
   }
 });
 
+test("scanner includes the Vite dependency manifest and applies sensitive-data checks to it", () => {
+  withArtifact(root => {
+    const viteManifest = path.join(root, ".vite", "manifest.json");
+    fs.mkdirSync(path.dirname(viteManifest), { recursive: true });
+    fs.writeFileSync(viteManifest, JSON.stringify({ "index.html": { file: "assets/entry.js", isEntry: true } }));
+    assert.ok(scanArtifactDirectory(root).some(file => file.relative === ".vite/manifest.json"));
+    fs.writeFileSync(viteManifest, '{"credential":{"api_key":"sensitive-value"}}');
+    assert.throws(() => scanArtifactDirectory(root), /credential assignment/);
+  });
+});
+
 test("manifest verification detects any output mutation", () => {
   withArtifact(root => {
     const files = scanArtifactDirectory(root);

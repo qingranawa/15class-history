@@ -9,6 +9,7 @@ const repositoryRoot = path.dirname(projectRoot);
 const outputRoot = path.join(projectRoot, "dist");
 const manifestName = "BUILD-MANIFEST.txt";
 const approvalName = "RELEASE-ARTIFACT-APPROVAL.txt";
+const viteManifestName = ".vite/manifest.json";
 const generatedNames = new Set([manifestName, approvalName]);
 
 const prohibitedExtensions = /\.(?:sql|sqlite3?|db|dump|bak|backup|csv|tsv|json|jsonl|ndjson|pem|key|zip|gz|br)$/i;
@@ -77,7 +78,7 @@ export function scanArtifactDirectory(directory = outputRoot) {
 
   for (const file of files) {
     const basename = path.basename(file.relative);
-    if (prohibitedExtensions.test(basename)) violations.push(`${file.relative}: prohibited data or archive extension`);
+    if (prohibitedExtensions.test(basename) && file.relative !== viteManifestName) violations.push(`${file.relative}: prohibited data or archive extension`);
     if (prohibitedNames.test(basename)) violations.push(`${file.relative}: prohibited private-data filename`);
     if (file.relative.toLowerCase().endsWith(".map")) {
       violations.push(`${file.relative}: production source maps are disabled`);

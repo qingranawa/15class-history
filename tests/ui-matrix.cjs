@@ -401,9 +401,19 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         await installFixture(page, 'guest');
         // Wait for the filter control below, not for all page assets to finish loading.
         await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
-        const select = async type => { await page.locator('#viewFilterToggle').click(); await page.locator(`[data-type="${type}"]`).click(); };
+        const openFilter = async () => {
+          const toggle = page.locator('#viewFilterToggle');
+          if (width < 768) {
+            assert.equal(await toggle.isVisible(), true, `compact filter toggle is visible at ${width}px`);
+            await toggle.click();
+          } else {
+            assert.equal(await toggle.isVisible(), false, `desktop filter toggle is hidden at ${width}px`);
+            assert.equal(await page.locator('.view-filter-panel').isVisible(), true, `desktop filter panel is expanded at ${width}px`);
+          }
+        };
+        const select = async type => { await openFilter(); await page.locator(`[data-type="${type}"]`).click(); };
         const prefix = `${engine}-${scheme}-${width}`;
-        await page.locator('#viewFilterToggle').click();
+        await openFilter();
         await capture(page, `${prefix}-filter.png`);
         await page.locator('[data-type="biographies"]').click();
         await page.locator('[data-open-kind="biography"]').first().waitFor();

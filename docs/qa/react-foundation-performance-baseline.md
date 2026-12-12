@@ -14,8 +14,10 @@ status: measured-provisional
 - API 请求：performance harness 覆盖 `fetch`，`/api/**` 返回空的合成 JSON 或合成 401；外部 fetch 被拒绝。测试使用归档清理后的旧版构建，不从生产服务取数据。
 - 每种页面/视口重复 5 次；每轮在新浏览器 context 冷启动一次，再在同 context reload 测暖缓存。统计使用排序样本中 `ceil(0.75*n)` 对应值作为 p75，故五样本 p75 为第 4 个观测值。
 - 桌面视口 1365×900。移动端使用 Chromium 390×844、deviceScaleFactor 1、CPU slowdown 4x、150ms RTT、200,000 B/s 下载和 93,750 B/s 上传；这是模拟，不是真实手机。
-- 采集 navigation/DOMContentLoaded/load、FCP、LCP、CLS、长任务、Performance Resource Timing 传输量、Event Timing INP，以及旧版搜索入口/移动筛选按钮的点击到下一帧反馈。另对实际加载文件分别计算 raw、gzip level 9 和 Node Brotli 默认压缩大小。
-- 本地 HTTP 静态服务器没有 gzip/Brotli 内容编码。`transferBytes` 是 Resource Timing 实际传输值；gzip/Brotli 值是对构建文件离线重算，二者不能混为一谈。报告还记录来源和每轮资源数。
+- 采集 navigation/DOMContentLoaded/load、FCP、LCP、CLS、长任务、Performance Resource Timing 子资源传输量、Event Timing INP，以及旧版搜索入口/移动筛选按钮的点击到下一帧反馈。另对实际加载文件分别计算 raw、gzip level 9 和 Node Brotli 默认压缩大小。
+- 本地 HTTP 静态服务器没有 gzip/Brotli 内容编码。报告中的 `transferBytes` 汇总 Resource Timing 子资源，不含 document navigation；`assetRawBytes` 等资源清单统计则额外纳入 `index.html`。gzip/Brotli 是对文件离线重算，不能与浏览器传输值混为一谈。报告还记录来源和每轮资源数。
+- `performance-budget.json` 的运行时指标与 legacy p75 现在由构建检查直接对照机器可读报告；构建会在两份 JSON 不一致时失败。Markdown 表格按同一五轮报告更新。
+- 本次因 Tailwind CSS 扫描范围改变而仅重测 React foundation；React 两组样本时间为 2026-12-12 07:06:29 UTC。legacy 两组沿用 2026-12-12 06:31:55 UTC 的原五轮样本，没有重测或改写其测量值。机器报告逐组保留 `measuredAt`，不得把报告顶层刷新时间误当成所有样本的测量时间。
 
 ## Legacy 基线（p75）
 
@@ -28,29 +30,30 @@ status: measured-provisional
 | INP（可观测 Event Timing） | 16 ms | — | 64 ms | — |
 | 搜索入口至下一帧 | 33.7 ms | — | 119.9 ms | — |
 | 移动筛选按钮至下一帧 | — | — | 49.1 ms | — |
-| 实际冷加载传输量 | 528,685 B | 0 B | 528,685 B | 0 B |
+| Resource Timing 冷加载子资源传输量（不含 HTML navigation） | 528,685 B | 0 B | 528,685 B | 0 B |
 
 首轮冷加载命中的本地文件共 35 个，raw 252,655 B、gzip 71,247 B、Brotli 57,585 B。移动暖缓存长任务出现 306 ms，说明该短基线波动也应在真实设备复测时观察；p75 阈值不是每次运行的硬性通过定义。
 
 ## React 空壳测量和冻结的构建预算
 
-React shell 没有用户可见内容和业务交互，因此 FCP、LCP、INP 及交互到下一帧均记为不适用；浏览器的 CLS 为 0。冷加载本地传输 328,253 B（文件内容 328,119 B），桌面和模拟移动端各 2 个实际请求资源（HTML、入口 JS、CSS）；暖加载传输为 0 B。空壳冷加载长任务 p75 为桌面 60 ms、模拟移动端 116 ms。它不是业务 UI 的首屏指标。
+React shell 没有用户可见内容和业务交互，因此 FCP、LCP、INP 及交互到下一帧均记为不适用；浏览器的 CLS 为 0。2026-12-12 07:06 UTC 重测后的冷加载 Resource Timing 子资源传输 p75 为 328,170 B（入口 JS 和 CSS，不含 HTML document navigation），桌面和模拟移动端相同；暖缓存子资源传输为 0 B。JS 为 319,709 B，CSS 为 8,461 B。加载文件清单另计入 HTML：HTML、入口 JS、CSS 共 328,036 raw bytes。空壳冷加载长任务 p75 为桌面 **63 ms**、模拟移动端 **121 ms**，与机器报告和 `performance-budget.json` 一致。空壳没有可见内容，所以这些长任务不能代表业务 UI 的首屏体验。
 
 React 首次加载文件组成如下，并由 `frontend/scripts/check-performance-budget.mjs` 从真实 Vite 输出重新计算、与 `frontend/performance-budget.json` 冻结的最大值比较：
 
 | 资源 | Raw | gzip level 9 | Brotli |
 | --- | ---: | ---: | ---: |
-| HTML | 466 B | 324 B | 212 B |
+| HTML | 466 B | 325 B | 201 B |
 | 初始 JavaScript | 319,409 B | 100,810 B | 87,655 B |
-| 初始 CSS | 8,244 B | 2,582 B | 2,248 B |
-| 所有初始文件合计 | 328,119 B | 103,716 B | 90,115 B |
-| Vite 完整 release 输出（含扫描清单和审批记录） | 328,637 B | — | — |
+| 初始 CSS | 8,161 B | 2,553 B | 2,221 B |
+| 首屏其它静态资源 | 0 B | 0 B | 0 B |
+| 所有初始文件合计 | 328,036 B | 103,688 B | 90,077 B |
+| Vite 完整 release 输出（含依赖 manifest、扫描清单和审批记录） | 328,825 B | — | — |
 
-当前最大异步 chunk 为 0 B，因为基础壳没有按需路由。以上硬预算只适用于当前基础壳；加入业务路由前必须依据对应 legacy 页面和已加载 route chunk 重建并评审预算。当前 CI 对这些构建字节上限作硬校验；运行时 p75 值作为后续同页/等价功能的回归门槛与报告依据，当前 foundation 不具备可校验对应页面。
+预算检查使用 Vite `.vite/manifest.json`，从 HTML entry 向下遍历全部传递静态 `imports`，并纳入 manifest 标记的 CSS 和 assets；也解析本地 HTML script/link/media/srcset/inline style 资源以及 HTML、首屏 CSS 中的 CSS `url()` 资源。对于 `dynamicImports` 入口，递归计算每条嵌套动态路由路径上父级和子级新增的传递静态依赖闭包，并纳入其 CSS 引用的资源，分别冻结最大单个异步 JS chunk 和最大动态路径增量总资源。任何构建 JS 若无法归入首屏静态图或 manifest 动态依赖图会使检查失败，避免只看 HTML 入口 script 而漏算静态 vendor chunk 或路由分包。manifest 本身也由 release scanner 扫描并纳入文件清单。当前空壳没有异步路由，动态预算为 0 B；业务路由出现前须按匹配 legacy 页面重算并评审预算。运行时 p75 值是后续同页/等价功能的回归门槛，不代表空壳已验证业务页面。
 
 ## 遗留验收项
 
-- 移动设备数据仅来自 Chromium 节流模拟，不能代替真实中端 iOS/Android 设备的首屏和触摸交互实测；该项影响第二阶段性能验收闭环。
-- 当前环境未安装或访问最低发行版 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4。Playwright WebKit 不等同 Safari；最低版本浏览器专项仍待进行。
+- 移动设备数据仅来自 Chromium 节流模拟，不能代替真实中端 iOS/Android 设备的首屏和触摸交互实测。第二阶段退出须保存实机型号、OS/浏览器版本、网络条件、冷/暖样本及核心交互结果，并据此确认/修订性能预算。
+- 最低浏览器目标需维护人批准：Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4。之后须在这些实际最低版本专项验证并记录环境与结果。Playwright WebKit 不等同 Safari；模拟或当前稳定版通过均不能替代该阶段门槛。
 - 空 React shell 无业务数据、可见页面、搜索/筛选交互或路由 chunk；不得用本次 `n/a` 推断这些功能达标。实际页面迁移时按业务模块单独测量，并在对应阶段审查预算。
 - 由于样本只有每场景五轮且运行在共享 VM，报告适合冻结阶段性资源体积和比较基线，不构成生产 SLA。测量应在同设备、相同构建/网络条件下重复，并同时报告环境与离散度。

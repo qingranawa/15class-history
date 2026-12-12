@@ -7,22 +7,32 @@
     "playwright": "1.66.0",
     "coldWarmSamplesPerSurface": 5,
     "compression": "gzip level 9 and Node Brotli defaults on built files",
-    "note": "These artifact budgets describe the empty React foundation shell. Business route budgets must be derived when matching routes and dynamic chunks exist."
+    "resourceGraph": "Vite .vite/manifest.json; transitive static imports, manifest CSS/assets and cumulative nested dynamic-route paths; local HTML script/link/media/srcset/inline-style references; CSS url() references from HTML, initial CSS and route CSS",
+    "note": "These artifact budgets describe the empty React foundation shell. Business route budgets must be derived when matching routes and dynamic chunks exist. JavaScript omitted from both the initial and dynamic manifest graphs fails the build."
   },
   "artifact": {
     "initialHtmlRawBytes": 466,
-    "initialHtmlGzipBytes": 324,
-    "initialHtmlBrotliBytes": 212,
+    "initialHtmlGzipBytes": 325,
+    "initialHtmlBrotliBytes": 201,
     "initialJavaScriptRawBytes": 319409,
     "initialJavaScriptGzipBytes": 100810,
     "initialJavaScriptBrotliBytes": 87655,
-    "initialCssRawBytes": 8244,
-    "initialCssGzipBytes": 2582,
-    "initialCssBrotliBytes": 2248,
+    "initialCssRawBytes": 8161,
+    "initialCssGzipBytes": 2553,
+    "initialCssBrotliBytes": 2221,
+    "initialOtherAssetsRawBytes": 0,
+    "initialOtherAssetsGzipBytes": 0,
+    "initialOtherAssetsBrotliBytes": 0,
+    "initialResourcesRawBytes": 328036,
+    "initialResourcesGzipBytes": 103688,
+    "initialResourcesBrotliBytes": 90077,
     "largestAsyncChunkRawBytes": 0,
     "largestAsyncChunkGzipBytes": 0,
     "largestAsyncChunkBrotliBytes": 0,
-    "totalOutputBytes": 328637
+    "largestDynamicRouteRawBytes": 0,
+    "largestDynamicRouteGzipBytes": 0,
+    "largestDynamicRouteBrotliBytes": 0,
+    "totalOutputBytes": 328825
   },
   "legacyP75RegressionCaps": {
     "desktop": {
@@ -54,19 +64,19 @@
       "coldFcpMs": null,
       "coldLcpMs": null,
       "cls": 0,
-      "longTaskTotalMs": 56,
-      "transferBytes": 328253,
+      "longTaskTotalMs": 63,
+      "transferBytes": 328170,
       "javascriptTransferBytes": 319709,
-      "cssTransferBytes": 8544
+      "cssTransferBytes": 8461
     },
     "mobileEmulated": {
       "coldFcpMs": null,
       "coldLcpMs": null,
       "cls": 0,
-      "longTaskTotalMs": 187,
-      "transferBytes": 328253,
+      "longTaskTotalMs": 121,
+      "transferBytes": 328170,
       "javascriptTransferBytes": 319709,
-      "cssTransferBytes": 8544
+      "cssTransferBytes": 8461
     }
   },
   "limitations": [

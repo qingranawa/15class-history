@@ -1,5 +1,6 @@
 {
-  "measuredAt": "2026-12-12T06:31:55.212Z",
+  "measuredAt": "2026-12-12T07:06:29.949Z",
+  "refreshScope": "react-foundation",
   "runtime": {
     "node": "v24.19.0",
     "platform": "Linux 6.18.64 (x64)",
@@ -12,7 +13,7 @@
   },
   "methodology": {
     "rounds": 5,
-    "coldAndWarm": "Five fresh contexts each; one initial navigation and one reload per context.",
+    "coldAndWarm": "5 fresh contexts per surface; one initial navigation and one reload per context.",
     "mobileEmulation": {
       "viewport": "390x844",
       "deviceScaleFactor": 1,
@@ -314,7 +315,8 @@
         "p95": 24,
         "max": 24
       },
-      "interactiveContentAvailable": true
+      "interactiveContentAvailable": true,
+      "measuredAt": "2026-12-12T06:31:55.212Z"
     },
     {
       "label": "legacy-home-mobile-emulated",
@@ -598,7 +600,8 @@
         "p95": 72,
         "max": 72
       },
-      "interactiveContentAvailable": true
+      "interactiveContentAvailable": true,
+      "measuredAt": "2026-12-12T06:31:55.212Z"
     },
     {
       "label": "react-foundation-desktop",
@@ -612,24 +615,24 @@
           "metrics": {
             "responseStartMs": {
               "samples": 5,
-              "p50": 4,
-              "p75": 5.9,
-              "p95": 7.8,
-              "max": 7.8
+              "p50": 5.8,
+              "p75": 12.4,
+              "p95": 24.6,
+              "max": 24.6
             },
             "domContentLoadedMs": {
               "samples": 5,
-              "p50": 128.4,
-              "p75": 161.1,
-              "p95": 162.4,
-              "max": 162.4
+              "p50": 144.8,
+              "p75": 146.8,
+              "p95": 209,
+              "max": 209
             },
             "loadMs": {
               "samples": 5,
-              "p50": 128.6,
-              "p75": 161.2,
-              "p95": 162.5,
-              "max": 162.5
+              "p50": 145,
+              "p75": 147,
+              "p95": 209.2,
+              "max": 209.2
             },
             "fcpMs": null,
             "lcpMs": null,
@@ -642,17 +645,17 @@
             },
             "longTaskTotalMs": {
               "samples": 5,
-              "p50": 0,
-              "p75": 60,
-              "p95": 67,
-              "max": 67
+              "p50": 53,
+              "p75": 63,
+              "p95": 89,
+              "max": 89
             },
             "maxLongTaskMs": {
               "samples": 5,
-              "p50": 0,
-              "p75": 60,
-              "p95": 67,
-              "max": 67
+              "p50": 53,
+              "p75": 63,
+              "p95": 89,
+              "max": 89
             }
           },
           "resources": {
@@ -665,17 +668,17 @@
             },
             "transferBytes": {
               "samples": 5,
-              "p50": 328253,
-              "p75": 328253,
-              "p95": 328553,
-              "max": 328553
+              "p50": 328170,
+              "p75": 328170,
+              "p95": 328470,
+              "max": 328470
             },
             "encodedBodyBytes": {
               "samples": 5,
-              "p50": 327653,
-              "p75": 327653,
-              "p95": 327653,
-              "max": 327653
+              "p50": 327570,
+              "p75": 327570,
+              "p95": 327570,
+              "max": 327570
             },
             "javascriptTransferBytes": {
               "samples": 5,
@@ -686,10 +689,10 @@
             },
             "cssTransferBytes": {
               "samples": 5,
-              "p50": 8544,
-              "p75": 8544,
-              "p95": 8544,
-              "max": 8544
+              "p50": 8461,
+              "p75": 8461,
+              "p95": 8461,
+              "max": 8461
             },
             "assetFileCount": {
               "samples": 5,
@@ -700,24 +703,24 @@
             },
             "assetRawBytes": {
               "samples": 5,
-              "p50": 328119,
-              "p75": 328119,
-              "p95": 328119,
-              "max": 328119
+              "p50": 328036,
+              "p75": 328036,
+              "p95": 328036,
+              "max": 328036
             },
             "assetGzipBytes": {
               "samples": 5,
-              "p50": 103716,
-              "p75": 103716,
-              "p95": 103716,
-              "max": 103716
+              "p50": 103688,
+              "p75": 103688,
+              "p95": 103688,
+              "max": 103688
             },
             "assetBrotliBytes": {
               "samples": 5,
-              "p50": 90115,
-              "p75": 90115,
-              "p95": 90115,
-              "max": 90115
+              "p50": 90077,
+              "p75": 90077,
+              "p95": 90077,
+              "max": 90077
             }
           }
         },
@@ -725,24 +728,24 @@
           "metrics": {
             "responseStartMs": {
               "samples": 5,
-              "p50": 4.4,
-              "p75": 5.1,
-              "p95": 55.3,
-              "max": 55.3
+              "p50": 5,
+              "p75": 13.3,
+              "p95": 15.3,
+              "max": 15.3
             },
             "domContentLoadedMs": {
               "samples": 5,
-              "p50": 21.6,
-              "p75": 23.4,
-              "p95": 72,
-              "max": 72
+              "p50": 23.6,
+              "p75": 28.5,
+              "p95": 38.2,
+              "max": 38.2
             },
             "loadMs": {
               "samples": 5,
-              "p50": 22,
-              "p75": 24.4,
-              "p95": 72.5,
-              "max": 72.5
+              "p50": 25.1,
+              "p75": 29,
+              "p95": 39.7,
+              "max": 39.7
             },
             "fcpMs": null,
             "lcpMs": null,
@@ -785,10 +788,10 @@
             },
             "encodedBodyBytes": {
               "samples": 5,
-              "p50": 327653,
-              "p75": 327653,
-              "p95": 327653,
-              "max": 327653
+              "p50": 327570,
+              "p75": 327570,
+              "p95": 327570,
+              "max": 327570
             },
             "javascriptTransferBytes": {
               "samples": 5,
@@ -813,24 +816,24 @@
             },
             "assetRawBytes": {
               "samples": 5,
-              "p50": 328119,
-              "p75": 328119,
-              "p95": 328119,
-              "max": 328119
+              "p50": 328036,
+              "p75": 328036,
+              "p95": 328036,
+              "max": 328036
             },
             "assetGzipBytes": {
               "samples": 5,
-              "p50": 103716,
-              "p75": 103716,
-              "p95": 103716,
-              "max": 103716
+              "p50": 103688,
+              "p75": 103688,
+              "p95": 103688,
+              "max": 103688
             },
             "assetBrotliBytes": {
               "samples": 5,
-              "p50": 90115,
-              "p75": 90115,
-              "p95": 90115,
-              "max": 90115
+              "p50": 90077,
+              "p75": 90077,
+              "p95": 90077,
+              "max": 90077
             }
           }
         }
@@ -840,7 +843,8 @@
         "filterToggle": null
       },
       "measuredInpMs": null,
-      "interactiveContentAvailable": false
+      "interactiveContentAvailable": false,
+      "measuredAt": "2026-12-12T07:06:29.949Z"
     },
     {
       "label": "react-foundation-mobile-emulated",
@@ -854,24 +858,24 @@
           "metrics": {
             "responseStartMs": {
               "samples": 5,
-              "p50": 5.2,
-              "p75": 6.8,
-              "p95": 8.2,
-              "max": 8.2
+              "p50": 5.7,
+              "p75": 5.8,
+              "p95": 6.9,
+              "max": 6.9
             },
             "domContentLoadedMs": {
               "samples": 5,
-              "p50": 2184,
-              "p75": 2220.8,
-              "p95": 2235,
-              "max": 2235
+              "p50": 2193.9,
+              "p75": 2206.2,
+              "p95": 2208.8,
+              "max": 2208.8
             },
             "loadMs": {
               "samples": 5,
-              "p50": 2184.9,
-              "p75": 2222.3,
-              "p95": 2235.2,
-              "max": 2235.2
+              "p50": 2195.2,
+              "p75": 2207.3,
+              "p95": 2208.9,
+              "max": 2208.9
             },
             "fcpMs": null,
             "lcpMs": null,
@@ -884,17 +888,17 @@
             },
             "longTaskTotalMs": {
               "samples": 5,
-              "p50": 116,
-              "p75": 116,
-              "p95": 155,
-              "max": 155
+              "p50": 120,
+              "p75": 121,
+              "p95": 168,
+              "max": 168
             },
             "maxLongTaskMs": {
               "samples": 5,
-              "p50": 116,
-              "p75": 116,
-              "p95": 155,
-              "max": 155
+              "p50": 118,
+              "p75": 120,
+              "p95": 121,
+              "max": 121
             }
           },
           "resources": {
@@ -907,17 +911,17 @@
             },
             "transferBytes": {
               "samples": 5,
-              "p50": 328253,
-              "p75": 328253,
-              "p95": 328553,
-              "max": 328553
+              "p50": 328170,
+              "p75": 328170,
+              "p95": 328470,
+              "max": 328470
             },
             "encodedBodyBytes": {
               "samples": 5,
-              "p50": 327653,
-              "p75": 327653,
-              "p95": 327653,
-              "max": 327653
+              "p50": 327570,
+              "p75": 327570,
+              "p95": 327570,
+              "max": 327570
             },
             "javascriptTransferBytes": {
               "samples": 5,
@@ -928,10 +932,10 @@
             },
             "cssTransferBytes": {
               "samples": 5,
-              "p50": 8544,
-              "p75": 8544,
-              "p95": 8544,
-              "max": 8544
+              "p50": 8461,
+              "p75": 8461,
+              "p95": 8461,
+              "max": 8461
             },
             "assetFileCount": {
               "samples": 5,
@@ -942,24 +946,24 @@
             },
             "assetRawBytes": {
               "samples": 5,
-              "p50": 328119,
-              "p75": 328119,
-              "p95": 328119,
-              "max": 328119
+              "p50": 328036,
+              "p75": 328036,
+              "p95": 328036,
+              "max": 328036
             },
             "assetGzipBytes": {
               "samples": 5,
-              "p50": 103716,
-              "p75": 103716,
-              "p95": 103716,
-              "max": 103716
+              "p50": 103688,
+              "p75": 103688,
+              "p95": 103688,
+              "max": 103688
             },
             "assetBrotliBytes": {
               "samples": 5,
-              "p50": 90115,
-              "p75": 90115,
-              "p95": 90115,
-              "max": 90115
+              "p50": 90077,
+              "p75": 90077,
+              "p95": 90077,
+              "max": 90077
             }
           }
         },
@@ -967,24 +971,24 @@
           "metrics": {
             "responseStartMs": {
               "samples": 5,
-              "p50": 11.2,
-              "p75": 11.4,
-              "p95": 12.9,
-              "max": 12.9
+              "p50": 8.4,
+              "p75": 8.7,
+              "p95": 10.6,
+              "max": 10.6
             },
             "domContentLoadedMs": {
               "samples": 5,
-              "p50": 223.4,
-              "p75": 237.2,
-              "p95": 253.3,
-              "max": 253.3
+              "p50": 232,
+              "p75": 234,
+              "p95": 237.5,
+              "max": 237.5
             },
             "loadMs": {
               "samples": 5,
-              "p50": 232.4,
-              "p75": 237.4,
-              "p95": 260.2,
-              "max": 260.2
+              "p50": 234.2,
+              "p75": 235,
+              "p95": 244.3,
+              "max": 244.3
             },
             "fcpMs": null,
             "lcpMs": null,
@@ -1027,10 +1031,10 @@
             },
             "encodedBodyBytes": {
               "samples": 5,
-              "p50": 327653,
-              "p75": 327653,
-              "p95": 327653,
-              "max": 327653
+              "p50": 327570,
+              "p75": 327570,
+              "p95": 327570,
+              "max": 327570
             },
             "javascriptTransferBytes": {
               "samples": 5,
@@ -1055,24 +1059,24 @@
             },
             "assetRawBytes": {
               "samples": 5,
-              "p50": 328119,
-              "p75": 328119,
-              "p95": 328119,
-              "max": 328119
+              "p50": 328036,
+              "p75": 328036,
+              "p95": 328036,
+              "max": 328036
             },
             "assetGzipBytes": {
               "samples": 5,
-              "p50": 103716,
-              "p75": 103716,
-              "p95": 103716,
-              "max": 103716
+              "p50": 103688,
+              "p75": 103688,
+              "p95": 103688,
+              "max": 103688
             },
             "assetBrotliBytes": {
               "samples": 5,
-              "p50": 90115,
-              "p75": 90115,
-              "p95": 90115,
-              "max": 90115
+              "p50": 90077,
+              "p75": 90077,
+              "p95": 90077,
+              "max": 90077
             }
           }
         }
@@ -1082,7 +1086,8 @@
         "filterToggle": null
       },
       "measuredInpMs": null,
-      "interactiveContentAvailable": false
+      "interactiveContentAvailable": false,
+      "measuredAt": "2026-12-12T07:06:29.949Z"
     }
   ]
 }
