@@ -78,11 +78,12 @@ const browsers = requestedEngines
         await page.keyboard.press('Escape');
         const closed = await page.locator('#recordModal').evaluate(node => node.classList.contains('hidden'));
         const focus = await card.evaluate(node => node === document.activeElement);
+        const desktopFilterLayout = await page.evaluate(() => window.matchMedia('(min-width: 768px)').matches);
         const chooseFilter = async selector => {
-          if (width < 768) await page.locator('#viewFilterToggle').click();
+          if (!desktopFilterLayout) await page.locator('#viewFilterToggle').click();
           await page.locator(selector).click();
         };
-        if (width >= 768) {
+        if (desktopFilterLayout) {
           const directFilter = await page.evaluate(() => {
             const panel = document.querySelector('.view-filter-panel');
             const summary = document.querySelector('#viewFilterToggle');
