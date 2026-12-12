@@ -399,8 +399,10 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
       page.on('pageerror', error => errors.push(error.message));
       try {
         await installFixture(page, 'guest');
-        // Wait for the filter control below, not for all page assets to finish loading.
+        // DOMContentLoaded is too early: auth.js still loads API/config before initHistory().
         await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
+        // Wait for the app's existing readiness flag before asserting responsive state.
+        await page.waitForFunction(() => window._historyInitialized === true);
         const openFilter = async () => {
           const toggle = page.locator('#viewFilterToggle');
           const panel = page.locator('.view-filter-panel');

@@ -58,13 +58,15 @@ Playwright 默认对构建后的 preview 运行；设置 `REACT_TEST_DEV_SERVER=
 
 初审 Editorial browser engines run #38 的 Chromium/Firefox/WebKit 编纂流程均通过；UI matrix 仅在 Chromium light/dark 的 768px/1440px 尝试点击桌面布局隐藏的窄屏折叠按钮。修正按视口选择控件后，run #39 的 Chromium、Firefox 全部 matrix 通过；WebKit 仅在 768px light/dark 触发了“`#viewFilterToggle` 必须隐藏”的旧断言。该断言依赖浏览器对 `<summary>` 的呈现细节，故调整为断言桌面 disclosure 已打开、筛选面板可见，窄屏才点击折叠按钮。
 
-run #40 显示 WebKit 26.5 在 768px light/dark 下 `#viewFilter.open === true`，但面板仍不可见；Chromium/Firefox 全矩阵、WebKit 其他断点及编纂流程通过。根因定位到旧版 `<details>` 结构：`history/js/core/controls.js:476-479` 在桌面断点设置 `open=true`，而 `history/css/museum-details.css:443-471` 对其唯一 `<summary>` 使用 `display:none`，同时要求 WebKit 显示非 summary 子内容。该引擎在此组合下仍隐藏面板，说明是旧版浏览器兼容缺陷，不是测试断言问题。最小修复候选是只把桌面 summary 从 `display:none` 改为 visually-hidden 样式，保留其原生 summary 节点和 `<details open>`，不改面板结构或视觉布局；待单独授权后再改，并以 WebKit 768px light/dark、Chromium/Firefox 断点回归验证。Playwright WebKit 不等同 Apple Safari。本 Cloud 环境下载了 WebKit 26.5 测试构建，但缺少 GTK/Graphene 等运行库，不能本地启动；现有 CI #40 提供该引擎的直接失败证据。
+run #40 显示 WebKit 26.5 在 768px light/dark 下 `#viewFilter.open === true`，但面板仍不可见；Chromium/Firefox 全矩阵、WebKit 其他断点及编纂流程通过。根因定位到旧版 `<details>` 结构：`history/js/core/controls.js:476-479` 在桌面断点设置 `open=true`，而 `history/css/museum-details.css:443-471` 对其唯一 `<summary>` 使用 `display:none`，同时要求 WebKit 显示非 summary 子内容。该引擎在此组合下仍隐藏面板。最小 UI 修复候选是只把桌面 summary 从 `display:none` 改为 visually-hidden 样式，保留其原生 summary 节点和 `<details open>`，不改面板结构；旧版业务 UI 修改需单独授权。Playwright WebKit 不等同 Apple Safari。本 Cloud 环境下载了 WebKit 26.5 测试构建，但缺少 GTK/Graphene 等运行库，不能本地启动；现有 CI #40 提供该引擎的直接失败证据。
+
+Editorial browser engines run #42 的失败 job 定向重跑后，Chromium/Firefox/WebKit 编纂流程全通过，Chromium 与 Firefox UI matrix 全部通过；先前 Firefox 153、375px、dark 的导航超时未复现。该次 WebKit matrix 在 768px light/dark 断言 `#viewFilter.open` 时读到 `false`。排查发现 UI matrix 只等待 `DOMContentLoaded`，而 `history/auth.js` 随后异步加载 API、配置和纪念横幅，再调用 `initHistory()`；WebKit 在初始化完成前执行了桌面状态断言。现已在测试中等待应用现有的 `window._historyInitialized` 标记，使用原 10 秒默认等待，不延长超时、不放宽断言。定向本地 Chromium 768px light cell 通过。此测试同步竞态与 run #40 中初始化后面板仍不可见的旧 CSS 缺陷是两个独立问题；更新后的 PR CI 尚未执行。
 
 run #41 在 Chromium 编纂工作流等待 `PUT /record-versions/2` 超时，未运行 UI matrix。同一工作流在 #40 通过；只对该 Chromium 用例做了本地定向复现，原始代码也通过。调用链核对发现测试等待 API fixture 标记响应完成后，马上继续操作版本表单；应用处理器此时还会异步执行 `refreshVersionEditor()` 并替换表单，原测试没有等待重新渲染完成。现已修正测试同步：等待“默认版本”状态出现在新 DOM 后再提交排序，校验输入 `sortOrder=4`、PUT 响应 200 和 `If-Match: "1"`；不延长 5 秒等待。超时诊断现在会打印匹配/最近 synthetic 请求的 method、path、body、revision 和响应状态。修正后的单项 Chromium 编纂用例通过：390px/1440px 工作流和 320px 阅读版本检查均通过。
 
 React foundation CI 原本只监听 `frontend/**` 和 workflow 自身，没有监听被预算校验读取的 `docs/qa/react-foundation-performance-baseline.json/.md`。现已把两份源报告加入 push/PR path filter；修改 `frontend/performance-budget.json` 仍由 `frontend/**` 覆盖。
 
-React 单元/组件/产物 scanner/资源图测试 3 组通过；`npm run build` 的 TypeScript、Vite、release scanner、SHA-256 清单和性能预算检查通过，预算检查逐项核对 Markdown、机器测量 JSON 和预算 JSON。当前代码 HEAD 的根 CI #17 与 React foundation #4 通过；Editorial #41 仍是失败运行，失败为上述可复现同步竞态，测试已修正，等待更新后的 PR CI。没有运行无关业务全量测试。
+前一 HEAD `0393b9b` 的根 CI #18 与 React foundation #5 通过；后者包含构建、产物安全扫描、性能报告一致性和 Playwright smoke。Editorial #42 首次失败是 Firefox 375px dark 导航超时；只重跑该失败 job 后，该格及其他 Firefox 矩阵通过，但 WebKit 768px light/dark 触发上述初始化前读取竞态。测试现已等待应用 readiness，定向 Chromium 768px light 验证通过；本次改动的 PR CI 尚待执行。没有运行无关业务全量测试。
 
 ## 构建产物检查和发布边界
 
