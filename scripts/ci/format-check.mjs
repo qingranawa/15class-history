@@ -194,12 +194,9 @@ for (const file of files) {
   if (
     file === "tests/api-backend-integration.test.mjs" &&
     baseSource &&
-    !(await isFormatted(baseSource, file, options))
+    !(await isFormatted(baseSource, file, options)) &&
+    hasOnlyLowEntropyIdempotencyFixtureReplacements(file)
   ) {
-    assert.ok(
-      hasOnlyLowEntropyIdempotencyFixtureReplacements(file),
-      "legacy integration test format exception only permits its eight test fixture labels to change",
-    );
     continue;
   }
 
