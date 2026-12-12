@@ -115,7 +115,7 @@ flowchart TD
 | 检查                          | 实际覆盖/命令                                                                                                                          | 触发与风险                            | 通过标准和误报边界                                                                                                                |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Component Tests               | `tests/component-regression.cjs`；空/单条/120 条人物和史事、统计/关系图/导出；若 React 工程存在则 L1 执行 `frontend` unit suite        | `history/**`、React feature 变更；中  | 组件状态、交互和数据断言成功；使用固定 CDN 版本与合成数据；React 必须使用独立 lockfile                                            |
-| Layout Integrity              | `tests/layout-integrity.cjs`；所有页面 320/390/768/1440px 与 light/dark                                                                | 前端 PR L1；中                        | 报告具体页面、浏览器、尺寸及 tag/id/class/bounds；未授权越界失败                                                                  |
+| Layout Integrity              | `tests/layout-integrity.cjs`；所有页面 320/390/768/1440px 与 light/dark；admin/editorial 使用合成委员身份并断言受保护应用已加载        | 前端 PR L1；中                        | 报告具体页面、浏览器、尺寸及 tag/id/class/bounds；未授权越界失败                                                                  |
 | Viewport / Container Overflow | 根 `scrollWidth`、视口内元素几何、可见控件遮挡、`tests/ui-matrix.cjs`                                                                  | CSS、页面、组件改动；中               | 页面不横向溢出；仅明确横向 `overflow:auto/scroll` 区域允许内部内容滚动；hidden/clip 不自动豁免                                    |
 | Unexpected Overlap            | `layout-integrity.cjs` 的主要组件矩形和控件覆盖检查；UI matrix 的面向组件断言                                                          | 弹窗、筛选器、工作台；中              | 记录相交双方 id/class 与覆盖者；带 `[data-ci-allow-overlap]` 等明确 overlay 选择器的设计覆盖不作为异常                            |
 | Text Clipping                 | 组件测试验证完整输入值；长预览断言受控行数、正文完整保留；视觉 diff                                                                    | 正文、标题、预览、编辑器改动；中      | 编辑态不得丢字；预览的 line clamp/省略号仅限明确设计的预览区域；新截断需加有理由的 selector allowlist 和可访问完整文本            |
@@ -237,7 +237,7 @@ flowchart TD
 
 所有模式只运行本地静态页和合成 fixture。手动执行 L3 使用 Release Validation workflow；不提供部署目标或生产写入选项。正式默认分支中启用后，workflow_dispatch 触发运行会保留日志、截图/trace 和模块、视口、主题选择。
 
-视觉截图使用固定 Chromium 引擎和仓库内 PNG 基线，以免跨引擎字体与栅格差异伪装为页面回归。手动选择 visual suite 时，所选浏览器、`WIDTHxHEIGHT` 视口和主题会先运行布局检查；截图比较使用所选宽度对应的仓库基线，截图高度固定 900px。自定义宽高由布局扫描按原始数值执行。
+视觉截图使用固定 Chromium 引擎和仓库内 PNG 基线，以免跨引擎字体与栅格差异伪装为页面回归。截图测试拦截外部 Google Fonts 请求；所有使用 Playwright 的 CI、巡检、手动及跨浏览器 Job 都运行 `scripts/ci/install-test-fonts.sh`，安装并检查固定版本 `fonts-noto-cjk=1:20240730+repack1-1`，避免 runner 使用 WenQuanYi 等不同 CJK 回退字体造成像素误报。更换字体版本须先在同一字体环境中核验差异，再提交审阅过的基线。手动选择 visual suite 时，所选浏览器、`WIDTHxHEIGHT` 视口和主题会先运行布局检查；截图比较使用所选宽度对应的仓库基线，截图高度固定 900px。自定义宽高由布局扫描按原始数值执行。
 
 ## 12. PR Acceptance、失败和证据复用
 

@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import * as prettier from "prettier";
+import { isFormatCheckSupported } from "./format-check-policy.mjs";
 
 const [base = process.env.BASE_SHA, head = process.env.HEAD_SHA || "HEAD"] =
   process.argv.slice(2);
-const supported = /\.(?:cjs|css|html|js|json|md|mjs|sql|ts|tsx|yml|yaml)$/i;
 const runGit = (args, options = {}) =>
   execFileSync("git", args, {
     encoding: "utf8",
@@ -48,7 +48,7 @@ if (process.env.FORMAT_ALL === "1") {
   ];
 }
 files = [...new Set(files)].filter(
-  (file) => supported.test(file) && existsSync(file),
+  (file) => isFormatCheckSupported(file) && existsSync(file),
 );
 if (!files.length) {
   process.stdout.write("No changed source files require formatting.\n");

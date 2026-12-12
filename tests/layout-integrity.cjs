@@ -362,6 +362,14 @@ function inspectLayout() {
         for (const viewport of viewports) {
           const { width, height } = viewport;
           const context = await browser.newContext({ viewport, colorScheme });
+          const staffPage = ["admin", "editorial"].includes(name);
+          if (staffPage)
+            await context.addInitScript(() => {
+              localStorage.setItem(
+                "admin_token",
+                "synthetic-layout-admin-token",
+              );
+            });
           await context.tracing.start({ screenshots: true, snapshots: true });
           const page = await context.newPage();
           const errors = [];
@@ -415,8 +423,8 @@ function inspectLayout() {
                 ? {
                     id: 1,
                     username: "synthetic-layout-user",
-                    role: "user",
-                    accessLevel: 1,
+                    role: staffPage ? "Chairperson" : "user",
+                    accessLevel: staffPage ? 5 : 1,
                     rosterVerified: true,
                   }
                 : ["/config", "/config/public", "/roster/meta"].includes(
@@ -433,6 +441,17 @@ function inspectLayout() {
             await page
               .waitForLoadState("networkidle", { timeout: 3000 })
               .catch(() => {});
+            if (name === "admin") {
+              await page.locator("#mainContent").waitFor({ state: "visible" });
+              await page
+                .getByRole("heading", { name: /工作台/ })
+                .waitFor({ state: "visible" });
+            }
+            if (name === "editorial") {
+              await page
+                .getByRole("heading", { name: "委员会史", exact: true })
+                .waitFor({ state: "visible" });
+            }
             const layout = await page.evaluate(inspectLayout);
             if (layout.documentWidth > width)
               throw new Error(
