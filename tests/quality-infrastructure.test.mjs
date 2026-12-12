@@ -2,6 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyzePaths } from "../scripts/ci/quality-scope.mjs";
 import { evaluateAcceptance } from "../scripts/ci/pr-acceptance.mjs";
+import { isFormatCheckSupported } from "../scripts/ci/format-check-policy.mjs";
+
+test("format check only selects files with a configured Prettier parser", () => {
+  assert.equal(isFormatCheckSupported("worker/migration.sql"), false);
+  assert.equal(isFormatCheckSupported("history/js/editorial.js"), true);
+  assert.equal(isFormatCheckSupported("docs/quality.md"), true);
+});
 
 test("documentation-only changes skip code suites", () => {
   const plan = analyzePaths([

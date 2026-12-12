@@ -116,6 +116,7 @@ jobs:
           else
             npx playwright install --with-deps chromium "$BROWSER_SELECTION"
           fi
+          bash scripts/ci/install-test-fonts.sh
       - name: Prepare pinned test-only CDN assets
         if: inputs.test_type == 'visual' || ((inputs.test_type == 'browser' || inputs.test_type == 'full' || inputs.level == 'L2' || inputs.level == 'L4' || (inputs.test_type == 'related' && inputs.level != 'L0' && inputs.level != 'L3')) && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial'))
         run: |

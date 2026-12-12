@@ -40,6 +40,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Install pinned CJK fonts for stable browser layout
+        run: bash scripts/ci/install-test-fonts.sh
       - name: Run selected browser editorial workflows and synthetic reading matrix
         env:
           HISTORY_TEST_URL: http://127.0.0.1:8765
@@ -51,7 +53,7 @@ jobs:
           python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          for attempt in {1..20}; do
+          for ((attempt = 1; attempt <= 20; attempt++)); do
             if curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null; then break; fi
             sleep 1
           done
