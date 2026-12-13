@@ -183,7 +183,9 @@ export async function handleDeleteMaterial(request, env, matId) {
       .bind(auth.user.id, matId, `删除素材「${existing.title}」`),
   ]);
   if (Number(deleted[1]?.meta?.changes || 0) !== 1) {
-    const current = await env.DB.prepare("SELECT id FROM materials WHERE id=?").bind(matId).first();
+    const current = await env.DB.prepare("SELECT id FROM materials WHERE id=?")
+      .bind(matId)
+      .first();
     if (!current) return errorResponse("素材不存在", 404);
     return revisionConflict(await materialRevision(env.DB, matId));
   }
