@@ -11,7 +11,7 @@
     "build": "node scripts/scan-artifact.mjs --prepare && npm run typecheck && vite build && node scripts/scan-artifact.mjs --finalize && npm run check:artifact && npm run check:performance-budget",
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:unit": "node --test --test-reporter=spec scripts/scan-artifact.test.mjs scripts/component-smoke.test.mjs scripts/performance-graph.test.mjs scripts/api-client.test.mjs",
+    "test:unit": "node --test --test-reporter=spec scripts/scan-artifact.test.mjs scripts/component-smoke.test.mjs scripts/performance-graph.test.mjs scripts/api-client.test.mjs scripts/session-manager.test.mjs",
     "test:e2e": "playwright test",
     "check:artifact": "node scripts/scan-artifact.mjs --verify",
     "check:performance-budget": "node scripts/check-performance-budget.mjs",
