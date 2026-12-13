@@ -378,6 +378,8 @@ jobs:
           name: l1-react-build-${{ github.run_id }}
           path: frontend/dist
       - name: Reuse the L1 React build and run browser suites when available
+        env:
+          HOME: /root
         run: |
           if [[ -f frontend/package.json ]]; then
             test -f frontend/package-lock.json || { echo 'frontend/package.json requires its own package-lock.json'; exit 1; }
