@@ -218,6 +218,36 @@ test("a changed credential is rejected before it can populate the prior account 
   assert.equal(queryClient.getQueryData(cacheKey), undefined);
 });
 
+test("a credential changed in flight invalidates the old snapshot before its response is returned", async () => {
+  const queryClient = createAppQueryClient();
+  const credentials = createCredentials("first-account-token");
+  let resolveFetch;
+  const apiClient = createApiClient({
+    getAccessToken: () => credentials.credentials.getAccessToken(),
+    fetcher: async () =>
+      new Promise((resolve) => {
+        resolveFetch = resolve;
+      }),
+  });
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
+    apiClient,
+  });
+  const snapshot = manager.setIdentity(identity());
+  const cacheKey = sessionQueryKey(snapshot, ["private-records"]);
+  queryClient.setQueryData(cacheKey, [{ id: 8 }]);
+  const pending = manager.request(snapshot, "/api/private", identitySchema);
+
+  credentials.credentials.setToken("second-account-token");
+  resolveFetch(jsonResponse({ id: 8 }));
+
+  await assert.rejects(pending, (error) => error?.name === "AbortError");
+  assert.equal(credentials.token, "second-account-token");
+  assert.equal(manager.getSnapshot().identity, null);
+  assert.equal(queryClient.getQueryData(cacheKey), undefined);
+});
+
 test("403 triggers identity revalidation and clears data before new permissions are exposed", async () => {
   const queryClient = createAppQueryClient();
   const credentials = createCredentials("active-token");
@@ -284,4 +314,70 @@ test("sign-out for a superseded identity does not clear the newly selected accou
   assert.equal(await signOut, false);
   assert.equal(credentials.credentials.getAccessToken(), "new-token");
   assert.equal(manager.getSnapshot().identity?.id, 31);
+});
+
+test("sign-out clears the same credential after an overlapping refresh rotates its epoch", async () => {
+  const queryClient = createAppQueryClient();
+  const credentials = createCredentials("same-account-token");
+  let resolveIdentity;
+  let revokeAborted = false;
+  let revokeStarted;
+  let identityRequestStarted;
+  const revokeStartedPromise = new Promise((resolve) => {
+    revokeStarted = resolve;
+  });
+  const identityRequestStartedPromise = new Promise((resolve) => {
+    identityRequestStarted = resolve;
+  });
+  const apiClient = createApiClient({
+    getAccessToken: () => credentials.credentials.getAccessToken(),
+    fetcher: async (input, init) => {
+      if (input === "/api/auth/revoke-session") {
+        return new Promise((_resolve, reject) => {
+          const error = new Error("superseded by session refresh");
+          error.name = "AbortError";
+          init.signal.addEventListener(
+            "abort",
+            () => {
+              revokeAborted = true;
+              reject(error);
+            },
+            { once: true },
+          );
+          revokeStarted();
+        });
+      }
+      if (input === "/api/auth/me") {
+        identityRequestStarted();
+        return new Promise((resolve) => {
+          resolveIdentity = resolve;
+        });
+      }
+      throw new Error("unexpected request");
+    },
+  });
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
+    apiClient,
+  });
+  const snapshot = manager.setIdentity(identity());
+  const privateKey = sessionQueryKey(snapshot, ["private-records"]);
+  queryClient.setQueryData(privateKey, [{ id: 8 }]);
+
+  const signingOut = manager.signOut();
+  await revokeStartedPromise;
+  const restoring = manager.restoreSession();
+  await identityRequestStartedPromise;
+  await signingOut;
+
+  assert.equal(credentials.token, null);
+  assert.equal(manager.getSnapshot().identity, null);
+  assert.equal(queryClient.getQueryData(privateKey), undefined);
+
+  resolveIdentity(jsonResponse(identity()));
+  await restoring;
+  assert.equal(credentials.token, null);
+  assert.equal(manager.getSnapshot().identity, null);
+  assert.equal(revokeAborted, true);
 });
