@@ -8,7 +8,9 @@ export function LegacyEntryPage() {
   const page = getLegacyPage(legacyPath);
 
   useEffect(() => {
-    document.title = page ? `${page.title} · 15班史记` : "未找到页面 · 15班史记";
+    document.title = page
+      ? `${page.title} · 15班史记`
+      : "未找到页面 · 15班史记";
   }, [page]);
 
   if (!page) {
@@ -39,11 +41,13 @@ export function LegacyEntryPage() {
       <p className="eyebrow">旧入口兼容 · {page.section}</p>
       <h1 id="legacy-page-title">{page.title}</h1>
       <p>
-        此入口及其 URL 参数已接入 React 路由。此批次只迁移应用外壳、全局导航和地址兼容；
+        此入口及其 URL 参数已接入 React
+        路由。此批次只迁移应用外壳、全局导航和地址兼容；
         不显示模拟表单或业务数据。
       </p>
       <p className="migration-notice" role="status">
-        此 React 预览只保留该旧 URL 和入口参数，不提供页面业务操作；当前生产旧版仍承载尚未迁移的业务。
+        此 React 预览只保留该旧 URL
+        和入口参数，不提供页面业务操作；当前生产旧版仍承载尚未迁移的业务。
       </p>
       {preservedKeys.length > 0 && (
         <p className="route-detail">

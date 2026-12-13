@@ -16,7 +16,8 @@ test("legacy index entries canonicalize without losing URL state and replace his
   await page.evaluate(() => {
     const link = document.createElement("a");
     link.id = "legacy-index-link";
-    link.href = "/index.html?view=grade&grade=%E5%85%AB%E4%B8%8A&readingRecord=42&source=workbench";
+    link.href =
+      "/index.html?view=grade&grade=%E5%85%AB%E4%B8%8A&readingRecord=42&source=workbench";
     link.textContent = "legacy index";
     document.body.append(link);
   });
@@ -64,12 +65,13 @@ test("direct legacy routes survive refresh and preserve entry query parameters",
   await expect(
     page.getByRole("heading", { name: "登录与注册", level: 1 }),
   ).toBeVisible();
-  await expect(page.getByText("redirect、source", { exact: false })).toBeVisible();
+  await expect(
+    page.getByText("redirect、source", { exact: false }),
+  ).toBeVisible();
   expect(urlOf(page).pathname).toBe("/history/login.html");
-  await expect(page.getByRole("link", { name: "登录", exact: true })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(
+    page.getByRole("link", { name: "登录", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
 
   await page.reload();
   await expect(
@@ -143,7 +145,9 @@ test("each historical grade remains selectable through the URL router", async ({
   const gradeSelect = page.getByRole("combobox", { name: "选择学期" });
   await expect(gradeSelect).toHaveValue("八上");
   expect(
-    await gradeSelect.locator("option").evaluateAll((options) => options.length),
+    await gradeSelect
+      .locator("option")
+      .evaluateAll((options) => options.length),
   ).toBe(7);
   expect(urlOf(page).searchParams.get("grade")).toBe("八上");
 
@@ -170,7 +174,9 @@ test("skip link and navigation remain keyboard reachable", async ({ page }) => {
     exact: true,
   });
   for (let step = 0; step < 24; step += 1) {
-    if (await personLink.evaluate((element) => element === document.activeElement)) {
+    if (
+      await personLink.evaluate((element) => element === document.activeElement)
+    ) {
       break;
     }
     await navigationPage.keyboard.press("Tab");
