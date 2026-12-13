@@ -217,7 +217,11 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
   const url = new URL(entry, `${origin}/`).toString();
   const coldSamples = [];
   const warmSamples = [];
-  const interactionFrames = { searchOpen: [], filterToggle: [] };
+  const interactionFrames = {
+    searchOpen: [],
+    filterToggle: [],
+    viewNavigation: [],
+  };
   const inpSamples = [];
   const viewport = mobile
     ? { width: 390, height: 844 }
@@ -316,16 +320,19 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
           (event) => {
             if (!(event.target instanceof Element)) return;
             const target = event.target.closest(
-              "#searchTrigger, #viewFilterToggle",
+              "#searchTrigger, #viewFilterToggle, .site-navigation__link",
             );
             if (!target) return;
             const name =
               target.id === "searchTrigger" ? "searchOpen" : "filterToggle";
+            const interactionName = target.matches(".site-navigation__link")
+              ? "viewNavigation"
+              : name;
             const started = performance.now();
             requestAnimationFrame(() =>
               requestAnimationFrame(() => {
                 window.__foundationPerf.interactionFrames.push({
-                  name,
+                  name: interactionName,
                   duration: performance.now() - started,
                 });
               }),
@@ -402,6 +409,20 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
           return interactions.size ? Math.max(...interactions.values()) : null;
         });
         if (Number.isFinite(inpMs)) inpSamples.push(inpMs);
+      } else {
+        const viewLink = page.getByRole("link", {
+          name: "人物",
+          exact: true,
+        });
+        if (mobile) await viewLink.tap();
+        else await viewLink.click();
+        await page.waitForTimeout(80);
+        const frames = await page.evaluate(
+          () => window.__foundationPerf.interactionFrames,
+        );
+        for (const frame of frames)
+          if (frame.name === "viewNavigation")
+            interactionFrames.viewNavigation.push(frame.duration);
       }
 
       await context.close();
@@ -472,7 +493,7 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
       ]),
     ),
     measuredInpMs: summarize(inpSamples),
-    interactiveContentAvailable: legacy,
+    interactiveContentAvailable: true,
   };
 }
 
