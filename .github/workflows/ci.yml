@@ -384,7 +384,7 @@ jobs:
             npm ci --prefix frontend
             npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
             preview_log=/tmp/react-foundation-preview.log
-            frontend/node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort >"$preview_log" 2>&1 & preview_pid=$!
+            (cd frontend && exec ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort) >"$preview_log" 2>&1 & preview_pid=$!
             trap 'kill "$preview_pid" 2>/dev/null || true; wait "$preview_pid" 2>/dev/null || true' EXIT
             preview_ready=0
             for ((attempt = 1; attempt <= 30; attempt++)); do
