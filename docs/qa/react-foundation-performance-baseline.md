@@ -5,7 +5,7 @@ status: measured-provisional
 
 # React Foundation 性能基线与预算
 
-此报告记录同一 Linux Cloud VM 上的 legacy sanitized release 和 React foundation 公共应用壳。当前 React 壳包含全局导航、URL 状态和按需加载的旧入口兼容页，尚无业务档案或业务表单。机器可读的逐样本统计、浏览器条件和运行时信息在 [JSON 报告](react-foundation-performance-baseline.json)。本报告中的 legacy p75 作为后续相同页面或等价交互的回归参考；它不代表 React 业务模块已经测量。
+此报告记录同一 Linux Cloud VM 上的 legacy sanitized release 和 React foundation 公共应用壳。当前 React 壳包含全局导航、URL 状态、旧入口兼容页及共享会话身份展示，尚无业务档案或业务表单。机器可读的逐样本统计、来源提交、浏览器条件和运行时信息在 [JSON 报告](react-foundation-performance-baseline.json)。本报告中的 legacy p75 作为后续相同页面或等价交互的回归参考；它不代表 React 业务模块已经测量。
 
 ## 测量方法
 
@@ -17,7 +17,7 @@ status: measured-provisional
 - 采集 navigation/DOMContentLoaded/load、FCP、LCP、CLS、长任务、Performance Resource Timing 子资源传输量、Event Timing INP，以及旧版搜索入口/移动筛选按钮和 React 栏目导航点击到下一帧反馈。React 移动端导航使用 Chromium 触摸仿真。另对实际加载文件分别计算 raw、gzip level 9 和 Node Brotli 默认压缩大小。
 - 本地 HTTP 静态服务器没有 gzip/Brotli 内容编码。报告中的 `transferBytes` 汇总 Resource Timing 子资源，不含 document navigation；`assetRawBytes` 等资源清单统计则额外纳入 `index.html`。gzip/Brotli 是对文件离线重算，不能与浏览器传输值混为一谈。报告还记录来源和每轮资源数。
 - `performance-budget.json` 的 artifact 最大值以本次输出为基线并留 5% 体积余量；压缩后的入口 HTML 因哈希文件名影响取值，留 10% 余量。React 壳 FCP/LCP、CLS、长任务和栏目点击到下一帧上限以五轮 p75 加 10% 余量。构建检查会校验产物、样本报告和 Markdown 一致，并拒绝超出冻结上限的数据。
-- 本次仅重测 React foundation；React 两组样本时间为 2026-12-13 11:38:19 UTC。legacy 两组沿用 2026-12-12 06:31:55 UTC 的原五轮样本，没有重测或改写其测量值。机器报告逐组保留 `measuredAt`，不得把报告顶层刷新时间误当成所有样本的测量时间。
+- 本次仅重测 React foundation；React 两组样本时间为 2026-12-13 16:38:16 UTC，来源代码提交为 `607e2bfab9dcc2b2adc08429c47c5e17878c1619`。测量使用无登录凭据的公开壳；本地 API stub 只用于阻止意外外连，不连接生产 API/数据库。legacy 两组沿用 2026-12-12 06:31:55 UTC 的原五轮样本，没有重测或改写其测量值。机器报告逐组保留 `measuredAt`，不得把报告顶层刷新时间误当成所有样本的测量时间。
 
 ## Legacy 基线（p75）
 
@@ -36,22 +36,22 @@ status: measured-provisional
 
 ## React 公共应用壳测量和冻结预算
 
-React 壳已有可见标题、导航和 URL 状态。五轮测量的冷加载 FCP/LCP p75 为桌面 **604 ms**、模拟移动端 **3,416 ms**；CLS 均为 0。冷加载 Resource Timing 子资源传输 p75 为 340,660 B（入口 JS/CSS，不含 HTML document navigation），桌面和模拟移动端相同；暖缓存子资源传输为 0 B。JS 为 328,443 B，CSS 为 12,217 B。长任务 p75 为桌面 **147 ms**、模拟移动端 **628 ms**。React 栏目导航点击到下一帧 p75 为桌面 **24.6 ms**、模拟移动端 **82.4 ms**。这些都是当前壳基线；它们尚未覆盖史事阅读、搜索、筛选或任何业务表单。
+React 壳已有可见标题、导航、URL 状态及共享会话状态。五轮测量的冷加载 FCP/LCP p75 为桌面 **860 ms**、模拟移动端 **3,568 ms**；CLS 为桌面 **0**、模拟移动端 **0.04**。冷加载 Resource Timing 子资源传输 p75 为 439,150 B（入口 JS/CSS，不含 HTML document navigation），桌面和模拟移动端相同；暖缓存子资源传输为 0 B。JS 为 424,876 B，CSS 为 14,274 B。长任务 p75 为桌面 **265 ms**、模拟移动端 **542 ms**。React 栏目导航点击到下一帧 p75 为桌面 **22.5 ms**、模拟移动端 **71.5 ms**。本次壳运行时样本在未登录状态采集；服务端角色显示通过独立合成账户浏览器用例验证。这些数据尚未覆盖史事阅读、搜索、筛选或任何业务表单。
 
 React 首次加载文件组成的冻结基线如下。机器可读数值、测量提交及构建版本记录在 `frontend/performance-budget.json` 的 `artifactBaseline` 中；预算脚本将 Markdown 与该基线逐项核对，并把当前 Vite 构建另行与冻结上限比较。这样缩小构建产物时仍能通过预算，不需要改写历史基线。
 
-该产物基线于 2026-12-13 13:14:08 UTC 在提交 `e58ea4fce762c76cf9701ccb527ccd5a2b4e4de0` 上，以 Node.js 24.19.0 和 Vite 8.4.2 重新测量；值与下表及机器可读数据一致：
+该产物基线于 2026-12-13 16:38:16 UTC 在提交 `607e2bfab9dcc2b2adc08429c47c5e17878c1619` 上，以 Node.js 24.19.0 和 Vite 8.4.2 重新测量；值与下表及机器可读数据一致：
 
-| 资源                                                          |       Raw | gzip level 9 |   Brotli |
-| ------------------------------------------------------------- | --------: | -----------: | -------: |
-| HTML                                                          |     449 B |        301 B |    199 B |
-| 初始 JavaScript                                               | 328,143 B |    104,075 B | 90,180 B |
-| 初始 CSS                                                      |  11,917 B |      3,526 B |  3,098 B |
-| 首屏其它静态资源                                              |       0 B |          0 B |      0 B |
-| 所有初始文件合计                                              | 340,509 B |    107,902 B | 93,477 B |
-| Vite 完整 release 输出（含依赖 manifest、扫描清单和审批记录） | 344,257 B |            — |        — |
+| 资源                                                          |       Raw | gzip level 9 |    Brotli |
+| ------------------------------------------------------------- | --------: | -----------: | --------: |
+| HTML                                                          |     449 B |        302 B |     194 B |
+| 初始 JavaScript                                               | 424,576 B |    131,489 B | 113,563 B |
+| 初始 CSS                                                      |  13,974 B |      4,012 B |   3,525 B |
+| 首屏其它静态资源                                              |       0 B |          0 B |       0 B |
+| 所有初始文件合计                                              | 438,999 B |    135,803 B | 117,282 B |
+| Vite 完整 release 输出（含依赖 manifest、扫描清单和审批记录） | 444,225 B |            — |         — |
 
-旧入口兼容页最大异步 JS chunk 为 1,647 raw / 918 gzip / 707 Brotli bytes；含并行的 not-found chunk 时，检查器识别到的最大动态路径增量为 2,172 raw / 1,305 gzip / 1,002 Brotli bytes。以上体积值的冻结上限分别增加 5% 余量；当前动态 chunk 只包含路由兼容和 not-found 内容，业务路由出现后须另行测量并冻结。
+旧入口兼容页最大异步 JS chunk 为 1,647 raw / 918 gzip / 706 Brotli bytes；含并行的 not-found chunk 时，检查器识别到的最大动态路径增量为 2,172 raw / 1,305 gzip / 1,001 Brotli bytes。以上体积值的冻结上限分别增加 5% 余量；当前动态 chunk 只包含路由兼容和 not-found 内容，业务路由出现后须另行测量并冻结。
 
 预算检查使用 Vite `.vite/manifest.json`，从 HTML entry 向下遍历全部传递静态 `imports`，并纳入 manifest 标记的 CSS 和 assets；也解析本地 HTML script/link/media/srcset/inline style 资源以及 HTML、首屏 CSS 中的 CSS `url()` 资源。对于 `dynamicImports` 入口，递归计算每条嵌套动态路由路径上父级和子级新增的传递静态依赖闭包，并纳入其 CSS 引用的资源，分别冻结最大单个异步 JS chunk 和最大动态路径增量总资源。任何构建 JS 若无法归入首屏静态图或 manifest 动态依赖图会使检查失败，避免只看 HTML 入口 script 而漏算静态 vendor chunk 或路由分包。manifest 本身也由 release scanner 扫描并纳入文件清单。运行时壳 p75 上限按当前五轮样本增加 10% 余量；后续同页/等价功能不得超过。业务路由须在自身交付时重新测量并评审预算。
 

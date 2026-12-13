@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import fs from "node:fs";
@@ -599,6 +600,13 @@ if (previousReport) {
   });
 }
 const report = {
+  sourceCommit:
+    process.env.GITHUB_SHA ||
+    execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+      cwd: repositoryRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim(),
   measuredAt,
   refreshScope: scope,
   runtime: {
