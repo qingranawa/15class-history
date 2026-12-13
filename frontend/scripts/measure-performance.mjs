@@ -8,31 +8,52 @@ import { fileURLToPath } from "node:url";
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { chromium } from "@playwright/test";
 
-const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const projectRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 const repositoryRoot = path.dirname(projectRoot);
 const legacyRoot = path.join(repositoryRoot, "dist", "release");
 const reactRoot = path.join(projectRoot, "dist");
-const reportPath = path.join(repositoryRoot, "docs", "qa", "react-foundation-performance-baseline.json");
+const reportPath = path.join(
+  repositoryRoot,
+  "docs",
+  "qa",
+  "react-foundation-performance-baseline.json",
+);
 const rounds = Number(process.env.PERF_ROUNDS || 5);
-assert.ok(Number.isInteger(rounds) && rounds >= 1 && rounds <= 20, "PERF_ROUNDS must be an integer from 1 to 20");
+assert.ok(
+  Number.isInteger(rounds) && rounds >= 1 && rounds <= 20,
+  "PERF_ROUNDS must be an integer from 1 to 20",
+);
 const scope = process.env.PERF_SCOPE || "all";
-assert.ok(["all", "react-foundation"].includes(scope), "PERF_SCOPE must be all or react-foundation");
-const previousReport = scope === "all" ? null : JSON.parse(fs.readFileSync(reportPath, "utf8"));
+assert.ok(
+  ["all", "react-foundation"].includes(scope),
+  "PERF_SCOPE must be all or react-foundation",
+);
+const previousReport =
+  scope === "all" ? null : JSON.parse(fs.readFileSync(reportPath, "utf8"));
 if (previousReport) {
-  assert.equal(previousReport.methodology.rounds, rounds, "partial measurement refresh must preserve the existing sample count");
+  assert.equal(
+    previousReport.methodology.rounds,
+    rounds,
+    "partial measurement refresh must preserve the existing sample count",
+  );
 }
 
 function contentType(file) {
   const extension = path.extname(file).toLowerCase();
-  return ({
-    ".html": "text/html; charset=utf-8",
-    ".js": "text/javascript; charset=utf-8",
-    ".css": "text/css; charset=utf-8",
-    ".svg": "image/svg+xml",
-    ".png": "image/png",
-    ".webp": "image/webp",
-    ".woff2": "font/woff2",
-  })[extension] || "application/octet-stream";
+  return (
+    {
+      ".html": "text/html; charset=utf-8",
+      ".js": "text/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".svg": "image/svg+xml",
+      ".png": "image/png",
+      ".webp": "image/webp",
+      ".woff2": "font/woff2",
+    }[extension] || "application/octet-stream"
+  );
 }
 
 async function serveStatic(root) {
@@ -40,12 +61,15 @@ async function serveStatic(root) {
   const server = createServer((request, response) => {
     let pathname;
     try {
-      pathname = decodeURIComponent(new URL(request.url || "/", "http://127.0.0.1").pathname);
+      pathname = decodeURIComponent(
+        new URL(request.url || "/", "http://127.0.0.1").pathname,
+      );
     } catch {
       response.writeHead(400).end();
       return;
     }
-    const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+    const relative =
+      pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
     const absolute = path.resolve(realRoot, relative);
     if (absolute !== realRoot && !absolute.startsWith(realRoot + path.sep)) {
       response.writeHead(403).end();
@@ -58,7 +82,12 @@ async function serveStatic(root) {
     const body = fs.readFileSync(absolute);
     const etag = `"${createHash("sha256").update(body).digest("hex")}"`;
     response.setHeader("Content-Type", contentType(absolute));
-    response.setHeader("Cache-Control", absolute.endsWith(".html") ? "no-cache" : "public, max-age=31536000, immutable");
+    response.setHeader(
+      "Cache-Control",
+      absolute.endsWith(".html")
+        ? "no-cache"
+        : "public, max-age=31536000, immutable",
+    );
     response.setHeader("ETag", etag);
     if (request.headers["if-none-match"] === etag) {
       response.writeHead(304).end();
@@ -78,8 +107,9 @@ async function serveStatic(root) {
 function summarize(values) {
   const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
   if (!sorted.length) return null;
-  const percentile = rate => sorted[Math.max(0, Math.ceil(rate * sorted.length) - 1)];
-  const round = value => Math.round(value * 100) / 100;
+  const percentile = (rate) =>
+    sorted[Math.max(0, Math.ceil(rate * sorted.length) - 1)];
+  const round = (value) => Math.round(value * 100) / 100;
   return {
     samples: sorted.length,
     p50: round(percentile(0.5)),
@@ -98,32 +128,51 @@ async function takeNavigationSample(page, url, selector, warm, assetRoot) {
     const navigation = performance.getEntriesByType("navigation")[0];
     const paints = performance.getEntriesByType("paint");
     const resources = performance.getEntriesByType("resource");
-    const js = resources.filter(item => /\.m?js(?:[?#]|$)/i.test(item.name));
-    const css = resources.filter(item => /\.css(?:[?#]|$)/i.test(item.name));
+    const js = resources.filter((item) => /\.m?js(?:[?#]|$)/i.test(item.name));
+    const css = resources.filter((item) => /\.css(?:[?#]|$)/i.test(item.name));
     const state = window.__foundationPerf;
     return {
       responseStartMs: navigation?.responseStart || 0,
       domContentLoadedMs: navigation?.domContentLoadedEventEnd || 0,
       loadMs: navigation?.loadEventEnd || 0,
-      fcpMs: paints.find(item => item.name === "first-contentful-paint")?.startTime ?? null,
+      fcpMs:
+        paints.find((item) => item.name === "first-contentful-paint")
+          ?.startTime ?? null,
       lcpMs: state?.lcp > 0 ? state.lcp : null,
       cls: state?.cls || 0,
-      longTaskTotalMs: (state?.longTasks || []).reduce((sum, duration) => sum + duration, 0),
+      longTaskTotalMs: (state?.longTasks || []).reduce(
+        (sum, duration) => sum + duration,
+        0,
+      ),
       maxLongTaskMs: Math.max(0, ...(state?.longTasks || [])),
       resources: {
         requestCount: resources.length,
-        transferBytes: resources.reduce((sum, item) => sum + item.transferSize, 0),
-        encodedBodyBytes: resources.reduce((sum, item) => sum + item.encodedBodySize, 0),
-        javascriptTransferBytes: js.reduce((sum, item) => sum + item.transferSize, 0),
+        transferBytes: resources.reduce(
+          (sum, item) => sum + item.transferSize,
+          0,
+        ),
+        encodedBodyBytes: resources.reduce(
+          (sum, item) => sum + item.encodedBodySize,
+          0,
+        ),
+        javascriptTransferBytes: js.reduce(
+          (sum, item) => sum + item.transferSize,
+          0,
+        ),
         cssTransferBytes: css.reduce((sum, item) => sum + item.transferSize, 0),
       },
-      resourcePaths: [...new Set([
-        location.pathname,
-        ...resources.flatMap(item => {
-          const resource = new URL(item.name);
-          return resource.origin === location.origin && !resource.pathname.startsWith("/api/") ? [resource.pathname] : [];
-        }),
-      ])],
+      resourcePaths: [
+        ...new Set([
+          location.pathname,
+          ...resources.flatMap((item) => {
+            const resource = new URL(item.name);
+            return resource.origin === location.origin &&
+              !resource.pathname.startsWith("/api/")
+              ? [resource.pathname]
+              : [];
+          }),
+        ]),
+      ],
       interactionFrames: state?.interactionFrames || [],
     };
   });
@@ -139,9 +188,11 @@ async function takeNavigationSample(page, url, selector, warm, assetRoot) {
     } catch {
       continue;
     }
-    const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
+    const relativePath =
+      decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
     const absolute = path.resolve(assetRoot, relativePath);
-    if (absolute !== assetRoot && !absolute.startsWith(assetRoot + path.sep)) continue;
+    if (absolute !== assetRoot && !absolute.startsWith(assetRoot + path.sep))
+      continue;
     if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) continue;
     const normalized = relativePath.split(path.sep).join("/");
     if (assetFiles.has(normalized)) continue;
@@ -152,7 +203,12 @@ async function takeNavigationSample(page, url, selector, warm, assetRoot) {
     brotliBytes += brotliCompressSync(content).byteLength;
   }
   delete sample.resourcePaths;
-  sample.compressedAssets = { fileCount: assetFiles.size, rawBytes, gzipBytes, brotliBytes };
+  sample.compressedAssets = {
+    fileCount: assetFiles.size,
+    rawBytes,
+    gzipBytes,
+    brotliBytes,
+  };
   return sample;
 }
 
@@ -163,7 +219,9 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
   const warmSamples = [];
   const interactionFrames = { searchOpen: [], filterToggle: [] };
   const inpSamples = [];
-  const viewport = mobile ? { width: 390, height: 844 } : { width: 1365, height: 900 };
+  const viewport = mobile
+    ? { width: 390, height: 844 }
+    : { width: 1365, height: 900 };
 
   try {
     for (let index = 0; index < rounds; index += 1) {
@@ -178,59 +236,103 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
       page.setDefaultTimeout(5_000);
       page.setDefaultNavigationTimeout(15_000);
       await page.addInitScript(() => {
-        window.__foundationPerf = { lcp: 0, cls: 0, longTasks: [], interactionFrames: [], eventDurations: [] };
+        window.__foundationPerf = {
+          lcp: 0,
+          cls: 0,
+          longTasks: [],
+          interactionFrames: [],
+          eventDurations: [],
+        };
         const originalFetch = window.fetch.bind(window);
         window.fetch = (input, init) => {
           const target = input instanceof Request ? input.url : String(input);
           const requested = new URL(target, location.href);
-          if (requested.origin !== location.origin) return Promise.reject(new Error("External request blocked by local performance harness"));
+          if (requested.origin !== location.origin)
+            return Promise.reject(
+              new Error(
+                "External request blocked by local performance harness",
+              ),
+            );
           if (requested.pathname.startsWith("/api/")) {
             const unauthorized = /\/api\/auth\/me$/.test(requested.pathname);
             const body = unauthorized
               ? { error: "synthetic unauthenticated session" }
-              : requested.pathname.endsWith("/config/public") ? {} : [];
-            return Promise.resolve(new Response(JSON.stringify(body), {
-              status: unauthorized ? 401 : 200,
-              headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
-            }));
+              : requested.pathname.endsWith("/config/public")
+                ? {}
+                : [];
+            return Promise.resolve(
+              new Response(JSON.stringify(body), {
+                status: unauthorized ? 401 : 200,
+                headers: {
+                  "Content-Type": "application/json",
+                  "Cache-Control": "no-store",
+                },
+              }),
+            );
           }
           return originalFetch(input, init);
         };
-        if (PerformanceObserver.supportedEntryTypes.includes("largest-contentful-paint")) {
-          new PerformanceObserver(list => {
+        if (
+          PerformanceObserver.supportedEntryTypes.includes(
+            "largest-contentful-paint",
+          )
+        ) {
+          new PerformanceObserver((list) => {
             const entries = list.getEntries();
-            if (entries.length) window.__foundationPerf.lcp = entries.at(-1).startTime;
+            if (entries.length)
+              window.__foundationPerf.lcp = entries.at(-1).startTime;
           }).observe({ type: "largest-contentful-paint", buffered: true });
         }
         if (PerformanceObserver.supportedEntryTypes.includes("layout-shift")) {
-          new PerformanceObserver(list => {
+          new PerformanceObserver((list) => {
             for (const entry of list.getEntries()) {
-              if (!entry.hadRecentInput) window.__foundationPerf.cls += entry.value;
+              if (!entry.hadRecentInput)
+                window.__foundationPerf.cls += entry.value;
             }
           }).observe({ type: "layout-shift", buffered: true });
         }
         if (PerformanceObserver.supportedEntryTypes.includes("longtask")) {
-          new PerformanceObserver(list => {
-            window.__foundationPerf.longTasks.push(...list.getEntries().map(entry => entry.duration));
+          new PerformanceObserver((list) => {
+            window.__foundationPerf.longTasks.push(
+              ...list.getEntries().map((entry) => entry.duration),
+            );
           }).observe({ type: "longtask", buffered: true });
         }
         if (PerformanceObserver.supportedEntryTypes.includes("event")) {
-          new PerformanceObserver(list => {
-            window.__foundationPerf.eventDurations.push(...list.getEntries()
-              .filter(entry => entry.interactionId > 0)
-              .map(entry => ({ interactionId: entry.interactionId, duration: entry.duration })));
+          new PerformanceObserver((list) => {
+            window.__foundationPerf.eventDurations.push(
+              ...list
+                .getEntries()
+                .filter((entry) => entry.interactionId > 0)
+                .map((entry) => ({
+                  interactionId: entry.interactionId,
+                  duration: entry.duration,
+                })),
+            );
           }).observe({ type: "event", buffered: true, durationThreshold: 16 });
         }
-        document.addEventListener("click", event => {
-          if (!(event.target instanceof Element)) return;
-          const target = event.target.closest("#searchTrigger, #viewFilterToggle");
-          if (!target) return;
-          const name = target.id === "searchTrigger" ? "searchOpen" : "filterToggle";
-          const started = performance.now();
-          requestAnimationFrame(() => requestAnimationFrame(() => {
-            window.__foundationPerf.interactionFrames.push({ name, duration: performance.now() - started });
-          }));
-        }, true);
+        document.addEventListener(
+          "click",
+          (event) => {
+            if (!(event.target instanceof Element)) return;
+            const target = event.target.closest(
+              "#searchTrigger, #viewFilterToggle",
+            );
+            if (!target) return;
+            const name =
+              target.id === "searchTrigger" ? "searchOpen" : "filterToggle";
+            const started = performance.now();
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                window.__foundationPerf.interactionFrames.push({
+                  name,
+                  duration: performance.now() - started,
+                });
+              }),
+            );
+          },
+          true,
+        );
       });
 
       if (mobile) {
@@ -247,10 +349,25 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
       }
 
       const stableSelector = legacy ? "#mainContent" : "#app-root";
-      if (index === 0) process.stdout.write(`Measuring ${label} (${rounds} cold/warm samples)\n`);
-      const cold = await takeNavigationSample(page, url, stableSelector, false, root);
+      if (index === 0)
+        process.stdout.write(
+          `Measuring ${label} (${rounds} cold/warm samples)\n`,
+        );
+      const cold = await takeNavigationSample(
+        page,
+        url,
+        stableSelector,
+        false,
+        root,
+      );
       coldSamples.push(cold);
-      const warm = await takeNavigationSample(page, url, stableSelector, true, root);
+      const warm = await takeNavigationSample(
+        page,
+        url,
+        stableSelector,
+        true,
+        root,
+      );
       warmSamples.push(warm);
 
       if (legacy) {
@@ -261,17 +378,26 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
           await page.keyboard.press("Escape");
         }
         const filterToggle = page.locator("#viewFilterToggle");
-        if (mobile && await filterToggle.isVisible()) {
+        if (mobile && (await filterToggle.isVisible())) {
           await filterToggle.click();
           await page.waitForTimeout(80);
           await filterToggle.click();
         }
-        const frames = await page.evaluate(() => window.__foundationPerf.interactionFrames);
-        for (const frame of frames) interactionFrames[frame.name].push(frame.duration);
+        const frames = await page.evaluate(
+          () => window.__foundationPerf.interactionFrames,
+        );
+        for (const frame of frames)
+          interactionFrames[frame.name].push(frame.duration);
         const inpMs = await page.evaluate(() => {
           const interactions = new Map();
           for (const entry of window.__foundationPerf.eventDurations) {
-            interactions.set(entry.interactionId, Math.max(interactions.get(entry.interactionId) || 0, entry.duration));
+            interactions.set(
+              entry.interactionId,
+              Math.max(
+                interactions.get(entry.interactionId) || 0,
+                entry.duration,
+              ),
+            );
           }
           return interactions.size ? Math.max(...interactions.values()) : null;
         });
@@ -281,85 +407,173 @@ async function measureSurface(browser, { label, root, entry, mobile, legacy }) {
       await context.close();
     }
   } finally {
-    await new Promise(resolve => server.close(resolve));
+    await new Promise((resolve) => server.close(resolve));
   }
 
-  const metricSummary = values => Object.fromEntries([
-    "responseStartMs",
-    "domContentLoadedMs",
-    "loadMs",
-    "fcpMs",
-    "lcpMs",
-    "cls",
-    "longTaskTotalMs",
-    "maxLongTaskMs",
-  ].map(metric => [metric, summarize(values.map(sample => sample[metric]))]));
-  const resourceSummary = values => ({
-    ...Object.fromEntries([
-      "requestCount",
-      "transferBytes",
-      "encodedBodyBytes",
-      "javascriptTransferBytes",
-      "cssTransferBytes",
-    ].map(metric => [metric, summarize(values.map(sample => sample.resources[metric]))])),
-    ...Object.fromEntries([
-      ["assetFileCount", "fileCount"],
-      ["assetRawBytes", "rawBytes"],
-      ["assetGzipBytes", "gzipBytes"],
-      ["assetBrotliBytes", "brotliBytes"],
-    ].map(([metric, field]) => [metric, summarize(values.map(sample => sample.compressedAssets[field]))])),
+  const metricSummary = (values) =>
+    Object.fromEntries(
+      [
+        "responseStartMs",
+        "domContentLoadedMs",
+        "loadMs",
+        "fcpMs",
+        "lcpMs",
+        "cls",
+        "longTaskTotalMs",
+        "maxLongTaskMs",
+      ].map((metric) => [
+        metric,
+        summarize(values.map((sample) => sample[metric])),
+      ]),
+    );
+  const resourceSummary = (values) => ({
+    ...Object.fromEntries(
+      [
+        "requestCount",
+        "transferBytes",
+        "encodedBodyBytes",
+        "javascriptTransferBytes",
+        "cssTransferBytes",
+      ].map((metric) => [
+        metric,
+        summarize(values.map((sample) => sample.resources[metric])),
+      ]),
+    ),
+    ...Object.fromEntries(
+      [
+        ["assetFileCount", "fileCount"],
+        ["assetRawBytes", "rawBytes"],
+        ["assetGzipBytes", "gzipBytes"],
+        ["assetBrotliBytes", "brotliBytes"],
+      ].map(([metric, field]) => [
+        metric,
+        summarize(values.map((sample) => sample.compressedAssets[field])),
+      ]),
+    ),
   });
   return {
     label,
     viewport,
     rounds,
     cache: {
-      cold: { metrics: metricSummary(coldSamples), resources: resourceSummary(coldSamples) },
-      warm: { metrics: metricSummary(warmSamples), resources: resourceSummary(warmSamples) },
+      cold: {
+        metrics: metricSummary(coldSamples),
+        resources: resourceSummary(coldSamples),
+      },
+      warm: {
+        metrics: metricSummary(warmSamples),
+        resources: resourceSummary(warmSamples),
+      },
     },
-    interactionToNextPaintMs: Object.fromEntries(Object.entries(interactionFrames).map(([name, values]) => [name, summarize(values)])),
+    interactionToNextPaintMs: Object.fromEntries(
+      Object.entries(interactionFrames).map(([name, values]) => [
+        name,
+        summarize(values),
+      ]),
+    ),
     measuredInpMs: summarize(inpSamples),
     interactiveContentAvailable: legacy,
   };
 }
 
-assert.ok(fs.existsSync(path.join(legacyRoot, "index.html")), "Run the existing release build first: npm run build:pages:release");
-assert.ok(fs.existsSync(path.join(reactRoot, "index.html")), "Run the React release build first: npm run build");
-assert.match(fs.readFileSync(path.join(legacyRoot, "data.js"), "utf8"), /records:\s*\[\s*\]/, "legacy measurements must use the sanitized release artifact");
+assert.ok(
+  fs.existsSync(path.join(legacyRoot, "index.html")),
+  "Run the existing release build first: npm run build:pages:release",
+);
+assert.ok(
+  fs.existsSync(path.join(reactRoot, "index.html")),
+  "Run the React release build first: npm run build",
+);
+assert.match(
+  fs.readFileSync(path.join(legacyRoot, "data.js"), "utf8"),
+  /records:\s*\[\s*\]/,
+  "legacy measurements must use the sanitized release artifact",
+);
 
-const executablePath = process.env.CHROMIUM_PATH || (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}), args: ["--no-sandbox"] });
+const executablePath =
+  process.env.CHROMIUM_PATH ||
+  (fs.existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
+const browser = await chromium.launch({
+  headless: true,
+  ...(executablePath ? { executablePath } : {}),
+  args: ["--no-sandbox"],
+});
 const chromiumVersion = browser.version();
 const surfaces = [
-  { label: "legacy-home-desktop", root: legacyRoot, entry: "/index.html", mobile: false, legacy: true },
-  { label: "legacy-home-mobile-emulated", root: legacyRoot, entry: "/index.html", mobile: true, legacy: true },
-  { label: "react-foundation-desktop", root: reactRoot, entry: "/", mobile: false, legacy: false },
-  { label: "react-foundation-mobile-emulated", root: reactRoot, entry: "/", mobile: true, legacy: false },
+  {
+    label: "legacy-home-desktop",
+    root: legacyRoot,
+    entry: "/index.html",
+    mobile: false,
+    legacy: true,
+  },
+  {
+    label: "legacy-home-mobile-emulated",
+    root: legacyRoot,
+    entry: "/index.html",
+    mobile: true,
+    legacy: true,
+  },
+  {
+    label: "react-foundation-desktop",
+    root: reactRoot,
+    entry: "/",
+    mobile: false,
+    legacy: false,
+  },
+  {
+    label: "react-foundation-mobile-emulated",
+    root: reactRoot,
+    entry: "/",
+    mobile: true,
+    legacy: false,
+  },
 ];
-const selectedSurfaces = scope === "all" ? surfaces : surfaces.filter(surface => surface.label.startsWith("react-foundation-"));
+const selectedSurfaces =
+  scope === "all"
+    ? surfaces
+    : surfaces.filter((surface) =>
+        surface.label.startsWith("react-foundation-"),
+      );
 const results = [];
 try {
-  for (const surface of selectedSurfaces) results.push(await measureSurface(browser, surface));
+  for (const surface of selectedSurfaces)
+    results.push(await measureSurface(browser, surface));
 } finally {
   await browser.close();
 }
 
 const cpus = os.cpus();
-const packageManifest = JSON.parse(fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"));
+const packageManifest = JSON.parse(
+  fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"),
+);
 const measuredAt = new Date().toISOString();
-const measuredResults = results.map(result => ({ ...result, measuredAt }));
+const measuredResults = results.map((result) => ({ ...result, measuredAt }));
 let reportResults = measuredResults;
 if (previousReport) {
-  assert.equal(previousReport.runtime.chromium, chromiumVersion, "partial measurement refresh requires the same Chromium build");
-  assert.equal(previousReport.runtime.playwright, packageManifest.devDependencies["@playwright/test"], "partial measurement refresh requires the same Playwright version");
-  const resultByLabel = new Map(previousReport.results.map(result => [
-    result.label,
-    { ...result, measuredAt: result.measuredAt || previousReport.measuredAt },
-  ]));
+  assert.equal(
+    previousReport.runtime.chromium,
+    chromiumVersion,
+    "partial measurement refresh requires the same Chromium build",
+  );
+  assert.equal(
+    previousReport.runtime.playwright,
+    packageManifest.devDependencies["@playwright/test"],
+    "partial measurement refresh requires the same Playwright version",
+  );
+  const resultByLabel = new Map(
+    previousReport.results.map((result) => [
+      result.label,
+      { ...result, measuredAt: result.measuredAt || previousReport.measuredAt },
+    ]),
+  );
   for (const result of measuredResults) resultByLabel.set(result.label, result);
-  reportResults = surfaces.map(surface => {
+  reportResults = surfaces.map((surface) => {
     const result = resultByLabel.get(surface.label);
-    assert.ok(result, `existing performance report is missing ${surface.label}`);
+    assert.ok(
+      result,
+      `existing performance report is missing ${surface.label}`,
+    );
     return result;
   });
 }
@@ -379,15 +593,38 @@ const report = {
   methodology: {
     rounds,
     coldAndWarm: `${rounds} fresh contexts per surface; one initial navigation and one reload per context.`,
-    mobileEmulation: { viewport: "390x844", deviceScaleFactor: 1, cpuSlowdown: 4, rttMs: 150, downloadBytesPerSecond: 200000, uploadBytesPerSecond: 93750, physicalDevice: false },
+    mobileEmulation: {
+      viewport: "390x844",
+      deviceScaleFactor: 1,
+      cpuSlowdown: 4,
+      rttMs: 150,
+      downloadBytesPerSecond: 200000,
+      uploadBytesPerSecond: 93750,
+      physicalDevice: false,
+    },
     desktopViewport: "1365x900",
     data: "Local sanitized legacy release files; fetch requests to /api/** return empty synthetic responses or a synthetic 401, external fetches are rejected, and no production API or data is used.",
-    measures: ["navigation response start", "DOMContentLoaded", "load", "FCP", "LCP", "CLS", "long tasks", "resource transfer bytes", "Event Timing INP", "click-to-next-paint for available legacy controls"],
+    measures: [
+      "navigation response start",
+      "DOMContentLoaded",
+      "load",
+      "FCP",
+      "LCP",
+      "CLS",
+      "long tasks",
+      "resource transfer bytes",
+      "Event Timing INP",
+      "click-to-next-paint for available legacy controls",
+    ],
   },
   results: reportResults,
 };
 
 fs.mkdirSync(path.dirname(reportPath), { recursive: true });
 fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`);
-process.stdout.write(`Wrote reproducible performance sample to ${path.relative(repositoryRoot, reportPath)}\n`);
-process.stdout.write(`${JSON.stringify({ runtime: report.runtime, refreshScope: scope, results: measuredResults }, null, 2)}\n`);
+process.stdout.write(
+  `Wrote reproducible performance sample to ${path.relative(repositoryRoot, reportPath)}\n`,
+);
+process.stdout.write(
+  `${JSON.stringify({ runtime: report.runtime, refreshScope: scope, results: measuredResults }, null, 2)}\n`,
+);

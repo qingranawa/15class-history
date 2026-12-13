@@ -21,16 +21,16 @@ status: measured-provisional
 
 ## Legacy 基线（p75）
 
-| 指标 | 桌面冷 | 桌面暖 | 移动模拟冷 | 移动模拟暖 |
-| --- | ---: | ---: | ---: | ---: |
-| FCP | 720 ms | 156 ms | 4052 ms | 656 ms |
-| LCP | 748 ms | 156 ms | 4112 ms | 656 ms |
-| CLS | 0 | 0 | 0 | 0 |
-| 长任务总时长 | 60 ms | 0 ms | 267 ms | 306 ms |
-| INP（可观测 Event Timing） | 16 ms | — | 64 ms | — |
-| 搜索入口至下一帧 | 33.7 ms | — | 119.9 ms | — |
-| 移动筛选按钮至下一帧 | — | — | 49.1 ms | — |
-| Resource Timing 冷加载子资源传输量（不含 HTML navigation） | 528,685 B | 0 B | 528,685 B | 0 B |
+| 指标                                                       |    桌面冷 | 桌面暖 | 移动模拟冷 | 移动模拟暖 |
+| ---------------------------------------------------------- | --------: | -----: | ---------: | ---------: |
+| FCP                                                        |    720 ms | 156 ms |    4052 ms |     656 ms |
+| LCP                                                        |    748 ms | 156 ms |    4112 ms |     656 ms |
+| CLS                                                        |         0 |      0 |          0 |          0 |
+| 长任务总时长                                               |     60 ms |   0 ms |     267 ms |     306 ms |
+| INP（可观测 Event Timing）                                 |     16 ms |      — |      64 ms |          — |
+| 搜索入口至下一帧                                           |   33.7 ms |      — |   119.9 ms |          — |
+| 移动筛选按钮至下一帧                                       |         — |      — |    49.1 ms |          — |
+| Resource Timing 冷加载子资源传输量（不含 HTML navigation） | 528,685 B |    0 B |  528,685 B |        0 B |
 
 首轮冷加载命中的本地文件共 35 个，raw 252,655 B、gzip 71,247 B、Brotli 57,585 B。移动暖缓存长任务出现 306 ms，说明该短基线波动也应在真实设备复测时观察；p75 阈值不是每次运行的硬性通过定义。
 
@@ -40,14 +40,14 @@ React shell 没有用户可见内容和业务交互，因此 FCP、LCP、INP 及
 
 React 首次加载文件组成如下，并由 `frontend/scripts/check-performance-budget.mjs` 从真实 Vite 输出重新计算、与 `frontend/performance-budget.json` 冻结的最大值比较：
 
-| 资源 | Raw | gzip level 9 | Brotli |
-| --- | ---: | ---: | ---: |
-| HTML | 466 B | 323 B | 212 B |
-| 初始 JavaScript | 319,409 B | 100,810 B | 87,655 B |
-| 初始 CSS | 8,031 B | 2,551 B | 2,220 B |
-| 首屏其它静态资源 | 0 B | 0 B | 0 B |
-| 所有初始文件合计 | 327,906 B | 103,684 B | 90,087 B |
-| Vite 完整 release 输出（含依赖 manifest、扫描清单和审批记录） | 328,695 B | — | — |
+| 资源                                                          |       Raw | gzip level 9 |   Brotli |
+| ------------------------------------------------------------- | --------: | -----------: | -------: |
+| HTML                                                          |     466 B |        323 B |    212 B |
+| 初始 JavaScript                                               | 319,409 B |    100,810 B | 87,655 B |
+| 初始 CSS                                                      |   8,031 B |      2,551 B |  2,220 B |
+| 首屏其它静态资源                                              |       0 B |          0 B |      0 B |
+| 所有初始文件合计                                              | 327,906 B |    103,684 B | 90,087 B |
+| Vite 完整 release 输出（含依赖 manifest、扫描清单和审批记录） | 328,695 B |            — |        — |
 
 预算检查使用 Vite `.vite/manifest.json`，从 HTML entry 向下遍历全部传递静态 `imports`，并纳入 manifest 标记的 CSS 和 assets；也解析本地 HTML script/link/media/srcset/inline style 资源以及 HTML、首屏 CSS 中的 CSS `url()` 资源。对于 `dynamicImports` 入口，递归计算每条嵌套动态路由路径上父级和子级新增的传递静态依赖闭包，并纳入其 CSS 引用的资源，分别冻结最大单个异步 JS chunk 和最大动态路径增量总资源。任何构建 JS 若无法归入首屏静态图或 manifest 动态依赖图会使检查失败，避免只看 HTML 入口 script 而漏算静态 vendor chunk 或路由分包。manifest 本身也由 release scanner 扫描并纳入文件清单。当前空壳没有异步路由，动态预算为 0 B；业务路由出现前须按匹配 legacy 页面重算并评审预算。运行时 p75 值是后续同页/等价功能的回归门槛，不代表空壳已验证业务页面。
 

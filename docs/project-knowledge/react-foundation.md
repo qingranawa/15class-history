@@ -20,19 +20,19 @@ covers_branch: feat/react-foundation
 
 所有直接依赖版本均精确固定在 `frontend/package.json`，lockfile 锁定完整解析树。关键版本如下：
 
-| 项目 | 锁定版本 |
-| --- | --- |
-| React / React DOM | 19.3.1 |
-| TypeScript | 7.0.2，开启 `strict` |
-| Vite / React plugin | 8.4.2 / 6.3.1 |
-| TanStack Router | 1.171.0 |
-| TanStack Query | 5.108.7 |
-| Tailwind CSS / Vite plugin | 4.3.5 / 4.3.5 |
-| shadcn/ui 基础 | 源码组件模式；Radix Slot 1.5.3、CVA 0.7.1、clsx 2.1.1、tailwind-merge 3.7.3 |
-| Motion | 15.0.2 |
-| Zod | 4.6.7 |
-| Lucide React | 1.90.0 |
-| Playwright | 1.66.0 |
+| 项目                       | 锁定版本                                                                    |
+| -------------------------- | --------------------------------------------------------------------------- |
+| React / React DOM          | 19.3.1                                                                      |
+| TypeScript                 | 7.0.2，开启 `strict`                                                        |
+| Vite / React plugin        | 8.4.2 / 6.3.1                                                               |
+| TanStack Router            | 1.171.0                                                                     |
+| TanStack Query             | 5.108.7                                                                     |
+| Tailwind CSS / Vite plugin | 4.3.5 / 4.3.5                                                               |
+| shadcn/ui 基础             | 源码组件模式；Radix Slot 1.5.3、CVA 0.7.1、clsx 2.1.1、tailwind-merge 3.7.3 |
+| Motion                     | 15.0.2                                                                      |
+| Zod                        | 4.6.7                                                                       |
+| Lucide React               | 1.90.0                                                                      |
+| Playwright                 | 1.66.0                                                                      |
 
 Prestige UI、Magic UI、React Hook Form 没有安装；当前没有实际需求调用它们。根 CI、旧版浏览器工作流和 React workflow 使用同一个 Node.js 24.15.0 运行时基线；前后端两个 npm 项目分别执行 `npm ci`，没有 workspace hoisting。
 

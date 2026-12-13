@@ -30,6 +30,7 @@
   --destructive: #a33a32;
   --border: #d9d3c8;
   --ring: #8b714f;
-  --font-family-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-family-sans:
+    "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --radius: 0.625rem;
 }

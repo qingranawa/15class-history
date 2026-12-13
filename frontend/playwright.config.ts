@@ -15,7 +15,9 @@ export default defineConfig({
     baseURL,
     browserName: "chromium",
     headless: true,
-    launchOptions: browserPath ? { executablePath: browserPath, args: ["--no-sandbox"] } : {},
+    launchOptions: browserPath
+      ? { executablePath: browserPath, args: ["--no-sandbox"] }
+      : {},
     trace: "retain-on-failure",
   },
   webServer: {
