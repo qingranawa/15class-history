@@ -30,14 +30,25 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
     "dist",
     "React CI artifact contract currently requires frontend/dist",
   );
+  const artifactBudget = budget.artifact || {};
+  const singleAssetCandidates = [
+    artifactBudget.initialHtmlRawBytes,
+    artifactBudget.initialJavaScriptRawBytes,
+    artifactBudget.initialCssRawBytes,
+    artifactBudget.initialOtherAssetsRawBytes,
+    artifactBudget.largestAsyncChunkRawBytes,
+    artifactBudget.largestDynamicRouteRawBytes,
+  ].filter((bytes) => Number.isSafeInteger(bytes) && bytes > 0);
+  const maxTotalBytes = budget.maxTotalBytes ?? artifactBudget.totalOutputBytes;
+  const maxSingleAssetBytes =
+    budget.maxSingleAssetBytes ?? Math.max(0, ...singleAssetCandidates);
   assert.ok(
-    Number.isSafeInteger(budget.maxTotalBytes) && budget.maxTotalBytes > 0,
-    "maxTotalBytes must be a positive integer",
+    Number.isSafeInteger(maxTotalBytes) && maxTotalBytes > 0,
+    "maxTotalBytes or artifact.totalOutputBytes must be a positive integer",
   );
   assert.ok(
-    Number.isSafeInteger(budget.maxSingleAssetBytes) &&
-      budget.maxSingleAssetBytes > 0,
-    "maxSingleAssetBytes must be a positive integer",
+    Number.isSafeInteger(maxSingleAssetBytes) && maxSingleAssetBytes > 0,
+    "maxSingleAssetBytes or a positive artifact raw-byte metric is required",
   );
   const extensions = budget.extensions || [".css", ".html", ".js"];
   assert.ok(
@@ -74,18 +85,23 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
   assert.ok(assets.length, "React build contains no budgeted assets");
   const totalBytes = assets.reduce((sum, asset) => sum + asset.bytes, 0);
   const oversizedAssets = assets.filter(
-    (asset) => asset.bytes > budget.maxSingleAssetBytes,
+    (asset) => asset.bytes > maxSingleAssetBytes,
   );
   assert.ok(
-    totalBytes <= budget.maxTotalBytes,
-    `React assets total ${totalBytes} bytes exceeds ${budget.maxTotalBytes}`,
+    totalBytes <= maxTotalBytes,
+    `React assets total ${totalBytes} bytes exceeds ${maxTotalBytes}`,
   );
   assert.deepEqual(
     oversizedAssets,
     [],
-    `React asset exceeds ${budget.maxSingleAssetBytes} bytes`,
+    `React asset exceeds ${maxSingleAssetBytes} bytes`,
   );
-  return { applicable: true, assets: assets.length, totalBytes, budget };
+  return {
+    applicable: true,
+    assets: assets.length,
+    totalBytes,
+    budget: { ...budget, maxTotalBytes, maxSingleAssetBytes },
+  };
 }
 
 if (

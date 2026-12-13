@@ -48,6 +48,40 @@ test("React bundle budget rejects a single oversized asset", (t) => {
   assert.throws(() => checkReactBundleBudget(root), /exceeds 70 bytes/);
 });
 
+test("React bundle budget reads the frozen performance report schema", (t) => {
+  const root = fixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const budgetPath = path.join(root, "frontend", "performance-budget.json");
+  fs.writeFileSync(
+    budgetPath,
+    JSON.stringify({
+      artifactDirectory: "dist",
+      artifact: {
+        initialHtmlRawBytes: 10,
+        initialJavaScriptRawBytes: 70,
+        initialCssRawBytes: 20,
+        largestAsyncChunkRawBytes: 30,
+        largestDynamicRouteRawBytes: 40,
+        totalOutputBytes: 120,
+      },
+      extensions: [".js", ".css", ".html"],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(root, "frontend", "dist", "index.html"),
+    "x".repeat(10),
+  );
+  fs.writeFileSync(
+    path.join(root, "frontend", "dist", "assets", "app.js"),
+    "x".repeat(60),
+  );
+
+  const result = checkReactBundleBudget(root);
+  assert.equal(result.totalBytes, 70);
+  assert.equal(result.budget.maxTotalBytes, 120);
+  assert.equal(result.budget.maxSingleAssetBytes, 70);
+});
+
 test("React bundle budget rejects artifact paths outside frontend", (t) => {
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import * as prettier from "prettier";
@@ -141,52 +140,36 @@ async function isFormatted(source, file, options) {
   );
 }
 
-function withoutCommonIndent(source) {
-  const lines = source.replace(/\n$/, "").split("\n");
-  const indent = Math.min(
-    ...lines
-      .filter((line) => line.trim())
-      .map((line) => line.match(/^\s*/)[0].length),
-  );
-  return lines
-    .map((line) => (line.trim() ? line.slice(indent) : ""))
-    .join("\n");
-}
-
 async function isFormattedRange(source, file, options, start, end) {
+  const parserFile = file.endsWith(".cjs")
+    ? file.replace(/\.cjs$/, ".mjs")
+    : file;
+  let formatted;
   try {
-    const formatted = await prettier.format(source, {
+    formatted = await prettier.format(source, {
       ...options,
-      filepath: file,
+      filepath: parserFile,
       rangeStart: start,
       rangeEnd: end,
     });
-    return formatted === source;
   } catch (error) {
     if (!/\.(?:cjs|js|mjs|ts|tsx)$/i.test(file)) throw error;
-
-    // A changed JavaScript range can begin with `await` inside an async
-    // function. Prettier may parse that range without its surrounding scope.
-    const snippet = withoutCommonIndent(source.slice(start, end));
-    const indented = snippet
-      .split("\n")
-      .map((line) => (line ? `  ${line}` : ""))
-      .join("\n");
-    const wrapper = `async function __formatCheck__() {\n${indented}\n}\n`;
-    const formatted = await prettier.format(wrapper, {
-      ...options,
-      filepath: file,
-    });
-    const match = formatted.match(
-      /^async function __formatCheck__\(\) \{\n([\s\S]*)\n\}\n?$/,
-    );
-    assert.ok(match, "could not read formatted async range");
-    const formattedSnippet = match[1]
-      .split("\n")
-      .map((line) => (line.startsWith("  ") ? line.slice(2) : line))
-      .join("\n");
-    return formattedSnippet === snippet;
+    // Some parsers cannot parse a changed range without its function/module
+    // context (for example, `await` inside the file's async IIFE). Reformat
+    // the complete valid source and inspect only the changed lines below.
+    formatted = await prettier.format(source, { ...options, filepath: file });
   }
+  if (formatted === source) return true;
+
+  if (!/\.(?:cjs|js|mjs|ts|tsx)$/i.test(file)) return false;
+
+  // Prettier expands a range to its containing syntax node. For a one-line
+  // edit such as an `if` header, formatting can also normalize unchanged lines
+  // in the body. Check that the actual changed lines survive unchanged in the
+  // formatted source instead of parsing an incomplete range as a new file.
+  const changedLines = source.slice(start, end).replace(/\n$/, "").split("\n");
+  const formattedLines = new Set(formatted.split("\n"));
+  return changedLines.every((line) => !line.trim() || formattedLines.has(line));
 }
 
 const errors = [];
