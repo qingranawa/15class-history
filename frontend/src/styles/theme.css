@@ -34,3 +34,18 @@
     "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --radius: 0.625rem;
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #20201f;
+  --foreground: #f0efeb;
+  --card: #292927;
+  --card-foreground: #f0efeb;
+  --muted: #353532;
+  --muted-foreground: #bcbab1;
+  --primary: #f09c8a;
+  --primary-foreground: #171714;
+  --destructive: #f1a397;
+  --border: #55554e;
+  --ring: #f09c8a;
+}

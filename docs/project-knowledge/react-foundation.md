@@ -1,20 +1,28 @@
 ---
 last_updated: 2026-12-13
 status: stage-2-foundation-in-progress
-covers_branch: feat/react-foundation
+covers_branch: feat/react-session-cache
 ---
 
 # React 基础架构建设记录
 
-本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按独立授权，第三阶段第一批 PR #22、第二批公共 API 层 PR #23 和第三批会话缓存 PR #24 已按依赖顺序独立提交审查；这不表示第二阶段验收通过，也未启动第四阶段业务页面迁移。
+本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按维护人授权，第三阶段第一批 PR #22 与第二批 API、查询、会话及缓存 PR #23/#24 按依赖顺序提交审查；本次又在 PR #24 分支补齐主题、弹窗、通知和通用状态组件，未启动第四阶段业务页面迁移。
 
 ## 已落地的工程结构
 
 - `frontend/` 是独立 npm 项目，不加入 npm workspace；仅由 `frontend/package.json` 与 `frontend/package-lock.json` 管理 React 依赖。根目录项目仍管理旧前端构建和检查。
-- React shell 包含 React 入口、手动定义的 TanStack Router、TanStack Query Provider、Tailwind 样式与主题令牌、shadcn/ui 风格 Button 基础组件和 `cn` 工具。入口 route 为空，不显示占位业务内容或合成业务数据。
+- React shell 包含 React 入口、手动定义的 TanStack Router、TanStack Query Provider、跟随系统偏好的主题 Provider、全局 Toast Provider、Tailwind 样式与主题令牌、shadcn/ui 风格 Button、原生模态 Dialog、加载/空/错误状态组件和 `cn` 工具。当前主页只显示迁移外壳与 URL 派生栏目，不接入生产数据、账户流程或合成业务内容。
 - `src/features/README.md` 记录业务领域的建议归属。尚未迁移页面，因此不会为未来的 API、schema、hooks 或权限逻辑建立空壳抽象。
 - Vite 输出只写入 `frontend/dist`；旧版构建继续使用根目录 `dist/development` 和 `dist/release`。React source map 关闭，目标语法为 ES2022。
 - 开发服务、生产构建和本地预览分别由 Vite dev、Vite build 和 Vite preview 提供。Cloudflare Pages PR 预览通过 Wrangler 直接部署到非生产 `feat/react-foundation` 预览分支；它与 `main` 生产发布分离，不改变 Pages 项目配置。
+
+### 第三阶段公共基础组件实现
+
+- `AppProviders` 现在在真实 React 入口中组合 `ThemeProvider`、现有 `QueryClientProvider` 和 `ToastProvider`。主题订阅 `prefers-color-scheme` 的变化并更新根元素 `data-theme`，用当前旧版的系统深浅色方向配置语义 token；没有新增持久化设置或主题切换控件。
+- `ToastProvider` 提供带类型与自动消失/手动关闭的通知 API；通知出现时才挂载命名区域，并分别用 `status` / `alert` 语义播报。通知 CSS 动态按需加载，避免占用首屏样式预算。
+- `Dialog` 使用浏览器原生 `<dialog>.showModal()`，支持 Escape、点击背景关闭、标题/说明关联和浏览器焦点恢复。`LoadingState`、`EmptyState`、`ErrorState` 提供共享状态外观与 `status`、`alert`、`aria-busy` 语义；错误重试由调用方传入，不在组件内发起请求。
+- Playwright 合成 harness 位于 `frontend/tests/fixtures/`，只覆盖主题变化、模态交互、通知、重试和 390px 模拟视口，不属于正式应用路由，也不生成业务数据。当前阶段没有将账户登录/切换 UI、权限页面或具体业务页面接入。
+- 2026-12-13 定向验证：TypeScript 与组件 SSR smoke 通过；使用系统 Chromium 154 运行主题、模态、通知和状态交互合成用例。`npm run build` 的 TypeScript、Vite 构建、全产物扫描、SHA-256 清单校验与冻结体积预算均通过。此构建首屏 JS 为 330,560/344,553 bytes，首屏 CSS 为 12,236/12,513 bytes，总输出为 348,471/361,428 bytes；预算保持冻结，Toast 的 1,278-byte CSS 按需下载。这里是构建体积核对，不是新的运行时性能基线。该系统浏览器和 390px 模拟视口不构成最低版本或真实设备验收。
 
 ## 锁定依赖和运行时
 
@@ -110,4 +118,4 @@ Cloudflare 只读核验发现 Worker 及 Pages preview/production 的 JWT 和 CO
 
 2026-12-13 对 PR #19 当前性能预算复审意见新增的冻结 artifact baseline 比较方式已在 commit `7f9233d` 修复：Markdown 与已测基线核对，当前构建独立与预算上限核对；实际把构建 HTML 缩小 1 字节后预算检查仍通过。新 HEAD React foundation Actions 通过，根 CI 结果以该 HEAD 的正式运行记录为准。第二阶段五项退出条件及外部设备、维护人决定和权限见[迁移规划退出条件表](react-migration-plan.md#第二阶段退出条件均需留证)。最低浏览器范围批准、Safari/iOS 与真实中端手机、Worker/CORS/素材权限/Pages 发布责任人及 MCP 维护人信息需要外部提供；不以模拟测试或 PR 合并替代。
 
-第三阶段第一批 PR #22、第二批 PR #23、第三批 PR #24 按 #19 → #22 → #23 → #24 堆叠；三批当前均 open。PR #24 的 `frontend/src/session/session-manager.ts` 实现 token 入口作用域、身份/权限重验、在途请求终止、epoch/cache 隔离和迟到响应拒绝。两个独立审查 P2 已分别用在途凭据切换、同凭据 refresh 与退出并发回归用例修复；10 项 session 测试通过，React 单测总计 26 项通过。会话模块未静态接入无业务路由的 root bundle，待登录/账户路由迁移时按需接入，以守住已冻结首屏预算；不代表用户可见登录或账户切换已迁移。非生产 Pages 预览位于 https://feat-react-session-cache.15class-history.pages.dev/。此前 deployment `f3edaf0e` 的 HEAD `c802231bd1a72dfda4285398f431ae7ac4987c38` 已远端核验入口、Vite manifest、全部 JS/CSS chunk 与 release approval；此历史证据不自动代表之后的 branch HEAD。当前 HEAD 的预览构建、`RELEASE-ARTIFACT-APPROVAL.txt` source-commit 和远端资源 hash 必须逐次核验，最新结果记在 PR #24 描述中。PR #24 旧 HEAD `c802231` 的本地 build、产物扫描、完整性、预算及正式 React foundation workflow #49120638182 均通过；2026-12-13 新 HEAD 的正式 Actions 因 job 未获 runner 未完成。最低浏览器与实机条件仍未关闭，第二阶段继续为“实施中/待验收”，生产切换和第四阶段未开始。
+第三阶段第一批 PR #22、第二批 PR #23/#24 按 #19 → #22 → #23 → #24 堆叠；PR #23 和 #24 均纳入第二批，不为批次数量改写分支。PR #24 的 `frontend/src/session/session-manager.ts` 实现 token 入口作用域、身份/权限重验、在途请求终止、epoch/cache 隔离和迟到响应拒绝；本次同分支增加公共主题、Toast、Dialog 和状态组件并接入 `AppProviders`。会话模块仍未接入账户页面或业务查询，不代表用户可见登录或账户切换已经迁移。非生产 Pages 预览地址为 https://feat-react-session-cache.15class-history.pages.dev/；此前部署不代表本次工作树/提交的预览或产物哈希。新提交后须重新 build、部署到同一非生产预览分支，并核对 source commit、manifest、全部资源 hash 和 HTTP 页面身份。最低浏览器与实机条件仍未关闭，第二阶段继续为“实施中/待验收”，生产切换和第四阶段未开始。
