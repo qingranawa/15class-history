@@ -294,14 +294,19 @@ function verifyReportConsistency() {
   }
 
   const markdownRow = (label) => {
-    const line = markdown
+    const cells = markdown
       .split(/\r?\n/)
-      .find((value) => value.startsWith(`| ${label} |`));
-    assert.ok(line, `performance Markdown is missing table row: ${label}`);
-    return line
-      .split("|")
-      .slice(2, -1)
-      .map((value) => value.trim());
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("|") && line.endsWith("|"))
+      .map((line) =>
+        line
+          .slice(1, -1)
+          .split("|")
+          .map((cell) => cell.trim()),
+      )
+      .find((row) => row[0] === label);
+    assert.ok(cells, `performance Markdown is missing table row: ${label}`);
+    return cells.slice(1);
   };
   const numberCell = (value) => {
     if (value === "—") return null;
