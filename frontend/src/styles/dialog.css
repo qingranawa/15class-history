@@ -1,0 +1,49 @@
+.ui-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-width: none;
+  max-height: min(80vh, 48rem);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  padding: 0;
+  box-shadow: 0 1.25rem 3rem rgb(0 0 0 / 22%);
+}
+
+.ui-dialog::backdrop {
+  background: rgb(20 18 16 / 56%);
+  backdrop-filter: blur(2px);
+}
+
+.ui-dialog__panel {
+  padding: clamp(1rem, 4vw, 1.5rem);
+}
+
+.ui-dialog__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ui-dialog__title {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+.ui-dialog__description {
+  margin: 0.5rem 0 0;
+  color: var(--muted-foreground);
+}
+
+.ui-dialog__close {
+  flex: 0 0 auto;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.ui-dialog__content {
+  margin-top: 1.25rem;
+}
