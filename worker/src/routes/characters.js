@@ -142,7 +142,9 @@ export async function handleDeleteCharacter(request, env, charId) {
       .bind(auth.user.id, charId, `删除人物「${existing.name}」`),
   ]);
   if (Number(deleted[1]?.meta?.changes || 0) !== 1) {
-    const latest = await env.DB.prepare("SELECT id FROM characters WHERE id=?").bind(charId).first();
+    const latest = await env.DB.prepare("SELECT id FROM characters WHERE id=?")
+      .bind(charId)
+      .first();
     if (!latest) return errorResponse("人物不存在", 404);
     if (await characterIsReferenced(env.DB, charId)) return errorResponse("人物仍关联名册、列传、史事或委员会史；请先解除相关关联再删除", 409);
     return revisionConflict(await characterRevision(env.DB, charId));
