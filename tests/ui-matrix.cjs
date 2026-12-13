@@ -457,7 +457,7 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
               true,
               `compact filter toggle is visible at requested ${width}px: ${JSON.stringify(desktopState)}`,
             );
-            await toggle.click();
+            if (!desktopState.open) await toggle.click();
           } else {
             const styles = await page
               .locator("#viewFilter")
