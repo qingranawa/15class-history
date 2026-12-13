@@ -439,9 +439,8 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
         const openFilter = async () => {
           const toggle = page.locator("#viewFilterToggle");
           const panel = page.locator(".view-filter-panel");
-          const desktopState = await page
-            .locator("#viewFilter")
-            .evaluate((details) => ({
+          const details = page.locator("#viewFilter");
+          const desktopState = await details.evaluate((details) => ({
               innerWidth,
               clientWidth: document.documentElement.clientWidth,
               visualViewportWidth: window.visualViewport?.width,
@@ -457,7 +456,13 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
               true,
               `compact filter toggle is visible at requested ${width}px: ${JSON.stringify(desktopState)}`,
             );
-            if (!desktopState.open) await toggle.click();
+            // WebKit may update native <details> after an async actionability
+            // query at the 768px scrollbar boundary. Re-read the live state
+            // after checking the toggle, instead of acting on the earlier
+            // snapshot.
+            if (!(await details.evaluate((element) => element.open))) {
+              await toggle.click();
+            }
           } else {
             const styles = await page
               .locator("#viewFilter")
@@ -477,11 +482,40 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
               `desktop filter disclosure is open at requested ${width}px: ${JSON.stringify({ ...desktopState, ...styles })}`,
             );
           }
+          await page.evaluate(
+            () =>
+              new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve)),
+              ),
+          );
           const panelVisible = await panel.isVisible();
+          const finalState = await details.evaluate((details) => {
+            const panel = details.querySelector(".view-filter-panel");
+            const style = panel ? getComputedStyle(panel) : null;
+            const rect = panel?.getBoundingClientRect();
+            return {
+              innerWidth,
+              clientWidth: document.documentElement.clientWidth,
+              desktopMediaMatches:
+                window.matchMedia("(min-width: 768px)").matches,
+              open: details.open,
+              openAttribute: details.hasAttribute("open"),
+              panelDisplay: style?.display ?? null,
+              panelVisibility: style?.visibility ?? null,
+              panelRect: rect
+                ? {
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.width,
+                    height: rect.height,
+                  }
+                : null,
+            };
+          });
           assert.equal(
             panelVisible,
             true,
-            `filter panel is available at requested ${width}px: ${JSON.stringify(desktopState)}`,
+            `filter panel is available at requested ${width}px: ${JSON.stringify({ ...desktopState, ...finalState })}`,
           );
         };
         const select = async (type) => {
