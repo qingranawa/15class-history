@@ -8,63 +8,63 @@
     "coldWarmSamplesPerSurface": 5,
     "compression": "gzip level 9 and Node Brotli defaults on built files",
     "resourceGraph": "Vite .vite/manifest.json; transitive static imports, manifest CSS/assets and cumulative nested dynamic-route paths; local HTML script/link/media/srcset/inline-style references; CSS url() references from HTML, initial CSS and route CSS",
-    "note": "These artifact budgets are based on the React foundation with the public app shell and legacy route chunks. Artifact maxima include 5% headroom, except compressed entry HTML which includes 10% because its content-hash URLs change compression. Shell runtime caps include 10% headroom over the current five-round p75. Business route budgets must be measured when business chunks are introduced. JavaScript omitted from both the initial and dynamic manifest graphs fails the build."
+    "note": "Artifact budgets are measured on the public React shell with shared session restoration and server identity/role display. Static artifacts and route chunks are included from the Vite manifest graph. Artifact maxima include 5% headroom, except compressed entry HTML which includes 10% because its content-hash URLs change compression. Shell runtime caps include 10% headroom over the current five-round p75. Business route budgets must be measured when business chunks are introduced. JavaScript omitted from both the initial and dynamic manifest graphs fails the build."
   },
   "artifactBaseline": {
-    "measuredAt": "2026-12-13T13:14:08Z",
-    "sourceCommit": "e58ea4fce762c76cf9701ccb527ccd5a2b4e4de0",
+    "measuredAt": "2026-12-13T16:38:16.211Z",
+    "sourceCommit": "607e2bfab9dcc2b2adc08429c47c5e17878c1619",
     "runtime": {
       "node": "v24.19.0",
       "vite": "8.4.2"
     },
     "measurements": {
       "initialHtmlRawBytes": 449,
-      "initialHtmlGzipBytes": 301,
-      "initialHtmlBrotliBytes": 199,
-      "initialJavaScriptRawBytes": 328143,
-      "initialJavaScriptGzipBytes": 104075,
-      "initialJavaScriptBrotliBytes": 90180,
-      "initialCssRawBytes": 11917,
-      "initialCssGzipBytes": 3526,
-      "initialCssBrotliBytes": 3098,
+      "initialHtmlGzipBytes": 302,
+      "initialHtmlBrotliBytes": 194,
+      "initialJavaScriptRawBytes": 424576,
+      "initialJavaScriptGzipBytes": 131489,
+      "initialJavaScriptBrotliBytes": 113563,
+      "initialCssRawBytes": 13974,
+      "initialCssGzipBytes": 4012,
+      "initialCssBrotliBytes": 3525,
       "initialOtherAssetsRawBytes": 0,
       "initialOtherAssetsGzipBytes": 0,
       "initialOtherAssetsBrotliBytes": 0,
-      "initialResourcesRawBytes": 340509,
-      "initialResourcesGzipBytes": 107902,
-      "initialResourcesBrotliBytes": 93477,
+      "initialResourcesRawBytes": 438999,
+      "initialResourcesGzipBytes": 135803,
+      "initialResourcesBrotliBytes": 117282,
       "largestAsyncChunkRawBytes": 1647,
       "largestAsyncChunkGzipBytes": 918,
-      "largestAsyncChunkBrotliBytes": 707,
+      "largestAsyncChunkBrotliBytes": 706,
       "largestDynamicRouteRawBytes": 2172,
       "largestDynamicRouteGzipBytes": 1305,
-      "largestDynamicRouteBrotliBytes": 1002,
-      "totalOutputBytes": 344257
+      "largestDynamicRouteBrotliBytes": 1001,
+      "totalOutputBytes": 444225
     }
   },
   "artifact": {
     "initialHtmlRawBytes": 472,
-    "initialHtmlGzipBytes": 318,
-    "initialHtmlBrotliBytes": 219,
-    "initialJavaScriptRawBytes": 344553,
-    "initialJavaScriptGzipBytes": 109280,
-    "initialJavaScriptBrotliBytes": 94668,
-    "initialCssRawBytes": 12513,
-    "initialCssGzipBytes": 3703,
-    "initialCssBrotliBytes": 3253,
+    "initialHtmlGzipBytes": 333,
+    "initialHtmlBrotliBytes": 214,
+    "initialJavaScriptRawBytes": 445805,
+    "initialJavaScriptGzipBytes": 138064,
+    "initialJavaScriptBrotliBytes": 119242,
+    "initialCssRawBytes": 14673,
+    "initialCssGzipBytes": 4213,
+    "initialCssBrotliBytes": 3702,
     "initialOtherAssetsRawBytes": 0,
     "initialOtherAssetsGzipBytes": 0,
     "initialOtherAssetsBrotliBytes": 0,
-    "initialResourcesRawBytes": 357537,
-    "initialResourcesGzipBytes": 113300,
-    "initialResourcesBrotliBytes": 98115,
-    "largestAsyncChunkRawBytes": 1686,
-    "largestAsyncChunkGzipBytes": 942,
-    "largestAsyncChunkBrotliBytes": 727,
-    "largestDynamicRouteRawBytes": 2237,
-    "largestDynamicRouteGzipBytes": 1349,
-    "largestDynamicRouteBrotliBytes": 1035,
-    "totalOutputBytes": 361428
+    "initialResourcesRawBytes": 460949,
+    "initialResourcesGzipBytes": 142594,
+    "initialResourcesBrotliBytes": 123147,
+    "largestAsyncChunkRawBytes": 1730,
+    "largestAsyncChunkGzipBytes": 964,
+    "largestAsyncChunkBrotliBytes": 742,
+    "largestDynamicRouteRawBytes": 2281,
+    "largestDynamicRouteGzipBytes": 1371,
+    "largestDynamicRouteBrotliBytes": 1052,
+    "totalOutputBytes": 466437
   },
   "legacyP75RegressionCaps": {
     "desktop": {
@@ -93,42 +93,42 @@
   },
   "foundationMeasuredRuntime": {
     "desktop": {
-      "coldFcpMs": 604,
-      "coldLcpMs": 604,
+      "coldFcpMs": 860,
+      "coldLcpMs": 860,
       "cls": 0,
-      "longTaskTotalMs": 147,
-      "transferBytes": 340660,
-      "javascriptTransferBytes": 328443,
-      "cssTransferBytes": 12217
+      "longTaskTotalMs": 265,
+      "transferBytes": 439150,
+      "javascriptTransferBytes": 424876,
+      "cssTransferBytes": 14274
     },
     "mobileEmulated": {
-      "coldFcpMs": 3416,
-      "coldLcpMs": 3416,
-      "cls": 0,
-      "longTaskTotalMs": 628,
-      "transferBytes": 340660,
-      "javascriptTransferBytes": 328443,
-      "cssTransferBytes": 12217
+      "coldFcpMs": 3568,
+      "coldLcpMs": 3568,
+      "cls": 0.04,
+      "longTaskTotalMs": 542,
+      "transferBytes": 439150,
+      "javascriptTransferBytes": 424876,
+      "cssTransferBytes": 14274
     }
   },
   "reactShellP75Caps": {
     "desktop": {
-      "coldFcpMs": 665,
-      "coldLcpMs": 665,
+      "coldFcpMs": 946,
+      "coldLcpMs": 946,
       "cls": 0,
-      "longTaskTotalMs": 162,
-      "viewNavigationToNextPaintMs": 28
+      "longTaskTotalMs": 292,
+      "viewNavigationToNextPaintMs": 25
     },
     "mobileEmulated": {
-      "coldFcpMs": 3758,
-      "coldLcpMs": 3758,
-      "cls": 0,
-      "longTaskTotalMs": 691,
-      "viewNavigationToNextPaintMs": 91
+      "coldFcpMs": 3925,
+      "coldLcpMs": 3925,
+      "cls": 0.05,
+      "longTaskTotalMs": 597,
+      "viewNavigationToNextPaintMs": 79
     }
   },
   "limitations": [
-    "React shell FCP/LCP and view-navigation feedback now have five-round p75 baselines and frozen caps. The shell has no business data, archive reading, or business interactions; those require separate matched-route measurements.",
+    "React shell measurements now include shared session manager code; the five-round performance run started without a stored credential, so the public anonymous route was measured and no session API request was sent.",
     "The mobile run is Chromium device emulation on a Linux VM, not a physical midrange device or minimum-version browser. Real-device measurements remain a Stage 2 exit blocker.",
     "The measured async chunks contain only legacy-entry and not-found shell content. Business route chunks must be separately measured and added to budgets as they are migrated."
   ]

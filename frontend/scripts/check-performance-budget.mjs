@@ -149,6 +149,11 @@ function verifyReportConsistency() {
     "artifact baseline must identify its source commit",
   );
   assert.equal(
+    artifactBaseline.sourceCommit,
+    report.sourceCommit,
+    "artifact baseline and runtime report must identify the same source commit",
+  );
+  assert.equal(
     artifactBaseline.runtime.node,
     report.runtime.node,
     "artifact baseline and runtime report must use the same Node.js version",
