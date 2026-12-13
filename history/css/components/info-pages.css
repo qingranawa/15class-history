@@ -54,6 +54,7 @@
 .info-page__mono {
     color: var(--accent-light);
     font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    overflow-wrap: anywhere;
 }
 
 .info-page__note {

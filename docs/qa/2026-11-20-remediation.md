@@ -43,7 +43,7 @@
 1. `npm ci`；使用 Node 24.15 或更高版本。`npm run check` 运行基础静态检查及单元测试。2026-11-20 执行通过；`npm audit` 无已知漏洞（仅针对本次安装时依赖）。
 2. 使用 `python3 -m http.server 8765 --directory history` 启动仅供测试的本地服务，并安装 Playwright 的 Chromium 和 Firefox；`npm run test:browser` 使用拦截 API 的合成数据，运行八个视口及搜索、存储失败、URL、登录失败测试。可用 `HISTORY_TEST_URL` 或 `CHROMIUM_PATH` 配置。
 3. 将 Chart.js 4.4.7、vis-network 9.1.9、html2canvas 1.4.1 的官方分发文件分别命名 `chart.js`、`vis.js`、`html2canvas.js` 放入 `HISTORY_TEST_DEPS` 指向的目录，运行 `npm run test:components`。它不提交数据或访问受保护流程。
-4. 将基准版本的 `history/` 放在另一本地静态服务器（默认 `http://127.0.0.1:8766`），运行 `npm run test:visual`；使用合成数据输出八个视口基准、当前及差异 PNG，需人工判断差异，像素差异百分比不是通过阈值。
+4. 本文记录时的旧版截图对比依赖第二个基准服务器。当前 CI/CD 质量基础设施改为仓库内审阅截图：启动 `history/` 本地服务器后运行 `npm run test:visual`；有意更新前先检查 `visual-regression-artifacts/` 下的当前图和差异图，再通过 `npm run test:visual:update` 更新所选页面、视口和主题的 PNG。普通测试按 2% 差异预算失败，不能把更新基线当作自动验收。
 
 ## 本次环境结果及限制
 
