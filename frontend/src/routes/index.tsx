@@ -21,19 +21,19 @@ function HomeViewNavigation({ search }: { search: LegacySearch }) {
 
   return (
     <nav className="home-view-navigation" aria-label="史事与栏目">
-      <ul className="home-view-navigation__list">
+      <ul className="site-navigation__list">
         {LEGACY_VIEWS.map((view) => {
           if (view.value === "grade") {
             return (
-              <li className="home-grade-group" key={view.value}>
+              <li className="site-grade-group" key={view.value}>
                 <label
-                  className="home-grade-group__label"
+                  className="site-grade-group__label"
                   htmlFor="grade-navigation"
                 >
                   学期
                 </label>
                 <select
-                  className="home-grade-select"
+                  className="site-grade-select"
                   id="grade-navigation"
                   aria-label="选择学期"
                   value={
@@ -72,7 +72,7 @@ function HomeViewNavigation({ search }: { search: LegacySearch }) {
           return (
             <li key={view.value}>
               <Link
-                className={`home-view-navigation__link${active ? " is-active" : ""}`}
+                className={`site-navigation__link${active ? " is-active" : ""}`}
                 to="/"
                 search={(previous) =>
                   updateLegacyViewSearch(previous, view.value)
