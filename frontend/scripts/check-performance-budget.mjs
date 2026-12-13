@@ -138,6 +138,45 @@ function assertMetric(actualValue, expectedValue, label) {
 function verifyReportConsistency() {
   const reportPath = path.resolve(projectRoot, budget.measurementReport);
   const report = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+  const artifactBaseline = budget.artifactBaseline;
+  assert.ok(
+    artifactBaseline && typeof artifactBaseline === "object",
+    "performance budget is missing the frozen artifact baseline",
+  );
+  assert.match(
+    artifactBaseline.sourceCommit,
+    /^[a-f0-9]{40}$/i,
+    "artifact baseline must identify its source commit",
+  );
+  assert.equal(
+    artifactBaseline.runtime.node,
+    report.runtime.node,
+    "artifact baseline and runtime report must use the same Node.js version",
+  );
+  const packageManifest = JSON.parse(
+    fs.readFileSync(path.join(projectRoot, "package.json"), "utf8"),
+  );
+  assert.equal(
+    artifactBaseline.runtime.vite,
+    packageManifest.devDependencies.vite,
+    "artifact baseline must match the locked Vite version",
+  );
+  const baselineMeasurements = artifactBaseline.measurements;
+  assert.deepEqual(
+    Object.keys(baselineMeasurements).sort(),
+    Object.keys(actual).sort(),
+    "artifact baseline must record every measured build metric",
+  );
+  for (const [name, value] of Object.entries(baselineMeasurements)) {
+    assert.ok(
+      Number.isInteger(value) && value >= 0,
+      `artifactBaseline.measurements.${name} must be a non-negative integer`,
+    );
+    assert.ok(
+      value <= budget.artifact[name],
+      `artifact baseline ${name} ${value} exceeds frozen budget ${budget.artifact[name]}`,
+    );
+  }
   const markdown = fs.readFileSync(
     reportPath.replace(/\.json$/i, ".md"),
     "utf8",
@@ -383,7 +422,7 @@ function verifyReportConsistency() {
     assert.deepEqual(
       markdownRow(label).map(numberCell),
       expected,
-      `performance Markdown row ${label} must match the machine-readable report/build`,
+      `performance Markdown row ${label} must match the machine-readable data`,
     );
   };
   const warmMetric = (result, name) => metric(result, name, "warm");
@@ -501,11 +540,11 @@ function verifyReportConsistency() {
   ])
     assertMarkdownRow(
       label,
-      keys.map((key) => actual[key]),
+      keys.map((key) => baselineMeasurements[key]),
     );
   assertMarkdownRow(
     "Vite 完整 release 输出（含依赖 manifest、扫描清单和审批记录）",
-    [actual.totalOutputBytes, null, null],
+    [baselineMeasurements.totalOutputBytes, null, null],
   );
 
   const timestamp = (result) => result.measuredAt || report.measuredAt;

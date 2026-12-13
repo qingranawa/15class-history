@@ -10,6 +10,38 @@
     "resourceGraph": "Vite .vite/manifest.json; transitive static imports, manifest CSS/assets and cumulative nested dynamic-route paths; local HTML script/link/media/srcset/inline-style references; CSS url() references from HTML, initial CSS and route CSS",
     "note": "These artifact budgets are based on the React foundation with the public app shell and legacy route chunks. Artifact maxima include 5% headroom, except compressed entry HTML which includes 10% because its content-hash URLs change compression. Shell runtime caps include 10% headroom over the current five-round p75. Business route budgets must be measured when business chunks are introduced. JavaScript omitted from both the initial and dynamic manifest graphs fails the build."
   },
+  "artifactBaseline": {
+    "measuredAt": "2026-12-13T13:05:08Z",
+    "sourceCommit": "1aee3e41ae8e3e44a0071350d421abda4a316ba9",
+    "runtime": {
+      "node": "v24.19.0",
+      "vite": "8.4.2"
+    },
+    "measurements": {
+      "initialHtmlRawBytes": 466,
+      "initialHtmlGzipBytes": 323,
+      "initialHtmlBrotliBytes": 212,
+      "initialJavaScriptRawBytes": 319409,
+      "initialJavaScriptGzipBytes": 100810,
+      "initialJavaScriptBrotliBytes": 87655,
+      "initialCssRawBytes": 8031,
+      "initialCssGzipBytes": 2551,
+      "initialCssBrotliBytes": 2220,
+      "initialOtherAssetsRawBytes": 0,
+      "initialOtherAssetsGzipBytes": 0,
+      "initialOtherAssetsBrotliBytes": 0,
+      "initialResourcesRawBytes": 327906,
+      "initialResourcesGzipBytes": 103684,
+      "initialResourcesBrotliBytes": 90087,
+      "largestAsyncChunkRawBytes": 0,
+      "largestAsyncChunkGzipBytes": 0,
+      "largestAsyncChunkBrotliBytes": 0,
+      "largestDynamicRouteRawBytes": 0,
+      "largestDynamicRouteGzipBytes": 0,
+      "largestDynamicRouteBrotliBytes": 0,
+      "totalOutputBytes": 328695
+    }
+  },
   "artifact": {
     "initialHtmlRawBytes": 472,
     "initialHtmlGzipBytes": 318,
