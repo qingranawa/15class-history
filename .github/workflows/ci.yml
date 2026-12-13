@@ -382,7 +382,7 @@ jobs:
           if [[ -f frontend/package.json ]]; then
             test -f frontend/package-lock.json || { echo 'frontend/package.json requires its own package-lock.json'; exit 1; }
             npm ci --prefix frontend
-            npm exec --prefix frontend -- playwright install --with-deps firefox webkit
+            npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
             for browser in chromium firefox webkit; do
               npm run test:e2e --prefix frontend -- --browser="$browser"
             done
