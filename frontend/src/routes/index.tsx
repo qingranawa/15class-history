@@ -32,7 +32,8 @@ function HomePage() {
         )}
       </dl>
       <p className="migration-notice" role="status">
-        当前 React 预览不加载生产史事、私有档案或合成业务数据；未迁移的业务仍在当前生产旧版中。
+        当前 React
+        预览不加载生产史事、私有档案或合成业务数据；未迁移的业务仍在当前生产旧版中。
       </p>
     </section>
   );

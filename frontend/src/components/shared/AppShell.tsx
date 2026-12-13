@@ -42,14 +42,12 @@ export function AppShell({ pathname, search, children }: AppShellProps) {
         <div className="site-header__inner">
           <div className="site-header__brand-row">
             <div className="site-brand-lockup">
-              <Link
-                className="site-brand"
-                to="/"
-                search={() => ({})}
-              >
+              <Link className="site-brand" to="/" search={() => ({})}>
                 15班史记
               </Link>
-              <span className="site-brand__subtitle">2025级十五班 · 数字班史</span>
+              <span className="site-brand__subtitle">
+                2025级十五班 · 数字班史
+              </span>
             </div>
           </div>
 
@@ -87,7 +85,8 @@ export function AppShell({ pathname, search, children }: AppShellProps) {
                             : ""
                         }
                         onChange={(event) => {
-                          const grade = event.currentTarget.value as LegacyGrade;
+                          const grade = event.currentTarget
+                            .value as LegacyGrade;
                           void navigate({
                             to: "/",
                             search: (previous) => ({
@@ -170,10 +169,7 @@ export function AppShell({ pathname, search, children }: AppShellProps) {
           <ul className="site-footer__links">
             {["contribute.html", "joinus.html"].map((path) => (
               <li key={path}>
-                <a
-                  className="text-link"
-                  href={`/${path}`}
-                >
+                <a className="text-link" href={`/${path}`}>
                   {getLegacyPage(path)?.title}
                 </a>
               </li>

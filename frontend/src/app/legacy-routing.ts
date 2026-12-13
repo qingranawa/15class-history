@@ -32,7 +32,14 @@ export const LEGACY_VIEWS = [
 
 export type LegacyView = (typeof LEGACY_VIEWS)[number]["value"];
 
-export const LEGACY_GRADES = ["七上", "七下", "八上", "八下", "九上", "九下"] as const;
+export const LEGACY_GRADES = [
+  "七上",
+  "七下",
+  "八上",
+  "八下",
+  "九上",
+  "九下",
+] as const;
 export type LegacyGrade = (typeof LEGACY_GRADES)[number];
 
 export const LEGACY_PAGES = {
