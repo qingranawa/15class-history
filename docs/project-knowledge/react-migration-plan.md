@@ -1,13 +1,13 @@
 ---
 last_updated: 2026-12-13
-status: stage-2-pending-stage-3-batch-1-in-progress
+status: stage-2-pending-stage-3-batch-2-in-progress
 baseline_branch: main
 baseline_commit: 886b4ed3c154f4216ac194651843ee90160cfb89
 ---
 
 # 班史 2.0 React 架构迁移准备与规划
 
-> **状态说明：** 第一阶段（迁移准备）已完成。第二阶段仍在 PR #19 中实施并待验收，真实设备、最低版本浏览器和责任人确认事项未关闭。经维护人另行明确授权，基于 PR #19 HEAD 的独立分支 `feat/react-shell-compat` 已开始第三阶段第一批：公共应用壳、导航和旧 URL 兼容；这不代表第二阶段验收通过，也不授权启动第四阶段、生产切换或合并。
+> **状态说明：** 第一阶段（迁移准备）已完成。第二阶段 PR #19 仍为实施中/待验收；最低版本批准与实测、真实设备以及安全/发布/MCP 责任人确认未关闭。按独立授权，第三阶段第一批 PR #22 已建立公共应用壳、导航及旧 URL 兼容；第二批 `feat/react-api-layer` 正在建设公共 API 客户端和 Query Provider。两批均以可分开审查的 PR 依序堆叠，不表示第二阶段已验收，也不授权第四阶段、生产切换或合并。
 
 ## 1. 目标、范围与决策状态
 
@@ -247,12 +247,24 @@ frontend/
 | 阶段 | 范围和完成门槛 | 当前状态/授权 |
 | --- | --- | --- |
 | **一、迁移准备** | 调查当前实现；建立迁移、技术债务、风险及验收清单；形成目标架构、兼容及安全规划。交付经审阅的正式规划文件。 | **已完成并由 PR #17 合并。** |
-| **二、基础架构建设** | 在独立 npm 项目 `frontend/` 建 React 19/Vite/TS strict/TanStack Router/Query/Tailwind4/shadcn 基础；先测旧版性能基线，再确定并记录前端预算；建立独立预览构建；旧版仍可构建运行；锁定依赖并完成产物安全扫描接入。退出前需通过下文列出的真实设备、最低版本浏览器和责任人确认门槛。 | **PR #19 仍为实施中/待验收；独立工程、lockfile/CI、产物扫描、性能预算及基础构建已完成。Cloudflare Git 自动预览沿用项目 `history` 输出目录，不能展示 React app shell；本分支已用扫描通过的 `frontend/dist` 为 PR #22 建立无 Functions 的非生产 React 预览。最低浏览器批准、最低版本专项实测、真实中端设备及安全/发布/MCP 责任人确认未完成。维护人明确授权基于 PR #19 HEAD 独立开展第三阶段第一批；PR #19 未合并、第二阶段未标记通过。** |
-| **三、公共模块迁移** | 迁移应用壳、导航、会话/API 客户端、权限展示、主题、弹窗、通知、加载/错误状态和公共组件。 | **第一批在 `feat/react-shell-compat` 实施中：已建立应用外壳、全局导航、根目录及 `history/` 旧入口路由兼容、首页参数保留、列传入口门控和基础可访问性。会话/API、权限展示、弹窗、通知及公共业务状态尚未迁移；此批次不是第三阶段整体验收，也不开始第四阶段。** |
+| **二、基础架构建设** | 在独立 npm 项目 `frontend/` 建 React 19/Vite/TS strict/TanStack Router/Query/Tailwind4/shadcn 基础；先测旧版性能基线，再确定并记录前端预算；建立独立预览构建；旧版仍可构建运行；锁定依赖并完成产物安全扫描接入。退出前需通过下文列出的真实设备、最低版本浏览器和责任人确认门槛。 | **PR #19 HEAD `7f9233d` 的 React foundation Actions 通过，根 CI 结果以该 HEAD 的正式运行记录为准；artifact baseline 与当前构建检查分离的修复已提交并请求复审。PR #19 保持 open、未合并。最低浏览器批准/专项实测、真实中端设备、安全/发布/MCP 责任人确认未完成，第二阶段不标记通过。** |
+| **三、公共模块迁移** | 迁移应用壳、导航、会话/API 客户端、权限展示、主题、弹窗、通知、加载/错误状态和公共组件。 | **第一批 PR #22：应用外壳、全局导航、根目录及 `history/` 旧入口路由兼容、首页参数保留、列传入口门控和基础可访问性已实现，PR 仍 open。第二批 `feat/react-api-layer`：公共同源 API 客户端、Zod 响应校验和稳定 Query Provider 已实现并在建审查交付；不读写 token 存储，不含业务页面或服务端授权。登录会话、账户/权限变化时缓存隔离、权限展示、弹窗/通知和公共加载错误状态未迁移。** |
 | **四、业务功能迁移** | 按本计划清单和依赖顺序迁移所有只读、账户、投稿、编纂、审核、管理模块；API/MCP 不变。 | 尚未开始；依赖公共模块和逐模块验收。 |
 | **五、UI 优化** | 集中处理已记录 UI 瑕疵；统一 token/组件状态；改善移动端、交互一致性和必要动画；按需评估高级组件。 | 尚未开始；与迁移功能验收分别记录。 |
 | **六、预览环境验收** | 独立预览域验证功能、权限、数据一致性、旧链接、响应式、浏览器、可访问性和构建产物安全；无高严重级遗留项，审阅回滚方案和发布审批证据。 | 尚未开始；只有达到门槛后才可申请生产切换。 |
 | **七、生产切换** | 获得明确批准后将 Cloudflare Pages 生产前端切至 React；保留旧 release 及可执行回滚。新版本稳定并经批准后，另行清理旧版代码。 | 尚未开始；生产切换、清理旧前端均须独立批准。 |
+
+### 第三阶段公共模块分批顺序
+
+以下分批只是第三阶段内部的增量交付顺序，不改变七阶段授权边界；批次之间按 PR 堆叠、依次合并和验收。
+
+| 批次 | 交付范围 | 状态 |
+| --- | --- | --- |
+| 1 | React 应用壳、导航、URL 与浏览器历史兼容 | PR #22 open；已部署非生产预览，CI/独立复审进行中 |
+| 2 | 公共 API 客户端、响应校验、TanStack Query Provider | `feat/react-api-layer` 实施中；不迁移业务页面或会话存储 |
+| 3 | 登录会话、身份/权限重新验证、账户切换和查询缓存隔离 | 尚未开始；覆盖在途取消、迟到响应丢弃和旧缓存清理 |
+| 4 | 主题、基础组件组合、弹窗、通知和通用交互状态 | 尚未开始；按实际页面需求复用，不增加无用途封装 |
+| 5 | 通用加载/空/错误状态与共享模块集成验收 | 尚未开始；仍需逐页面/模块业务验收 |
 
 ### 第三阶段第一批实施记录
 
@@ -262,7 +274,14 @@ frontend/
 - 历史入口及 not-found 页面按需加载。React 首页不请求 API、D1 或 MCP，不将生产数据作为预览内容。
 - `frontend/tests/legacy-shell.spec.ts` 有 8 项定向 Playwright 用例，覆盖两个首页别名及 query 保留、登录页刷新、editorial 两种许可和拒绝路径、栏目切换/浏览器前进后退、全部学期选择、键盘焦点，以及 Chromium 320/390/768px 无横向页面溢出检查。当前构建的 8 项用例全部通过；这是 Linux Chromium 154 自动化测试，不是最低版本浏览器或真实设备实测。
 - React 壳在相同 Cloud VM/Chromium 上五轮冷暖测量：桌面 FCP/LCP p75 604 ms、模拟移动端 3,416 ms；栏目导航点击到下一帧 p75 分别为 24.6 ms 和 82.4 ms。初始资源为 340,509 raw / 107,902 gzip / 93,477 Brotli bytes，首屏 JS 为 328,143 raw bytes；最大动态路径 2,172 raw bytes。`frontend/performance-budget.json` 冻结实际产物值并留 5% 体积余量（压缩入口 HTML 留 10%），壳运行时 p75 上限留 10% 余量。移动结果仍为模拟数据，不能关闭第二阶段实机门槛。
-- 本批次验证：`npm run build`（包含 TypeScript strict、source-map/敏感内容扫描、文件清单哈希与性能预算一致性）及 `CHROMIUM_PATH=/usr/bin/chromium npx playwright test tests/legacy-shell.spec.ts` 的 8 项用例通过。Cloudflare Pages 的实际分支预览 `https://feat-react-shell-compat.15class-history.pages.dev` 对应 `feat/react-shell-compat` 的 React 构建；最新核验为 `preview` 环境且 `usesFunctions=false`，通过锁定的 Wrangler 4.173.1 从已扫描的 `frontend/dist` 静态部署。Chromium 154 对公开 URL 的栏目/历史链接、刷新、入口门控和 320/390/768px 布局定向 smoke 通过；0 页面异常、0 API 请求。此次自动 Actions 已对 PR #22 触发，最终结果以该 PR 最新 HEAD checks 为准。当前环境未安装 frontend lockfile 对应的 Firefox/WebKit 执行器；旧版跨引擎 CI 与既有 Mac Safari 结果只按原范围复用，不当作本次所有引擎或最低版本验收。旧版构建和业务文件未改，未连接共享 D1、未修改 Pages/Worker 生产配置、未生产部署、未合并 PR #19。
+- 本批次验证：`npm run build` 及 `CHROMIUM_PATH=/usr/bin/chromium npx playwright test tests/legacy-shell.spec.ts` 的 8 项用例通过。Cloudflare Pages preview 为 `https://feat-react-shell-compat-qv90.15class-history.pages.dev`，来源提交 `10f2bf3a3313505b9211c9bd6c12365fa9ef0029` 的 release approval 与 HEAD 一致；Wrangler 4.173.1 从扫描通过的静态目录上传，目录不含 `functions/`。首页 HTTP 200，远端构建清单、Vite manifest、JS/CSS/动态分包与本地 hash 一致；剥离 Cloudflare Analytics 注入后 HTML hash 一致。复用同一应用代码 HEAD 已通过的 Chromium 154 页面 smoke（旧 URL、历史/刷新、入口门控、320/390/768px 布局；0 页面异常、0 API 请求）。Playwright WebKit、模拟屏幕和该预览不算最低版本 Safari 或真实设备验收。未改 Workers、MCP、API 契约或生产 Pages 配置，未生产部署或合并 PR。
+
+### 第三阶段第二批实施记录
+
+- `frontend/src/api/client.ts` 建立同源 `/api/*` 请求层，按注入 token provider 设置 Authorization，不读取 localStorage；固定 `credentials: same-origin`、`mode: same-origin`、`cache: no-store`，保留 `AbortSignal`，统一网络/HTTP/协议/响应校验错误，并用 Zod 校验响应结构。409 的 `currentRevision` 与现有 Workers 错误契约保持一致。
+- 将原本内联 QueryClient 配置移动到 `src/api/query-client.ts`，以应用生命周期单例和 `AppProviders` 提供，保留原 retry/stale/focus 配置。token 持久化、登录/退出、账户切换、权限变化引发的 session 代际、在途请求取消、迟到结果隔离和缓存清理留到第三批；本批次不作授权决策。
+- 6 项 API 客户端测试覆盖同源限制、身份注入/覆盖、AbortSignal、no-store、409 revision、Zod 错误脱敏及 AbortError 保留；React `npm run test:unit` 共 16 项通过，`npm run build` 的 strict 类型检查、产物扫描/完整性和性能预算均通过。没有调用真实 API、生产 D1/MCP 或生产数据，不修改 Workers、API 契约或业务 UI。
+- 当前批次基于 PR #22 最新 shell HEAD，以独立 stacked PR 供审查；其预览只验证 React 产物与路由壳，API 工作流需待后续会话批次及合成 API 才能完整验收。
 
 各阶段按授权范围实施。维护人可明确授权在前一阶段验收未结束时开展独立的后续阶段批次；这不改变未完成阶段的验收状态。不得把文档、原型或测试 mock 描述为已迁移功能，也不得借此扩大到未授权的后续范围。
 
@@ -285,7 +304,7 @@ frontend/
 
 ## 10. 测试、验收与发布标准
 
-PR #19 的第二阶段仍待验收；最低版本浏览器、真实中端设备以及安全/发布/MCP 责任人确认仍未完成，不能把该 PR 标记为通过。经独立授权启动的第三阶段第一批按下方范围完成了自己的构建、产物扫描、性能报告一致性和定向 Playwright 验证；验证范围没有扩展为业务测试。
+PR #19 的第二阶段仍待验收；最低版本浏览器、真实中端设备以及安全/发布/MCP 责任人确认仍未完成，不能把该 PR 标记为通过。第三阶段第一批已通过自己的构建、产物扫描、性能报告一致性和定向 shell 验证；第二批公共 API 层通过 16 项相关单元测试和构建检查。两批均未迁移具体业务页面。
 
 ### 第二阶段退出条件（均需留证）
 
@@ -333,4 +352,4 @@ PR #19 的第二阶段仍待验收；最低版本浏览器、真实中端设备�
 - React foundation/app shell 的首屏与两个小型 legacy/not-found dynamic chunks 已按实际 build 和五轮 runtime 样本冻结预算；Node/npm/CI 与旧 build 独立。业务 route/dynamic chunk 尚不存在，相关门槛在实施具体业务路由时补齐。
 - 五轮 Chromium 的本地与移动 emulation 基线已保存，但未能验证最低发行版浏览器或真实中端移动设备；按原验收要求，阶段性能门槛仍未全部关闭。
 
-安全密钥、CORS、素材状态和 Pages 发布整改仍属独立事项，未在本批次实施。第二阶段须独立复审并清理其余阶段门槛；本文件记录的当前进度为：**第一阶段已完成；第二阶段 PR #19 实施中/待验收；第三阶段第一批公共壳、导航和旧 URL 兼容在独立分支实施中；第四阶段及业务页面迁移未开始。**
+安全密钥、CORS、素材状态和 Pages 发布整改仍属独立事项，未在本批次实施。第二阶段仍需独立复审并完成未关闭门槛；本文件记录的当前进度为：**第一阶段已完成；第二阶段 PR #19 实施中/待验收；第三阶段第一批 PR #22 与第二批公共 API 层按 stacked PR 顺序实施并待审；第四阶段及业务页面迁移未开始。**

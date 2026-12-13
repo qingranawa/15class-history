@@ -6,7 +6,7 @@ covers_branch: feat/react-foundation
 
 # React 基础架构建设记录
 
-本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。截至本记录，第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。第三阶段和业务迁移均未开始。
+本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按独立授权，第三阶段第一批 PR #22 和第二批公共 API 层 PR 正在分开审查；这不表示第二阶段验收通过，也未启动业务页面迁移。
 
 ## 已落地的工程结构
 
@@ -100,4 +100,6 @@ Cloudflare 只读核验发现 Worker 及 Pages preview/production 的 JWT 和 CO
 
 上述情况仅记录为待负责人确认或单独授权的安全/发布事项。本阶段没有修改 JWT/CORS、素材 API、Workers、D1、MCP 或 Pages 配置，也没有把密钥写入文档或前端。
 
-第二阶段五项退出条件及各自需要的设备、维护人决定和权限已在[迁移规划退出条件表](react-migration-plan.md#第二阶段退出条件均需留证)逐项拆分。报告 CI 依赖、请求竞态和可由本分支完成的脚本/证据由本阶段继续推进；最低浏览器范围审批、最低发行版/Safari 设备、真实中端手机、安全/Pages 负责人决定和 MCP 维护人信息需要外部提供。条件未完成时阶段保持“实施中/待验收”，不得由模拟测试或 PR 合并替代。第三阶段尚未授权。
+2026-12-13 对 PR #19 当前性能预算复审意见新增的冻结 artifact baseline 比较方式已在 commit `7f9233d` 修复：Markdown 与已测基线核对，当前构建独立与预算上限核对；实际把构建 HTML 缩小 1 字节后预算检查仍通过。新 HEAD React foundation Actions 通过，根 CI 结果以该 HEAD 的正式运行记录为准。第二阶段五项退出条件及外部设备、维护人决定和权限见[迁移规划退出条件表](react-migration-plan.md#第二阶段退出条件均需留证)。最低浏览器范围批准、Safari/iOS 与真实中端手机、Worker/CORS/素材权限/Pages 发布责任人及 MCP 维护人信息需要外部提供；不以模拟测试或 PR 合并替代。
+
+第三阶段第一批 PR #22 已在 `10f2bf3` 同步第二阶段修复，并将 React 构建以 Cloudflare Pages preview 方式部署到 [当前预览](https://feat-react-shell-compat-qv90.15class-history.pages.dev/)；部署与构建 SHA、清单、静态 bundle 已核对。第二批公共 API 客户端和 Query Provider 已在 `feat/react-api-layer` 实施，当前定向 API 单元测试 6 项通过、React 单元测试共 16 项通过，构建/产物扫描和性能预算检查通过；此批不读写 token 存储或更改 Workers/API。第二批 PR 审查前，第二阶段仍为“实施中/待验收”，生产切换与第四阶段未开始。
