@@ -1,12 +1,12 @@
 ---
-last_updated: 2026-12-12
+last_updated: 2026-12-13
 status: stage-2-foundation-in-progress
 covers_branch: feat/react-foundation
 ---
 
 # React 基础架构建设记录
 
-本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。截至本记录，第一阶段已合并；第二阶段基础工程已建立并完成本地专项检查，但阶段退出门槛尚未全部关闭。第三阶段和业务迁移均未开始。
+本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。截至本记录，第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。第三阶段和业务迁移均未开始。
 
 ## 已落地的工程结构
 
@@ -14,7 +14,7 @@ covers_branch: feat/react-foundation
 - React shell 包含 React 入口、手动定义的 TanStack Router、TanStack Query Provider、Tailwind 样式与主题令牌、shadcn/ui 风格 Button 基础组件和 `cn` 工具。入口 route 为空，不显示占位业务内容或合成业务数据。
 - `src/features/README.md` 记录业务领域的建议归属。尚未迁移页面，因此不会为未来的 API、schema、hooks 或权限逻辑建立空壳抽象。
 - Vite 输出只写入 `frontend/dist`；旧版构建继续使用根目录 `dist/development` 和 `dist/release`。React source map 关闭，目标语法为 ES2022。
-- 开发服务、生产构建和本地预览分别由 Vite dev、Vite build 和 Vite preview 提供。React 预览与 Cloudflare Pages 生产发布没有连接。
+- 开发服务、生产构建和本地预览分别由 Vite dev、Vite build 和 Vite preview 提供。Cloudflare Pages PR 预览通过 Wrangler 直接部署到非生产 `feat/react-foundation` 预览分支；它与 `main` 生产发布分离，不改变 Pages 项目配置。
 
 ## 锁定依赖和运行时
 
@@ -66,7 +66,7 @@ Editorial #44 在等待 readiness 后，WebKit 768px light/dark 的 `details.ope
 
 Editorial #46 显示 WebKit light 的请求宽度/`innerWidth` 是 768px，但 `clientWidth` 和 `visualViewport.width` 为 763px，`matchMedia('(min-width:768px)')` 为 false，因此该格实际使用窄屏布局；旧测试按请求宽度错误期待桌面 disclosure。WebKit dark 768px 仍遇到筛选按钮不可见。首版绝对定位的 clipped summary 未完全修复该交互。
 
-维护人于 2026-12-12 单独授权修改旧版筛选面板 CSS。桌面 summary 改为文档流内零尺寸 clipped visually-hidden 样式，保留原生节点；键盘 focus-visible 时恢复控件视觉样式。UI matrix 依据实际 `matchMedia('(min-width:768px)')` 选择桌面/紧凑布局，没有修改 DOM、Worker/API 或其它业务 UI。独立诊断分支在同一业务代码 HEAD `e55cbd9` 上只运行 WebKit 目标格： [run #48980692073](https://github.com/qingranawa/15class-history/actions/runs/48980692073) 请求 768px/light，[run #48980865873](https://github.com/qingranawa/15class-history/actions/runs/48980865873) 请求 768px/dark。两格实际 `innerWidth=768`、`clientWidth=763`、`matchMedia=false`，因此正确走紧凑 disclosure；打开后按钮、分组和面板 `display/visibility/content-visibility` 均可见且有非零 rect，`capture()` 前后状态一致，真实按钮点击通过。把同一面板临时移出 `<details>` 并锁定其 computed styles 后仍可见，说明当前状态下 `<details>` 不是隐藏祖先。另以 773px 请求使 WebKit 实际 `clientWidth=768`、`matchMedia=true`，在[run #48981705939](https://github.com/qingranawa/15class-history/actions/runs/48981705939) 验证桌面样式：面板和按钮在截图前后均可见，真实点击通过。由此当前紧凑与桌面两种断点行为均已通过；历史 #46 dark 超时的确切触发因素因原日志缺少祖先诊断，无法追溯到唯一原因。上述为 WebKit 自动化验证，不等同 Safari 验收。
+维护人于 2026-12-12 单独授权修改旧版筛选面板 CSS。UI matrix 依据实际 `matchMedia('(min-width:768px)')` 选择桌面/紧凑布局，没有修改 DOM、Worker/API 或其它业务 UI。独立诊断分支在同一业务代码 HEAD `e55cbd9` 上只运行 WebKit 目标格： [run #48980692073](https://github.com/qingranawa/15class-history/actions/runs/48980692073) 请求 768px/light，[run #48980865873](https://github.com/qingranawa/15class-history/actions/runs/48980865873) 请求 768px/dark。两格实际 `innerWidth=768`、`clientWidth=763`、`matchMedia=false`，因此正确走紧凑 disclosure；打开后按钮、分组和面板 `display/visibility/content-visibility` 均可见且有非零 rect，`capture()` 前后状态一致，真实按钮点击通过。把同一面板临时移出 `<details>` 并锁定其 computed styles 后仍可见，说明当时状态下 `<details>` 不是隐藏祖先。另以 773px 请求使 WebKit 实际 `clientWidth=768`、`matchMedia=true`，在[run #48981705939](https://github.com/qingranawa/15class-history/actions/runs/48981705939) 验证当时桌面样式：面板和按钮在截图前后均可见，真实点击通过。2026-12-13 的截图回归发现零尺寸 summary 留在文档流产生约 27px 空行；当前桌面样式已改为 `position:absolute`，`:focus-visible` 恢复为 `position:static`。上一轮 WebKit 目标格尚未覆盖这一最新定位变化，随本次修复重新验证。历史 #46 dark 超时的确切触发因素因原日志缺少祖先诊断，无法追溯到唯一原因。上述为 WebKit 自动化验证，不等同 Safari 验收。
 
 run #41 在 Chromium 编纂工作流等待 `PUT /record-versions/2` 超时，未运行 UI matrix。同一工作流在 #40 通过；只对该 Chromium 用例做了本地定向复现，原始代码也通过。调用链核对发现测试等待 API fixture 标记响应完成后，马上继续操作版本表单；应用处理器此时还会异步执行 `refreshVersionEditor()` 并替换表单，原测试没有等待重新渲染完成。现已修正测试同步：等待“默认版本”状态出现在新 DOM 后再提交排序，校验输入 `sortOrder=4`、PUT 响应 200 和 `If-Match: "1"`；不延长 5 秒等待。超时诊断现在会打印匹配/最近 synthetic 请求的 method、path、body、revision 和响应状态。修正后的单项 Chromium 编纂用例通过：390px/1440px 工作流和 320px 阅读版本检查均通过。
 
@@ -78,15 +78,19 @@ HEAD `44f0cfe` 的 Editorial browser engines run [#48981968258](https://github.c
 
 Codex 对 HEAD `b6eba19` 的复审发现两个 P2：React artifact scanner 在 branch-linked worktree 中手工解析 worktree admin directory，无法找到 common Git directory 的分支引用；现改用 `git rev-parse --verify HEAD`。把当前 scanner 放进临时分支 worktree 并 finalize 实际产物后，归档内 `source-commit` 与该 worktree 的 `HEAD` 完全相同；scanner 的 6 项现有单元测试通过。另一项是旧版桌面筛选 smoke 仍要求 summary `display:none`，与可聚焦的 clipped summary 样式不一致；断言已改为检查零尺寸、裁切与隐藏溢出，同时确认筛选面板可见且位于搜索框之后。只对 Chromium 跑旧版 browser smoke 的八个宽度（320–1920px），全部通过；没有重跑其余浏览器/业务矩阵。
 
+2026-12-13 的 PR 根 CI #49045498095 首次触发 390px 筛选 smoke 失败：面板已展开后，测试辅助函数再次无条件点击折叠按钮，把面板关闭。`openFilter()` 现只在面板关闭时点击。修复后 Chromium 390px light/dark 的本地定向矩阵和正式 CI `#49047207211` Accessibility and theme smoke 均通过。
+
+同一正式 CI 后续在旧首页视觉回归的 `home-768-light`、`home-768-dark`、`home-1440-dark` 失败，分别变化 2.82%、3.00%、2.04%，原阈值保持 2%。本地用相同固定合成数据和 Playwright 浏览器复现；差异从筛选区开始，桌面 visually-hidden `<summary>` 虽为零尺寸但仍留在文档流，产生约 27px 空行并下移其后内容。最小修复是在桌面样式中将 summary 设为 `position:absolute`；`:focus-visible` 仍恢复 `position:static` 和完整焦点样式。相同四个首页截图定向复测均为 0.00% 像素变化，没有更新截图基线或放宽阈值。新 PR CI 将验证正式完整矩阵。
+
 ## 构建产物检查和发布边界
 
 构建先清理并确认输出路径位于 `frontend/`，再执行 TypeScript 检查和 Vite build。递归 scanner 检查输出目录内所有文件（含入口、动态 chunk、CSS、HTML、静态资源和 `.vite/manifest.json`），只对该精确 Vite manifest 路径例外允许 `.json` 扩展名，仍扫描其内容。scanner 拒绝非普通文件及符号链接、其它禁止的数据/归档文件类型和文件名、公开 source map，以及已知私有 canary、JWT/凭据、名册和受限等级字段特征。随后为发布文件生成 SHA-256 `BUILD-MANIFEST.txt` 和扫描状态记录 `RELEASE-ARTIFACT-APPROVAL.txt`；该记录固定为 `production-approval=not-granted`。CI 再次校验扫描和 hash，并执行文件体积预算。
 
-此 scanner 是已知模式扫描，不可能证明任意未知私有文本都不存在。它不能替代生产史事只由 API 获取、构建不携带生产数据、后端执行权限判断及现有 Pages 发布审批。Vite 产物检查没有改动或取代旧版 `scripts/public-artifact.mjs`。本仓库未配置 React Pages deploy job，也未触发部署。
+此 scanner 是已知模式扫描，不可能证明任意未知私有文本都不存在。它不能替代生产史事只由 API 获取、构建不携带生产数据、后端执行权限判断及现有 Pages 发布审批。Vite 产物检查没有改动或取代旧版 `scripts/public-artifact.mjs`。Cloudflare Pages 项目只读配置仍为生产分支 `main`、空 build command、输出目录 `history`；该设置会让 Git 自动 PR 部署继续服务旧版目录。本阶段未修改该项目设置，通过 Wrangler 将经 React artifact scanner 和 hash manifest 检查后的三个浏览器文件直接上传到 `feat/react-foundation` 的 preview deployment。公开地址为 [React PR 预览](https://feat-react-foundation.15class-history.pages.dev/)，部署记录为 preview 环境；HTTP 返回 200。远端 JS/CSS SHA-256 与本地 Vite 构建完全一致。此预览上传未触及生产分支、生产配置或生产部署。
 
 ## 浏览器和性能基线
 
-Tailwind CSS 4 对应的当前候选下限为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；这是待维护人批准的支持承诺。`frontend/vite.config.ts` 对 JS 与 CSS 输出显式设置该暂定目标，但构建目标不 polyfill 浏览器 API。Playwright Chromium/WebKit 自动化通过不等同于在这些最低发行版浏览器上实测，特别是 WebKit 不等同 Apple Safari。本地环境没有最低发行版真实浏览器和真实中端移动设备，相关验收仍待完成，也不能以 Chromium 移动模拟替代实机基线。
+Tailwind CSS 4 对应的当前候选下限为 Chrome/Edge 111、Firefox 128、Safari/iOS Safari 16.4；这是待维护人批准的支持承诺。`frontend/vite.config.ts` 对 JS 与 CSS 输出显式设置该暂定目标，但构建目标不 polyfill 浏览器 API。Playwright Chromium/WebKit 自动化通过不等同于在这些最低发行版浏览器上实测，特别是 WebKit 不等同 Apple Safari。2026-12-13 使用真实 Firefox 128.0.3 浏览器打开 React PR 预览，根路由及 query string 正常、无横向溢出；该 headless Firefox 的实际 viewport 最小为 450px，故不计作 390px 手机宽度验收。已有 Mac Safari 27.2 记录继续复用，但不等同 Safari 16.4 最低版本。尚无 Chrome/Edge 111、Safari/iOS Safari 16.4 浏览器及真实中端 Android/iOS 设备，支持范围批准和实机验收仍待完成；不能以 Chromium 移动模拟替代实机基线。
 
 五轮 legacy release 与 React 空壳 Chromium 冷/暖缓存报告和方法见 [性能基线及预算](../qa/react-foundation-performance-baseline.md) 及机器可读报告 [react-foundation-performance-baseline.json](../qa/react-foundation-performance-baseline.json)。预算检查读取 Vite manifest 的传递静态依赖、CSS、素材和嵌套动态路由路径上的累计父子依赖闭包；也解析 HTML 本地 script/link/media/srcset/inline style 和 CSS `url()` 引用，计入首屏及动态路由增量资源。manifest 缺失、引用的文件缺失或未归类 JS 会失败。构建时还逐项比较测量 JSON、`performance-budget.json` 的 legacy p75 与 React 空壳 runtime 指标，防止数据漂移。按暂定浏览器目标更新后的 React shell 五轮长任务 p75 为桌面 78ms、移动模拟 163ms；Markdown、机器报告和预算 JSON 已同步，legacy 五轮样本未重测。现有业务路由和可见页面尚不存在；不能把零 async chunk 或空壳无 FCP/LCP 当作未来业务页面达标，业务性能门槛需在实际路由迁移时重新匹配并审查。
 
