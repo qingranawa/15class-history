@@ -207,3 +207,82 @@ test("shell navigation fits narrow viewports without document overflow", async (
     expect(personLink?.height).toBeGreaterThanOrEqual(40);
   }
 });
+
+test("legacy header keeps its navigation groups and responsive row layout", async ({
+  page,
+}) => {
+  await page.goto(`${baseURL}/`);
+
+  const globalNavigation = page.getByRole("navigation", {
+    name: "班史辅助导航",
+  });
+  await expect(globalNavigation.getByRole("link")).toHaveText([
+    "首页",
+    "提交草稿",
+    "免责声明",
+    "指南",
+  ]);
+  await expect(
+    page.getByRole("navigation", { name: "史事与栏目" }).getByRole("link", {
+      name: "人物",
+      exact: true,
+    }),
+  ).toBeVisible();
+
+  const brand = page.getByRole("link", { name: "15班史记", exact: true });
+  const login = page.getByRole("link", { name: "登录", exact: true });
+  const shell = page.locator(".site-header");
+  const breakpoints = [
+    { width: 1440, mobile: false, top: 0 },
+    { width: 801, mobile: false, top: 0 },
+    { width: 800, mobile: false, top: 0 },
+    { width: 769, mobile: false, top: 0 },
+    { width: 768, mobile: false, top: 32 },
+    { width: 701, mobile: false, top: 32 },
+    { width: 700, mobile: true, top: 32 },
+    { width: 390, mobile: true, top: 32 },
+    { width: 320, mobile: true, top: 32 },
+  ];
+
+  for (const breakpoint of breakpoints) {
+    await page.setViewportSize({ width: breakpoint.width, height: 844 });
+    const metrics = await page.evaluate(() => {
+      const rect = (element: Element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return { x, y, width, height };
+      };
+      const header = document.querySelector(".site-header");
+      const primary = document.querySelector(".site-navigation");
+      const brandLink = document.querySelector(".site-brand");
+      const loginLink = document.querySelector(".site-login-link");
+      if (!header || !primary || !brandLink || !loginLink) {
+        throw new Error("A shared header element is missing");
+      }
+      return {
+        header: rect(header),
+        primary: rect(primary),
+        brand: rect(brandLink),
+        login: rect(loginLink),
+        position: getComputedStyle(header).position,
+        scrollWidth: document.documentElement.scrollWidth,
+      };
+    });
+
+    expect(metrics.position).toBe("sticky");
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(breakpoint.width);
+    expect(metrics.header.y).toBe(breakpoint.top);
+    if (breakpoint.mobile) {
+      const brandCenter = metrics.brand.y + metrics.brand.height / 2;
+      const loginCenter = metrics.login.y + metrics.login.height / 2;
+      expect(Math.abs(brandCenter - loginCenter)).toBeLessThanOrEqual(1);
+      expect(metrics.primary.y).toBeGreaterThan(metrics.brand.y + 20);
+    } else {
+      const brandCenter = metrics.brand.y + metrics.brand.height / 2;
+      const primaryCenter = metrics.primary.y + metrics.primary.height / 2;
+      const loginCenter = metrics.login.y + metrics.login.height / 2;
+      expect(Math.abs(brandCenter - primaryCenter)).toBeLessThanOrEqual(1);
+      expect(Math.abs(loginCenter - primaryCenter)).toBeLessThanOrEqual(1);
+      expect(metrics.header.height).toBeLessThanOrEqual(90);
+    }
+  }
+});
