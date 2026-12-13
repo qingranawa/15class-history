@@ -143,14 +143,17 @@ test("restore validates /auth/me and sign-out revokes then clears the scoped tok
     apiClient,
   });
 
+  assert.equal(manager.getSnapshot().status, "restoring");
   const restored = await manager.restoreSession();
   assert.deepEqual(restored.identity, identity());
+  assert.equal(restored.status, "authenticated");
   const privateKey = sessionQueryKey(restored, ["private-records"]);
   queryClient.setQueryData(privateKey, [{ id: 8 }]);
 
   assert.equal(await manager.signOut(), true);
   assert.equal(credentials.token, null);
   assert.equal(manager.getSnapshot().identity, null);
+  assert.equal(manager.getSnapshot().status, "anonymous");
   assert.equal(queryClient.getQueryData(privateKey), undefined);
   assert.deepEqual(
     requests.map(({ input, method }) => [input, method]),

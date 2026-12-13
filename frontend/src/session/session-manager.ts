@@ -13,9 +13,12 @@ export const sessionIdentitySchema = z.object({
 
 export type SessionIdentity = z.infer<typeof sessionIdentitySchema>;
 
+export type SessionStatus = "anonymous" | "restoring" | "authenticated";
+
 export interface SessionSnapshot {
   readonly epoch: number;
   readonly identity: Readonly<SessionIdentity> | null;
+  readonly status: SessionStatus;
 }
 
 export interface SessionCredentialStore {
@@ -138,10 +141,7 @@ export class SessionManager {
   private readonly apiClient: ApiClient;
   private credentialToken: string | null = null;
   private epochController = new AbortController();
-  private currentSnapshot: SessionSnapshot = Object.freeze({
-    epoch: 0,
-    identity: null,
-  });
+  private currentSnapshot: SessionSnapshot;
   private listeners = new Set<() => void>();
   private stopCredentialSubscription: (() => void) | undefined;
   private initialRestoreStarted = false;
@@ -150,6 +150,11 @@ export class SessionManager {
     this.queryClient = options.queryClient;
     this.credentials = options.credentials;
     this.credentialToken = this.credentials.getAccessToken();
+    this.currentSnapshot = Object.freeze({
+      epoch: 0,
+      identity: null,
+      status: this.credentialToken ? "restoring" : "anonymous",
+    });
     this.apiClient =
       options.apiClient ??
       createApiClient({
@@ -174,12 +179,12 @@ export class SessionManager {
     if (sameIdentity(this.currentSnapshot.identity, parsed)) {
       return this.currentSnapshot;
     }
-    return this.rotateSession(parsed);
+    return this.rotateSession(parsed, "authenticated");
   }
 
   invalidate(): SessionSnapshot {
     this.credentialToken = null;
-    return this.rotateSession(null);
+    return this.rotateSession(null, "anonymous");
   }
 
   async request<T>(
@@ -242,7 +247,7 @@ export class SessionManager {
     const token = this.credentials.getAccessToken();
     if (!token) return this.invalidate();
     this.credentialToken = token;
-    const anonymous = this.rotateSession(null);
+    const anonymous = this.rotateSession(null, "restoring");
 
     try {
       const identity = await this.request(
@@ -318,11 +323,15 @@ export class SessionManager {
     this.stopCredentialSubscription = undefined;
   }
 
-  private rotateSession(identity: SessionIdentity | null): SessionSnapshot {
+  private rotateSession(
+    identity: SessionIdentity | null,
+    status: SessionStatus,
+  ): SessionSnapshot {
     const previousController = this.epochController;
     this.currentSnapshot = Object.freeze({
       epoch: this.currentSnapshot.epoch + 1,
       identity: identity === null ? null : Object.freeze({ ...identity }),
+      status,
     });
     this.epochController = new AbortController();
 

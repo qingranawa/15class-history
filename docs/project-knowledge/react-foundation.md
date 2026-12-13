@@ -6,12 +6,12 @@ covers_branch: feat/react-session-cache
 
 # React 基础架构建设记录
 
-本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按维护人授权，第三阶段第一批 PR #22 与第二批 API、查询、会话及缓存 PR #23/#24 按依赖顺序提交审查；本次又在 PR #24 分支补齐主题、弹窗、通知和通用状态组件，未启动第四阶段业务页面迁移。
+本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按维护人授权，第三阶段第一批 PR #22 与第二批 API、查询、会话及缓存 PR #23/#24 按依赖顺序提交审查；本分支在 PR #24 继续把 `SessionManager` 接入外壳，提供身份/服务端角色的只读展示和退出动作，不含登录、账户管理或业务页面。
 
 ## 已落地的工程结构
 
 - `frontend/` 是独立 npm 项目，不加入 npm workspace；仅由 `frontend/package.json` 与 `frontend/package-lock.json` 管理 React 依赖。根目录项目仍管理旧前端构建和检查。
-- React shell 包含 React 入口、手动定义的 TanStack Router、TanStack Query Provider、跟随系统偏好的主题 Provider、全局 Toast Provider、Tailwind 样式与主题令牌、shadcn/ui 风格 Button、原生模态 Dialog、加载/空/错误状态组件和 `cn` 工具。当前主页只显示迁移外壳与 URL 派生栏目，不接入生产数据、账户流程或合成业务内容。
+- React shell 包含 React 入口、手动定义的 TanStack Router、TanStack Query Provider、跟随系统偏好的主题 Provider、全局 Toast Provider、Tailwind 样式与主题令牌、shadcn/ui 风格 Button、原生模态 Dialog、加载/空/错误状态组件和 `cn` 工具。主页仍只显示迁移外壳与 URL 派生栏目；全局外壳通过 `/api/auth/me` 恢复身份，并只展示服务端角色和访问级别，不承担授权判断。
 - `src/features/README.md` 记录业务领域的建议归属。尚未迁移页面，因此不会为未来的 API、schema、hooks 或权限逻辑建立空壳抽象。
 - Vite 输出只写入 `frontend/dist`；旧版构建继续使用根目录 `dist/development` 和 `dist/release`。React source map 关闭，目标语法为 ES2022。
 - 开发服务、生产构建和本地预览分别由 Vite dev、Vite build 和 Vite preview 提供。Cloudflare Pages PR 预览通过 Wrangler 直接部署到非生产 `feat/react-foundation` 预览分支；它与 `main` 生产发布分离，不改变 Pages 项目配置。
@@ -21,7 +21,8 @@ covers_branch: feat/react-session-cache
 - `AppProviders` 现在在真实 React 入口中组合 `ThemeProvider`、现有 `QueryClientProvider` 和 `ToastProvider`。主题订阅 `prefers-color-scheme` 的变化并更新根元素 `data-theme`，用当前旧版的系统深浅色方向配置语义 token；没有新增持久化设置或主题切换控件。
 - `ToastProvider` 提供带类型与自动消失/手动关闭的通知 API；通知出现时才挂载命名区域，并分别用 `status` / `alert` 语义播报。通知 CSS 动态按需加载，避免占用首屏样式预算。
 - `Dialog` 使用浏览器原生 `<dialog>.showModal()`，支持 Escape、点击背景关闭、标题/说明关联和浏览器焦点恢复。`LoadingState`、`EmptyState`、`ErrorState` 提供共享状态外观与 `status`、`alert`、`aria-busy` 语义；错误重试由调用方传入，不在组件内发起请求。
-- Playwright 合成 harness 位于 `frontend/tests/fixtures/`，只覆盖主题变化、模态交互、通知、重试和 390px 模拟视口，不属于正式应用路由，也不生成业务数据。当前阶段没有将账户登录/切换 UI、权限页面或具体业务页面接入。
+- Playwright 合成 harness 位于 `frontend/tests/fixtures/`，只覆盖主题变化、模态交互、通知、重试和 390px 模拟视口，不属于正式应用路由，也不生成业务数据。`session-shell.spec.ts` 用拦截的 synthetic `/api/auth/me` 与撤销响应验证初始恢复、换号期间清除旧身份、角色展示、退出和 320/390/768/1440px 布局；不连接生产 API/数据库。登录、注册、账户管理页和业务页面仍未迁移。
+- `SessionProvider` 通过 `useSyncExternalStore` 订阅现有 `SessionManager` 的 `anonymous/restoring/authenticated` 快照；账户变化时现有 manager 会推进 epoch、取消关联请求并清除 Query cache，迟到响应继续由 manager 拒绝。外壳的角色/等级文字只是 API 返回信息，不控制路由、数据查询或操作权限；退出时复用 manager 的撤销与本地清理逻辑。
 - 2026-12-13 定向验证：TypeScript 与组件 SSR smoke 通过；使用系统 Chromium 154 运行主题、模态、通知和状态交互合成用例。`npm run build` 的 TypeScript、Vite 构建、全产物扫描、SHA-256 清单校验与冻结体积预算均通过。此构建首屏 JS 为 330,560/344,553 bytes，首屏 CSS 为 12,236/12,513 bytes，总输出为 348,471/361,428 bytes；预算保持冻结，Toast 的 1,278-byte CSS 按需下载。这里是构建体积核对，不是新的运行时性能基线。该系统浏览器和 390px 模拟视口不构成最低版本或真实设备验收。
 
 ## 锁定依赖和运行时
