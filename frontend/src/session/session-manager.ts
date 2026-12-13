@@ -208,6 +208,8 @@ export class SessionManager {
         signal: controller.signal,
       });
       if (!this.isCurrent(snapshot)) throw abortError();
+      this.getPinnedAccessToken();
+      if (!this.isCurrent(snapshot)) throw abortError();
       return result;
     } catch (error) {
       if (this.isCurrent(snapshot) && error instanceof ApiError) {
@@ -285,8 +287,10 @@ export class SessionManager {
       }
     }
 
-    if (this.isCurrent(snapshot)) {
-      if (token) this.credentials.clearAccessToken(token);
+    if (token === null) {
+      if (this.isCurrent(snapshot)) this.invalidate();
+    } else if (this.credentials.getAccessToken() === token) {
+      this.credentials.clearAccessToken(token);
       this.invalidate();
     }
     return serverRevoked;
