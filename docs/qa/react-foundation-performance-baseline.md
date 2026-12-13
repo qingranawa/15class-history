@@ -38,7 +38,9 @@ status: measured-provisional
 
 React shell 没有用户可见内容和业务交互，因此 FCP、LCP、INP 及交互到下一帧均记为不适用；浏览器的 CLS 为 0。2026-12-12 14:21 UTC 按新构建目标重测后的冷加载 Resource Timing 子资源传输 p75 为 328,040 B（入口 JS 和 CSS，不含 HTML document navigation），桌面和模拟移动端相同；暖缓存子资源传输为 0 B。JS 为 319,709 B，CSS 为 8,331 B。加载文件清单另计入 HTML：HTML、入口 JS、CSS 共 327,906 raw bytes。空壳冷加载长任务 p75 为桌面 **78 ms**、模拟移动端 **163 ms**，与机器报告和 `performance-budget.json` 一致。空壳没有可见内容，所以这些长任务不能代表业务 UI 的首屏体验。
 
-React 首次加载文件组成如下，并由 `frontend/scripts/check-performance-budget.mjs` 从真实 Vite 输出重新计算、与 `frontend/performance-budget.json` 冻结的最大值比较：
+React 首次加载文件组成的冻结基线如下。机器可读数值、测量提交及构建版本记录在 `frontend/performance-budget.json` 的 `artifactBaseline` 中；预算脚本将 Markdown 与该基线逐项核对，并把当前 Vite 构建另行与冻结上限比较。这样缩小构建产物时仍能通过预算，不需要改写历史基线。
+
+该产物基线于 2026-12-13 13:05:08 UTC 在提交 `1aee3e41ae8e3e44a0071350d421abda4a316ba9` 上，以 Node.js 24.19.0 和 Vite 8.4.2 重新测量；值与下表及机器可读数据一致：
 
 | 资源                                                          |       Raw | gzip level 9 |   Brotli |
 | ------------------------------------------------------------- | --------: | -----------: | -------: |
