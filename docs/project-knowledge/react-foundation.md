@@ -6,7 +6,7 @@ covers_branch: feat/react-foundation
 
 # React 基础架构建设记录
 
-本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按独立授权，第三阶段第一批 PR #22 和第二批公共 API 层 PR 正在分开审查；这不表示第二阶段验收通过，也未启动业务页面迁移。
+本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按独立授权，第三阶段第一批 PR #22、第二批公共 API 层 PR #23 和第三批会话缓存 PR #24 已按依赖顺序独立提交审查；这不表示第二阶段验收通过，也未启动第四阶段业务页面迁移。
 
 ## 已落地的工程结构
 
@@ -76,6 +76,14 @@ PR HEAD `e55cbd9` 的根 CI #22 与 React foundation #9 通过。Editorial run #
 
 HEAD `44f0cfe` 的 Editorial browser engines run [#48981968258](https://github.com/qingranawa/15class-history/actions/runs/48981968258) 于 2026-12-12 13:50:52 UTC 启动，在取消前没有完成。日志显示 Chromium、Firefox、WebKit 的编纂流程均通过（各含 390px/1440px 工作流和 320px 阅读版本检查），Chromium 与 Firefox 的 light/dark UI matrix 全部通过；WebKit UI matrix 已通过首项 `unbound biography and safe content`。14:02:30.495Z，WebKit `verifyRecordFailure` 的 `page.goto(http://127.0.0.1:8765/?view=timeline)` 记录 connection refused；同秒的 14:02:30.529Z runner 记录 `The operation was canceled`，job 在 14:02:34Z 以 cancelled 结束。该任务由本轮操作者在运行中取消，workflow 使用后台本地 Python HTTP server，故时间关系更支持取消清理造成的连接中断；现有日志不能把它证明为独立产品缺陷。此 run 不计通过，也不再以“无步骤日志/runner 停滞”描述；未完成的 WebKit 剩余矩阵仍待适当时机复核。#41 的 `PUT /record-versions/2` 竞态修正包含在此前三个引擎均通过的编纂流程内，没有通过延长超时或放宽断言处理。
 
+2026-12-13 PR #23 的根 CI run [#49116010644](https://github.com/qingranawa/15class-history/actions/runs/49116010644) 在 Editorial WebKit dark/768px 的 panel 可见断言失败。该格之前记录的快照显示 `innerWidth=768`、`clientWidth=763`、`matchMedia=false`，details 为 open，panel 为 `display:block/visibility:visible` 且具有非零 rect；失败发生在后续 `openFilter()` 调用，报错上下文仍引用 `toggle.isVisible()` 异步检查之前取得的 `details.open`。据此定位到测试辅助函数读取/使用状态快照的同步缺陷；日志不能证明为当前用户可见 CSS 问题。最小修复在 `tests/ui-matrix.cjs` 中于异步可见性检查后重新读取 live `details.open`，等待两帧，再用最终 `display`、`visibility`、rect 诊断保持原有 panel 必须可见断言。未增加 timeout、未放宽断言、未修改本轮业务 CSS。
+
+第一次正式修复运行 #49118845245 只在 L0 `format:check` 失败，原因是主分支差异范围内这段此前新增的 helper 缩进未符合 Prettier；按实际检查范围修正后提交 `801edcab713b1e238e1c1311c9d58f7d56db6195`。其后 PR #23 的正式 Editorial WebKit run [#49119733570](https://github.com/qingranawa/15class-history/actions/runs/49119733570) 实际失败于 `light/768`：请求宽度 768px、`clientWidth=763`、`matchMedia('(min-width:768px)')=false`；helper 点击紧凑筛选 summary 后，经过两帧检查仍为 `details.open=false`、panel `display:none`。同一轮 `dark/768` 随后通过。失败是原生 disclosure 点击后的状态未被可靠同步；并非把 WebKit 结果等同 Safari，也没有日志证明当前线上用户遇到相同故障。
+
+最小修复提交在 PR #19 commit `82b2dbf8216a22de6b442d52b24a6ca83033dff1`：保留真实 summary 点击，等待实际 `details.open` 状态，再执行两帧与原面板可见断言；未直接改写 DOM 状态，也未放宽断言。按 PR 顺序以签名合并提交传到 #22 (`80d4088`)、#23 (`82c4a7e`) 和 #24 (`58bb40d`)。格式检查和 `node --check` 通过。
+
+上述新 HEAD 的正式 Actions 运行目前无法提供验收结果：#19 React foundation #49122558521/#19 根 CI #49122558561、#22 #49122582010/#49122581987、#23 #49122599105/#49122599150、#24 #49122631872/#49122631868 均以 job 无 runner、无步骤日志结束；#24 之前的 #49120638186 只重跑失败 job 后仍出现相同结果。工作流本身在 GitHub API 中为 `active`，但当前连接没有仓库 Actions 使用额度/Runner policy 管理权限，无法确认服务端拒绝派发的组织级原因。此前成功的 L0、L1 与旧 HEAD 结果不替代上述最新提交验证。
+
 Codex 对 HEAD `b6eba19` 的复审发现两个 P2：React artifact scanner 在 branch-linked worktree 中手工解析 worktree admin directory，无法找到 common Git directory 的分支引用；现改用 `git rev-parse --verify HEAD`。把当前 scanner 放进临时分支 worktree 并 finalize 实际产物后，归档内 `source-commit` 与该 worktree 的 `HEAD` 完全相同；scanner 的 6 项现有单元测试通过。另一项是旧版桌面筛选 smoke 仍要求 summary `display:none`，与可聚焦的 clipped summary 样式不一致；断言已改为检查零尺寸、裁切与隐藏溢出，同时确认筛选面板可见且位于搜索框之后。只对 Chromium 跑旧版 browser smoke 的八个宽度（320–1920px），全部通过；没有重跑其余浏览器/业务矩阵。
 
 2026-12-13 的 PR 根 CI #49045498095 首次触发 390px 筛选 smoke 失败：面板已展开后，测试辅助函数再次无条件点击折叠按钮，把面板关闭。`openFilter()` 现只在面板关闭时点击。修复后 Chromium 390px light/dark 的本地定向矩阵和正式 CI `#49047207211` Accessibility and theme smoke 均通过。
@@ -102,4 +110,4 @@ Cloudflare 只读核验发现 Worker 及 Pages preview/production 的 JWT 和 CO
 
 2026-12-13 对 PR #19 当前性能预算复审意见新增的冻结 artifact baseline 比较方式已在 commit `7f9233d` 修复：Markdown 与已测基线核对，当前构建独立与预算上限核对；实际把构建 HTML 缩小 1 字节后预算检查仍通过。新 HEAD React foundation Actions 通过，根 CI 结果以该 HEAD 的正式运行记录为准。第二阶段五项退出条件及外部设备、维护人决定和权限见[迁移规划退出条件表](react-migration-plan.md#第二阶段退出条件均需留证)。最低浏览器范围批准、Safari/iOS 与真实中端手机、Worker/CORS/素材权限/Pages 发布责任人及 MCP 维护人信息需要外部提供；不以模拟测试或 PR 合并替代。
 
-第三阶段第一批 PR #22 已在 `10f2bf3` 同步第二阶段修复，并将 React 构建以 Cloudflare Pages preview 方式部署到 [当前预览](https://feat-react-shell-compat-qv90.15class-history.pages.dev/)；部署与构建 SHA、清单、静态 bundle 已核对。第二批公共 API 客户端和 Query Provider 已在 `feat/react-api-layer` 实施，当前定向 API 单元测试 6 项通过、React 单元测试共 16 项通过，构建/产物扫描和性能预算检查通过；此批不读写 token 存储或更改 Workers/API。第二批 PR 审查前，第二阶段仍为“实施中/待验收”，生产切换与第四阶段未开始。
+第三阶段第一批 PR #22、第二批 PR #23、第三批 PR #24 按 #19 → #22 → #23 → #24 堆叠；三批当前均 open。PR #24 的 `frontend/src/session/session-manager.ts` 实现 token 入口作用域、身份/权限重验、在途请求终止、epoch/cache 隔离和迟到响应拒绝。两个独立审查 P2 已分别用在途凭据切换、同凭据 refresh 与退出并发回归用例修复；10 项 session 测试通过，React 单测总计 26 项通过。会话模块未静态接入无业务路由的 root bundle，待登录/账户路由迁移时按需接入，以守住已冻结首屏预算；不代表用户可见登录或账户切换已迁移。非生产 Pages 预览位于 https://feat-react-session-cache.15class-history.pages.dev/。此前 deployment `f3edaf0e` 的 HEAD `c802231bd1a72dfda4285398f431ae7ac4987c38` 已远端核验入口、Vite manifest、全部 JS/CSS chunk 与 release approval；此历史证据不自动代表之后的 branch HEAD。当前 HEAD 的预览构建、`RELEASE-ARTIFACT-APPROVAL.txt` source-commit 和远端资源 hash 必须逐次核验，最新结果记在 PR #24 描述中。PR #24 旧 HEAD `c802231` 的本地 build、产物扫描、完整性、预算及正式 React foundation workflow #49120638182 均通过；2026-12-13 新 HEAD 的正式 Actions 因 job 未获 runner 未完成。最低浏览器与实机条件仍未关闭，第二阶段继续为“实施中/待验收”，生产切换和第四阶段未开始。
