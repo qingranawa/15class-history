@@ -462,6 +462,13 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
               // snapshot.
               if (!(await details.evaluate((element) => element.open))) {
                 await toggle.click();
+                // WebKit queues the native <details> toggle after click dispatch;
+                // wait for the real disclosure state before checking its panel.
+                await page.waitForFunction(
+                  () => document.querySelector("#viewFilter")?.open === true,
+                  null,
+                  { timeout: 1000 },
+                );
               }
             } else {
               const styles = await page
