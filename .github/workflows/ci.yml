@@ -384,7 +384,7 @@ jobs:
             npm ci --prefix frontend
             npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
             for browser in chromium firefox webkit; do
-              npm run test:e2e --prefix frontend -- --browser="$browser"
+              REACT_TEST_REUSE_PREVIEW=1 npm run test:e2e --prefix frontend -- --browser="$browser"
             done
           else
             echo 'React foundation not present on this ref; React tests are not applicable until its package manifest is merged.'

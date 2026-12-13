@@ -25,7 +25,8 @@ export default defineConfig({
       ? `npm run dev -- --port ${previewPort}`
       : `npm run preview -- --port ${previewPort}`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer:
+      process.env.REACT_TEST_REUSE_PREVIEW === "1" || !process.env.CI,
     timeout: 30_000,
   },
 });
