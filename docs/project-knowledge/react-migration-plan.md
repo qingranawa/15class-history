@@ -247,7 +247,7 @@ frontend/
 | 阶段 | 范围和完成门槛 | 当前状态/授权 |
 | --- | --- | --- |
 | **一、迁移准备** | 调查当前实现；建立迁移、技术债务、风险及验收清单；形成目标架构、兼容及安全规划。交付经审阅的正式规划文件。 | **已完成并由 PR #17 合并。** |
-| **二、基础架构建设** | 在独立 npm 项目 `frontend/` 建 React 19/Vite/TS strict/TanStack Router/Query/Tailwind4/shadcn 基础；先测旧版性能基线，再确定并记录前端预算；建立独立预览构建；旧版仍可构建运行；锁定依赖并完成产物安全扫描接入。退出前需通过下文列出的真实设备、最低版本浏览器和责任人确认门槛。 | **PR #19 仍为实施中/待验收；其独立工程、lockfile/CI、产物扫描、React preview 和所记录的本地验证仍在该 PR。最低浏览器批准、最低版本专项实测、真实中端设备及安全/发布/MCP 责任人确认未完成。维护人明确授权基于 PR #19 HEAD 独立开展第三阶段第一批；PR #19 未合并、第二阶段未标记通过。** |
+| **二、基础架构建设** | 在独立 npm 项目 `frontend/` 建 React 19/Vite/TS strict/TanStack Router/Query/Tailwind4/shadcn 基础；先测旧版性能基线，再确定并记录前端预算；建立独立预览构建；旧版仍可构建运行；锁定依赖并完成产物安全扫描接入。退出前需通过下文列出的真实设备、最低版本浏览器和责任人确认门槛。 | **PR #19 仍为实施中/待验收；独立工程、lockfile/CI、产物扫描、性能预算及基础构建已完成。Cloudflare Git 自动预览沿用项目 `history` 输出目录，不能展示 React app shell；本分支已用扫描通过的 `frontend/dist` 为 PR #22 建立无 Functions 的非生产 React 预览。最低浏览器批准、最低版本专项实测、真实中端设备及安全/发布/MCP 责任人确认未完成。维护人明确授权基于 PR #19 HEAD 独立开展第三阶段第一批；PR #19 未合并、第二阶段未标记通过。** |
 | **三、公共模块迁移** | 迁移应用壳、导航、会话/API 客户端、权限展示、主题、弹窗、通知、加载/错误状态和公共组件。 | **第一批在 `feat/react-shell-compat` 实施中：已建立应用外壳、全局导航、根目录及 `history/` 旧入口路由兼容、首页参数保留、列传入口门控和基础可访问性。会话/API、权限展示、弹窗、通知及公共业务状态尚未迁移；此批次不是第三阶段整体验收，也不开始第四阶段。** |
 | **四、业务功能迁移** | 按本计划清单和依赖顺序迁移所有只读、账户、投稿、编纂、审核、管理模块；API/MCP 不变。 | 尚未开始；依赖公共模块和逐模块验收。 |
 | **五、UI 优化** | 集中处理已记录 UI 瑕疵；统一 token/组件状态；改善移动端、交互一致性和必要动画；按需评估高级组件。 | 尚未开始；与迁移功能验收分别记录。 |
@@ -262,7 +262,7 @@ frontend/
 - 历史入口及 not-found 页面按需加载。React 首页不请求 API、D1 或 MCP，不将生产数据作为预览内容。
 - `frontend/tests/legacy-shell.spec.ts` 有 8 项定向 Playwright 用例，覆盖两个首页别名及 query 保留、登录页刷新、editorial 两种许可和拒绝路径、栏目切换/浏览器前进后退、全部学期选择、键盘焦点，以及 Chromium 320/390/768px 无横向页面溢出检查。当前构建的 8 项用例全部通过；这是 Linux Chromium 154 自动化测试，不是最低版本浏览器或真实设备实测。
 - React 壳在相同 Cloud VM/Chromium 上五轮冷暖测量：桌面 FCP/LCP p75 604 ms、模拟移动端 3,416 ms；栏目导航点击到下一帧 p75 分别为 24.6 ms 和 82.4 ms。初始资源为 340,509 raw / 107,902 gzip / 93,477 Brotli bytes，首屏 JS 为 328,143 raw bytes；最大动态路径 2,172 raw bytes。`frontend/performance-budget.json` 冻结实际产物值并留 5% 体积余量（压缩入口 HTML 留 10%），壳运行时 p75 上限留 10% 余量。移动结果仍为模拟数据，不能关闭第二阶段实机门槛。
-- 本批次验证：`npm run typecheck`、`npm run build`（包含 source-map/敏感内容扫描、文件清单哈希与性能预算一致性）及 `CHROMIUM_PATH=/usr/bin/chromium npx playwright test tests/legacy-shell.spec.ts` 均通过。旧版构建和业务文件未改；未连接共享 D1、未触发 Actions/部署、未合并 PR。
+- 本批次验证：`npm run build`（包含 TypeScript strict、source-map/敏感内容扫描、文件清单哈希与性能预算一致性）及 `CHROMIUM_PATH=/usr/bin/chromium npx playwright test tests/legacy-shell.spec.ts` 的 8 项用例通过。Cloudflare Pages 的实际分支预览 `https://feat-react-shell-compat.15class-history.pages.dev` 对应 `feat/react-shell-compat` 的 React 构建，deployment `123be02a-0234-416e-9ded-c04cc5fae709` 为 `preview` 且 `usesFunctions=false`。Chromium 154 对公开 URL 的栏目/历史链接、刷新、入口门控和 320/390/768px 布局定向 smoke 通过；0 页面异常、0 API 请求。此次自动 Actions 已对 PR #22 触发，最终结果以该 PR 最新 HEAD checks 为准。当前环境未安装 frontend lockfile 对应的 Firefox/WebKit 执行器；旧版跨引擎 CI 与既有 Mac Safari 结果只按原范围复用，不当作本次所有引擎或最低版本验收。旧版构建和业务文件未改，未连接共享 D1、未修改 Pages/Worker 生产配置、未生产部署、未合并 PR #19。
 
 各阶段按授权范围实施。维护人可明确授权在前一阶段验收未结束时开展独立的后续阶段批次；这不改变未完成阶段的验收状态。不得把文档、原型或测试 mock 描述为已迁移功能，也不得借此扩大到未授权的后续范围。
 
