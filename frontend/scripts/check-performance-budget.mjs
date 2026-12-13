@@ -293,6 +293,71 @@ function verifyReportConsistency() {
     );
   }
 
+  const shellCaps = budget.reactShellP75Caps;
+  assert.ok(shellCaps, "performance budget is missing React shell p75 caps");
+  const shellChecks = [
+    [
+      shellCaps.desktop.coldFcpMs,
+      metric(foundationDesktop, "fcpMs"),
+      "React shell desktop cold FCP p75",
+    ],
+    [
+      shellCaps.desktop.coldLcpMs,
+      metric(foundationDesktop, "lcpMs"),
+      "React shell desktop cold LCP p75",
+    ],
+    [
+      shellCaps.desktop.cls,
+      metric(foundationDesktop, "cls"),
+      "React shell desktop CLS p75",
+    ],
+    [
+      shellCaps.desktop.longTaskTotalMs,
+      metric(foundationDesktop, "longTaskTotalMs"),
+      "React shell desktop long-task total p75",
+    ],
+    [
+      shellCaps.desktop.viewNavigationToNextPaintMs,
+      percentile(foundationDesktop.interactionToNextPaintMs.viewNavigation),
+      "React shell desktop view-navigation to next paint p75",
+    ],
+    [
+      shellCaps.mobileEmulated.coldFcpMs,
+      metric(foundationMobile, "fcpMs"),
+      "React shell emulated mobile cold FCP p75",
+    ],
+    [
+      shellCaps.mobileEmulated.coldLcpMs,
+      metric(foundationMobile, "lcpMs"),
+      "React shell emulated mobile cold LCP p75",
+    ],
+    [
+      shellCaps.mobileEmulated.cls,
+      metric(foundationMobile, "cls"),
+      "React shell emulated mobile CLS p75",
+    ],
+    [
+      shellCaps.mobileEmulated.longTaskTotalMs,
+      metric(foundationMobile, "longTaskTotalMs"),
+      "React shell emulated mobile long-task total p75",
+    ],
+    [
+      shellCaps.mobileEmulated.viewNavigationToNextPaintMs,
+      percentile(foundationMobile.interactionToNextPaintMs.viewNavigation),
+      "React shell emulated mobile view-navigation to next paint p75",
+    ],
+  ];
+  for (const [maximum, value, label] of shellChecks) {
+    assert.ok(
+      Number.isFinite(maximum) && maximum >= 0,
+      `${label} must have a frozen non-negative cap`,
+    );
+    assert.ok(
+      Number.isFinite(value) && value <= maximum,
+      `${label} ${value} exceeds frozen cap ${maximum}`,
+    );
+  }
+
   const markdownRow = (label) => {
     const cells = markdown
       .split(/\r?\n/)
@@ -382,6 +447,22 @@ function verifyReportConsistency() {
       metric(foundationMobile, "longTaskTotalMs"),
     ],
     "React foundation Markdown runtime metrics must match the machine-readable report",
+  );
+
+  const navigationMatch = markdown.match(
+    /React 栏目导航点击到下一帧 p75 为桌面 \*\*([\d.]+) ms\*\*、模拟移动端 \*\*([\d.]+) ms\*\*/,
+  );
+  assert.ok(
+    navigationMatch,
+    "performance Markdown is missing React shell navigation feedback",
+  );
+  assert.deepEqual(
+    navigationMatch.slice(1).map(Number),
+    [
+      percentile(foundationDesktop.interactionToNextPaintMs.viewNavigation),
+      percentile(foundationMobile.interactionToNextPaintMs.viewNavigation),
+    ],
+    "React shell navigation feedback must match the machine-readable report",
   );
 
   for (const [label, keys] of [
