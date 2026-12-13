@@ -4,16 +4,125 @@ on:
   push:
     branches: [main]
   pull_request:
+    types:
+      [
+        opened,
+        reopened,
+        synchronize,
+        ready_for_review,
+        review_requested,
+        converted_to_draft,
+      ]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: quality-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  checks:
+  scope:
+    name: Change scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan: ${{ steps.scope.outputs.plan }}
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+      backend: ${{ steps.scope.outputs.backend }}
+      dependencies: ${{ steps.scope.outputs.dependencies }}
+      l2_required: ${{ steps.scope.outputs.l2_required }}
+      frontend_pages: ${{ steps.scope.outputs.frontend_pages }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+      - id: scope
+        name: Classify direct and indirect impacts
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node scripts/ci/quality-scope.mjs "$BASE_SHA" "$HEAD_SHA"
+
+  l0:
+    name: L0 core quality
+    needs: scope
+    if: needs.scope.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - if: hashFiles('frontend/package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the separate React dependency tree when present
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
+          npm ci --prefix frontend
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.0"
+      - name: Validate workflow syntax and expression contexts
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality-tools"
+          GOBIN="$RUNNER_TEMP/quality-tools" go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$RUNNER_TEMP/quality-tools/actionlint" .github/workflows/*.yml
+      - name: Lint
+        run: npm run check:js && npm run check:css && npm run check:html
+      - name: Format Check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: npm run format:check -- "$BASE_SHA" "$HEAD_SHA"
+      - name: Type Check
+        run: npm run check:type
+      - name: Architecture Check
+        run: npm run check:architecture
+      - name: Core Unit Tests
+        run: npm run test:unit
+      - name: Release Build
+        run: npm run build:pages:release
+      - name: Artifact Integrity and Bundle Budget
+        run: npm run check:public-artifact && npm run check:bundle-budget
+
+  secret-scan:
+    name: L0 secret scan
+    needs: scope
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan changed history and working tree with Gitleaks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "$BASE_SHA" =~ ^0+$ ]]; then BASE_SHA="$(git rev-parse HEAD^)"; fi
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo" -w /repo ghcr.io/gitleaks/gitleaks:v8.28.0 \
+            detect --source=/repo --log-opts="$BASE_SHA...$HEAD_SHA" --redact --no-banner --exit-code=1
+
+  l1-component-states:
+    name: L1 component states and content stress
+    needs: scope
+    if: needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,4 +132,345 @@ jobs:
           node-version: 24.15.0
           cache: npm
       - run: npm ci
-      - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - name: Prepare pinned test-only CDN assets
+        run: |
+          mkdir -p /tmp/history-deps
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
+      - name: Start local static fixture server
+        run: |
+          python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
+          echo "$!" > /tmp/history-pages.pid
+          for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent http://127.0.0.1:8765/index.html >/dev/null && exit 0; sleep 1; done
+          cat /tmp/history-pages.log
+          exit 1
+      - name: Component states and content stress
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+        run: npm run test:components
+      - name: Preserve component test server diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l1-component-state-evidence
+          path: |
+            /tmp/history-pages.log
+            /tmp/component-state-artifacts/
+            /tmp/component-state-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  l1-frontend:
+    name: L1 frontend regression
+    needs: [scope, l1-component-states]
+    if: needs.scope.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 60
+    steps:
+      - name: Prepare pinned browser container tools
+        run: |
+          apt-get update -qq
+          apt-get install -qq --yes git curl python3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - if: hashFiles('frontend/package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: React component, build and bundle tests when the foundation is present
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
+          npm ci --prefix frontend
+          npm run test:unit --prefix frontend
+          npm run build --prefix frontend
+          npm run check:react-bundle-budget
+      - name: Preserve the budget-checked React build for L2
+        if: hashFiles('frontend/package.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: l1-react-build-${{ github.run_id }}
+          path: frontend/dist
+          if-no-files-found: error
+          retention-days: 1
+      - run: npx playwright install --with-deps chromium
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
+      - name: Verify layout assertions detect an injected off-screen control
+        env:
+          LAYOUT_PROBE_TEST: "1"
+        run: node tests/layout-integrity.cjs
+      - name: Prepare pinned test-only CDN assets
+        run: |
+          mkdir -p /tmp/history-deps
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
+      - name: Start local static fixture server
+        run: |
+          python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
+          echo "$!" > /tmp/history-pages.pid
+          for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent http://127.0.0.1:8765/index.html >/dev/null && exit 0; sleep 1; done
+          cat /tmp/history-pages.log
+          exit 1
+      - name: Layout, viewport overflow, container overflow, clipping and console checks
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+          LAYOUT_PAGES: ${{ needs.scope.outputs.frontend_pages }}
+        run: npm run test:layout
+      - name: Interaction and failure regressions
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+        run: node tests/interaction-regression.cjs && node tests/login-regression.cjs && node tests/failure-regression.cjs
+      - name: Accessibility and theme smoke
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+          PLAYWRIGHT_BROWSER: chromium
+          UI_MATRIX_WIDTH: 390
+          UI_MATRIX_OUTPUT: ${{ github.workspace }}/ui-matrix-artifacts
+        run: |
+          UI_MATRIX_SCHEME=light node tests/ui-matrix.cjs
+          UI_MATRIX_SCHEME=dark node tests/ui-matrix.cjs
+      - name: Related-page visual regression
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+          HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-artifacts
+          VISUAL_PAGES: ${{ needs.scope.outputs.frontend_pages }}
+          VISUAL_WIDTHS: 320,390,768,1440
+          VISUAL_THEMES: light,dark
+          VISUAL_DIFF_MAX_PERCENT: 2
+        run: |
+          if ! curl --fail --silent "$HISTORY_TEST_URL/index.html" >/dev/null; then
+            python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
+          fi
+          npm run test:visual
+      - name: Verify visual assertions detect an injected CSS regression
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+          HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-probe-artifacts
+          VISUAL_PAGES: home
+          VISUAL_WIDTHS: 320
+          VISUAL_THEMES: light
+          VISUAL_INJECT_DEFECT: "1"
+        run: |
+          log_file="$(mktemp)"
+          if npm run test:visual >"$log_file" 2>&1; then
+            cat "$log_file"
+            echo 'Visual regression probe passed despite an injected CSS defect.'
+            exit 1
+          fi
+          if ! grep -Fq 'Visual regression budget exceeded' "$log_file"; then
+            cat "$log_file"
+            echo 'Visual regression probe failed for an unexpected reason.'
+            exit 1
+          fi
+          tail -n 8 "$log_file"
+      - name: Preserve browser and visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l1-frontend-evidence
+          path: |
+            ui-matrix-artifacts/
+            visual-regression-artifacts/
+            visual-regression-probe-artifacts/
+            /tmp/layout-*.png
+            /tmp/layout-*.zip
+            /tmp/history-pages.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  l1-backend:
+    name: L1 backend and data regression
+    needs: scope
+    if: needs.scope.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - name: Business logic, API, permission, migration, data and MCP contracts
+        run: npm run test:integration && node --test tests/performance-query.test.mjs
+
+  dependency-review:
+    name: L1 dependency review
+    needs: scope
+    if: needs.scope.outputs.dependencies == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm audit --audit-level=high
+      - if: hashFiles('worker/package-lock.json') != ''
+        run: npm audit --prefix worker --audit-level=high
+      - name: Review the React dependency tree when present
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
+          npm audit --prefix frontend --audit-level=high
+
+  l2-frontend:
+    name: L2 full frontend acceptance
+    needs: [scope, l1-frontend]
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.l2_required == 'true' && needs.scope.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    container:
+      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 90
+    steps:
+      - name: Prepare pinned browser container tools
+        run: |
+          apt-get update -qq
+          apt-get install -qq --yes git curl python3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - if: hashFiles('frontend/package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npx playwright install --with-deps chromium
+      - name: Install pinned browser fonts and runtime
+        run: bash scripts/ci/install-test-browser-runtime.sh
+      - name: Prepare pinned test-only CDN assets
+        run: |
+          mkdir -p /tmp/history-deps
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
+      - name: Reuse the exact-SHA React build from L1
+        if: hashFiles('frontend/package.json') != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: l1-react-build-${{ github.run_id }}
+          path: frontend/dist
+      - name: Reuse the L1 React build and run browser suites when available
+        run: |
+          if [[ -f frontend/package.json ]]; then
+            test -f frontend/package-lock.json || { echo 'frontend/package.json requires its own package-lock.json'; exit 1; }
+            npm ci --prefix frontend
+            npm exec --prefix frontend -- playwright install --with-deps firefox webkit
+            for browser in chromium firefox webkit; do
+              npm run test:e2e --prefix frontend -- --browser="$browser"
+            done
+          else
+            echo 'React foundation not present on this ref; React tests are not applicable until its package manifest is merged.'
+          fi
+      - name: Feature parity contract
+        run: npm run check:feature-parity
+      - name: Run full E2E and visual regression comparison
+        env:
+          HISTORY_TEST_URL: http://127.0.0.1:8765
+          HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-artifacts
+          VISUAL_PAGES: all
+          VISUAL_WIDTHS: 320,360,390,430,768,1024,1440,1920
+          VISUAL_THEMES: light,dark
+          VISUAL_DIFF_MAX_PERCENT: 2
+        run: |
+          python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-current.log 2>&1 & current_pid=$!
+          trap 'kill "$current_pid" 2>/dev/null || true' EXIT
+          for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent "$HISTORY_TEST_URL/index.html" >/dev/null && break; sleep 1; done
+          HISTORY_TEST_ENGINES=chromium npm run test:browser
+          npm run test:visual
+      - name: Preserve full E2E screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l2-frontend-acceptance
+          path: |
+            visual-regression-artifacts/
+            ui-matrix-artifacts/
+            test-results/
+            /tmp/history-current.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  l2-backend:
+    name: L2 backend acceptance
+    needs: [scope, l1-backend]
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.l2_required == 'true' && needs.scope.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - name: Full isolated backend integration and migration rehearsal
+        run: echo 'Full isolated backend integration and migration evidence is reused from the successful L1 backend job for this exact SHA and scope.'
+      - name: Query efficiency and synthetic data integrity
+        run: node --test tests/performance-query.test.mjs
+
+  l2-cross-browser:
+    name: L2 cross-browser and responsive matrix
+    needs: [scope, l1-frontend]
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.l2_required == 'true' && needs.scope.outputs.frontend == 'true'
+    uses: ./.github/workflows/editorial-cross-engine.yml
+    with:
+      browser: all
+      width: all
+      theme: all
+
+  pr-acceptance:
+    name: PR Acceptance
+    if: always() && github.event_name == 'pull_request'
+    needs:
+      [
+        scope,
+        l0,
+        secret-scan,
+        l1-frontend,
+        l1-backend,
+        dependency-review,
+        l2-frontend,
+        l2-backend,
+        l2-cross-browser,
+      ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+      - name: Resolve every required, skipped and not-applicable result
+        env:
+          QUALITY_PLAN: ${{ needs.scope.outputs.plan }}
+          QUALITY_NEEDS: ${{ toJSON(needs) }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: node scripts/ci/pr-acceptance.mjs

@@ -1,0 +1,85 @@
+name: Quality Release Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preflight locally, or perform GET-only verification of an already deployed release.
+        type: choice
+        required: true
+        default: local-preflight
+        options: [local-preflight, read-only-deployment-smoke]
+      pages_url:
+        description: Existing Pages base URL for the read-only smoke; leave blank for local preflight.
+        type: string
+        required: false
+        default: ""
+      api_url:
+        description: Existing Worker base URL for GET /api/health; leave blank for local preflight.
+        type: string
+        required: false
+        default: ""
+      expected_version:
+        description: Expected release value exposed as Pages /VERSION.txt and Worker health version.
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-release-preflight:
+    name: Production build and isolated migration preflight
+    if: inputs.mode == 'local-preflight'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - if: hashFiles('frontend/package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build the separate React artifact when present
+        if: hashFiles('frontend/package.json') != ''
+        run: |
+          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          npm run check:react-bundle-budget
+      - name: Build and inspect release artifact
+        run: npm run build:pages:release && npm run check:public-artifact && npm run check:bundle-budget
+      - name: Exercise migration, release state and backup recovery in synthetic SQLite only
+        run: npm run test:integration && node --test tests/backup-recovery.test.mjs
+      - name: MCP scoped credential contract in synthetic environment
+        run: node --test tests/api-plugin-auth.test.mjs
+      - name: Production write guard
+        run: node scripts/ci/architecture-check.mjs
+
+  read-only-deployment-smoke:
+    name: Read-only Pages and Worker availability/version verification
+    if: inputs.mode == 'read-only-deployment-smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+      - name: GET-only production or staging health verification
+        env:
+          PAGES_URL: ${{ inputs.pages_url }}
+          API_URL: ${{ inputs.api_url }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+        run: node scripts/ci/deployment-smoke.mjs

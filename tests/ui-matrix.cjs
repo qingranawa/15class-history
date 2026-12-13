@@ -8,8 +8,29 @@ const kind = { chromium, firefox, webkit }[engine];
 if (!kind) throw new Error(`unsupported engine ${engine}`);
 const base = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
 const output = process.env.UI_MATRIX_OUTPUT || '/tmp/15class-ui-matrix';
-const widths = process.env.UI_MATRIX_WIDTH ? [Number(process.env.UI_MATRIX_WIDTH)] : [320, 375, 390, 430, 768, 1440];
-const schemes = process.env.UI_MATRIX_SCHEME ? [process.env.UI_MATRIX_SCHEME] : ['light', 'dark'];
+const requestedWidth = process.env.UI_MATRIX_WIDTH?.trim();
+const widths =
+  requestedWidth && requestedWidth !== "all"
+    ? [Number(requestedWidth)]
+    : [320, 375, 390, 430, 768, 1440];
+assert.ok(
+  widths.every((width) => Number.isInteger(width) && width > 0),
+  `invalid UI_MATRIX_WIDTH: ${process.env.UI_MATRIX_WIDTH}`,
+);
+const matrixHeight = Number(process.env.UI_MATRIX_HEIGHT || 900);
+assert.ok(
+  Number.isInteger(matrixHeight) && matrixHeight >= 240 && matrixHeight <= 3000,
+  `invalid UI_MATRIX_HEIGHT: ${matrixHeight}`,
+);
+const requestedScheme = process.env.UI_MATRIX_SCHEME?.trim();
+const schemes =
+  requestedScheme && requestedScheme !== "all"
+    ? [requestedScheme]
+    : ["light", "dark"];
+assert.ok(
+  schemes.every((scheme) => ["light", "dark"].includes(scheme)),
+  `invalid UI_MATRIX_SCHEME: ${process.env.UI_MATRIX_SCHEME}`,
+);
 const record = { id: 10, title: '合成史事', content: '合成史事正文。', grade: '八上', type: 'zhengshi', date: '2026-04-02', status: 'approved', notes: '合成注释', honorific: '', access_level: 0 };
 const secondRecord = { ...record, id: 11, title: '第二条合成史事' };
 const person = { id: 7, name: '合成人物', nicknames: [], description: '合成人物简介' };
@@ -226,14 +247,20 @@ async function verifyRelatedRecord(page) {
   assert.notEqual(await button.evaluate(node => getComputedStyle(node).outlineStyle), 'none', 'keyboard focus is visible');
 }
 async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
-  const unverified = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  const unverified = await browser.newPage({
+    viewport: { width, height: matrixHeight },
+    colorScheme: scheme,
+  });
   try {
     await installFixture(unverified, 'unverified');
     await unverified.goto(`${base}/?view=biographies`);
     await unverified.locator('[data-open-kind="biography"]').first().waitFor();
     assert.equal(await unverified.locator('.reading-section .reading-own-entry').count(), 0, 'unverified user has no own-biography entry');
   } finally { await unverified.close(); }
-  const member = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  const member = await browser.newPage({
+    viewport: { width, height: matrixHeight },
+    colorScheme: scheme,
+  });
   try {
     await installFixture(member, 'member');
     await member.goto(`${base}/?view=biographies`);
@@ -294,7 +321,10 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     assert.equal(await member.locator('#adminApp').isVisible(), false, 'member is denied management');
   } finally { await member.close(); }
 
-  const admin = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+  const admin = await browser.newPage({
+    viewport: { width, height: matrixHeight },
+    colorScheme: scheme,
+  });
   try {
     await installFixture(admin, 'admin');
     await admin.goto(`${base}/admin.html`);
@@ -393,7 +423,10 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
     await verifyPartialRelatedLoadRetry(browser);
     if (process.env.RECORD_FAILURE_ONLY === '1') return;
     for (const scheme of schemes) for (const width of widths) {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: scheme });
+      const page = await browser.newPage({
+        viewport: { width, height: matrixHeight },
+        colorScheme: scheme,
+      });
       page.setDefaultTimeout(10000);
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
@@ -472,7 +505,7 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
           console.log(`webkit ${scheme} 768 filter diagnostic: ${JSON.stringify({ targetVisible, ...diagnostic })}`);
         }
         await capture(page, `${prefix}-filter.png`);
-        await page.locator('[data-type="biographies"]').click();
+        await select("biographies");
         await page.locator('[data-open-kind="biography"]').first().waitFor();
         assert.equal(await page.locator('.reading-section .reading-own-entry').count(), 0, 'guest has no own-biography entry');
         await page.locator('[data-person-search]').fill('合成人物');

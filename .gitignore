@@ -2,6 +2,7 @@
 eslint.config.mjs
 node_modules/
 dist/
+.lighthouseci/
 package-lock.json
 package.json
 !worker/package.json
@@ -15,3 +16,4 @@ package.json
 !frontend/package-lock.json
 frontend/test-results/
 frontend/playwright-report/
+!/worker/package-lock.json

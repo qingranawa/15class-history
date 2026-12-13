@@ -1,0 +1,16 @@
+{
+  "entry": [
+    "history/**/*.js",
+    "worker/src/**/*.js",
+    "functions/**/*.js",
+    "scripts/**/*.mjs",
+    "tests/**/*.{mjs,cjs}"
+  ],
+  "project": [
+    "history/**/*.js",
+    "worker/src/**/*.js",
+    "functions/**/*.js",
+    "scripts/**/*.mjs",
+    "tests/**/*.{mjs,cjs}"
+  ]
+}

@@ -1,0 +1,158 @@
+name: Quality Manual Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Validation level to execute.
+        type: choice
+        required: true
+        default: L5
+        options: [L0, L1, L2, L3, L4, L5]
+      test_type:
+        description: Test family; related selects suites by module and changes.
+        type: choice
+        required: true
+        default: related
+        options:
+          [
+            related,
+            unit,
+            integration,
+            browser,
+            layout,
+            visual,
+            full,
+            migration,
+            permission,
+            mcp,
+          ]
+      module:
+        description: Product or service module.
+        type: choice
+        required: true
+        default: all
+        options:
+          [
+            all,
+            frontend,
+            backend,
+            records,
+            editorial,
+            authorization,
+            migrations,
+            mcp,
+          ]
+      pages:
+        description: Comma-separated page IDs (home,login,account,submit,admin,editorial,guide,contribute,joinus,disclaimer) or all.
+        type: string
+        required: true
+        default: all
+      browser:
+        description: Browser engine or all.
+        type: choice
+        required: true
+        default: chromium
+        options: [all, chromium, firefox, webkit]
+      viewport:
+        description: Responsive viewport group; custom sizes are supplied below.
+        type: choice
+        required: true
+        default: all
+        options: [all, mobile, tablet, desktop, custom]
+      custom_viewports:
+        description: Comma-separated WIDTHxHEIGHT values, for example 390x844,1280x800.
+        type: string
+        required: false
+        default: ""
+      theme:
+        description: Theme scheme or all themes.
+        type: choice
+        required: true
+        default: all
+        options: [all, light, dark]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-manual-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manual-validation:
+    name: Manual ${{ inputs.level }} ${{ inputs.module }} validation
+    runs-on: ubuntu-latest
+    container:
+      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 90
+    steps:
+      - name: Prepare pinned browser container tools
+        run: |
+          apt-get update -qq
+          apt-get install -qq --yes git curl python3
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - run: npm ci
+      - if: hashFiles('frontend/package-lock.json') != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install separate React dependencies when present
+        if: hashFiles('frontend/package.json') != '' && (inputs.level == 'L0' || inputs.level == 'L2' || inputs.level == 'L3' || inputs.level == 'L4' || ((inputs.test_type == 'related' || inputs.test_type == 'full' || inputs.test_type == 'browser') && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial')))
+        run: |
+          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
+          npm ci --prefix frontend
+      - name: Install the selected browser engines
+        if: inputs.test_type == 'layout' || inputs.test_type == 'visual' || ((inputs.test_type == 'browser' || inputs.test_type == 'full' || inputs.level == 'L2' || inputs.level == 'L4' || (inputs.test_type == 'related' && inputs.level != 'L0' && inputs.level != 'L3')) && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial' || (inputs.test_type == 'related' && inputs.pages != 'all')))
+        env:
+          BROWSER_SELECTION: ${{ inputs.browser }}
+        run: |
+          if [[ "$BROWSER_SELECTION" == all ]]; then
+            npx playwright install --with-deps chromium firefox webkit
+          elif [[ "$BROWSER_SELECTION" == chromium ]]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install --with-deps chromium "$BROWSER_SELECTION"
+          fi
+          bash scripts/ci/install-test-browser-runtime.sh
+      - name: Prepare pinned test-only CDN assets
+        if: inputs.test_type == 'visual' || ((inputs.test_type == 'browser' || inputs.test_type == 'full' || inputs.level == 'L2' || inputs.level == 'L4' || (inputs.test_type == 'related' && inputs.level != 'L0' && inputs.level != 'L3')) && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial'))
+        run: |
+          mkdir -p /tmp/history-deps
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
+          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
+      - name: Run selected isolated checks
+        env:
+          QUALITY_LEVEL: ${{ inputs.level }}
+          QUALITY_TEST_TYPE: ${{ inputs.test_type }}
+          QUALITY_MODULE: ${{ inputs.module }}
+          QUALITY_PAGES: ${{ inputs.pages }}
+          QUALITY_BROWSER: ${{ inputs.browser }}
+          QUALITY_VIEWPORT: ${{ inputs.viewport }}
+          QUALITY_CUSTOM_VIEWPORTS: ${{ inputs.custom_viewports }}
+          QUALITY_THEME: ${{ inputs.theme }}
+        run: node scripts/ci/manual-runner.mjs
+      - name: Preserve manual screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manual-quality-${{ inputs.level }}-${{ inputs.module }}-${{ github.run_id }}
+          path: |
+            ui-matrix-artifacts/
+            visual-regression-artifacts/
+            test-results/
+            /tmp/layout-*.png
+          if-no-files-found: ignore
+          retention-days: 14

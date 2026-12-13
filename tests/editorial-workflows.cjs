@@ -8,6 +8,7 @@ const baseURL = process.env.HISTORY_TEST_URL || 'http://127.0.0.1:8765';
 
 function apiFixture() {
   const log = [];
+  const requestLogs = new WeakMap();
   const state = {
     committee: [{ id: 1, revision: 1, title: 'Synthetic committee record', event_date: '2026-04-02', body: 'synthetic body', notes: '', commentary: '',
       related_record_ids: [10], related_character_ids: [7], access_level: 0, status: 'draft' }],
@@ -36,7 +37,7 @@ function apiFixture() {
     ],
   };
   const respond = async (route, status, body) => {
-    const requestLog = log.at(-1);
+    const requestLog = requestLogs.get(route);
     await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (requestLog) {
       requestLog.responseStatus = status;
@@ -51,6 +52,7 @@ function apiFixture() {
     const body = request.postDataJSON?.() || {};
     log.push({ method, endpoint: `${endpoint}${url.search}`, body,
       idempotencyKey: request.headers()['idempotency-key'], ifMatch: request.headers()['if-match'] });
+    requestLogs.set(route, log.at(-1));
 
     if (endpoint === '/auth/me' && method === 'GET') return respond(route, 200,
       { id: 1, username: 'synthetic-chair', role: 'Chairperson', accessLevel: 0 });
@@ -175,14 +177,21 @@ function apiFixture() {
 async function waitForLog(fixture, predicate, description) {
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
-    const match = fixture.log.find(item => item.responseCompleted && item.responseStatus >= 200 && item.responseStatus < 300 && predicate(item));
+    const match = fixture.log.find(
+      (item) =>
+        item.responseCompleted &&
+        item.responseStatus >= 200 &&
+        item.responseStatus < 300 &&
+        predicate(item),
+    );
     if (match) return match;
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const summarize = item => ({ method: item.method, endpoint: item.endpoint, body: item.body,
     ifMatch: item.ifMatch, responseStatus: item.responseStatus, responseCompleted: item.responseCompleted });
   const observed = fixture.log.filter(predicate).map(summarize);
   const recent = fixture.log.slice(-5).map(summarize);
+  console.error("Recent synthetic API requests:", fixture.log.slice(-8).map(summarize));
   throw new Error(`Timed out waiting for successful synthetic API request: ${description}; matching=${JSON.stringify(observed)}; recent=${JSON.stringify(recent)}`);
 }
 
@@ -377,17 +386,19 @@ async function verifyReaderAndAdmin(browser) {
       await defaultAction.waitFor();
       await defaultAction.click();
       const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
+      await defaultAction.waitFor({ state: "detached" });
       assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
       assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
       // The API response completes before the click handler finishes refreshVersionEditor(); wait for its rendered state before editing the replaced form.
       await page.getByText('Synthetic alternate version · 默认 · published', { exact: true }).waitFor();
       await page.locator('#modalContent [data-set-default="2"]').waitFor({ state: 'detached' });
       const alternateEditor = page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' });
-      const sortOrder = alternateEditor.locator('[name="sortOrder"]');
-      await sortOrder.waitFor({ state: 'visible' });
-      await sortOrder.fill('4');
-      assert.equal(await sortOrder.inputValue(), '4');
-      await alternateEditor.locator('button[type="submit"]').click();
+      const sortOrderInput = alternateEditor.locator("[name='sortOrder']");
+      await sortOrderInput.waitFor({ state: "visible" });
+      await sortOrderInput.fill("4");
+      await sortOrderInput.press("Tab");
+      assert.equal(await sortOrderInput.inputValue(), "4");
+      await alternateEditor.locator("button[type='submit']").click();
       const versionUpdate = await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT', 'PUT /record-versions/2');
       assert.equal(versionUpdate.responseStatus, 200);
       assert.equal(versionUpdate.body.sortOrder, 4, 'version update sends the requested sort order');
