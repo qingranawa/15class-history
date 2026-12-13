@@ -383,6 +383,15 @@ jobs:
             test -f frontend/package-lock.json || { echo 'frontend/package.json requires its own package-lock.json'; exit 1; }
             npm ci --prefix frontend
             npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
+            preview_log=/tmp/react-foundation-preview.log
+            frontend/node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort >"$preview_log" 2>&1 & preview_pid=$!
+            trap 'kill "$preview_pid" 2>/dev/null || true; wait "$preview_pid" 2>/dev/null || true' EXIT
+            preview_ready=0
+            for ((attempt = 1; attempt <= 30; attempt++)); do
+              if curl --fail --silent http://127.0.0.1:4173/ >/dev/null; then preview_ready=1; break; fi
+              sleep 1
+            done
+            if [[ "$preview_ready" != '1' ]]; then cat "$preview_log"; exit 1; fi
             for browser in chromium firefox webkit; do
               REACT_TEST_REUSE_PREVIEW=1 npm run test:e2e --prefix frontend -- --browser="$browser"
             done
