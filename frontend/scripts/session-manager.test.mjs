@@ -401,3 +401,24 @@ test("a removed credential cannot leave a deferred manager in restoring state", 
   assert.equal(manager.getSnapshot().identity, null);
   stop();
 });
+
+test("switching routes with no credential still rotates the session and clears queries", () => {
+  let scope = 0;
+  let notify;
+  const queryClient = createAppQueryClient();
+  const manager = new SessionManager({ queryClient, credentials: {
+    get scopeEpoch() { return scope; },
+    getAccessToken: () => null,
+    clearAccessToken: () => undefined,
+    subscribe: (listener) => { notify = listener; return () => undefined; },
+  } });
+  const stop = manager.start();
+  const previous = manager.getSnapshot();
+  queryClient.setQueryData(["stale-scope"], "synthetic");
+  scope++;
+  notify();
+  assert.equal(manager.getSnapshot().status, "anonymous");
+  assert.ok(manager.getSnapshot().epoch > previous.epoch);
+  assert.equal(queryClient.getQueryData(["stale-scope"]), undefined);
+  stop();
+});
