@@ -37,7 +37,7 @@ export function ArchiveReader({ id, close }: { id: number; close: () => void }) 
           {result.record.access_level === 0 && (
             <Suspense fallback={null}><ShareRecord key={`${snapshot.epoch}:${id}`} recordId={id} /></Suspense>
           )}
-          <Suspense fallback={null}><LocalComments key={`${snapshot.epoch}:${id}`} recordId={id} /></Suspense>
+          <Suspense fallback={null}><LocalComments key={`${snapshot.epoch}:${id}:${query.dataUpdatedAt}`} detail={result} /></Suspense>
           <nav className="archive-reader-links" aria-label="阅读页辅助导航">
             <a href="/disclaimer.html">免责声明</a>
             <a href="/joinus.html">加入我们</a>
