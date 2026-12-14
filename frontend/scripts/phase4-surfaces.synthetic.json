@@ -1,0 +1,377 @@
+{
+  "api": {
+    "GET /api/config/public": {
+      "json": {
+        "defaultGrade": "八上"
+      }
+    },
+    "GET /api/commemorations/today": {
+      "json": [
+        {
+          "title": "合成纪念横幅",
+          "enabled": true,
+          "description": null,
+          "yearsSince": null,
+          "access_level": 0
+        }
+      ]
+    },
+    "GET /api/records?type=zhengshi&status=approved": {
+      "json": [
+        {
+          "id": 1,
+          "title": "合成正史甲",
+          "type": "zhengshi",
+          "grade": "八上",
+          "status": "approved",
+          "access_level": 0,
+          "author_id": 31,
+          "content": "合成关键词和合成松鼠",
+          "honorific": "合成史评",
+          "date": "2026-11-20",
+          "related_character_ids": "[72]",
+          "revision": 1
+        }
+      ]
+    },
+    "GET /api/records?type=waishi&status=approved": {
+      "json": []
+    },
+    "GET /api/records?type=xishi&status=approved": {
+      "json": []
+    },
+    "GET /api/records?status=approved": {
+      "json": [
+        {
+          "id": 1,
+          "title": "合成正史甲",
+          "type": "zhengshi",
+          "grade": "八上",
+          "status": "approved",
+          "access_level": 0,
+          "author_id": 31,
+          "content": "合成关键词和合成松鼠",
+          "honorific": "合成史评",
+          "date": "2026-11-20",
+          "related_character_ids": "[72]",
+          "revision": 1
+        }
+      ]
+    },
+    "GET /api/records": {
+      "json": [
+        {
+          "id": 1,
+          "title": "合成正史甲",
+          "type": "zhengshi",
+          "grade": "八上",
+          "status": "approved",
+          "access_level": 0,
+          "author_id": 31,
+          "content": "合成关键词和合成松鼠",
+          "honorific": "合成史评",
+          "date": "2026-11-20",
+          "related_character_ids": "[72]",
+          "revision": 1
+        }
+      ]
+    },
+    "GET /api/records?status=pending_review": {
+      "json": []
+    },
+    "GET /api/records/1": {
+      "json": {
+        "id": 1,
+        "title": "合成正史甲",
+        "type": "zhengshi",
+        "grade": "八上",
+        "status": "approved",
+        "access_level": 0,
+        "author_id": 31,
+        "content": "合成关键词和合成松鼠",
+        "honorific": "合成史评",
+        "date": "2026-11-20",
+        "related_character_ids": "[72]",
+        "revision": 1
+      }
+    },
+    "GET /api/records/1/versions": {
+      "json": [
+        {
+          "id": 11,
+          "name": "原文",
+          "access_level": 0,
+          "record_id": 1,
+          "status": "published",
+          "is_default": 1,
+          "body": "合成已发布原文",
+          "notes": "合成注释",
+          "commentary": "合成史评"
+        }
+      ]
+    },
+    "GET /api/records/1/relations": {
+      "json": []
+    },
+    "GET /api/characters": {
+      "json": [
+        {
+          "id": 72,
+          "name": "合成松鼠",
+          "nicknames": []
+        }
+      ]
+    },
+    "GET /api/materials?mine=1": {
+      "json": [
+        {
+          "id": 3,
+          "submitter_id": 31,
+          "title": "合成本人投稿",
+          "content": "合成正文",
+          "decision": "pending",
+          "created_at": "2026-11-01",
+          "decision_at": null
+        }
+      ]
+    },
+    "GET /api/biographies/me": {
+      "json": {
+        "id": 4,
+        "title": "合成列传",
+        "body": "合成列传正文",
+        "status": "published",
+        "access_level": 0,
+        "related_record_ids": [
+          1
+        ],
+        "revision": 1
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "name": "public-reading",
+      "initial": [
+        {
+          "goto": "/"
+        },
+        {
+          "role": "link",
+          "name": "合成正史甲：阅读全文"
+        },
+        {
+          "text": "合成纪念横幅"
+        }
+      ],
+      "action": [
+        {
+          "role": "link",
+          "name": "合成正史甲：阅读全文",
+          "click": true,
+          "exact": true
+        },
+        {
+          "role": "tab",
+          "name": "原文"
+        }
+      ]
+    },
+    {
+      "name": "public-search",
+      "initial": [
+        {
+          "goto": "/"
+        },
+        {
+          "role": "link",
+          "name": "合成正史甲：阅读全文"
+        },
+        {
+          "text": "合成纪念横幅"
+        }
+      ],
+      "action": [
+        {
+          "role": "button",
+          "name": "搜索全部史事",
+          "click": true,
+          "exact": true
+        },
+        {
+          "role": "searchbox",
+          "name": "搜索史事关键词",
+          "fill": "合成关键词"
+        },
+        {
+          "role": "list",
+          "name": "搜索结果"
+        }
+      ]
+    },
+    {
+      "name": "public-stats",
+      "initial": [
+        {
+          "goto": "/"
+        },
+        {
+          "role": "link",
+          "name": "合成正史甲：阅读全文"
+        },
+        {
+          "text": "合成纪念横幅"
+        }
+      ],
+      "action": [
+        {
+          "role": "link",
+          "name": "统计",
+          "click": true,
+          "exact": false
+        },
+        {
+          "role": "region",
+          "name": "统计文字摘要"
+        }
+      ]
+    },
+    {
+      "name": "public-people",
+      "initial": [
+        {
+          "goto": "/"
+        },
+        {
+          "role": "link",
+          "name": "合成正史甲：阅读全文"
+        },
+        {
+          "text": "合成纪念横幅"
+        }
+      ],
+      "action": [
+        {
+          "role": "link",
+          "name": "相关人物",
+          "click": true,
+          "exact": false
+        },
+        {
+          "role": "link",
+          "name": "合成松鼠",
+          "exact": false
+        }
+      ]
+    },
+    {
+      "name": "site-account",
+      "storage": {
+        "site_token": "synthetic-local-only"
+      },
+      "api": {
+        "GET /api/auth/me": {
+          "json": {
+            "id": 31,
+            "username": "fixture_member",
+            "role": "user",
+            "accessLevel": 1,
+            "rosterVerified": true
+          }
+        }
+      },
+      "initial": [
+        {
+          "goto": "/login.html"
+        },
+        {
+          "role": "heading",
+          "name": "账户登录"
+        }
+      ],
+      "action": [
+        {
+          "goto": "/account.html"
+        },
+        {
+          "role": "heading",
+          "name": "合成本人投稿"
+        }
+      ]
+    },
+    {
+      "name": "site-editorial-own",
+      "storage": {
+        "site_token": "synthetic-local-only"
+      },
+      "api": {
+        "GET /api/auth/me": {
+          "json": {
+            "id": 31,
+            "username": "fixture_member",
+            "role": "user",
+            "accessLevel": 1,
+            "rosterVerified": true
+          }
+        }
+      },
+      "initial": [
+        {
+          "goto": "/login.html"
+        },
+        {
+          "role": "heading",
+          "name": "账户登录"
+        }
+      ],
+      "action": [
+        {
+          "goto": "/editorial.html?own=1&tab=biography"
+        },
+        {
+          "role": "button",
+          "name": "保存列传"
+        }
+      ]
+    },
+    {
+      "name": "management-dashboard",
+      "storage": {
+        "admin_token": "synthetic-local-only"
+      },
+      "api": {
+        "GET /api/auth/me": {
+          "json": {
+            "id": 31,
+            "username": "fixture_member",
+            "role": "Reviewer",
+            "accessLevel": 1,
+            "rosterVerified": true
+          }
+        }
+      },
+      "initial": [
+        {
+          "goto": "/login.html"
+        },
+        {
+          "role": "heading",
+          "name": "账户登录"
+        }
+      ],
+      "action": [
+        {
+          "goto": "/admin.html"
+        },
+        {
+          "role": "heading",
+          "name": "快捷操作"
+        }
+      ]
+    }
+  ],
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  }
+}

@@ -1,7 +1,6 @@
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
-import { cn } from "@/lib/cn";
 
 const buttonVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50",
@@ -41,10 +40,13 @@ function Button({
 }: ButtonProps) {
   const Component = asChild ? Slot : "button";
 
+  // Call sites add only scoped CSS hooks. Variants own the utility groups,
+  // so concatenation preserves every current class without importing a
+  // general-purpose Tailwind conflict table on all overlay/action routes.
   return (
     <Component
       data-slot="button"
-      className={cn(buttonVariants({ variant, size }), className)}
+      className={buttonVariants({ variant, size, className })}
       {...props}
     />
   );

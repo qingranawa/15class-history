@@ -90,7 +90,7 @@ test("published alternate versions carry version and default revisions through t
   await versions.getByRole("button", { name: "编辑阅读版本" }).click();
   await editor.getByRole("textbox", { name: "正文", exact: true }).fill("第二次合成异文");
   await editor.getByLabel("显示顺序").fill("7");
-  await editor.getByLabel("状态", { exact: true }).selectOption("published");
+  await editor.getByRole("combobox", { name: "状态", exact: true }).selectOption("published");
   await editor.getByRole("button", { name: "保存阅读版本" }).click();
   await versions.getByText(/^合成版本乙 · 已发布/).click();
   await versions.getByRole("button", { name: "设为默认阅读版本" }).click();
@@ -98,7 +98,7 @@ test("published alternate versions carry version and default revisions through t
   const alternateCard = versions.locator("details").filter({ hasText: "合成版本乙" });
   if (!(await alternateCard.evaluate((node) => (node as HTMLDetailsElement).open))) await alternateCard.locator("summary").click();
   await alternateCard.getByRole("button", { name: "编辑阅读版本" }).click();
-  await editor.getByLabel("状态", { exact: true }).selectOption("withdrawn");
+  await editor.getByRole("combobox", { name: "状态", exact: true }).selectOption("withdrawn");
   await editor.getByRole("button", { name: "保存阅读版本" }).click();
   await versions.getByText(/^合成版本乙 · 已撤回/).click();
   await expect(alternateCard.getByRole("button", { name: "设为默认阅读版本" })).toHaveCount(0);
