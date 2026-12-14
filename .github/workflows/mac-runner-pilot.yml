@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: history-mac-runner-pilot-${{ github.repository }}
+  group: history-mac-runner-pilot-oneshot-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
@@ -22,7 +22,7 @@ jobs:
       github.ref == 'refs/heads/codex/runner-pilot/history' &&
       github.event.after == github.sha &&
       startsWith(github.event.head_commit.message, '[CF-Pages-Skip]')
-    runs-on: [self-hosted, macOS, X64, qingran-history-mac-pilot]
+    runs-on: [qingran-history-mac-pilot-oneshot]
     timeout-minutes: 30
 
     steps:
