@@ -1,4 +1,5 @@
 export interface SessionCredentialStore {
+  readonly scopeEpoch?: number;
   getAccessToken(): string | null;
   clearAccessToken(expectedToken?: string): void;
   subscribe?(listener: () => void): () => void;
@@ -19,7 +20,11 @@ export function selectLegacyTokenKey(
 }
 
 export class BrowserSessionCredentialStore implements SessionCredentialStore {
-  private readonly tokenKey: LegacyTokenKey;
+  private tokenKey: LegacyTokenKey;
+  private scopeVersion = 0;
+  private credentialVersion = 0;
+  private observedToken: string | null;
+  private readonly listeners = new Set<() => void>();
 
   constructor(
     tokenKey = typeof window === "undefined"
@@ -27,6 +32,31 @@ export class BrowserSessionCredentialStore implements SessionCredentialStore {
       : selectLegacyTokenKey(window.location.pathname, window.location.search),
   ) {
     this.tokenKey = tokenKey;
+    this.observedToken = this.getAccessToken();
+  }
+
+  get scopeEpoch() { return this.scopeVersion; }
+  get credentialEpoch() { return this.credentialVersion; }
+
+  setRoute(pathname: string, search: string): void {
+    const next = selectLegacyTokenKey(pathname, search);
+    if (next === this.tokenKey) { this.checkToken(); return; }
+    this.tokenKey = next;
+    this.scopeVersion++;
+    this.observedToken = this.getAccessToken();
+    this.publish();
+  }
+
+  private publish(): void {
+    this.credentialVersion++;
+    for (const listener of this.listeners) listener();
+  }
+
+  private checkToken(): void {
+    const token = this.getAccessToken();
+    if (token === this.observedToken) return;
+    this.observedToken = token;
+    this.publish();
   }
 
   getAccessToken(): string | null {
@@ -62,13 +92,16 @@ export class BrowserSessionCredentialStore implements SessionCredentialStore {
           event.storageArea === window.localStorage &&
           (event.key === this.tokenKey || event.key === null)
         ) {
-          listener();
+          this.checkToken();
         }
       } catch {
         // Ignore inaccessible storage events; the active request path still fails closed.
       }
     };
+    const onPageShow = () => this.checkToken();
+    this.listeners.add(listener);
     window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onPageShow);
     return () => window.removeEventListener("storage", onStorage);
   }
 }

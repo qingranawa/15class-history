@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
   type PropsWithChildren,
 } from "react";
+import { resetLoadedAppQueries } from "../api/query-reset";
 import { appBrowserCredentials } from "./browser-credentials";
 import type { SessionManager, SessionSnapshot } from "./session-manager";
 
@@ -16,15 +17,18 @@ const anonymous: SessionSnapshot = {
   identity: null,
   status: "anonymous",
 };
-const restoring: SessionSnapshot = { ...anonymous, status: "restoring" };
 const getAnonymous = () => anonymous;
-const getRestoring = () => restoring;
-const emptySubscription = () => () => undefined;
-const noCredential = () => false;
-const hasBrowserCredential = () =>
-  Boolean(appBrowserCredentials.getAccessToken());
+let startupSnapshot = anonymous;
+function getStartupSnapshot(): SessionSnapshot {
+  const epoch = appBrowserCredentials.credentialEpoch;
+  const status = appBrowserCredentials.getAccessToken() ? "restoring" : "anonymous";
+  if (startupSnapshot.epoch !== epoch || startupSnapshot.status !== status) {
+    startupSnapshot = { epoch, status, identity: null };
+  }
+  return startupSnapshot;
+}
 const subscribeToCredentials = (listener: () => void) =>
-  appBrowserCredentials.subscribe(listener);
+  appBrowserCredentials.subscribe(() => { resetLoadedAppQueries(); listener(); });
 
 export interface SessionContextValue {
   snapshot: SessionSnapshot;
@@ -42,39 +46,31 @@ export function SessionProvider({
   manager,
 }: SessionProviderProps) {
   const [loadedManager, setLoadedManager] = useState<SessionManager | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [failedEpoch, setFailedEpoch] = useState<number | null>(null);
   const activeManager = manager ?? loadedManager;
-  const hasCredential = useSyncExternalStore(
-    activeManager ? emptySubscription : subscribeToCredentials,
-    activeManager ? noCredential : hasBrowserCredential,
-    noCredential,
-  );
   const snapshot = useSyncExternalStore(
-    activeManager?.subscribe ?? emptySubscription,
-    activeManager?.getSnapshot ??
-      (hasCredential && !loadFailed ? getRestoring : getAnonymous),
+    activeManager?.subscribe ?? subscribeToCredentials,
+    activeManager?.getSnapshot ?? getStartupSnapshot,
     getAnonymous,
   );
+  const hasCredential = snapshot.status === "restoring";
+  const epoch = snapshot.epoch;
 
   useEffect(() => {
-    if (activeManager) return;
-    if (!hasCredential) {
-      setLoadFailed(false);
-      return;
-    }
+    if (activeManager || !hasCredential) return;
     let cancelled = false;
     void import("./session-manager").then(
       ({ appSessionManager }) => {
         if (!cancelled) setLoadedManager(appSessionManager);
       },
       () => {
-        if (!cancelled) setLoadFailed(true);
+        if (!cancelled) setFailedEpoch(epoch);
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [activeManager, hasCredential]);
+  }, [activeManager, hasCredential, epoch]);
 
   useEffect(() => activeManager?.start(), [activeManager]);
 
@@ -83,7 +79,11 @@ export function SessionProvider({
     [activeManager],
   );
 
-  const value = useMemo(() => ({ snapshot, signOut }), [snapshot, signOut]);
+  const value = useMemo(() => ({
+    snapshot: !activeManager && failedEpoch === snapshot.epoch
+      ? { ...snapshot, status: "anonymous" as const } : snapshot,
+    signOut,
+  }), [activeManager, failedEpoch, snapshot, signOut]);
 
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

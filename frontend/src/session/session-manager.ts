@@ -81,13 +81,15 @@ export class SessionManager {
   private listeners = new Set<() => void>();
   private stopCredentialSubscription: (() => void) | undefined;
   private initialRestoreStarted = false;
+  private scopeEpoch: number;
 
   constructor(options: SessionManagerOptions) {
     this.queryClient = options.queryClient;
     this.credentials = options.credentials;
+    this.scopeEpoch = this.credentials.scopeEpoch ?? 0;
     this.credentialToken = this.credentials.getAccessToken();
     this.currentSnapshot = Object.freeze({
-      epoch: 0,
+      epoch: this.scopeEpoch,
       identity: null,
       status: this.credentialToken ? "restoring" : "anonymous",
     });
@@ -180,6 +182,7 @@ export class SessionManager {
   }
 
   async restoreSession(): Promise<SessionSnapshot> {
+    this.scopeEpoch = this.credentials.scopeEpoch ?? 0;
     const token = this.credentials.getAccessToken();
     if (!token) return this.invalidate();
     this.credentialToken = token;
@@ -211,6 +214,7 @@ export class SessionManager {
 
   async signOut(): Promise<boolean> {
     const snapshot = this.currentSnapshot;
+    const scope = this.scopeEpoch;
     const token = this.credentials.getAccessToken();
     let serverRevoked = false;
 
@@ -230,7 +234,7 @@ export class SessionManager {
 
     if (token === null) {
       if (this.isCurrent(snapshot)) this.invalidate();
-    } else if (this.credentials.getAccessToken() === token) {
+    } else if ((this.credentials.scopeEpoch ?? 0) === scope && this.credentials.getAccessToken() === token) {
       this.credentials.clearAccessToken(token);
       this.invalidate();
     }
@@ -247,7 +251,9 @@ export class SessionManager {
     });
 
     const token = this.credentials.getAccessToken();
-    if (!token) {
+    if (this.scopeEpoch !== (this.credentials.scopeEpoch ?? 0)) {
+      void this.restoreSession();
+    } else if (!token) {
       if (this.currentSnapshot.status !== "anonymous") this.invalidate();
     } else if (!this.initialRestoreStarted || token !== this.credentialToken) {
       this.initialRestoreStarted = true;
@@ -268,7 +274,7 @@ export class SessionManager {
   ): SessionSnapshot {
     const previousController = this.epochController;
     this.currentSnapshot = Object.freeze({
-      epoch: this.currentSnapshot.epoch + 1,
+      epoch: Math.max(this.currentSnapshot.epoch + 1, this.scopeEpoch),
       identity: identity === null ? null : Object.freeze({ ...identity }),
       status,
     });
@@ -283,7 +289,8 @@ export class SessionManager {
   }
 
   private getPinnedAccessToken(): string | null {
-    if (this.credentials.getAccessToken() !== this.credentialToken) {
+    if ((this.credentials.scopeEpoch ?? 0) !== this.scopeEpoch ||
+        this.credentials.getAccessToken() !== this.credentialToken) {
       this.invalidate();
       throw abortError();
     }
