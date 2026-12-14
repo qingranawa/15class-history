@@ -4,14 +4,27 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type PropsWithChildren,
 } from "react";
-import {
-  appSessionManager,
-  type SessionManager,
-  type SessionSnapshot,
-} from "./session-manager";
+import { appBrowserCredentials } from "./browser-credentials";
+import type { SessionManager, SessionSnapshot } from "./session-manager";
+
+const anonymous: SessionSnapshot = {
+  epoch: 0,
+  identity: null,
+  status: "anonymous",
+};
+const restoring: SessionSnapshot = { ...anonymous, status: "restoring" };
+const getAnonymous = () => anonymous;
+const getRestoring = () => restoring;
+const emptySubscription = () => () => undefined;
+const noCredential = () => false;
+const hasBrowserCredential = () =>
+  Boolean(appBrowserCredentials.getAccessToken());
+const subscribeToCredentials = (listener: () => void) =>
+  appBrowserCredentials.subscribe(listener);
 
 export interface SessionContextValue {
   snapshot: SessionSnapshot;
@@ -26,16 +39,49 @@ export interface SessionProviderProps extends PropsWithChildren {
 
 export function SessionProvider({
   children,
-  manager = appSessionManager,
+  manager,
 }: SessionProviderProps) {
-  const snapshot = useSyncExternalStore(
-    manager.subscribe,
-    manager.getSnapshot,
-    manager.getSnapshot,
+  const [loadedManager, setLoadedManager] = useState<SessionManager | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const activeManager = manager ?? loadedManager;
+  const hasCredential = useSyncExternalStore(
+    activeManager ? emptySubscription : subscribeToCredentials,
+    activeManager ? noCredential : hasBrowserCredential,
+    noCredential,
   );
-  const signOut = useCallback(() => manager.signOut(), [manager]);
+  const snapshot = useSyncExternalStore(
+    activeManager?.subscribe ?? emptySubscription,
+    activeManager?.getSnapshot ??
+      (hasCredential && !loadFailed ? getRestoring : getAnonymous),
+    getAnonymous,
+  );
 
-  useEffect(() => manager.start(), [manager]);
+  useEffect(() => {
+    if (activeManager) return;
+    if (!hasCredential) {
+      setLoadFailed(false);
+      return;
+    }
+    let cancelled = false;
+    void import("./session-manager").then(
+      ({ appSessionManager }) => {
+        if (!cancelled) setLoadedManager(appSessionManager);
+      },
+      () => {
+        if (!cancelled) setLoadFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [activeManager, hasCredential]);
+
+  useEffect(() => activeManager?.start(), [activeManager]);
+
+  const signOut = useCallback(
+    () => activeManager?.signOut() ?? Promise.resolve(false),
+    [activeManager],
+  );
 
   const value = useMemo(() => ({ snapshot, signOut }), [snapshot, signOut]);
 
