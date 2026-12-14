@@ -46,7 +46,10 @@ function plotGraph(graph: ReturnType<typeof buildGraph> | undefined, term: strin
   return { plotted, byId, edges };
 }
 
-function renderPlot({ plotted, edges }: ReturnType<typeof plotGraph>, selected: number | null) {
+function renderPlot(
+  { plotted, edges }: ReturnType<typeof plotGraph>, selected: number | null,
+  offsets: Readonly<Record<number, Point>>, screen: { width: number; height: number },
+) {
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
   canvas.height = 1500;
@@ -54,30 +57,61 @@ function renderPlot({ plotted, edges }: ReturnType<typeof plotGraph>, selected: 
   if (!ctx) throw new Error("canvas unavailable");
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  const scale = canvas.width / 680;
-  ctx.translate(0, (canvas.height - 480 * scale) / 2);
+  ctx.font = "13px sans-serif";
+  ctx.textAlign = "center";
+
+  // The trusted node list and edges come only from the fresh anonymous graph.
+  // Import displacement, never the previous node label, count, or relationships.
+  const positions = new Map<number, Point>();
+  let moved = false;
+  for (const node of plotted) {
+    const offset = offsets[node.id];
+    const dx = offset ? offset.x * 680 / screen.width : 0;
+    const dy = offset ? offset.y * 480 / screen.height : 0;
+    const valid = Number.isFinite(dx) && Number.isFinite(dy);
+    moved ||= valid && (dx !== 0 || dy !== 0);
+    positions.set(node.id, { x: node.x + (valid ? dx : 0), y: node.y + (valid ? dy : 0) });
+  }
+  // Preserve the default picture when nothing moved. Expand the fit bounds when
+  // a still-public dragged node or its freshly fetched label would be clipped.
+  let left = 0, right = 680, top = 0, bottom = 480;
+  if (moved) {
+    for (const node of plotted) {
+      const point = positions.get(node.id)!;
+      const halfWidth = Math.max(24, ctx.measureText(node.name).width / 2) + 12;
+      left = Math.min(left, point.x - halfWidth);
+      right = Math.max(right, point.x + halfWidth);
+      top = Math.min(top, point.y - 36);
+      bottom = Math.max(bottom, point.y + 48);
+    }
+  }
+  const width = right - left, height = bottom - top;
+  const scale = Math.min(canvas.width / width, canvas.height / height);
+  ctx.translate((canvas.width - width * scale) / 2 - left * scale,
+    (canvas.height - height * scale) / 2 - top * scale);
   ctx.scale(scale, scale);
   ctx.strokeStyle = "#756859";
   for (const { a, b, count } of edges) {
+    const from = positions.get(a.id), to = positions.get(b.id);
+    if (!from || !to) continue;
     ctx.globalAlpha = selected == null || [a.id, b.id].includes(selected) ? 1 : .12;
     ctx.lineWidth = Math.min(9, 1 + count);
     ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
   ctx.lineWidth = 1;
-  ctx.font = "13px sans-serif";
-  ctx.textAlign = "center";
   for (const node of plotted) {
+    const { x, y } = positions.get(node.id)!;
     ctx.fillStyle = node.id === selected ? "#b99567" : "#dbcaaf";
     ctx.beginPath();
-    ctx.arc(node.x, node.y, 7 + Math.min(17, Math.sqrt(node.count) * 3), 0, Math.PI * 2);
+    ctx.arc(x, y, 7 + Math.min(17, Math.sqrt(node.count) * 3), 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = "#251f18";
-    ctx.fillText(node.name, node.x, node.y + 31);
+    ctx.fillText(node.name, x, y + 31);
   }
   return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
 }
@@ -119,7 +153,8 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(680);
   const width = Math.round(canvasWidth * scale);
-  const height = Math.round(Math.max(220, Math.min(480, canvasWidth * (480 / 680))) * scale);
+  const canvasHeight = Math.max(220, Math.min(480, canvasWidth * (480 / 680)));
+  const height = Math.round(canvasHeight * scale);
   const graph = useMemo(() => data && buildGraph(data), [data]);
   const { plotted, byId, edges } = useMemo(() => plotGraph(graph, term, threshold, width, height), [graph, term, threshold, width, height]);
   const hasCanvas = !query.isError && plotted.length > 0;
@@ -253,7 +288,8 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
         void query.refetch();
         return;
       }
-      const result = await renderPlot(verified, selection);
+      const result = await renderPlot(verified, verified.byId.has(selection ?? -1) ? selection : null,
+        offsets, { width: canvasWidth, height: canvasHeight });
       if (request.signal.aborted) return;
       if (!result) throw new Error("PNG unavailable");
       const output = URL.createObjectURL(result);
