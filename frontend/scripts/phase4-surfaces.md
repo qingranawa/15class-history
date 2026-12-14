@@ -60,3 +60,41 @@ Absolute anonymous/credential shell caps and the frozen foundation history are
 independent. Validate reproducibility and obtain maintainer approval before
 adopting any distinct business budget; this script installs no budget or release
 exception.
+
+## Approved report-only regression alerts
+
+On 2026-12-14 at 16:49:23 (Asia/Shanghai), the maintainer approved the seven
+business-scene alert lines in `phase4-business-alerts.baseline.json`. They use the
+five cold samples per scene measured on 2026-12-14 at signed source
+`f09793cca758df049e5076fff1ba8a46e1dd4c0c` (Chromium 154.0.8037.57, Node 24.24.0,
+1440×900, the recorded synthetic fixture). Only action-added JS is compared:
+maximum raw, gzip level 9, and Brotli-default bytes over the five samples;
+nearest-rank P75 of browser readiness to the same visible landmark. Exceeding
+a line is an alert; equality is within the line. These are not field metrics.
+
+From `frontend/`, use the existing measurement command with
+`scripts/phase4-surfaces.synthetic.json`, the intended loopback build and five
+fresh contexts per scene. Then compare the saved JSON:
+
+```sh
+node scripts/report-phase4-business-alerts.mjs /tmp/phase4-surfaces.json
+```
+
+The JSON reporter returns `within_alert_lines`, `alerts`, or `not_comparable`.
+Missing samples, mismatched browser/Node/viewport, or a different fixture are not
+a pass. New reports carry the fixture SHA-256; the exact archived 35-sample report
+is also accepted by its recorded SHA-256. This standalone command changes no
+exit code for measurements or alerts and is not hooked into npm scripts or CI.
+
+For verification without starting Chromium, compare `final-seven-scenes.json`
+from the archived acceptance evidence. Expect seven scene entries, five samples
+each and zero alerts. In one copy of that data, set the approved fixture hash
+and replace public reading's action raw/gzip/Brotli bytes with
+161793/55296/49151 and the five browser-ready times with 1101 ms. Expect alerts
+for raw and ready time only (one above, one equal, and one below for the byte
+dimensions), still exit code 0. The synthetic thresholds are diagnostics only.
+
+This registration does not change `performance-budget.json`, its historical
+records, the release checker, or any release decision. Approving a business
+release budget and changing the scope of the historical shell limits require
+separate authorization.

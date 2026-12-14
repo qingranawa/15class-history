@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFile, stat, writeFile, realpath } from "node:fs/promises";
 import { resolve, relative, isAbsolute } from "node:path";
 import { gzipSync, brotliCompressSync } from "node:zlib";
@@ -12,7 +13,9 @@ const [planFile, output, dist = "dist"] = process.argv.slice(2);
 if (!planFile || !output) throw new Error("Usage: node scripts/measure-phase4-surfaces.mjs plan.json report.json [dist]");
 const root = await realpath(dist);
 await stat(resolve(root, "index.html"));
-const plan = JSON.parse(await readFile(planFile, "utf8"));
+const fixtureBytes = await readFile(planFile);
+const plan = JSON.parse(fixtureBytes.toString("utf8"));
+const fixtureSha256 = createHash("sha256").update(fixtureBytes).digest("hex");
 const sameOrigin = (value) => {
   const target = new URL(value, origin);
   if (target.origin !== origin.origin) throw new Error("Non-local navigation");
@@ -237,7 +240,7 @@ try {
 } finally {
   await browser.close();
 }
-await writeFile(output, JSON.stringify({ schemaVersion: 2, browser: version, node: process.version,
+await writeFile(output, JSON.stringify({ schemaVersion: 2, fixtureSha256, browser: version, node: process.version,
   viewport: plan.viewport ?? { width: 1440, height: 900 }, samplesPerScenario: requestedSamples,
   accounting: "Browser-observed same-origin eligible assets; each path once per context, action excludes initial; compression is computed from local artifacts, not server wire",
   runtimeAccounting: "Synthetic at the named visible landmark; paint/LCP candidate only for a new document; max layout-shift window excluding recent input, and long-task time within the phase observation window. Not field Core Web Vitals.",
