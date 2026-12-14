@@ -1,3 +1,4 @@
+import { useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -103,6 +104,8 @@ export function ReadingSections({ view, search, recordOverlay }: {
   const readerScope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
   const chapterRoot = useRef<HTMLDivElement>(null);
   const topicReturn = useRef<TopicReturn | null>(null);
+  const committeeBookmark = useRef<{ scope: string; id: number } | null>(null);
+  const sectionEntry = useRouterState({ select: (state) => state.location.state.archiveSectionEntry });
   const [filters, setFilters] = useState(allYears);
   const dataQuery = useReadingSections(view, filters);
   const data = currentResult(dataQuery);
@@ -154,6 +157,31 @@ export function ReadingSections({ view, search, recordOverlay }: {
     dialog.scrollTop = saved.scrollTop;
     card.focus({ preventScroll: true });
   }, [readerScope, view, search.reading, sectionId, childId, ready, failure, selected, records]);
+
+  useLayoutEffect(() => {
+    if (view !== "committee" || recordOverlay || !ready || failure) {
+      committeeBookmark.current = null;
+      return;
+    }
+    if (hasSection) {
+      // List-opened dialogs already have a native focus origin.
+      committeeBookmark.current = !sectionEntry && selected?.kind === "committee"
+        ? { scope: readerScope, id: selected.id }
+        : null;
+      return;
+    }
+    const saved = committeeBookmark.current;
+    committeeBookmark.current = null;
+    if (!saved || saved.scope !== readerScope || document.activeElement !== document.body ||
+      !data?.chapters.some((item) => item.kind === "committee" && item.id === saved.id)) return;
+    // Use the currently rendered authorized listing, without changing its order.
+    const links = chapterRoot.current?.querySelectorAll<HTMLAnchorElement>(".chapter-timeline a");
+    const origin = Array.from(links ?? []).find((link) => {
+      const query = new URLSearchParams(link.search);
+      return query.get("reading") === "committee" && parseRecordId(query.get("readingId")) === saved.id;
+    });
+    origin?.focus();
+  }, [view, recordOverlay, ready, failure, hasSection, sectionEntry, selected, readerScope, data]);
 
   // A standalone timeline bookmark has its own record and version checks.
   // An unrelated catalogue failure still belongs to the timeline UI.
