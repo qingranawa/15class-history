@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "mode": "report-only",
+  "approval": {
+    "recordedAt": "2026-12-14T16:49:23+08:00",
+    "scope": "seven business scene alerts only; no release gates"
+  },
+  "measurement": {
+    "sampledOn": "2026-12-14",
+    "sourceCommit": "f09793cca758df049e5076fff1ba8a46e1dd4c0c",
+    "sourceFrontendTree": "0a5dfe6f4bdca725218083d2f23c01c56bc32233",
+    "fixturePath": "scripts/phase4-surfaces.synthetic.json",
+    "fixtureSha256": "a0d7f5ed8145df016645a2939ff193658c41fe4f4084f7c36e4ef64fa4d8b303",
+    "archivedReportSha256": "9da422b969dc8df277a76b8e8ca03eaae5f256ef278d2aac90d48e3d4ab93543",
+    "reportSchemaVersion": 2,
+    "browser": "154.0.8037.57",
+    "node": "v24.24.0",
+    "viewport": {
+      "width": 1440,
+      "height": 900
+    },
+    "coldSamplesPerScenario": 5,
+    "byteAggregation": "Per-scene maximum action-only JS raw/gzip/Brotli bytes across fresh contexts; deduplicated same-origin URL, excludes initial.",
+    "runtimeAggregation": "Nearest-rank P75 of action runtime.browserReadyMs (named visible landmark, not field CWV).",
+    "comparison": "Strictly greater than; equality is within the alert line."
+  },
+  "scenes": {
+    "public-reading": {
+      "label": "公共阅读",
+      "observed": {
+        "raw": 156994,
+        "gzip": 53206,
+        "brotli": 47090,
+        "readyP75Ms": 905
+      },
+      "warnAbove": {
+        "raw": 161792,
+        "gzip": 55296,
+        "brotli": 49152,
+        "readyP75Ms": 1100
+      }
+    },
+    "public-search": {
+      "label": "搜索",
+      "observed": {
+        "raw": 137498,
+        "gzip": 44236,
+        "brotli": 39370,
+        "readyP75Ms": 1135
+      },
+      "warnAbove": {
+        "raw": 142336,
+        "gzip": 46080,
+        "brotli": 40960,
+        "readyP75Ms": 1300
+      }
+    },
+    "public-stats": {
+      "label": "统计",
+      "observed": {
+        "raw": 129219,
+        "gzip": 40454,
+        "brotli": 36091,
+        "readyP75Ms": 897
+      },
+      "warnAbove": {
+        "raw": 133120,
+        "gzip": 41984,
+        "brotli": 37888,
+        "readyP75Ms": 1050
+      }
+    },
+    "public-people": {
+      "label": "人物",
+      "observed": {
+        "raw": 138431,
+        "gzip": 44257,
+        "brotli": 39432,
+        "readyP75Ms": 890
+      },
+      "warnAbove": {
+        "raw": 143360,
+        "gzip": 46080,
+        "brotli": 40960,
+        "readyP75Ms": 1050
+      }
+    },
+    "site-account": {
+      "label": "账户",
+      "observed": {
+        "raw": 25307,
+        "gzip": 10780,
+        "brotli": 9342,
+        "readyP75Ms": 921
+      },
+      "warnAbove": {
+        "raw": 26624,
+        "gzip": 11264,
+        "brotli": 10240,
+        "readyP75Ms": 1100
+      }
+    },
+    "site-editorial-own": {
+      "label": "本人列传编纂",
+      "observed": {
+        "raw": 48492,
+        "gzip": 19753,
+        "brotli": 16829,
+        "readyP75Ms": 928
+      },
+      "warnAbove": {
+        "raw": 50176,
+        "gzip": 20480,
+        "brotli": 17408,
+        "readyP75Ms": 1100
+      }
+    },
+    "management-dashboard": {
+      "label": "管理工作台",
+      "observed": {
+        "raw": 153488,
+        "gzip": 50040,
+        "brotli": 44154,
+        "readyP75Ms": 912
+      },
+      "warnAbove": {
+        "raw": 158720,
+        "gzip": 52224,
+        "brotli": 46080,
+        "readyP75Ms": 1100
+      }
+    }
+  }
+}
