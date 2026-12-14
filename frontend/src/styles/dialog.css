@@ -3,6 +3,7 @@
   max-width: none;
   max-height: min(80vh, 48rem);
   overflow: auto;
+  margin: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
