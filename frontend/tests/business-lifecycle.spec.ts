@@ -467,3 +467,58 @@ test("a late inaccessible save never clears a newer draft's unsaved guard", asyn
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([{ method: "PUT", path: "/api/records/702" }]);
 });
+
+test("a late successful save commits but leaves a newer draft's unsaved guard intact", async ({ page }) => {
+  const draft = { ...sample, title: "合成旧草稿", author_id: staff.id, status: "draft" };
+  const saved = { ...draft, revision: draft.revision + 1, title: "合成旧稿已保存" };
+  let committed = false;
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`) {
+      return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 4 }];
+    }
+    if (req.path === "/api/records" && req.method === "GET") return [200, [committed ? saved : draft]];
+    if (req.path === "/api/records/702/versions") return [200, [{
+      id: 705, record_id: 702, is_original: 1, is_default: 1, revision: 2, default_revision: 1,
+      access_level: 1, status: "draft", name: "合成原文", body: "合成初始正文", sort_order: 0,
+    }]];
+    if (req.path === "/api/records/702" && req.method === "PUT") {
+      committed = true;
+      return [200, { id: saved.id, revision: saved.revision }];
+    }
+  } });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(origin + "/api/records/702", async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await page.goto(origin + "/admin.html?tab=drafts");
+  await page.getByRole("button", { name: draft.title }).click();
+  await page.getByRole("button", { name: "编辑原文" }).click();
+  await page.getByRole("region", { name: "当前编辑表单" }).getByLabel("标题").fill(saved.title);
+  const save = page.getByRole("button", { name: "保存史事原文" });
+  const create = page.getByRole("button", { name: "新建稿件" });
+  const response = page.waitForResponse(origin + "/api/records/702");
+  page.once("dialog", (dialog) => dialog.accept());
+  // Switch in the same task, before the async operation digest registers the in-flight write.
+  await save.evaluate((button, next) => {
+    (button as HTMLButtonElement).click();
+    (next as HTMLButtonElement).click();
+  }, await create.elementHandle());
+  const cancel = page.getByRole("button", { name: "取消新建" });
+  await expect(cancel).toBeVisible();
+  const body = page.getByLabel("原文正文");
+  await body.fill("合成新稿仍需保护");
+  release();
+  const result = await response;
+  expect(result.status()).toBe(200);
+  await expect(page.getByRole("button", { name: saved.title })).toBeVisible();
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => { prompts.push(dialog.message()); await dialog.dismiss(); });
+  await cancel.click();
+  expect(prompts).toEqual(["当前编辑尚未保存，确定放弃吗？"]);
+  await expect(body).toHaveValue("合成新稿仍需保护");
+  expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([{
+    method: "PUT", path: "/api/records/702", tag: '"3"', body: expect.objectContaining({ title: saved.title }),
+  }]);
+});
