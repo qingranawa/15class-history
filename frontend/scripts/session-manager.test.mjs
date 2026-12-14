@@ -490,3 +490,46 @@ test("local scope rotation retires a stopped manager lease before resuming reads
   assert.equal(queryClient.getQueryData(key), undefined);
   assert.deepEqual(requests, ["/api/auth/me"]);
 });
+
+test("disposing a browser credential subscription detaches local and resume observers", async (t) => {
+  const { BrowserSessionCredentialStore } = await import("../src/session/browser-credentials.ts");
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+  const localStorage = new Map([["site_token", "fixture-initial"]]);
+  const browser = Object.assign(new EventTarget(), { localStorage: {
+    getItem: (key) => localStorage.get(key) ?? null,
+  } });
+  Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+  t.after(() => {
+    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+
+  const credentials = new BrowserSessionCredentialStore("site_token");
+  const onStorage = () => browser.dispatchEvent(Object.assign(new Event("storage"), {
+    storageArea: browser.localStorage, key: "site_token",
+  }));
+  const onPageShow = () => browser.dispatchEvent(Object.assign(new Event("pageshow"), {
+    persisted: true,
+  }));
+  const calls = [];
+  const stop = credentials.subscribe(() => calls.push("old"));
+  localStorage.set("site_token", "fixture-before-stop");
+  onStorage();
+  stop();
+
+  const stopRestart = credentials.subscribe(() => calls.push("current"));
+  stop(); // A stale disposer must leave the current observer attached.
+  localStorage.set("site_token", "fixture-after-restart");
+  onPageShow();
+  const afterRestart = calls.slice();
+  stopRestart();
+
+  const disposedEpoch = credentials.credentialEpoch;
+  localStorage.set("site_token", "fixture-after-dispose");
+  onPageShow();
+  onStorage();
+  assert.deepEqual(
+    { afterRestart, calls, epochAfterDispose: credentials.credentialEpoch },
+    { afterRestart: ["old", "current"], calls: ["old", "current"], epochAfterDispose: disposedEpoch },
+  );
+});
