@@ -6,7 +6,7 @@
 
 ## 获批后才执行的一次快进：编译证据接入
 
-1. 在**真实签名的目标树**上检出最新 #25 或明确另行批准的 exact SHA，审核 A 与 B 补丁，再把两者加到单独的 `codex/history-ci-provenance`。本地测试用的快照 worktree 不是真实远端历史，不得直接拿它推。保持既有标签、已审代码和原 CI/部署配置。维护人使用批准的 GPG key 签署一次快进，签名后再固定最终完整 SHA、A/B 差异、目标分支、指纹和可信隔离记录。尚未获得推送授权。
+1. 在**真实签名的目标树**上检出最新 #25 或明确另行批准的 exact SHA，审核 A 与 B 补丁，再把两者加到单独的 `phase4/public-startup`。本地测试用的快照 worktree 不是真实远端历史，不得直接拿它推。保持既有标签、已审代码和原 CI/部署配置。维护人使用批准的 GPG key 签署一次快进，签名后再固定最终完整 SHA、A/B 差异、目标分支、指纹和可信隔离记录。尚未获得推送授权。
 2. 推前只读确认 GitHub 规则**确实**限制该 ref 的创建、更新与删除，以及审批后的强推/删除禁止；清点将因该准确 push 触发的 Actions、GitHub Apps 和 Pages 集成。不得让任意同仓分支作业使用受信 Runner，仅 `github.ref_protected` 或仓库注册不充分。独立记录每项外部条件；没有可执行的仅信任作业准入策略就不连接 Runner。
 3. 原站原生 Git 预览仍为 all，预览与生产共用 D1；空有“工作流没有部署代码”并不能保证 push 无副作用。按 [Cloudflare Git 集成文档](https://developers.cloudflare.com/pages/configuration/git-integration/github-integration/#skipping-a-build-via-a-commit-message)，签名提交的**首部**使用 `[CF-Pages-Skip]`，并在实际环境核实该集成会跳过本 ref；若不能证明，须另获批准关闭/排除这条旧预览入口并回读确认。不能用 GitHub 的 `[skip ci]`，不能将旧预览当隔离环境或写入共享 D1，未经另批也不要打开新 PR 触发其他 hosted 检查。
 4. 准入要求：经独立实机检查的班史专属、仓库级且非试点 Runner；专用非个人低权限账户、专用工作目录、没有生产与其他仓库凭据，真实 Mac Intel / 8 GB 串行，在其固定工具路径 `/opt/qingran-history-ci/bin` 验证 root 管理的 Node 24.24.0、npm、Git、GnuPG、Python3。只注册单个 `qingran-history-formal-...` repo 专用标签（`--no-default-labels`），不允许默认 `self-hosted` / `macOS` / `X64` 路由，也不借插件 Runner。独立证据应包括仓 ID、runner ID/名称/组/注册真实 OS 拼写与具体标签、物理隔离及队列审查；哈希字段本身不证明这些事实。新管理员操作另获批准，本次不索取或重用密码。
