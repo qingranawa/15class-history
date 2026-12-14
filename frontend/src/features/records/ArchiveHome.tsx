@@ -1,5 +1,5 @@
 import { useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { isKnownLegacyView, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
@@ -49,6 +49,8 @@ export function ArchiveHome() {
   const router = useRouter();
   const navigate = useNavigate({ from: "/" });
   const originEntry = useRouterState({ select: (state) => state.location.state.archiveReaderEntry });
+  const archiveBrowser = useRef<HTMLElement>(null);
+  const bookmarkReturn = useRef<number | undefined>(undefined);
   const useConfiguredGrade = !isKnownLegacyView(search.view) ||
     (search.view === "grade" && !isLegacyGrade(search.grade));
   const configuration = usePublicResource(useConfiguredGrade, "public-grade", publicGrade).result;
@@ -69,9 +71,35 @@ export function ArchiveHome() {
 
   useEffect(() => { document.title = "15班史记 · 数字班史与档案"; }, []);
 
+  const standaloneTimeline = state.view === "timeline" &&
+    search.reading === undefined && search.readingId === undefined;
+
+  useEffect(() => {
+    if (!standaloneTimeline) {
+      bookmarkReturn.current = undefined;
+      return;
+    }
+    if (state.readingId !== undefined) return;
+    const returningId = bookmarkReturn.current;
+    bookmarkReturn.current = undefined;
+    // Direct bookmarks have no invoking element for the native dialog to restore.
+    // Let the reader unmount before focusing, and leave any existing focus alone.
+    if (returningId === undefined || document.activeElement !== document.body) return;
+    const section = archiveBrowser.current;
+    const card = section?.querySelector<HTMLAnchorElement>(
+      `.chapter-timeline a[data-archive-record-id="${returningId}"]`,
+    );
+    const heading = section?.querySelector<HTMLElement>(".chapter-section > h2");
+    (card ?? heading)?.focus();
+  }, [standaloneTimeline, state.readingId]);
+
   function close() {
-    if (originEntry === state.readingId) router.history.back();
-    else void navigate({ to: "/", search: withoutRecordReader, replace: true, resetScroll: false });
+    if (originEntry === state.readingId) {
+      router.history.back();
+      return;
+    }
+    if (standaloneTimeline) bookmarkReturn.current = state.readingId;
+    void navigate({ to: "/", search: withoutRecordReader, replace: true, resetScroll: false });
   }
 
   const recordOverlay = state.readingId && (
@@ -107,7 +135,7 @@ export function ArchiveHome() {
       </div>
       <ArchiveFilters state={state} />
       {hasSorting && !needsGrade && <RecordOrdering state={state} />}
-      <section aria-label={state.label} className="archive-browser">
+      <section ref={archiveBrowser} aria-label={state.label} className="archive-browser">
         {chapter ? (
           <Suspense fallback={<LoadingState label="正在加载栏目" />}>
             <Sections key={chapter} view={chapter} search={search} recordOverlay={recordOverlay} />

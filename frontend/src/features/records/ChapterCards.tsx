@@ -38,6 +38,7 @@ export function ReaderRecordLink({ id, children, className }: {
 }) {
   return (
     <Link
+      data-archive-record-id={id}
       to="/" className={className ?? ""} preload={false} resetScroll={false}
       state={{ archiveReaderEntry: id }}
       search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: id })}
