@@ -19,12 +19,12 @@ export function readPeople(session: ReadSession, signal: AbortSignal) {
   return session.scopedRequest("/api/characters", peopleSchema, { signal });
 }
 
-export function useArchivePeople(enabled: boolean) {
+export function useArchivePeople(enabled: boolean, refreshOnMount = false) {
   const session = useReadSession();
   return useQuery({
-    queryKey: [...session.key, "people"],
+    queryKey: [...session.key, refreshOnMount ? "search-people" : "people"],
     enabled: enabled && session.ready,
-    refetchOnMount: false,
+    refetchOnMount: refreshOnMount ? "always" : false,
     gcTime: 0,
     networkMode: "always",
     queryFn: ({ signal }) => readPeople(session, signal),

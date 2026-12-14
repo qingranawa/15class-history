@@ -296,6 +296,90 @@ test("legacy search, random reading and private-browser annotations are interact
   await expect(notes.getByText("合成本地笔记")).toBeVisible();
 });
 
+test("search keeps criteria through reading and reopening only until clear or an account switch", async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem("site_token")) localStorage.setItem("site_token", "fixture-first");
+  });
+  await page.route((url) => url.origin !== baseURL, (route) => route.abort());
+  const api = routeArchive(page, {
+    select: (type, bearer) => type === "zhengshi"
+      ? (bearer === "Bearer fixture-first" ? [a, b, protectedRecord] : [a, b]) : [],
+  });
+  await api.attach;
+  await page.goto(baseURL + "/?view=zhengshi");
+  const trigger = page.getByRole("button", { name: "搜索全部史事" });
+  const search = page.getByRole("dialog", { name: "史海钩沉" });
+  const box = search.getByRole("searchbox", { name: "搜索史事关键词" });
+  const gradeMode = search.getByRole("button", { name: "年级", exact: true });
+  const grade = search.getByRole("combobox", { name: "筛选学期" });
+  const hits = search.getByRole("list", { name: "搜索结果" }).getByRole("link");
+  const close = search.getByRole("button", { name: "关闭对话框" });
+  const submit = search.getByRole("button", { name: "搜索", exact: true });
+  const hint = search.locator(".archive-search-hint");
+  await trigger.click();
+  await gradeMode.click();
+  await close.click();
+  await trigger.click();
+  await expect(gradeMode).toHaveAttribute("aria-pressed", "true");
+  await expect.soft(hint).toBeVisible();
+  await search.getByRole("button", { name: "清除", exact: true }).click();
+  await submit.click();
+  await expect(hits).toHaveCount(3);
+  await close.click();
+  await trigger.click();
+  await expect.soft(hits).toHaveCount(3);
+  await box.fill("正史");
+  await gradeMode.click();
+  await grade.selectOption(a.grade);
+  await search.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(hits).toHaveCount(1);
+  await expect(hits.first()).toContainText(a.title);
+  await hits.first().click();
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
+  await reader.getByRole("button", { name: "返回" }).click();
+  await expect(reader).toHaveCount(0);
+  await expect(search).toHaveCount(0);
+  const readsBeforeReopen = api.seen.length;
+  await trigger.click();
+  await expect(box).toHaveValue("正史");
+  await expect(gradeMode).toHaveAttribute("aria-pressed", "true");
+  await expect(grade).toHaveValue(a.grade);
+  await expect(hits).toHaveCount(1);
+  await expect(hits.first()).toContainText(a.title);
+  expect(api.seen.slice(readsBeforeReopen)).toContainEqual(expect.objectContaining({
+    path: "/api/records", bearer: "Bearer fixture-first",
+    query: new URLSearchParams({ type: "xishi", status: "approved" }),
+  }));
+  await search.getByRole("button", { name: "清除", exact: true }).click();
+  await search.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(search).toHaveCount(0);
+  await trigger.click();
+  await expect(box).toHaveValue("");
+  await expect(gradeMode).toHaveAttribute("aria-pressed", "false");
+  await expect(hits).toHaveCount(0);
+  await box.fill("换号前");
+  await expect(search.getByRole("link", { name: /换号前可读条目/ })).toBeVisible();
+  await search.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(search).toHaveCount(0);
+  await page.evaluate(() => {
+    const newValue = "fixture-second";
+    localStorage.setItem("site_token", newValue);
+    window.dispatchEvent(new StorageEvent("storage", {
+      key: "site_token", oldValue: "fixture-first", newValue, storageArea: localStorage,
+    }));
+  });
+  await expect(page.getByText("当前账户：合成第二账户")).toBeVisible();
+  await trigger.click();
+  await expect(box).toHaveValue("");
+  await expect(search.locator(".archive-search-hint")).toBeVisible();
+  await box.fill("换号前");
+  await expect(search.getByText("未找到匹配记录")).toBeVisible();
+  await expect(search.getByRole("link", { name: /换号前可读条目/ })).toHaveCount(0);
+  expect(api.disallowed).toEqual([]);
+});
+
+
 test("revalidation clears public homepage cards on a malformed response and recovers explicitly", async ({ page }) => {
   let changed = false;
   let returned = false;

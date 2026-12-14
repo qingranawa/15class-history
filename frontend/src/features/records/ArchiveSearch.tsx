@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -50,15 +50,22 @@ function SearchResults({ rows, keyword }: { rows: ArchiveRecord[]; keyword: stri
   );
 }
 
-export function ArchiveSearch({ close }: { close: () => void }) {
+export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, savedFilter, setFilter }: {
+  close: () => void;
+  value: string;
+  setValue: (value: string) => void;
+  keyword: string | null;
+  setKeyword: (keyword: string | null) => void;
+  savedFilter: SearchFilter | null;
+  setFilter: Dispatch<SetStateAction<SearchFilter | null>>;
+}) {
   const input = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState("");
-  const [keyword, setKeyword] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
-  const [filter, setFilter] = useState<SearchFilter>(defaultFilter);
+  const filter = savedFilter ?? defaultFilter;
   const byPerson = filter.mode === "character";
-  const catalogue = useArchiveCatalogue();
-  const peopleQuery = useArchivePeople(byPerson);
+  // Other archive surfaces may still observe these queries while search is closed.
+  const catalogue = useArchiveCatalogue(true, true);
+  const peopleQuery = useArchivePeople(byPerson, true);
   const records = currentResult(catalogue);
   const people = byPerson ? currentResult(peopleQuery) : undefined;
   const choices = useMemo(() =>
@@ -72,16 +79,16 @@ export function ArchiveSearch({ close }: { close: () => void }) {
     if (composing || value.trim() === (keyword ?? "")) return;
     const timer = window.setTimeout(() => setKeyword(value.trim()), 250);
     return () => window.clearTimeout(timer);
-  }, [composing, value, keyword]);
+  }, [composing, value, keyword, setKeyword]);
 
   function clear() {
     setValue("");
     setKeyword(null);
-    setFilter(defaultFilter);
+    setFilter(null);
     input.current?.focus();
   }
   function apply(next: Partial<SearchFilter>) {
-    setFilter((current) => ({ ...current, ...next }));
+    setFilter((current) => ({ ...(current ?? defaultFilter), ...next }));
     setKeyword(value.trim());
   }
 

@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { LoadingState } from "@/components/ui/states";
+import type { SearchFilter } from "./search-records";
 
 import { lazyQuerySurface } from "@/api/lazy-query-surface";
 
@@ -7,6 +8,11 @@ const Search = lazyQuerySurface(() => import("./ArchiveSearch").then(({ ArchiveS
 
 export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
   const [open, setOpen] = useState(false);
+  // The caller keys this entry to the archive session. Keep input only, never hits.
+  const [value, setValue] = useState("");
+  // null means never searched; an explicit empty query means all visible records.
+  const [keyword, setKeyword] = useState<string | null>(null);
+  const [filter, setFilter] = useState<SearchFilter | null>(null);
 
   useEffect(() => {
     if (reading) {
@@ -36,7 +42,8 @@ export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
       </button>
       {open && !reading && (
         <Suspense fallback={<LoadingState label="正在打开搜索" />}>
-          <Search close={() => setOpen(false)} />
+          <Search close={() => setOpen(false)} value={value} setValue={setValue}
+            keyword={keyword} setKeyword={setKeyword} savedFilter={filter} setFilter={setFilter} />
         </Suspense>
       )}
     </>
