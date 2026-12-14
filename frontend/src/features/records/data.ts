@@ -119,12 +119,12 @@ async function readArchive(
   return groups.flatMap((group) => group.records).filter((row) => !unavailable.has(row.id));
 }
 
-export function useArchiveCatalogue(enabled = true) {
+export function useArchiveCatalogue(enabled = true, refreshOnMount = false) {
   const session = useReadSession();
   return useQuery({
-    queryKey: [...session.key, "catalogue"],
+    queryKey: [...session.key, refreshOnMount ? "search-catalogue" : "catalogue"],
     enabled: enabled && session.ready,
-    refetchOnMount: false,
+    refetchOnMount: refreshOnMount ? "always" : false,
     gcTime: 0,
     networkMode: "always",
     queryFn: ({ signal }) => readArchive(session, RECORD_TYPES, signal, true),
