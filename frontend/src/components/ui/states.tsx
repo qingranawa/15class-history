@@ -1,5 +1,4 @@
 import { useId, type ReactNode } from "react";
-import { Button } from "./button";
 import "@/styles/states.css";
 
 export function LoadingState({ label = "正在加载" }: { label?: string }) {
@@ -46,9 +45,9 @@ export function ErrorState({
       <h2>{title}</h2>
       {description && <p>{description}</p>}
       {onRetry && (
-        <Button onClick={onRetry} type="button" variant="outline">
+        <button className="ui-state__retry" onClick={onRetry} type="button">
           {retryLabel}
-        </Button>
+        </button>
       )}
     </section>
   );

@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
 import type { ReactNode } from "react";
-import { getLegacyPage } from "@/app/legacy-routing";
+import { getLegacyPage, isLegacyPagePath } from "@/app/legacy-routing";
 import type { LegacySearch } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
+import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
+import { isStaffRole } from "@/session/staff-roles";
 
 type AppShellProps = {
   pathname: string;
@@ -19,12 +20,21 @@ const primaryLinks = [
 
 export function AppShell({ pathname, children }: AppShellProps) {
   const { snapshot, signOut } = useSession();
-  const [signOutPending, setSignOutPending] = useState(false);
   const isHome = pathname === "/";
   const legacyPath = pathname.replace(/^\/history\//, "").replace(/^\//, "");
   const activeLegacyPage = getLegacyPage(legacyPath);
+  const accountPath = pathname.startsWith("/history/") ? "/history/account.html" : "/account.html";
   const isLogin =
     activeLegacyPage?.title === getLegacyPage("login.html")?.title;
+
+  if (isLegacyPagePath(pathname, "admin.html")) {
+    return (
+      <>
+        <a className="skip-link" href="#main-content">跳转到管理工作区</a>
+        <main id="main-content" className="admin-surface" tabIndex={-1}>{children}</main>
+      </>
+    );
+  }
 
   return (
     <div className="app-shell">
@@ -87,20 +97,21 @@ export function AppShell({ pathname, children }: AppShellProps) {
                   {snapshot.identity.accessLevel}
                 </span>
               </div>
+              <a
+                className="site-account-status__entry" href={accountPath}
+                aria-current={legacyPath === "account.html" ? "page" : undefined}
+              >
+                账户
+              </a>
+              {isHome && isStaffRole(snapshot.identity.role) && (
+                <a className="site-account-status__entry" href="/admin.html">管理</a>
+              )}
               <button
                 className="site-account-status__button"
-                disabled={signOutPending}
-                onClick={async () => {
-                  setSignOutPending(true);
-                  try {
-                    await signOut();
-                  } finally {
-                    setSignOutPending(false);
-                  }
-                }}
+                onClick={() => { if (canSignOutWithUnsavedWork()) void signOut(); }}
                 type="button"
               >
-                {signOutPending ? "正在退出" : "退出登录"}
+                退出登录
               </button>
             </div>
           ) : (

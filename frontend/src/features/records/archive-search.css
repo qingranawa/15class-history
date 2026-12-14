@@ -1,0 +1,95 @@
+.ui-dialog:has(.archive-search-form) {
+  width: min(48rem, calc(100vw - 2rem));
+  max-height: min(88dvh, 52rem);
+  overscroll-behavior: contain;
+}
+.archive-search-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.archive-search-bar,
+.archive-search-modes,
+.archive-search-dates {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.archive-search-modes, .archive-search-dates { flex-wrap: wrap; }
+.archive-search-form :is(input, select) {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  color: var(--foreground);
+  background: var(--background);
+  font: inherit;
+}
+.archive-search-form :is(button, select, input) { min-height: 44px; }
+.archive-search-form :is(button, select) { cursor: pointer; }
+.archive-search-bar input { flex: 1 1 0; }
+.archive-search-dates input { flex: 1 1 9.5rem; }
+.archive-search-results {
+  min-height: 6rem;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.archive-search-count, .archive-search-hint {
+  color: var(--muted-foreground);
+  font-size: .9rem;
+  margin: 0 0 12px;
+}
+.archive-hits {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-height: 40dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  margin: 0;
+  list-style: none;
+}
+.archive-hits a {
+  display: block;
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.archive-hits a:hover, .archive-hits a:focus-visible { border-color: var(--primary); }
+.archive-hit-meta {
+  display: inline-block;
+  margin-inline-start: .6rem;
+  color: var(--primary);
+  background: var(--muted);
+  border-radius: .3rem;
+  padding: 1px 6px;
+  font-size: .78rem;
+}
+.archive-hit-preview {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted-foreground);
+  font-size: .925rem;
+}
+.archive-hits mark {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-radius: .12rem;
+}
+@media (max-width: 540px) {
+  .archive-search-bar, .archive-search-modes { gap: 6px; }
+  .archive-search-bar button, .archive-search-modes button { padding-inline: .625rem; }
+  .archive-search-form input { padding-inline: 8px; }
+  .archive-search-dates {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .archive-search-dates input { width: 100%; }
+  .archive-search-dates span { text-align: center; }
+  .archive-hits { max-height: none; overflow-y: visible; }
+}

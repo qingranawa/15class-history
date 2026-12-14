@@ -1,0 +1,292 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const origin = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173";
+const site = { id: 1001, username: "fixture-site", role: "user", accessLevel: 1, rosterVerified: true };
+const staff = { id: 1002, username: "fixture-staff", role: "Reviewer", accessLevel: 3, rosterVerified: false };
+const sample = {
+  id: 702, revision: 3, author_id: 800, access_level: 1, title: "合成待审稿",
+  grade: "八上", type: "zhengshi", status: "pending_review", date: "2026-12-14",
+};
+type Exchange = { path: string; method: string; bearer: string; tag?: string; key?: string; body?: unknown };
+type Response = [number, unknown];
+const token = (who: "site" | "staff") => `synthetic-integration-${who}`;
+
+async function fakeApi(page: Page, options: {
+  seed?: boolean; custom?: (request: Exchange) => Response | undefined;
+} = {}) {
+  const seen: Exchange[] = [];
+  if (options.seed) await page.addInitScript(() => {
+    if (sessionStorage.getItem("phase4-fixture")) return;
+    sessionStorage.setItem("phase4-fixture", "1");
+    localStorage.setItem("site_token", "synthetic-integration-site");
+    localStorage.setItem("admin_token", "synthetic-integration-staff");
+  });
+  await page.route((url) => url.origin !== origin, (route) => route.abort());
+  await page.route((url) => url.origin === origin && url.pathname.startsWith("/api/"), async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const headers = req.headers();
+    const exchange = {
+      path: url.pathname + url.search, method: req.method(),
+      bearer: headers.authorization ?? "", tag: headers["if-match"],
+      key: headers["idempotency-key"], body: req.postData() ? req.postDataJSON() : undefined,
+    };
+    seen.push(exchange);
+    const custom = options.custom?.(exchange);
+    if (custom) return route.fulfill({ status: custom[0], json: custom[1] });
+    if (url.pathname === "/api/auth/login" && exchange.method === "POST") {
+      return route.fulfill({ json: { token: token("site"), user: { id: site.id } } });
+    }
+    if (url.pathname === "/api/auth/me") {
+      const identity = exchange.bearer === `Bearer ${token("site")}` ? site
+        : exchange.bearer === `Bearer ${token("staff")}` ? staff : null;
+      return route.fulfill({ status: identity ? 200 : 401, json: identity ?? { error: "signed out" } });
+    }
+    if (url.pathname === "/api/auth/revoke-session") return route.fulfill({ json: { revoked: true } });
+    if (url.pathname === "/api/config/public") return route.fulfill({ json: { defaultGrade: "八上" } });
+    if (url.pathname === "/api/biographies/me") return route.fulfill({ json: null });
+    if (exchange.method === "GET") return route.fulfill({ json: [] });
+    return route.fulfill({ status: 404, json: { error: "unexpected synthetic request" } });
+  });
+  return seen;
+}
+
+test("site credential login preserves old return URL and does not change staff credential", async ({ page }) => {
+  const seen = await fakeApi(page);
+  await page.goto(origin + "/history/login.html?redirect=account.html%3Fsource%3Dsynthetic");
+  await page.evaluate((value) => localStorage.setItem("admin_token", value), token("staff"));
+  await page.getByLabel("用户名").fill(site.username);
+  await page.getByLabel("密码", { exact: true }).fill("synthetic-password/not-real");
+  await page.getByRole("button", { name: "登录并返回班史" }).click();
+  await expect(page).toHaveURL(origin + "/history/account.html?source=synthetic");
+  await expect(page.getByRole("group", { name: "当前账户信息" })).toContainText(site.username);
+  await expect(page.getByRole("heading", { name: "我的投稿" })).toBeVisible();
+  expect(seen.find(({ path }) => path === "/api/auth/login")?.bearer).toBe("");
+  expect(seen.find(({ path }) => path === "/api/materials?mine=1")?.bearer).toBe(`Bearer ${token("site")}`);
+  expect(await page.evaluate(() => localStorage.getItem("admin_token"))).toBe(token("staff"));
+});
+
+test("admin rejects ordinary identity and never saves it in admin credentials", async ({ page }) => {
+  await fakeApi(page);
+  await page.goto(origin + "/admin.html");
+  await page.evaluate((value) => localStorage.setItem("site_token", value), token("site"));
+  await page.getByLabel("用户名").fill(site.username);
+  await page.getByLabel("密码", { exact: true }).fill("synthetic-password/not-real");
+  await page.getByRole("button", { name: "登入管理系统" }).click();
+  await expect(page.getByRole("alert")).toContainText("管理系统仅限编纂委员");
+  expect(await page.evaluate(() => [localStorage.getItem("site_token"), localStorage.getItem("admin_token")]))
+    .toEqual([token("site"), null]);
+});
+
+test("quoted or duplicated embedded flags never admit the editorial scope", async ({ page }) => {
+  const seen = await fakeApi(page, { seed: true });
+  for (const entry of [
+    "/editorial.html?embedded=%221%22&tab=review",
+    "/history/editorial.html?embedded=1&embedded=0&tab=review",
+  ]) {
+    await page.goto(origin + entry);
+    await expect(page).toHaveURL(origin + "/");
+    await expect(page.getByText(`当前账户：${site.username}`)).toBeVisible();
+  }
+  expect(seen.some(({ bearer }) => bearer === `Bearer ${token("staff")}`)).toBe(false);
+  await page.goto(origin + "/history/editorial.html?embedded=1&tab=review");
+  await expect(page.getByRole("heading", { name: "稿件审核" })).toBeVisible();
+  expect(seen.some(({ path, bearer }) => path === "/api/records?status=pending_review" &&
+    bearer === `Bearer ${token("staff")}`)).toBe(true);
+});
+
+test("public submission reuses the same operation ID after an uncertain response", async ({ page }) => {
+  let writes = 0;
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/materials" && req.method === "POST") {
+      return ++writes === 1 ? [503, { error: "synthetic failure" }] : [201, { id: 917, revision: 1 }];
+    }
+  } });
+  await page.goto(origin + "/submit.html");
+  await page.getByLabel("投稿标题").fill("合成标题");
+  await page.getByLabel("投稿内容").fill("合成正文");
+  await page.getByRole("button", { name: "提交投稿" }).click();
+  await expect(page.getByRole("alert")).toContainText("操作未获确认");
+  expect(writes).toBe(1);
+  await page.getByRole("button", { name: "提交投稿" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "投稿成功" })).toBeVisible();
+  const requests = seen.filter(({ method }) => method === "POST");
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.key).toMatch(/^[\w-]{16,128}$/);
+  expect(requests[1]!.key).toBe(requests[0]!.key);
+  expect(requests[0]).toMatchObject({ bearer: `Bearer ${token("site")}`, body: { materialType: "text" } });
+});
+
+test("review conflicts do not resubmit until an explicit refresh; new decision gets new revision and ID", async ({ page }) => {
+  let reads = 3;
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/records?status=pending_review") return [200, [{ ...sample, revision: reads }]];
+    if (req.path === "/api/records/702/versions") return [200, [{
+      id: 705, record_id: 702, is_original: 1, is_default: 1, revision: 2, default_revision: 1,
+      access_level: 1, status: "draft", name: "原文", body: "合成稿件原文", sort_order: 0,
+    }]];
+    if (req.path === "/api/records/702/review") {
+      if (req.tag === '"3"') { reads = 4; return [409, { currentRevision: 4, error: "stale" }]; }
+      return [200, { revision: 5, status: "rejected" }];
+    }
+  } });
+  await page.goto(origin + "/admin.html?tab=review");
+  await page.getByRole("button", { name: sample.title }).click();
+  await page.getByLabel("审核意见").fill("合成退回原因");
+  const reject = page.getByRole("button", { name: "驳回并退回" });
+  await reject.click();
+  await expect(page.getByRole("alert")).toContainText("没有自动重试");
+  await expect(reject).toBeDisabled();
+  expect(seen.filter(({ method }) => method === "POST")).toHaveLength(1);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "重新读取" }).click();
+  await page.getByLabel("审核意见").fill("二次核对后合成退回");
+  await reject.click();
+  await expect.poll(() => seen.filter(({ method }) => method === "POST").length).toBe(2);
+  const requests = seen.filter(({ method }) => method === "POST");
+  expect(requests.map(({ tag, bearer }) => [tag, bearer]))
+    .toEqual([['"3"', `Bearer ${token("staff")}`], ['"4"', `Bearer ${token("staff")}`]]);
+  expect(requests[0]!.key).not.toBe(requests[1]!.key);
+});
+
+test("bulk permission change reads back all selected Synthetic IDs without pretending to be idempotent", async ({ page }) => {
+  let current = 1;
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`) {
+      return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 5 }];
+    }
+    if (req.path === "/api/records" && req.method === "GET") return [200, [{ ...sample, access_level: current }]];
+    if (req.path === "/api/records/access-level" && req.method === "PUT") {
+      current = 2;
+      return [200, { updated: 1 }];
+    }
+  } });
+  await page.goto(origin + "/admin.html?tab=access");
+  await page.getByRole("checkbox", { name: /合成待审稿/ }).check();
+  await page.getByRole("combobox", { name: "调整到", exact: true }).selectOption("2");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "调整所选史事等级" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "所选史事等级已更新" })).toBeVisible();
+  const writes = seen.filter(({ method }) => method === "PUT");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ path: "/api/records/access-level", body: { recordIds: [702], accessLevel: 2 } });
+  expect(writes[0]?.key).toBeUndefined();
+  expect(seen.slice(seen.indexOf(writes[0]!) + 1).some(({ path, method }) => path === "/api/records" && method === "GET")).toBe(true);
+});
+
+test("legacy material without a positive revision is read-only", async ({ page }) => {
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/materials" && req.method === "GET") return [200, [{
+      id: 914, title: "合成旧素材", content: "仅查看正文", submitter_id: 1002, material_type: "text",
+      status: "submitted", revision: 0, decision: "pending",
+    }]];
+  } });
+  await page.goto(origin + "/admin.html?tab=materials");
+  const item = page.locator(".editorial-card").filter({ hasText: "合成旧素材" });
+  await expect(item.getByText("此素材暂只读", { exact: false })).toBeVisible();
+  await expect(item.getByRole("button", { name: "编辑" })).toBeDisabled();
+  await expect(item.getByRole("button", { name: "采纳", exact: true })).toBeDisabled();
+  await expect(item.getByRole("button", { name: "删除", exact: true })).toBeDisabled();
+  await item.getByText("查看素材", { exact: true }).click();
+  await expect(item.getByText("仅查看正文")).toBeVisible();
+  expect(seen.some(({ path, method }) => path.startsWith("/api/materials") && method !== "GET")).toBe(false);
+});
+
+test("management entries with trailing separators reject or use only canonical management scope", async ({ page }) => {
+  const seen = await fakeApi(page, { seed: true });
+  for (const entry of ["/admin.html/", "/history/admin.html/", "/history/editorial.html/?embedded=1&tab=review"]) {
+    const before = seen.length;
+    await page.goto(origin + entry);
+    const canonical = entry.replace("/?", "?").replace(/\/$/, "");
+    if (page.url() === origin + canonical) {
+      // The local server can canonicalize the document URL before React starts.
+      await expect(page.getByText(staff.username, { exact: false }).first()).toBeVisible();
+      expect(seen.slice(before).find(({ path }) => path === "/api/auth/me")?.bearer).toBe(`Bearer ${token("staff")}`);
+      expect(seen.slice(before).some(({ bearer }) => bearer === `Bearer ${token("site")}`)).toBe(false);
+    } else {
+      await expect(page.getByRole("heading", { name: "未找到页面" })).toBeVisible();
+      await expect(page.getByText(`当前账户：${site.username}`)).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "管理栏目" })).toHaveCount(0);
+      expect(seen.slice(before).some(({ bearer }) => bearer === `Bearer ${token("staff")}`)).toBe(false);
+    }
+  }
+});
+
+test("switching record editors or changing version default never silently discards a dirty original", async ({ page }) => {
+  const published = { ...sample, title: "已发布合成稿", status: "approved" };
+  let selected = 705;
+  const versions = [
+    { id: 705, record_id: 702, is_original: 1, is_default: 1, revision: 2, default_revision: 1,
+      access_level: 1, status: "published", name: "原文", body: "合成原文", sort_order: 0 },
+    { id: 706, record_id: 702, is_original: 0, is_default: 0, revision: 4, default_revision: 1,
+      access_level: 1, status: "published", name: "第二版本", body: "合成次版", sort_order: 1 },
+  ];
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`) {
+      return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 4 }];
+    }
+    if (req.path === "/api/records?status=approved") return [200, [published]];
+    if (req.path === "/api/records/702/versions") {
+      return [200, versions.map((version) => ({ ...version, is_default: version.id === selected }))];
+    }
+    if (req.path === "/api/records/702/default-version" && req.method === "PUT") {
+      selected = 706;
+      return [200, { revision: 2 }];
+    }
+  } });
+  await page.goto(origin + "/admin.html?tab=records");
+  await page.getByRole("button", { name: published.title }).click();
+  await page.getByRole("button", { name: "编辑原文" }).click();
+  const editor = page.getByRole("region", { name: "当前编辑表单" });
+  await editor.getByLabel("原文正文").fill("未保存的合成原文");
+  await page.getByText(/^第二版本 · 已发布/).click();
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: "编辑阅读版本" }).click();
+  await expect(editor.getByLabel("原文正文")).toHaveValue("未保存的合成原文");
+  await expect(editor.getByLabel("版本名称")).toHaveCount(0);
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: "设为默认阅读版本" }).click();
+  await expect(editor.getByLabel("原文正文")).toHaveValue("未保存的合成原文");
+  expect(seen.filter(({ method }) => method === "PUT")).toEqual([]);
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "设为默认阅读版本" }).click();
+  await expect(page.getByText(/^第二版本 · 已发布 · Lv.1 · 默认版本$/)).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  expect(seen.filter(({ method }) => method === "PUT")).toMatchObject([
+    { path: "/api/records/702/default-version", tag: '"1"', body: { versionId: 706, versionRevision: 4 } },
+  ]);
+});
+
+test("an unavailable section save clears the draft, revalidates the list and does not resubmit", async ({ page }) => {
+  let disappeared = false;
+  const title = "将撤回的合成委员会史";
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/committee-history" && req.method === "GET") {
+      return [200, disappeared ? [] : [{
+        id: 805, revision: 2, title, status: "published", access_level: 1, body: "仅初始可见合成内容",
+      }]];
+    }
+    if (req.path === "/api/committee-history/805" && req.method === "PUT") {
+      disappeared = true;
+      return [404, { error: "fixture not found" }];
+    }
+  } });
+  await page.goto(origin + "/admin.html?tab=committee");
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const body = page.locator('form textarea[name="body"]');
+  await expect(body).toHaveValue("仅初始可见合成内容");
+  await body.fill("不得保留的新合成草稿");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("原表单已清除");
+  await expect(page.getByRole("heading", { name: "新增委员会史" })).toBeVisible();
+  await expect(body).toHaveValue("");
+  await expect(page.getByText(title)).toHaveCount(0);
+  const put = seen.filter(({ method }) => method === "PUT");
+  expect(put).toHaveLength(1);
+  expect(seen.slice(seen.indexOf(put[0]!) + 1)).toContainEqual(expect.objectContaining({
+    method: "GET", path: "/api/committee-history", bearer: `Bearer ${token("staff")}`,
+  }));
+});

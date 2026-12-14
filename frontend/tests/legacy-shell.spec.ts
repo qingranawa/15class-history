@@ -49,6 +49,7 @@ test("history-prefixed home entry keeps the same deep-link query state", async (
   await page.goto(
     `${baseURL}/history/index.html?view=timeline&source=shared-link&readingPerson=Sam`,
   );
+  await expect(page.locator("#app-root")).toHaveAttribute("data-route-path", "/");
   const current = urlOf(page);
   expect(current.pathname).toBe("/");
   expect(current.searchParams.get("view")).toBe("timeline");
@@ -63,10 +64,10 @@ test("direct legacy routes survive refresh and preserve entry query parameters",
     `${baseURL}/history/login.html?redirect=account.html&source=history-link`,
   );
   await expect(
-    page.getByRole("heading", { name: "登录与注册", level: 1 }),
+    page.getByRole("heading", { name: "账户登录", level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByText("redirect、source", { exact: false }),
+    page.getByRole("button", { name: "登录并返回班史" }),
   ).toBeVisible();
   expect(urlOf(page).pathname).toBe("/history/login.html");
   await expect(
@@ -75,7 +76,7 @@ test("direct legacy routes survive refresh and preserve entry query parameters",
 
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "登录与注册", level: 1 }),
+    page.getByRole("heading", { name: "账户登录", level: 1 }),
   ).toBeVisible();
   expect(urlOf(page).searchParams.get("redirect")).toBe("account.html");
   expect(urlOf(page).searchParams.get("source")).toBe("history-link");
@@ -91,17 +92,17 @@ test("editorial entry guard keeps the existing embedded and own modes", async ({
     `${baseURL}/history/editorial.html?own=1&tab=biography&source=account`,
   );
   await expect(
-    page.getByRole("heading", { name: "编纂工作台", level: 1 }),
+    page.getByRole("heading", { name: "本人列传", level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByText("own、tab、source", { exact: false }),
+    page.getByRole("link", { name: "登录账户" }),
   ).toBeVisible();
   expect(urlOf(page).searchParams.get("own")).toBe("1");
   expect(urlOf(page).searchParams.get("tab")).toBe("biography");
 
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "编纂工作台", level: 1 }),
+    page.getByRole("heading", { name: "本人列传", level: 1 }),
   ).toBeVisible();
 
   await page.goto(`${baseURL}/editorial.html?embedded=1&tab=biography`);
@@ -114,14 +115,14 @@ test("view navigation preserves unrelated state and restores browser history", a
   page,
 }) => {
   await page.goto(
-    `${baseURL}/?view=grade&grade=%E5%85%AB%E4%B8%8A&readingRecord=42&source=workbench`,
+    `${baseURL}/?view=grade&grade=%E5%85%AB%E4%B8%8A&readingPerson=fixture&source=workbench`,
   );
-  await page.getByRole("link", { name: "人物", exact: true }).click();
+  await page.getByRole("link", { name: "相关人物", exact: true }).click();
 
   let current = urlOf(page);
   expect(current.searchParams.get("view")).toBe("characters");
   expect(current.searchParams.get("grade")).toBeNull();
-  expect(current.searchParams.get("readingRecord")).toBeNull();
+  expect(current.searchParams.get("readingPerson")).toBeNull();
   expect(current.searchParams.get("source")).toBe("workbench");
   expect(current.searchParams.get("sort")).toBe("popularity");
   expect(current.searchParams.get("order")).toBe("desc");
@@ -130,7 +131,7 @@ test("view navigation preserves unrelated state and restores browser history", a
   current = urlOf(page);
   expect(current.searchParams.get("view")).toBe("grade");
   expect(current.searchParams.get("grade")).toBe("八上");
-  expect(current.searchParams.get("readingRecord")).toBe("42");
+  expect(current.searchParams.get("readingPerson")).toBe("fixture");
 
   await page.goForward();
   current = urlOf(page);
@@ -142,22 +143,19 @@ test("each historical grade remains selectable through the URL router", async ({
   page,
 }) => {
   await page.goto(`${baseURL}/?view=grade&grade=%E5%85%AB%E4%B8%8A`);
-  const gradeSelect = page.getByRole("combobox", { name: "选择学期" });
-  await expect(gradeSelect).toHaveValue("八上");
-  expect(
-    await gradeSelect
-      .locator("option")
-      .evaluateAll((options) => options.length),
-  ).toBe(7);
+  const choices = page.getByRole("group", { name: "选择学期" });
+  await expect(choices.getByRole("link")).toHaveText(["七上", "七下", "八上", "八下", "九上", "九下"]);
+  await expect(choices.getByRole("link", { name: "八上" })).toHaveAttribute("aria-current", "page");
   expect(urlOf(page).searchParams.get("grade")).toBe("八上");
 
-  await gradeSelect.selectOption("九下");
+  await choices.getByRole("link", { name: "九下" }).click();
   expect(urlOf(page).searchParams.get("view")).toBe("grade");
   expect(urlOf(page).searchParams.get("grade")).toBe("九下");
 });
 
 test("skip link and navigation remain keyboard reachable", async ({ page }) => {
   await page.goto(`${baseURL}/`);
+  await expect(page.getByRole("link", { name: "15班史记", exact: true })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "跳转到主内容" })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -165,12 +163,14 @@ test("skip link and navigation remain keyboard reachable", async ({ page }) => {
 
   const navigationPage = await page.context().newPage();
   await navigationPage.goto(`${baseURL}/`);
+  await navigationPage.bringToFront();
+  await expect(navigationPage.getByRole("link", { name: "15班史记", exact: true })).toBeVisible();
   await navigationPage.keyboard.press("Tab");
   await expect(
     navigationPage.getByRole("link", { name: "跳转到主内容" }),
   ).toBeFocused();
   const personLink = navigationPage.getByRole("link", {
-    name: "人物",
+    name: "相关人物",
     exact: true,
   });
   for (let step = 0; step < 24; step += 1) {
@@ -190,6 +190,7 @@ test("shell navigation fits narrow viewports without document overflow", async (
   page,
 }) => {
   await page.goto(`${baseURL}/`);
+  await expect(page.getByRole("heading", { name: "15班史记", level: 1 })).toBeVisible();
   for (const viewport of [
     { width: 320, height: 760 },
     { width: 390, height: 844 },
@@ -201,8 +202,12 @@ test("shell navigation fits narrow viewports without document overflow", async (
       scrollWidth: document.documentElement.scrollWidth,
     }));
     expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
+    const filter = page.locator("summary").filter({ hasText: "筛选" });
+    if (await filter.isVisible() && !(await page.getByRole("navigation", { name: "史事与栏目" }).isVisible())) {
+      await filter.click();
+    }
     const personLink = await page
-      .getByRole("link", { name: "人物", exact: true })
+      .getByRole("link", { name: "相关人物", exact: true })
       .boundingBox();
     expect(personLink?.height).toBeGreaterThanOrEqual(40);
   }
@@ -224,7 +229,7 @@ test("legacy header keeps its navigation groups and responsive row layout", asyn
   ]);
   await expect(
     page.getByRole("navigation", { name: "史事与栏目" }).getByRole("link", {
-      name: "人物",
+      name: "相关人物",
       exact: true,
     }),
   ).toBeVisible();

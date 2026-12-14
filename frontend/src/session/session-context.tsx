@@ -8,6 +8,8 @@ import {
   useSyncExternalStore,
   type PropsWithChildren,
 } from "react";
+import type { ApiClient } from "../api/client";
+import { resetLoadedAppQueries } from "../api/query-reset";
 import { appBrowserCredentials } from "./browser-credentials";
 import type { SessionManager, SessionSnapshot } from "./session-manager";
 
@@ -16,18 +18,30 @@ const anonymous: SessionSnapshot = {
   identity: null,
   status: "anonymous",
 };
-const restoring: SessionSnapshot = { ...anonymous, status: "restoring" };
 const getAnonymous = () => anonymous;
-const getRestoring = () => restoring;
-const emptySubscription = () => () => undefined;
-const noCredential = () => false;
-const hasBrowserCredential = () =>
-  Boolean(appBrowserCredentials.getAccessToken());
+let startupSnapshot = anonymous;
+
+// Keep the anonymous path scoped without importing the session runtime.
+function getStartupSnapshot(): SessionSnapshot {
+  const epoch = appBrowserCredentials.scopeEpoch;
+  const status = appBrowserCredentials.getAccessToken() ? "restoring" : "anonymous";
+  if (startupSnapshot.epoch !== epoch || startupSnapshot.status !== status) {
+    startupSnapshot = { epoch, status, identity: null };
+  }
+  return startupSnapshot;
+}
+
 const subscribeToCredentials = (listener: () => void) =>
-  appBrowserCredentials.subscribe(listener);
+  appBrowserCredentials.subscribe(() => {
+    resetLoadedAppQueries();
+    listener();
+  });
 
 export interface SessionContextValue {
   snapshot: SessionSnapshot;
+  request: ApiClient["request"] | null;
+  signInSite(username: string, password: string, signal: AbortSignal): Promise<void>;
+  signInAdmin(username: string, password: string, signal: AbortSignal): Promise<void>;
   signOut(): Promise<boolean>;
 }
 
@@ -44,17 +58,12 @@ export function SessionProvider({
   const [loadedManager, setLoadedManager] = useState<SessionManager | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const activeManager = manager ?? loadedManager;
-  const hasCredential = useSyncExternalStore(
-    activeManager ? emptySubscription : subscribeToCredentials,
-    activeManager ? noCredential : hasBrowserCredential,
-    noCredential,
-  );
   const snapshot = useSyncExternalStore(
-    activeManager?.subscribe ?? emptySubscription,
-    activeManager?.getSnapshot ??
-      (hasCredential && !loadFailed ? getRestoring : getAnonymous),
+    activeManager?.subscribe ?? subscribeToCredentials,
+    activeManager?.getSnapshot ?? getStartupSnapshot,
     getAnonymous,
   );
+  const hasCredential = snapshot.status === "restoring";
 
   useEffect(() => {
     if (activeManager) return;
@@ -78,12 +87,44 @@ export function SessionProvider({
 
   useEffect(() => activeManager?.start(), [activeManager]);
 
+  const signInSite = useCallback(async (username: string, password: string, signal: AbortSignal) => {
+    const signingManager = activeManager ?? (await import("./session-manager")).appSessionManager;
+    if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
+    await signingManager.signInSite(username, password, signal);
+    if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
+  }, [activeManager]);
+
+  const signInAdmin = useCallback(async (username: string, password: string, signal: AbortSignal) => {
+    const signingManager = activeManager ?? (await import("./session-manager")).appSessionManager;
+    if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
+    await signingManager.signInAdmin(username, password, signal);
+    if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
+  }, [activeManager]);
+
   const signOut = useCallback(
-    () => activeManager?.signOut() ?? Promise.resolve(false),
-    [activeManager],
+    () => activeManager?.signOut(snapshot) ?? Promise.resolve(false),
+    [activeManager, snapshot],
   );
 
-  const value = useMemo(() => ({ snapshot, signOut }), [snapshot, signOut]);
+  const request = useMemo<ApiClient["request"] | null>(
+    () => activeManager
+      ? (path, schema, init) => activeManager.request(snapshot, path, schema, init)
+      : null,
+    [activeManager, snapshot],
+  );
+
+  const value = useMemo<SessionContextValue>(
+    () => ({
+      snapshot: !activeManager && loadFailed
+        ? { ...snapshot, status: "anonymous" }
+        : snapshot,
+      request,
+      signInSite,
+      signInAdmin,
+      signOut,
+    }),
+    [activeManager, loadFailed, request, snapshot, signInSite, signInAdmin, signOut],
+  );
 
   return (
     <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

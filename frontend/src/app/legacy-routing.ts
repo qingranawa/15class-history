@@ -101,14 +101,27 @@ export function isKnownLegacyView(value: unknown): value is LegacyView {
   );
 }
 
-export function isAllowedEditorialEntry(search: LegacySearch) {
-  return (
-    search.embedded === "1" ||
-    search.embedded === 1 ||
-    search.own === "1" ||
-    search.own === 1
-  );
+// Both the router and credentials use the exact two legacy path families.
+// Do not admit encoded variants, trailing separators or arbitrary nesting.
+export function isLegacyPagePath(pathname: string, page: LegacyPagePath): boolean {
+  return pathname === "/" + page || pathname === "/history/" + page;
 }
+
+function singleEnabledFlag(params: URLSearchParams, name: string) {
+  const values = params.getAll(name);
+  return values.length === 1 && values[0] === "1";
+}
+
+// Use the same raw URL classification for admission, session credential
+// selection and presentation. Router JSON search can turn "%221%22" into
+// the string "1"; a quoted or duplicated mode is not a valid legacy URL.
+export function editorialEntryMode(pathname: string, rawSearch: string) {
+  if (!isLegacyPagePath(pathname, "editorial.html")) return null;
+  const params = new URLSearchParams(rawSearch);
+  if (params.has("embedded")) return singleEnabledFlag(params, "embedded") ? "embedded" : null;
+  return singleEnabledFlag(params, "own") ? "own" : null;
+}
+
 
 export function updateLegacyViewSearch(
   previous: LegacySearch,

@@ -1,0 +1,161 @@
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { z } from "zod";
+import { ApiError, type ApiClient } from "@/api/client";
+import { useSession } from "@/session/session-context";
+import type { SessionIdentity } from "@/session/session-manager";
+import { ErrorState, LoadingState } from "@/components/ui/states";
+
+const levels = new Map(Object.entries({
+  user: 0, MaterialCollector: 1, DraftWriter: 2, Reviewer: 3,
+  SupervisorGeneral: 4, DeputySupervisor: 4, Chairperson: 5, ExecutiveDeputyChair: 5,
+}));
+type MinimumRole = "MaterialCollector" | "DraftWriter" | "Reviewer" | "SupervisorGeneral";
+export function roleAtLeast(role: string, minimum: MinimumRole) {
+  return (levels.get(role) ?? -1) >= (levels.get(minimum) ?? Infinity);
+}
+
+type Write = (
+  path: string, method: "POST" | "PUT" | "DELETE", payload: object | undefined, revision?: number,
+) => Promise<void>;
+type Editor = { identity: Readonly<SessionIdentity>; read: ApiClient["request"]; write: Write; epoch: number;
+  markDirty(): void; clearDirty(): void; confirmDiscard(): boolean; };
+const EditorContext = createContext<Editor | null>(null);
+const response = z.object({});
+
+export function EditorProvider({ children }: { children: ReactNode }) {
+  const { snapshot, request } = useSession();
+  const queryClient = useQueryClient();
+  // In-flight and uncertain request identities are kept in memory only, scoped
+  // to this panel and account. An explicitly repeated request uses the same key.
+  const writes = useRef(new Map<string, { key: string; busy: boolean }>());
+  const abort = useRef(new AbortController());
+  const dirty = useRef(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    abort.current = controller;
+    const pending = () => [...writes.current.values()].some((item) => item.busy);
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (dirty.current || pending()) { event.preventDefault(); event.returnValue = ""; }
+    };
+    const beforeExit = (event: Event) => {
+      if (pending() || (dirty.current && !window.confirm("当前编辑尚未保存，确定退出吗？"))) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    window.addEventListener("archive-editor-before-sign-out", beforeExit);
+    return () => {
+      controller.abort(); writes.current.clear(); dirty.current = false;
+      window.removeEventListener("beforeunload", beforeUnload);
+      window.removeEventListener("archive-editor-before-sign-out", beforeExit);
+    };
+  }, [snapshot.epoch]);
+  const memo = useMemo<Editor | null>(() => {
+    const identity = snapshot.identity;
+    if (!identity || !request || snapshot.status !== "authenticated") return null;
+    const write: Write = async (path, method, payload, revision) => {
+      const signal = abort.current.signal;
+      if (signal.aborted) throw new Error("工作区会话已结束");
+      if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) {
+        throw new Error("缺少有效修订号，刷新后再保存。");
+      }
+      const body = payload === undefined ? undefined : JSON.stringify(payload);
+      const bytes = new TextEncoder().encode(JSON.stringify([path, method, revision, body]));
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).join(".");
+      if (signal.aborted) throw new Error("工作区会话已结束");
+      const state = writes.current.get(digest) ?? { key: crypto.randomUUID(), busy: false };
+      if (state.busy) throw new Error("此操作正在提交");
+      writes.current.set(digest, state);
+      state.busy = true;
+      const headers = new Headers({ "Idempotency-Key": state.key });
+      if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
+      try {
+        await request(path, response, { method, headers, signal, ...(body === undefined ? {} : { body }) });
+        writes.current.delete(digest);
+        void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
+        if (path === "/api/materials" || path.startsWith("/api/materials/")) {
+          void queryClient.invalidateQueries({ queryKey: ["account", "submissions", identity.id, snapshot.epoch] });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
+        }
+      } catch (error) {
+        // A known revision conflict can only be resolved by loading the record
+        // and checking changes. An uncertain outcome must keep its operation ID.
+        if (error instanceof ApiError && error.status < 500 &&
+            (error.status !== 409 || error.currentRevision !== undefined)) writes.current.delete(digest);
+        throw error;
+      } finally {
+        state.busy = false;
+      }
+    };
+    return {
+      identity, epoch: snapshot.epoch, read: request, write,
+      markDirty: () => { dirty.current = true; },
+      clearDirty: () => { dirty.current = false; },
+      confirmDiscard: () => {
+        if ([...writes.current.values()].some((item) => item.busy)) return false;
+        if (dirty.current && !window.confirm("当前编辑尚未保存，确定放弃吗？")) return false;
+        dirty.current = false;
+        return true;
+      },
+    };
+  }, [queryClient, request, snapshot]);
+  return memo ? (
+    <EditorContext.Provider value={memo}>
+      <div onChangeCapture={(event) => {
+        if (event.target instanceof Element && event.target.closest("form.editorial-form")) memo.markDirty();
+      }}>{children}</div>
+    </EditorContext.Provider>
+  ) : null;
+}
+
+export function useEditor() {
+  const editor = useContext(EditorContext);
+  if (!editor) throw new Error("编纂工作区会话不可用");
+  return editor;
+}
+
+export function useEditorQuery<T>(key: readonly unknown[], path: string, schema: z.ZodType<T>, enabled = true) {
+  const { identity, epoch, read } = useEditor();
+  return useQuery({
+    queryKey: ["editor", identity.id, epoch, ...key, path],
+    queryFn: ({ signal }) => read(path, schema, { signal }),
+    networkMode: "always",
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    enabled,
+  });
+}
+
+export function queryData<T>(query: UseQueryResult<T>) {
+  return query.isSuccess && !query.isFetching ? query.data : undefined;
+}
+
+export function EditorQueryState<T>({ query, label }: { query: UseQueryResult<T>; label: string }) {
+  return query.isError
+    ? <ErrorState title={`${label}加载失败`} onRetry={() => { void query.refetch(); }} />
+    : <LoadingState label={`正在加载${label}`} />;
+}
+
+export class EditorialInputError extends Error {}
+
+export function writeError(error: unknown) {
+  if (error instanceof EditorialInputError) return error.message;
+  if (error instanceof ApiError) {
+    if (error.status === 409 && error.currentRevision !== undefined) {
+      return `内容已有新修订（${error.currentRevision}）。请重新读取并核对，未自动重试。`;
+    }
+    if (error.status === 409) return "操作有冲突或结果待确认。请重新读取并核对，未自动重试。";
+    if (error.status === 401 || error.status === 403) return "当前会话无权执行此操作。";
+    if (error.status === 404) return "内容已不存在或不可访问。";
+    if (error.status === 428) return "修订号缺失。请重新读取并核对。";
+    if (error.status === 400) return error.message || "请检查填写内容。";
+  }
+  return "无法确认操作结果。请先重新读取确认数据，再决定是否重新提交。";
+}
+
+export const integerId = z.number().int().positive();
+export const accessLevel = z.number().int().min(0).max(5);
+export const revision = z.number().int().nonnegative();
+export const shortText = z.string().nullish();
+export const sourceChoices = z.array(z.object({ id: integerId, title: z.string(), access_level: accessLevel, status: z.string() }));
+export const personChoices = z.array(z.object({ id: integerId, name: z.string() }));

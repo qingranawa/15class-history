@@ -50,3 +50,16 @@
     animation: none;
   }
 }
+
+.ui-state__retry {
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: .375rem;
+  min-height: 36px;
+  padding: .5rem 1rem;
+  font-size: .875rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ui-state__retry:hover { background: var(--muted); }

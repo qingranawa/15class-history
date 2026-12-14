@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const baseURL =
   process.env.REACT_TEST_DEV_SERVER === "1"
@@ -141,6 +141,23 @@ test("anonymous first load stays below its frozen limit and defers session boot"
   page,
 }) => {
   test.skip(process.env.REACT_TEST_DEV_SERVER === "1", "Requires the Vite build");
+  const requested = new Set<string>();
+  await page.route((url) => url.origin !== baseURL, (route) => route.abort());
+  await page.route((url) => url.origin === baseURL && url.pathname.startsWith("/api/"), async (route) => {
+    const url = new URL(route.request().url());
+    requested.add(url.pathname);
+    if (url.pathname === "/api/config/public") return route.fulfill({ json: { defaultGrade: "八上" } });
+    if (url.pathname === "/api/commemorations/today") return route.fulfill({ json: [{
+      title: "合成首页纪念日", enabled: true, yearsSince: null, access_level: 0,
+    }] });
+    if (url.pathname === "/api/records" && url.searchParams.get("status") === "approved") {
+      return route.fulfill({ json: [{
+        id: 241, type: "zhengshi", grade: "八上", title: "合成首页已批准记录", date: "2026-10-01",
+        status: "approved", access_level: 0,
+      }] });
+    }
+    return route.fulfill({ status: 404, json: { error: "unexpected startup request" } });
+  });
   let identityRequests = 0;
   await page.route("**/api/auth/me", async (route) => {
     identityRequests += 1;
@@ -153,6 +170,9 @@ test("anonymous first load stays below its frozen limit and defers session boot"
 
   await page.goto(baseURL);
   await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "合成首页已批准记录：阅读全文" })).toBeVisible();
+  await expect(page.getByText("合成首页纪念日", { exact: true })).toBeVisible();
+  expect([...requested].sort()).toEqual(["/api/commemorations/today", "/api/config/public", "/api/records"]);
   const loadedJavaScript = await page.evaluate(() =>
     performance
       .getEntriesByType("resource")
@@ -163,12 +183,9 @@ test("anonymous first load stays below its frozen limit and defers session boot"
       })),
   );
   expect(loadedJavaScript.length).toBeGreaterThan(0);
-  expect(loadedJavaScript.reduce((sum, script) => sum + script.bytes, 0)).toBeLessThanOrEqual(
-    344_553,
-  );
-  expect(
-    loadedJavaScript.some((script) => script.name.includes("session-manager")),
-  ).toBe(false);
+  expect(loadedJavaScript.map(({ name }) => name).filter((name) =>
+    /session-manager|record-detail-data|archive-people-data|ArchiveStats|PeopleGraph|AdminPage|query-provider|query-client|useQuery|\/client-/.test(name),
+  )).toEqual([]);
   expect(identityRequests).toBe(0);
 
   await page.evaluate(() => {
@@ -185,4 +202,89 @@ test("anonymous first load stays below its frozen limit and defers session boot"
   });
   await expect(page.getByText("当前账户：synthetic-editor-a")).toBeVisible();
   expect(identityRequests).toBe(1);
+  const bytes = loadedJavaScript.reduce((sum, script) => sum + script.bytes, 0);
+  await test.info().attach("anonymous-startup-byte-count", {
+    contentType: "application/json", body: JSON.stringify({ bytes, loadedJavaScript }),
+  });
+  expect(bytes, `Usable anonymous homepage JS: ${JSON.stringify(loadedJavaScript)}`).toBeLessThanOrEqual(344_553);
+});
+
+async function seedScopedSessions(page: Page) {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem("synthetic-seeded")) return;
+    sessionStorage.setItem("synthetic-seeded", "1");
+    localStorage.setItem("admin_token", "synthetic-token-a");
+    localStorage.setItem("site_token", "synthetic-token-b");
+  });
+  await page.route("**/api/auth/me", async (route) => {
+    const token = route.request().headers().authorization?.slice(7);
+    const identity = syntheticIdentities[token as keyof typeof syntheticIdentities];
+    await route.fulfill({
+      status: identity ? 200 : 401,
+      json: identity ?? { error: "invalid synthetic token" },
+    });
+  });
+}
+
+for (const [path, link] of [
+  ["/admin.html", "15班史记"],
+  ["/history/admin.html", "15班史记"],
+  ["/history/editorial.html?embedded=1", "首页"],
+] as const) {
+  test(`scope follows ${link} and browser history from ${path}`, async ({ page }) => {
+    await seedScopedSessions(page);
+    const admin = path.includes("editorial.html")
+      ? page.getByText("当前账户：synthetic-editor-a", { exact: true })
+      : page.getByText(/^synthetic-editor-a · /);
+    const site = page.getByText("当前账户：synthetic-reviewer-b");
+    await page.goto(baseURL + path);
+    await expect(admin).toBeVisible();
+
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await expect(page).toHaveURL(baseURL + "/");
+    await expect(site).toBeVisible();
+    await expect(admin).toHaveCount(0);
+    await page.goBack();
+    await expect(page).toHaveURL(baseURL + path);
+    await expect(admin).toBeVisible();
+    await expect(site).toHaveCount(0);
+    await page.goForward();
+    await expect(site).toBeVisible();
+    await expect(admin).toHaveCount(0);
+  });
+}
+
+test("pending admin revoke cannot block or sign out the site account", async ({ page }) => {
+  await seedScopedSessions(page);
+  const release = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<string | undefined>();
+  const completed = Promise.withResolvers<void>();
+  await page.route("**/api/auth/revoke-session", async (route) => {
+    started.resolve(route.request().headers().authorization);
+    await release.promise;
+    await route.fulfill({ status: 401, json: { error: "expired" } }).catch(() => undefined);
+    completed.resolve();
+  });
+  try {
+    await page.goto(baseURL + "/admin.html");
+    await page.getByRole("button", { name: "退出管理" }).click();
+    expect(await started.promise).toBe("Bearer synthetic-token-a");
+    await expect(page.getByRole("button", { name: "登入管理系统" })).toBeVisible();
+    await expect(page.getByText("synthetic-editor-a")).toHaveCount(0);
+    await page.getByRole("link", { name: "← 返回班史", exact: true }).click();
+    await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
+    await expect(page.getByRole("button", { name: "退出登录" })).toBeEnabled();
+    release.resolve();
+    await completed.promise;
+    await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
+    expect(await page.evaluate(() => [
+      localStorage.getItem("admin_token"),
+      localStorage.getItem("site_token"),
+    ])).toEqual([null, "synthetic-token-b"]);
+    await page.goBack();
+    await expect(page.getByRole("button", { name: "登入管理系统" })).toBeVisible();
+    await expect(page.getByText("synthetic-reviewer-b")).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
 });

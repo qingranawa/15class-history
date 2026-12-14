@@ -1,0 +1,14 @@
+.archive-parity-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.archive-parity-button, .archive-parity-actions :is(input, select), .archive-parity-comment-form :is(input, textarea) {
+  min-height: 44px; max-width: 100%; border: 1px solid var(--border); background: var(--card);
+  color: var(--foreground); border-radius: var(--radius); padding: .4rem .75rem;
+}
+.archive-parity-button { cursor: pointer; }
+.archive-parity-button:hover, .archive-parity-button[aria-pressed="true"] { border-color: var(--primary); }
+.archive-parity-button:disabled { opacity: .55; cursor: default; }
+.archive-parity-result { padding: 1rem; margin-top: .75rem; border: 1px solid var(--border); border-radius: var(--radius); overflow-wrap: anywhere; }
+.archive-parity-result h3 { color: var(--primary); font-weight: 700; }
+.archive-parity-result a { display: inline-block; min-height: 44px; margin-top: .75rem; text-decoration: underline; }
+.archive-parity-comment-form { display: grid; gap: .75rem; }
+.archive-parity-comment-form label { display: grid; gap: .35rem; }
+.archive-parity-comment-form button { justify-self: start; }

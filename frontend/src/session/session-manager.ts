@@ -1,7 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError, createApiClient, type ApiClient } from "../api/client.ts";
-import { appQueryClient } from "../api/query-client.ts";
+import { appQueryClient, clearSessionQueries } from "../api/query-client.ts";
+import { isStaffRole } from "./staff-roles.ts";
 import {
   appBrowserCredentials,
   type SessionCredentialStore,
@@ -24,6 +25,11 @@ export const sessionIdentitySchema = z.object({
 
 export type SessionIdentity = z.infer<typeof sessionIdentitySchema>;
 
+const loginResult = z.object({
+  token: z.string().trim().min(1),
+  user: z.object({ id: z.number().int().positive() }),
+});
+
 export type SessionStatus = "anonymous" | "restoring" | "authenticated";
 
 export interface SessionSnapshot {
@@ -35,7 +41,6 @@ export interface SessionSnapshot {
 export interface SessionManagerOptions {
   queryClient: QueryClient;
   credentials: SessionCredentialStore;
-  apiClient?: ApiClient;
   fetcher?: typeof fetch;
 }
 
@@ -75,6 +80,7 @@ export class SessionManager {
   private readonly queryClient: QueryClient;
   private readonly credentials: SessionCredentialStore;
   private readonly apiClient: ApiClient;
+  private readonly fetcher: typeof fetch | undefined;
   private credentialToken: string | null = null;
   private epochController = new AbortController();
   private currentSnapshot: SessionSnapshot;
@@ -87,16 +93,19 @@ export class SessionManager {
     this.credentials = options.credentials;
     this.credentialToken = this.credentials.getAccessToken();
     this.currentSnapshot = Object.freeze({
-      epoch: 0,
+      epoch: this.credentials.scopeEpoch ?? 0,
       identity: null,
       status: this.credentialToken ? "restoring" : "anonymous",
     });
-    this.apiClient =
-      options.apiClient ??
-      createApiClient({
-        getAccessToken: () => this.getPinnedAccessToken(),
-        ...(options.fetcher ? { fetcher: options.fetcher } : {}),
-      });
+    this.fetcher = options.fetcher;
+    this.apiClient = this.createClient(() => this.getPinnedAccessToken());
+  }
+
+  private createClient(getAccessToken: () => string | null): ApiClient {
+    return createApiClient({
+      getAccessToken,
+      ...(this.fetcher ? { fetcher: this.fetcher } : {}),
+    });
   }
 
   readonly getSnapshot = (): SessionSnapshot => this.currentSnapshot;
@@ -154,6 +163,14 @@ export class SessionManager {
       return result;
     } catch (error) {
       if (this.isCurrent(snapshot) && error instanceof ApiError) {
+        if (error.status === 401 && path === "/api/auth/password" && init.method === "PUT") {
+          // A wrong current password is also a 401. Confirm the session on
+          // its usual identity route before applying the invalidation rule.
+          const identity = await this.request(snapshot, "/api/auth/me", sessionIdentitySchema, init.signal
+            ? { signal: init.signal } : {});
+          if (this.isCurrent(snapshot)) this.setIdentity(identity);
+          throw error;
+        }
         if (error.status === 401) {
           const expiredToken = this.credentialToken;
           const currentToken = this.credentials.getAccessToken();
@@ -168,7 +185,7 @@ export class SessionManager {
           path !== "/api/auth/me" &&
           path !== "/api/auth/revoke-session"
         ) {
-          await this.restoreSession();
+          await this.revalidateAfterRefusal(snapshot, controller.signal);
         }
       }
       throw error;
@@ -177,6 +194,66 @@ export class SessionManager {
         signal.removeEventListener("abort", abortRequest);
       }
     }
+  }
+
+  private async revalidateAfterRefusal(snapshot: SessionSnapshot, signal: AbortSignal) {
+    // A resource may legitimately return 403 without changing who is signed
+    // in. Keep the same epoch only if a fresh server identity still matches.
+    try {
+      const identity = await this.apiClient.request("/api/auth/me", sessionIdentitySchema, { signal });
+      if (!this.isCurrent(snapshot)) return;
+      this.getPinnedAccessToken();
+      if (this.credentials.isAdminScope?.() && !isStaffRole(identity.role)) {
+        this.credentials.clearAccessToken(this.credentialToken ?? undefined);
+        this.invalidate();
+      } else {
+        this.setIdentity(identity);
+      }
+    } catch (error) {
+      if (!this.isCurrent(snapshot) || signal.aborted) return;
+      if (error instanceof ApiError && error.status === 401) {
+        this.credentials.clearAccessToken(this.credentialToken ?? undefined);
+      }
+      this.invalidate();
+    }
+  }
+
+  signInSite(username: string, password: string, signal: AbortSignal): Promise<void> {
+    return this.signIn("site", username, password, signal);
+  }
+
+  signInAdmin(username: string, password: string, signal: AbortSignal): Promise<void> {
+    return this.signIn("admin", username, password, signal);
+  }
+
+  private async signIn(scope: "site" | "admin", username: string, password: string, signal: AbortSignal): Promise<void> {
+    const credentials = this.credentials;
+    const correctScope = () => scope === "admin" ? credentials.isAdminScope?.() : credentials.isSiteScope?.();
+    const replace = scope === "admin" ? credentials.replaceAdminToken : credentials.replaceSiteToken;
+    if (!correctScope() || !replace) throw new Error("当前页面不接受此账户入口");
+    const previousToken = this.credentials.getAccessToken();
+    const previousEpoch = this.credentials.scopeEpoch;
+    const previousSnapshot = this.currentSnapshot;
+    const stillCurrent = () => !signal.aborted && correctScope() &&
+      this.credentials.scopeEpoch === previousEpoch && this.isCurrent(previousSnapshot) &&
+      this.credentials.getAccessToken() === previousToken;
+
+    const { token, user } = await this.createClient(() => null).request("/api/auth/login", loginResult, {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+      signal,
+    });
+    if (!stillCurrent()) throw abortError();
+    const identity = await this.createClient(() => token).request("/api/auth/me", sessionIdentitySchema, { signal });
+    if (identity.id !== user.id || identity.username !== username) throw new Error("登录身份核对失败");
+    if (!stillCurrent()) throw abortError();
+    if (scope === "admin" && !isStaffRole(identity.role)) throw new ApiError(403, "管理系统仅限编纂委员访问");
+    if (!replace.call(credentials, previousToken, token)) {
+      throw new Error("浏览器无法保存登录状态");
+    }
+    this.credentialToken = token;
+    this.initialRestoreStarted = true;
+    this.rotateSession(identity, "authenticated");
   }
 
   async restoreSession(): Promise<SessionSnapshot> {
@@ -192,6 +269,10 @@ export class SessionManager {
         sessionIdentitySchema,
       );
       if (!this.isCurrent(anonymous)) return this.currentSnapshot;
+      if (this.credentials.isAdminScope?.() && !isStaffRole(identity.role)) {
+        this.credentials.clearAccessToken(token);
+        return this.invalidate();
+      }
       return this.setIdentity(identity);
     } catch (error) {
       if (this.isCurrent(anonymous)) {
@@ -209,32 +290,30 @@ export class SessionManager {
     }
   }
 
-  async signOut(): Promise<boolean> {
-    const snapshot = this.currentSnapshot;
-    const token = this.credentials.getAccessToken();
-    let serverRevoked = false;
+  async signOut(snapshot = this.currentSnapshot): Promise<boolean> {
+    if (!this.isCurrent(snapshot)) return false;
 
-    if (token) {
-      try {
-        const result = await this.request(
-          snapshot,
-          "/api/auth/revoke-session",
-          z.object({ revoked: z.literal(true) }),
-          { method: "POST" },
-        );
-        serverRevoked = result.revoked;
-      } catch {
-        // Local sign-out still clears private UI and cached data when revoke is unreachable.
-      }
-    }
+    // Retire the displayed session synchronously, even if the network stalls.
+    const token = this.credentialToken;
+    if (token) this.credentials.clearAccessToken(token);
+    const signedOut = this.invalidate();
+    if (!token) return false;
 
-    if (token === null) {
-      if (this.isCurrent(snapshot)) this.invalidate();
-    } else if (this.credentials.getAccessToken() === token) {
-      this.credentials.clearAccessToken(token);
-      this.invalidate();
+    // A same-document login can replace storage before its notification arrives.
+    const replacement = this.credentials.getAccessToken();
+    if (replacement && replacement !== token) void this.restoreSession();
+
+    // Revocation must neither inherit a new credential nor run its 401/403 hooks.
+    try {
+      const result = await this.createClient(() => token).request(
+        "/api/auth/revoke-session",
+        z.object({ revoked: z.literal(true) }),
+        { method: "POST", keepalive: true },
+      );
+      return this.isCurrent(signedOut) && result.revoked;
+    } catch {
+      return false;
     }
-    return serverRevoked;
   }
 
   start(): () => void {
@@ -248,7 +327,10 @@ export class SessionManager {
 
     const token = this.credentials.getAccessToken();
     if (!token) {
-      if (this.currentSnapshot.status !== "anonymous") this.invalidate();
+      if (
+        this.currentSnapshot.status !== "anonymous" ||
+        this.currentSnapshot.epoch < (this.credentials.scopeEpoch ?? 0)
+      ) this.invalidate();
     } else if (!this.initialRestoreStarted || token !== this.credentialToken) {
       this.initialRestoreStarted = true;
       void this.restoreSession();
@@ -268,15 +350,17 @@ export class SessionManager {
   ): SessionSnapshot {
     const previousController = this.epochController;
     this.currentSnapshot = Object.freeze({
-      epoch: this.currentSnapshot.epoch + 1,
+      epoch: Math.max(
+        this.currentSnapshot.epoch + 1,
+        this.credentials.scopeEpoch ?? 0,
+      ),
       identity: identity === null ? null : Object.freeze({ ...identity }),
       status,
     });
     this.epochController = new AbortController();
 
     previousController.abort();
-    void this.queryClient.cancelQueries().catch(() => undefined);
-    this.queryClient.clear();
+    clearSessionQueries(this.queryClient);
     for (const listener of this.listeners) listener();
 
     return this.currentSnapshot;

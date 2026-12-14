@@ -7,8 +7,8 @@ import {
 import { rootRoute } from "./__root";
 import {
   getLegacyPage,
-  isAllowedEditorialEntry,
-  type LegacySearch,
+  editorialEntryMode,
+  isLegacyPagePath,
 } from "@/app/legacy-routing";
 
 const LegacyEntryPage = lazyRouteComponent(
@@ -19,9 +19,11 @@ const LegacyEntryPage = lazyRouteComponent(
 function validateLegacyEntry({
   params,
   search,
+  location,
 }: {
   params: { legacyPath: string };
   search: Record<string, unknown>;
+  location: { pathname: string; searchStr: string };
 }) {
   const { legacyPath } = params;
 
@@ -36,10 +38,11 @@ function validateLegacyEntry({
   const page = getLegacyPage(legacyPath);
   if (!page) throw notFound();
 
-  if (
-    page.title === "编纂工作台" &&
-    !isAllowedEditorialEntry(search as LegacySearch)
-  ) {
+  if (legacyPath === "admin.html" || legacyPath === "editorial.html") {
+    if (!isLegacyPagePath(location.pathname, legacyPath)) throw notFound();
+  }
+
+  if (legacyPath === "editorial.html" && !editorialEntryMode(location.pathname, location.searchStr)) {
     throw redirect({
       to: "/",
       search: () => ({}),

@@ -1,6 +1,15 @@
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { getLegacyPage, type LegacySearch } from "@/app/legacy-routing";
+import { LoadingState } from "@/components/ui/states";
+import { lazyQuerySurface } from "@/api/lazy-query-surface";
+
+const AdminPage = lazyQuerySurface(() => import("@/features/admin/AdminPage").then(({ AdminPage }) => AdminPage));
+const InformationPage = lazy(() => import("@/features/information/InformationPage").then(({ InformationPage }) => ({ default: InformationPage })));
+const LoginPage = lazyQuerySurface(() => import("@/features/account/LoginPage").then(({ LoginPage }) => LoginPage));
+const SubmitRoute = lazyQuerySurface(() => import("@/features/editorial/EditorialEntry").then(({ SubmitRoute }) => SubmitRoute));
+const EditorialEntry = lazyQuerySurface(() => import("@/features/editorial/EditorialEntry").then(({ EditorialEntry }) => EditorialEntry));
+const AccountPage = lazyQuerySurface(() => import("@/features/account/AccountPage").then(({ AccountPage }) => AccountPage));
 
 export function LegacyEntryPage() {
   const { legacyPath } = useParams({ strict: false }) as { legacyPath: string };
@@ -23,6 +32,32 @@ export function LegacyEntryPage() {
           返回班史首页
         </Link>
       </section>
+    );
+  }
+
+  if (legacyPath === "login.html" || legacyPath === "account.html") {
+    return (
+      <Suspense fallback={<LoadingState label="正在加载账户页面" />}>
+        {legacyPath === "login.html" ? <LoginPage /> : <AccountPage />}
+      </Suspense>
+    );
+  }
+
+  if (legacyPath === "submit.html" || legacyPath === "editorial.html") {
+    return (
+      <Suspense fallback={<LoadingState label="正在加载班史编纂页面" />}>
+        {legacyPath === "submit.html" ? <SubmitRoute /> : <EditorialEntry />}
+      </Suspense>
+    );
+  }
+
+  if (legacyPath === "admin.html") {
+    return <Suspense fallback={<LoadingState label="正在加载管理工作台" />}><AdminPage /></Suspense>;
+  }
+  if (legacyPath === "guide.html" || legacyPath === "disclaimer.html" ||
+      legacyPath === "contribute.html" || legacyPath === "joinus.html") {
+    return (
+      <Suspense fallback={<LoadingState label="正在加载说明页" />}><InformationPage page={legacyPath} /></Suspense>
     );
   }
 

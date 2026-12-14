@@ -304,17 +304,19 @@ export function analyzeViteBuild(outputRoot) {
   const dynamicRoutes = [];
   const dynamicJavaScriptFiles = new Set();
   const discoveredDynamicPaths = new Set();
-  function visitDynamicEntry(key, alreadyLoadedFiles, parentPath) {
+  function visitDynamicEntry(key, alreadyLoadedFiles, alreadyLoadedKeys, parentPath) {
     assert.ok(
       manifest[key],
       `Vite manifest references missing dynamic entry: ${key}`,
     );
-    if (parentPath.includes(key)) return;
+    if (alreadyLoadedKeys.has(key)) return;
     const routePath = [...parentPath, key];
     const routePathId = JSON.stringify(routePath);
     if (discoveredDynamicPaths.has(routePathId)) return;
     discoveredDynamicPaths.add(routePathId);
     const routeKeys = staticEntryKeys([key]);
+    const newKeys = [...routeKeys].filter((staticKey) => !alreadyLoadedKeys.has(staticKey));
+    const loadedKeys = new Set([...alreadyLoadedKeys, ...newKeys]);
     const routeFiles = filesForEntries(routeKeys);
     includeCssResources(routeFiles, `dynamic route ${routePath.join(" -> ")}`);
     const loadedFiles = new Set([...alreadyLoadedFiles, ...routeFiles]);
@@ -329,15 +331,17 @@ export function analyzeViteBuild(outputRoot) {
       path: routePath,
       files: incrementalFiles,
     });
-    for (const staticKey of routeKeys) {
+    // A chunk importing the already-running app shell must not cause the
+    // shell's other (independent) routes to appear as nested business loads.
+    for (const staticKey of newKeys) {
       for (const imported of manifest[staticKey].dynamicImports || []) {
-        visitDynamicEntry(imported, loadedFiles, routePath);
+        visitDynamicEntry(imported, loadedFiles, loadedKeys, routePath);
       }
     }
   }
   for (const key of initialKeys) {
     for (const imported of manifest[key].dynamicImports || [])
-      visitDynamicEntry(imported, new Set(), []);
+      visitDynamicEntry(imported, new Set(), initialKeys, []);
   }
 
   const allJavaScriptFiles = artifactFiles.filter((file) =>
