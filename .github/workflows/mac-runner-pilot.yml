@@ -1,0 +1,86 @@
+name: History macOS runner pilot
+
+on:
+  push:
+    branches:
+      - codex/runner-pilot/history
+
+permissions:
+  contents: read
+
+concurrency:
+  group: history-mac-runner-pilot-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  backend-integration:
+    if: >-
+      github.event_name == 'push' &&
+      github.repository == 'qingranawa/15class-history' &&
+      github.repository_owner == 'qingranawa' &&
+      github.actor == 'qingranawa' &&
+      github.ref == 'refs/heads/codex/runner-pilot/history' &&
+      github.event.after == github.sha &&
+      startsWith(github.event.head_commit.message, '[CF-Pages-Skip]')
+    runs-on: [self-hosted, macOS, X64, qingran-history-mac-pilot]
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out the immutable push commit
+        id: checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Verify the repository, isolated ref, and event commit
+        env:
+          EVENT_SHA: ${{ github.sha }}
+          EVENT_AFTER: ${{ github.event.after }}
+        run: |
+          test "$GITHUB_REPOSITORY" = "qingranawa/15class-history"
+          test "$GITHUB_REF" = "refs/heads/codex/runner-pilot/history"
+          test "$EVENT_SHA" = "$EVENT_AFTER"
+          test "$(git rev-parse HEAD)" = "$EVENT_SHA"
+          printf 'Verified repository=%s ref=%s commit=%s\n' "$GITHUB_REPOSITORY" "$GITHUB_REF" "$EVENT_SHA"
+
+      - name: Set up the same Node version as backend CI
+        id: node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+          cache: npm
+
+      - name: Install locked dependencies
+        id: dependencies
+        run: npm ci
+
+      - name: Run synthetic backend integration and query efficiency tests
+        id: backend
+        run: npm run test:integration && node --test tests/performance-query.test.mjs
+
+      - name: Write a non-sensitive pilot attestation
+        id: attestation
+        if: always() && steps.checkout.outcome == 'success'
+        env:
+          INSTALL_OUTCOME: ${{ steps.dependencies.outcome }}
+          BACKEND_OUTCOME: ${{ steps.backend.outcome }}
+        run: |
+          {
+            printf 'repository=%s\n' "$GITHUB_REPOSITORY"
+            printf 'ref=%s\n' "$GITHUB_REF"
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'node=%s\n' "$(node --version 2>/dev/null || printf unavailable)"
+            printf 'install=%s\n' "$INSTALL_OUTCOME"
+            printf 'backend=%s\n' "$BACKEND_OUTCOME"
+          } > mac-runner-pilot-attestation.txt
+
+      - name: Upload only the non-sensitive attestation
+        if: always() && steps.attestation.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: history-mac-runner-pilot-${{ github.run_id }}
+          path: mac-runner-pilot-attestation.txt
+          if-no-files-found: error
+          retention-days: 7
