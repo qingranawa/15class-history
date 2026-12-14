@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FocusEvent, type PointerEvent } from "react";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { currentResult, type ArchiveRecord } from "./data";
 import type { ArchivePerson } from "./archive-people-data";
@@ -55,46 +55,88 @@ function datesByMonth(records: ArchiveRecord[]): DataRow[] {
   }));
 }
 
-function Bars({ rows }: { rows: DataRow[] }) {
+function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
+  const [activeKey, setActiveKey] = useState<DataRow["key"] | null>(null);
+  const active = rows.find((row) => row.key === activeKey);
   const maximum = Math.max(1, ...rows.map((row) => row.quantity));
-  return (
-    <div className="archive-stat-bars" aria-hidden="true">
-      {rows.map((row) => (
-        <div className="archive-stat-bar" key={row.key}>
-          <span>{row.label}</span>
-          <span className="archive-stat-track"><span style={{ width: `${row.quantity * 100 / maximum}%` }} /></span>
-          <span>{row.quantity}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
+  const axisWidth = `${String(maximum).length + 1}ch`;
 
-function TimelineChart({ rows }: { rows: DataRow[] }) {
-  const width = 640, height = 232;
-  const startX = 54, endX = 610, baseline = 196, heightRange = 162;
-  const maximum = Math.max(1, ...rows.map((row) => row.quantity));
-  const points = rows.map((row, index) => ({
-    x: rows.length === 1 ? (startX + endX) / 2 : startX + index * ((endX - startX) / (rows.length - 1)),
-    y: baseline - row.quantity * heightRange / maximum,
-  }));
-  const first = points[0]!; const last = points[points.length - 1]!;
+  function datum(row: DataRow) {
+    const read = () => setActiveKey(row.key);
+    return {
+      type: "button" as const,
+      "aria-label": row.summary,
+      "data-active": row.key === activeKey || undefined,
+      onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => { if (event.pointerType === "mouse") read(); },
+      onFocus: ({ currentTarget }: FocusEvent<HTMLButtonElement>) => {
+        read();
+        const scroller = currentTarget.closest<HTMLElement>(".archive-stat-scroll");
+        if (!scroller) return;
+        const innerLeft = scroller.getBoundingClientRect().left + scroller.clientLeft;
+        const innerRight = innerLeft + scroller.clientWidth;
+        const point = currentTarget.getBoundingClientRect();
+        if (point.left < innerLeft) scroller.scrollLeft -= Math.ceil(innerLeft - point.left);
+        else if (point.right > innerRight) scroller.scrollLeft += Math.ceil(point.right - innerRight);
+      },
+      onClick: read,
+    };
+  }
+
+  const points = mode === "timeline" ? rows.map((row, index) => ({
+    row,
+    x: (index + 0.5) * 100 / rows.length,
+    y: 86 - row.quantity * 72 / maximum,
+  })) : [];
   const path = points.map(({ x, y }) => `${x},${y}`).join(" ");
-  const labels = new Map([[0, rows[0]?.label ?? ""], [rows.length - 1, rows[rows.length - 1]?.label ?? ""]]);
+  const area = points.length ? `${points[0]!.x},86 ${path} ${points[points.length - 1]!.x},86` : "";
+
   return (
-    <svg aria-hidden="true" className="archive-stat-line" viewBox={`0 0 ${width} ${height}`}>
-      <line x1={startX} y1={baseline} x2={endX} y2={baseline} className="archive-stat-axis" />
-      <text x={startX - 6} y={baseline} textAnchor="end">0</text>
-      <text x={startX - 6} y={baseline - heightRange + 5} textAnchor="end">{maximum}</text>
-      <polygon points={`${first.x},${baseline} ${path} ${last.x},${baseline}`} className="archive-stat-area" />
-      <polyline points={path} className="archive-stat-series" />
-      {points.map(({ x, y }, index) => (
-        <g key={rows[index]?.key}>
-          <circle cx={x} cy={y} r={4} className="archive-stat-dot" />
-          {labels.has(index) && <text x={x} y={222} textAnchor={index === 0 ? "start" : "end"}>{labels.get(index)}</text>}
-        </g>
-      ))}
-    </svg>
+    <div className="archive-stat-chart">
+      <p className="archive-stat-readout" role="status" aria-atomic="true">{active?.summary}</p>
+      {mode === "characters" ? (
+        <div className="archive-stat-bars">
+          {rows.map((row) => (
+            <button className="archive-stat-bar archive-stat-datum" key={row.key} {...datum(row)}>
+              <span>{row.label}</span>
+              <span aria-hidden="true" className="archive-stat-track"><span style={{ width: `${row.quantity * 100 / maximum}%` }} /></span>
+              <span aria-hidden="true">{row.quantity}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="archive-stat-scroll">
+          {mode === "length" ? (
+            <div className="archive-stat-columns" style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(3rem, 1fr))` }}>
+              {rows.map((row) => (
+                <button className="archive-stat-column archive-stat-datum" key={row.key} {...datum(row)}>
+                  <span aria-hidden="true" className="archive-stat-column-track"><span style={{ height: `${row.quantity * 100 / maximum}%` }} /></span>
+                  <span>{row.label}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="archive-stat-line" style={{ minWidth: `calc(${rows.length * 3.85}rem + ${axisWidth})`, paddingInlineStart: axisWidth }}>
+              <div className="archive-stat-line-plot">
+                <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+                  <line x1="0" x2="100" y1="86" y2="86" className="archive-stat-axis" />
+                  <polygon points={area} className="archive-stat-area" />
+                  <polyline points={path} className="archive-stat-series" />
+                </svg>
+                <span className="archive-stat-y-label" aria-hidden="true" style={{ top: "14%" }}>{maximum}</span>
+                <span className="archive-stat-y-label" aria-hidden="true" style={{ top: "86%" }}>0</span>
+                {points.map(({ row, x, y }) => (
+                  <button key={row.key} className="archive-stat-point archive-stat-datum"
+                    style={{ left: `${x}%`, top: `${y}%` }} {...datum(row)} />
+                ))}
+              </div>
+              <div className="archive-stat-months" aria-hidden="true">
+                {points.map(({ row, x }) => <span key={row.key} style={{ left: `${x}%` }}>{row.label}</span>)}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -118,7 +160,7 @@ export function ArchiveStats() {
         : !data ? <LoadingState label="正在统计公开史事" />
           : !rows.length ? <EmptyState title="暂无统计数据" />
             : <>
-              {mode === "timeline" ? <TimelineChart rows={rows} /> : <Bars rows={rows} />}
+              <StatPlot key={mode} rows={rows} mode={mode} />
               <section className="archive-stat-summary" aria-label="统计文字摘要">
                 <ul>{rows.map((row) => <li key={row.key}>{row.summary}</li>)}</ul>
               </section>
