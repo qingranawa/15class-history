@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 export const REPOSITORY = 'qingranawa/15class-history';
 export const REPOSITORY_ID = 1225666243;
 export const PATH = '.github/workflows/history-candidate-provenance.yml';
-export const BRANCH = 'codex/history-ci-provenance';
+export const BRANCH = 'phase4/public-startup';
 export const JOB = 'History exact-SHA diagnostic';
 export const BUILD = 'Build exact-SHA provenance bundle';
 export const UPLOAD = 'Upload exact-SHA diagnostic bundle';

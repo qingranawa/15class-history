@@ -2,7 +2,7 @@ name: History candidate provenance (diagnostic only)
 
 on:
   push:
-    branches: [codex/history-ci-provenance]
+    branches: [phase4/public-startup]
 
 permissions:
   contents: read
@@ -18,7 +18,7 @@ jobs:
       github.repository == 'qingranawa/15class-history' &&
       github.repository_id == '1225666243' &&
       github.event_name == 'push' &&
-      github.ref == 'refs/heads/codex/history-ci-provenance' &&
+      github.ref == 'refs/heads/phase4/public-startup' &&
       github.ref_protected &&
       github.actor == 'qingranawa' &&
       github.triggering_actor == 'qingranawa' &&

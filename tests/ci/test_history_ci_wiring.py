@@ -20,7 +20,7 @@ handoff = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(handoff)
 SHA = 'a' * 40
 REPO = g.REPOSITORY
-BRANCH = 'codex/history-ci-provenance'
+BRANCH = 'phase4/public-startup'
 WF = '.github/workflows/history-candidate-provenance.yml'
 LABEL = 'qingran-history-formal-synthetic'
 
