@@ -9,6 +9,7 @@ import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
 import { ArchiveRecordListing } from "./ArchiveRecordListing";
 import { lazyQuerySurface } from "@/api/lazy-query-surface";
 import { RecordOrdering } from "./RecordOrdering";
+import type { SearchFilter } from "./search-records";
 import { ArchiveFilters } from "./ArchiveFilters";
 import { publicCommemoration, publicGrade, publicRecords, usePublicResource } from "./public-home-data";
 import {
@@ -30,14 +31,19 @@ declare module "@tanstack/history" {
   }
 }
 
-function RandomEntry({ reading }: { reading: boolean }) {
+function RandomEntry({ reading, visible }: { reading: boolean; visible: boolean }) {
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (reading) setOpen(false); }, [reading]);
+  // The caller keys this entry to the session. Keep input only, never results.
+  const [filter, setFilter] = useState<SearchFilter | null>(null);
+  useEffect(() => { if (reading || !visible) setOpen(false); }, [reading, visible]);
+  if (!visible) return null;
   return (
     <>
       <button className="archive-random-trigger" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>🎲 随机品读</button>
       {open && !reading && (
-        <Suspense fallback={<LoadingState label="正在打开随机品读" />}><RandomDialog close={() => setOpen(false)} /></Suspense>
+        <Suspense fallback={<LoadingState label="正在打开随机品读" />}>
+          <RandomDialog close={() => setOpen(false)} savedFilter={filter} setFilter={setFilter} />
+        </Suspense>
       )}
     </>
   );
@@ -129,9 +135,7 @@ export function ArchiveHome() {
           key={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
           reading={!!state.readingId || !!search.reading || !!search.readingPerson}
         />
-        {state.view !== "characters" && !chapter && (
-          <RandomEntry key={snapshot.epoch} reading={!!state.readingId} />
-        )}
+        <RandomEntry key={scope} reading={!!state.readingId} visible={state.view !== "characters" && !chapter} />
       </div>
       <ArchiveFilters state={state} />
       {hasSorting && !needsGrade && <RecordOrdering state={state} />}

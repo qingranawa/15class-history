@@ -6,14 +6,16 @@ import { LoadingState, ErrorState } from "@/components/ui/states";
 import { currentResult, useArchiveCatalogue } from "./data";
 import { useArchivePeople } from "./archive-people-data";
 import { calendarDateLabel, dateKey, withoutRecordReader } from "./model";
-import { defaultFilter, findRecords } from "./search-records";
+import { defaultFilter, findRecords, type SearchFilter } from "./search-records";
 import { RecordText } from "./RecordText";
 import "./archive-parity.css";
 
 const choices = [["all", "全部"], ["character", "按人物"], ["date", "按时间段"], ["grade", "按年级"]] as const;
 
-export function RandomDialog({ close }: { close: () => void }) {
-  const [filter, setFilter] = useState(defaultFilter);
+export function RandomDialog({ close, savedFilter, setFilter }: {
+  close: () => void; savedFilter: SearchFilter | null; setFilter: (value: SearchFilter) => void;
+}) {
+  const filter = savedFilter ?? defaultFilter;
   const [picked, setPicked] = useState<number>();
   const [status, setStatus] = useState("");
   const recordsQuery = useArchiveCatalogue();
