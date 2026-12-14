@@ -6,7 +6,6 @@ import { lazyQuerySurface } from "@/api/lazy-query-surface";
 
 const AdminPage = lazyQuerySurface(() => import("@/features/admin/AdminPage").then(({ AdminPage }) => AdminPage));
 const InformationPage = lazy(() => import("@/features/information/InformationPage").then(({ InformationPage }) => ({ default: InformationPage })));
-const LoginPage = lazy(() => import("@/features/account/LoginPage").then(({ LoginPage }) => ({ default: LoginPage })));
 const SubmitRoute = lazyQuerySurface(() => import("@/features/editorial/EditorialEntry").then(({ SubmitRoute }) => SubmitRoute));
 const EditorialEntry = lazyQuerySurface(() => import("@/features/editorial/EditorialEntry").then(({ EditorialEntry }) => EditorialEntry));
 const AccountPage = lazyQuerySurface(() => import("@/features/account/AccountPage").then(({ AccountPage }) => AccountPage));
@@ -35,10 +34,10 @@ export function LegacyEntryPage() {
     );
   }
 
-  if (legacyPath === "login.html" || legacyPath === "account.html") {
+  if (legacyPath === "account.html") {
     return (
       <Suspense fallback={<LoadingState label="正在加载账户页面" />}>
-        {legacyPath === "login.html" ? <LoginPage /> : <AccountPage />}
+        <AccountPage />
       </Suspense>
     );
   }

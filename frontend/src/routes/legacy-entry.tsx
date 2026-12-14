@@ -1,8 +1,10 @@
+import { Suspense } from "react";
 import {
   createRoute,
   lazyRouteComponent,
   notFound,
   redirect,
+  useParams,
 } from "@tanstack/react-router";
 import { rootRoute } from "./__root";
 import {
@@ -15,6 +17,23 @@ const LegacyEntryPage = lazyRouteComponent(
   () => import("@/components/shared/LegacyEntryPage"),
   "LegacyEntryPage",
 );
+
+const LoginPage = lazyRouteComponent(
+  () => import("@/features/account/LoginPage"),
+  "LoginPage",
+);
+
+function LegacyDestination() {
+  const { legacyPath } = useParams({ strict: false }) as { legacyPath?: string };
+  if (legacyPath !== "login.html") return <LegacyEntryPage />;
+  return (
+    <Suspense fallback={
+      <p className="migration-notice" role="status" aria-busy="true">正在加载账户页面</p>
+    }>
+      <LoginPage />
+    </Suspense>
+  );
+}
 
 function validateLegacyEntry({
   params,
@@ -55,12 +74,12 @@ export const legacyEntryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/$legacyPath",
   beforeLoad: validateLegacyEntry,
-  component: LegacyEntryPage,
+  component: LegacyDestination,
 });
 
 export const historyLegacyEntryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/history/$legacyPath",
   beforeLoad: validateLegacyEntry,
-  component: LegacyEntryPage,
+  component: LegacyDestination,
 });
