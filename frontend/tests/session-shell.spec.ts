@@ -115,14 +115,25 @@ test("shell restores, switches and signs out synthetic identities", async ({
     { width: 320, height: 760 },
     { width: 390, height: 844 },
     { width: 768, height: 1024 },
+    { width: 801, height: 900 },
+    { width: 1024, height: 900 },
     { width: 1440, height: 900 },
   ]) {
     await page.setViewportSize(viewport);
-    const dimensions = await page.evaluate(() => ({
-      width: document.documentElement.clientWidth,
-      scrollWidth: document.documentElement.scrollWidth,
-    }));
+    const dimensions = await page.evaluate(() => {
+      const boxes = [...document.querySelectorAll(
+        ".site-header a, .site-account-status span, .site-account-status button",
+      )].map((element) => element.getBoundingClientRect());
+      return {
+        width: document.documentElement.clientWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        overlap: boxes.some((a, i) => boxes.slice(i + 1).some((b) =>
+          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
+        )),
+      };
+    });
     expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
+    expect(dimensions.overlap, `signed-in header at ${viewport.width}px`).toBe(false);
   }
 
   await page.getByRole("button", { name: "退出登录" }).click();

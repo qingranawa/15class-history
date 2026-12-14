@@ -16,6 +16,7 @@ import {
 import { appBrowserCredentials } from "@/session/browser-credentials";
 import { isStaffRole } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
+import "@/features/editorial/editorial.css";
 import "./admin.css";
 
 const LifecyclePanel = lazy(() => import("@/features/editorial/EditorialEntry").then((module) => ({ default: module.LifecyclePanel })));
