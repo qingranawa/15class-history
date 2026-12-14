@@ -17,12 +17,9 @@
   font-size: .8rem;
   letter-spacing: .12em;
 }
-.archive-hero h1,
-.archive-record h2 {
+.archive-hero h1 {
   font-family: var(--font-display);
   font-weight: 700;
-}
-.archive-hero h1 {
   font-size: clamp(3.8rem, 9vw, 7rem);
   line-height: 1;
   letter-spacing: -.055em;
@@ -203,7 +200,13 @@
   overflow-wrap: anywhere;
 }
 .archive-record-link:hover { border-color: var(--primary); }
-.archive-record h2 { font-size: 1.55rem; line-height: 1.35; margin-bottom: .5em; }
+.archive-record h2 {
+  font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
+  font-weight: 700;
+  font-size: 1.55rem;
+  line-height: 1.35;
+  margin-bottom: .5em;
+}
 .archive-date {
   display: inline-block;
   color: var(--primary);
@@ -289,7 +292,6 @@
     height: 9px;
   }
   .archive-record-link { padding: 16px; }
-  .archive-record h2 { font-size: 1.25rem; }
   .archive-sort select { flex: 1 1 auto; min-width: 0; }
 }
 
