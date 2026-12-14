@@ -110,7 +110,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
 
   return (
     <div className="chapter-section">
-      <h2>{titles[view]}</h2>
+      <h2 tabIndex={view === "timeline" ? -1 : undefined}>{titles[view]}</h2>
       {view === "timeline" && <YearControls apply={setFilters} />}
       {failure ? (
         <ErrorState

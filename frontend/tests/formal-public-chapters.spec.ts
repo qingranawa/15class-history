@@ -112,3 +112,24 @@ test("今日纪念横幅只显示启用且可访问的纪念日", async ({ page 
   expect(calls).toContain("/api/commemorations/today");
   expect(unexpected).toEqual([]);
 });
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test("旧年表史事深链关闭后恢复史事卡片焦点（" + viewport.width + "px）", async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const { unexpected } = await fixture(page);
+    await page.goto(base + "/?view=timeline&readingRecord=" + record.id + "&source=shared-link");
+    const reader = page.getByRole("dialog", { name: "史事详情" });
+    await expect(reader.getByRole("heading", { name: record.title, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(reader).toHaveCount(0);
+    const params = new URL(page.url()).searchParams;
+    expect(params.get("view")).toBe("timeline");
+    expect(params.get("source")).toBe("shared-link");
+    expect(params.get("readingRecord")).toBeNull();
+    const link = page.getByRole("region", { name: "2026年" })
+      .getByRole("link", { name: /合成可读史事/ });
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport();
+    expect(unexpected).toEqual([]);
+  });
+}
