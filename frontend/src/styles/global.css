@@ -307,11 +307,31 @@ a {
 
 .site-footer {
   border-top: 1px solid var(--border);
-  padding-block: 1rem 2rem;
+  margin-top: 64px;
+  padding: 48px 20px 24px;
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.site-footer__era { white-space: nowrap; }
+
+.site-footer__motto {
+  margin-top: 8px;
+  font-style: italic;
+  letter-spacing: 0.1em;
 }
 
 .site-footer__links {
   min-width: 0;
+  justify-content: center;
+  column-gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.site-footer__links .text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 @media (max-width: 48rem) {

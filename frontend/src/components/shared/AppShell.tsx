@@ -132,7 +132,11 @@ export function AppShell({ pathname, children }: AppShellProps) {
       </main>
 
       <footer className="site-footer">
-        <p>壹拾伍班班史编纂委员会 · 数字班史与档案</p>
+        <p>
+          © {new Date().getFullYear()} 壹拾伍班班史编纂委员会{" "}
+          <span className="site-footer__era">· 岁在丙午</span>
+        </p>
+        <p className="site-footer__motto">—— 笔落惊风雨，史成泣鬼神 ——</p>
         <nav aria-label="其他信息">
           <ul className="site-footer__links">
             {["contribute.html", "joinus.html"].map((path) => (
