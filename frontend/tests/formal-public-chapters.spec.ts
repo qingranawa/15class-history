@@ -15,7 +15,10 @@ const topic = {
   records: [record, ...excluded].map(({ id, title }) => ({ id, title: "不应采用的嵌入标题：" + title })),
 };
 
-async function fixture(page: Page) {
+async function fixture(page: Page, options: {
+  catalogueFailure?: () => boolean;
+  denied?: () => "metadata" | "versions" | null;
+} = {}) {
   const calls: string[] = [];
   const unexpected: string[] = [];
   await page.route((url) => url.origin === base && url.pathname.startsWith("/api/"), async (route) => {
@@ -25,7 +28,7 @@ async function fixture(page: Page) {
       unexpected.push(route.request().method() + " " + url.pathname);
       return route.abort();
     }
-    const respond = (json: unknown) => route.fulfill({ json });
+    const respond = (json: unknown, status = 200) => route.fulfill({ json, status });
     switch (url.pathname) {
       case "/api/config/public": return respond({ defaultGrade: "八上" });
       case "/api/biographies": return respond([biography, { ...biography, ...hidden, id: 12, title: "合成撤回列传", person_name: "合成撤回作者" }]);
@@ -42,11 +45,21 @@ async function fixture(page: Page) {
         { title: "合成受限纪念日", enabled: 1, access_level: 2, yearsSince: 3, description: "" },
         { title: "合成公开纪念日", enabled: 1, access_level: 0, yearsSince: 4, description: "合成提醒" },
       ]);
-      case "/api/records": return respond(url.searchParams.get("type") === "zhengshi" ? [record, ...excluded] : []);
-      case "/api/records/41": return respond(record);
-      case "/api/records/41/versions": return respond([
-        { id: 411, name: "原文", record_id: 41, access_level: 0, status: "published", is_default: 1, body: "合成已发布阅读正文" },
-      ]);
+      case "/api/records":
+        if (options.catalogueFailure?.() && url.searchParams.get("type") === "xishi") {
+          return respond({ error: "isolated catalogue unavailable" }, 503);
+        }
+        return respond(url.searchParams.get("type") === "zhengshi" ? [record, ...excluded] : []);
+      case "/api/records/41":
+        return options.denied?.() === "metadata" ? respond({ error: "isolated access denied" }, 403) : respond(record);
+      case "/api/records/41/versions":
+        if (options.denied?.() === "versions") return respond([
+          { id: 412, name: "合成草稿版本", record_id: 41, access_level: 0, status: "draft", is_default: 0, body: "合成不可见版本正文" },
+          { id: 413, name: "合成受限版本", record_id: 41, access_level: 2, status: "published", is_default: 1, body: "合成不可见版本正文" },
+        ]);
+        return respond([
+          { id: 411, name: "原文", record_id: 41, access_level: 0, status: "published", is_default: 1, body: "合成已发布阅读正文" },
+        ]);
       case "/api/records/41/relations":
       case "/api/characters": return respond([]);
       default:
@@ -133,3 +146,51 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(unexpected).toEqual([]);
   });
 }
+
+test("standalone timeline bookmark is independent of a failed catalogue but still requires a readable record", async ({ page }) => {
+  let failedCatalogue = true;
+  let denied: "metadata" | "versions" | null = null;
+  await page.route((url) => url.origin !== base, (route) => route.abort());
+  const { calls, unexpected } = await fixture(page, {
+    catalogueFailure: () => failedCatalogue,
+    denied: () => denied,
+  });
+  const bookmark = base + "/?view=timeline&readingRecord=41&source=shared-link";
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  const timelineError = page.getByText("年表暂时无法加载。");
+  await page.goto(bookmark);
+  await expect(reader.getByText("合成已发布阅读正文", { exact: true })).toBeVisible();
+  expect(calls).toEqual(expect.arrayContaining([
+    "/api/records?type=xishi&status=approved", "/api/records/41", "/api/records/41/versions",
+  ]));
+  await reader.getByRole("button", { name: "返回" }).click();
+  await expect(reader).toHaveCount(0);
+  await expect(timelineError).toBeVisible();
+  const params = new URL(page.url()).searchParams;
+  expect(params.get("view")).toBe("timeline");
+  expect(params.get("source")).toBe("shared-link");
+  expect(params.get("readingRecord")).toBeNull();
+  failedCatalogue = false;
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(page.getByText("合成年表史事摘要")).toBeVisible();
+  await expect(reader).toHaveCount(0);
+
+  failedCatalogue = true;
+  for (const noAccess of ["metadata", "versions"] as const) {
+    denied = noAccess;
+    const index = calls.length;
+    await page.goto(bookmark);
+    await expect(reader.getByText("史事暂不可访问")).toBeVisible();
+    await expect(reader.getByText(/合成已发布阅读正文|合成不可见版本正文/)).toHaveCount(0);
+    expect(calls.slice(index)).toContain("/api/records/41");
+    expect(calls.slice(index).includes("/api/records/41/versions")).toBe(noAccess === "versions");
+  }
+
+  denied = null;
+  const index = calls.length;
+  await page.goto(bookmark + "&reading=committee&readingId=invalid");
+  await expect(timelineError).toBeVisible();
+  await expect(reader).toHaveCount(0);
+  expect(calls.slice(index)).not.toContain("/api/records/41");
+  expect(unexpected).toEqual([]);
+});

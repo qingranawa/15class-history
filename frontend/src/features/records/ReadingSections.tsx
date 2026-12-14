@@ -104,6 +104,10 @@ export function ReadingSections({ view, search, recordOverlay }: {
   const hasSection = search.reading !== undefined || search.readingId !== undefined;
   const selected = data?.chapters.find((item) => item.kind === search.reading && item.id === sectionId);
   const ready = !!data && (!needsRecords || !!rows);
+  // A standalone timeline bookmark has its own record and version checks.
+  // An unrelated catalogue failure still belongs to the timeline UI.
+  const independentBookmark = view === "timeline" && !hasSection && !!recordOverlay &&
+    !!data && needsRecords && recordsQuery.isError;
   const overlay = hasSection && (!recordOverlay || !selected)
     ? <ChapterReader key={sectionId} item={selected} records={records} />
     : recordOverlay;
@@ -129,7 +133,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
       ) : (
         <Chronology items={data.chapters} events={data.events} filters={filters} records={records} />
       )}
-      {ready && !failure && overlay}
+      {((ready && !failure) || independentBookmark) && overlay}
     </div>
   );
 }
