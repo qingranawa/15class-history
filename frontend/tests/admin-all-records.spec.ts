@@ -37,7 +37,9 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   await main.getByLabel("稿件状态").selectOption("pending_review");
   await expect(main.getByRole("button", { name: rows[0]!.title })).toHaveCount(0);
   await main.getByRole("button", { name: rows[2]!.title }).click();
-  await expect(main.getByText("合成正文").first()).toBeVisible();
+  const body = main.getByText("合成正文").first();
+  await expect(body).toBeVisible();
+  await expect(body).toHaveCSS("white-space", "pre-wrap");
   await expect(main.getByRole("button", { name: "提交审核", exact: true })).toHaveCount(0);
   await main.getByLabel("审核意见").fill("合成修改意见");
   const sent = page.waitForRequest((request) =>

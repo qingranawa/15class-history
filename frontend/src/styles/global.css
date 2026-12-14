@@ -84,7 +84,7 @@ a {
   min-height: 80px;
   margin-inline: auto;
   padding: 0 44px;
-  gap: 24px;
+  column-gap: 24px;
 }
 
 .site-brand {
@@ -168,6 +168,7 @@ a {
 .site-account-status {
   display: flex;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
   justify-self: end;
   justify-content: flex-end;
@@ -194,7 +195,7 @@ a {
   color: var(--muted-foreground);
   font-size: 0.75rem;
   line-height: 1.3;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .site-account-status__button {
@@ -326,12 +327,39 @@ a {
     gap: 12px;
   }
 
-  .site-brand {
-    font-size: 1rem;
-  }
-
   .site-navigation__list {
     gap: 16px;
+  }
+
+  .site-session-status {
+    grid-column: 2;
+    grid-row: 1;
+    max-width: 12rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (max-width: 68rem) {
+  .site-account-status {
+    grid-column: 1 / -1;
+    justify-self: stretch;
+    gap: 8px;
+  }
+
+  .site-account-status__identity {
+    margin-right: auto;
+    text-align: left;
+  }
+
+  .site-account-status__button {
+    padding-inline: 0.5rem;
+    font-size: 0.8125rem;
+  }
+}
+
+@media (max-width: 50rem) {
+  .site-brand {
+    font-size: 1rem;
   }
 
   .site-navigation__link {
@@ -344,51 +372,16 @@ a {
     padding: 10px 16px;
     font-size: 0.9375rem;
   }
-
-  .site-session-status {
-    grid-column: 2;
-    grid-row: 1;
-    max-width: 12rem;
-    font-size: 0.8125rem;
-  }
-
-  .site-account-status {
-    grid-column: 2;
-    grid-row: 1;
-    gap: 8px;
-  }
-
-  .site-account-status__name {
-    max-width: min(30vw, 8rem);
-    font-size: 0.75rem;
-  }
-
-  .site-account-status__permission {
-    max-width: min(40vw, 11rem);
-    overflow: hidden;
-    font-size: 0.625rem;
-    text-overflow: ellipsis;
-  }
-
-  .site-account-status__button {
-    min-height: 44px;
-    padding-inline: 0.5rem;
-    font-size: 0.8125rem;
-  }
 }
 
 @media (max-width: 43.75rem) {
   .site-header__inner {
     grid-template-columns: minmax(0, 1fr) auto;
     padding: 8px 16px;
-    gap: 0 12px;
+    column-gap: 12px;
   }
 
-  .site-brand {
-    font-size: 1rem;
-  }
-
-  .site-navigation {
+  .site-navigation:not(:has(+ .site-account-status)) {
     grid-column: 1 / -1;
     grid-row: 2;
   }
@@ -398,18 +391,10 @@ a {
     gap: 6px;
   }
 
-  .site-navigation__link {
-    font-size: 0.875rem;
-  }
-
   .site-login-link {
     grid-column: 2;
     grid-row: 1;
-    min-width: 80px;
-    min-height: 44px;
-    padding: 10px 16px;
     border-radius: 9px;
-    font-size: 0.9375rem;
   }
 
   .main-content,
@@ -429,5 +414,5 @@ a {
   }
 }
 
-.site-account-status__entry { display: inline-flex; align-items: center; min-height: 36px; color: var(--primary); }
+.site-account-status__entry { display: inline-flex; align-items: center; min-height: 36px; color: var(--primary); white-space: nowrap; }
 .site-account-status__entry[aria-current="page"], .site-account-status__entry:hover { text-decoration: underline; }
