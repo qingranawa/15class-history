@@ -102,7 +102,11 @@ export class BrowserSessionCredentialStore implements SessionCredentialStore {
     this.listeners.add(listener);
     window.addEventListener("storage", onStorage);
     window.addEventListener("pageshow", onPageShow);
-    return () => window.removeEventListener("storage", onStorage);
+    return () => {
+      this.listeners.delete(listener);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageShow);
+    };
   }
 }
 
