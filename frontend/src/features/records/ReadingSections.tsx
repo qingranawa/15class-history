@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
@@ -88,10 +88,21 @@ function committeeCards(items: Chapter[]): ReadingCard[] {
   return items.flatMap((target) => target.kind === "committee" ? [{ target }] : []);
 }
 
+type TopicReturn = {
+  scope: string;
+  sectionId: number;
+  recordId: number;
+  scrollTop: number;
+  entered: boolean;
+};
+
 export function ReadingSections({ view, search, recordOverlay }: {
   view: ChapterView; search: LegacySearch; recordOverlay: ReactNode;
 }) {
   const { snapshot } = useSession();
+  const readerScope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
+  const chapterRoot = useRef<HTMLDivElement>(null);
+  const topicReturn = useRef<TopicReturn | null>(null);
   const [filters, setFilters] = useState(allYears);
   const dataQuery = useReadingSections(view, filters);
   const data = currentResult(dataQuery);
@@ -104,6 +115,46 @@ export function ReadingSections({ view, search, recordOverlay }: {
   const hasSection = search.reading !== undefined || search.readingId !== undefined;
   const selected = data?.chapters.find((item) => item.kind === search.reading && item.id === sectionId);
   const ready = !!data && (!needsRecords || !!rows);
+  const childId = parseRecordId(search.readingRecord);
+
+  function rememberTopicReturn(event: MouseEvent<HTMLDivElement>) {
+    if (view !== "topics" || selected?.kind !== "topic" || recordOverlay ||
+      event.button !== 0 || event.defaultPrevented ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const from = event.target instanceof Element ? event.target : undefined;
+    const card = from?.closest<HTMLAnchorElement>(".chapter-topic-items a[data-archive-record-id]");
+    const dialog = card?.closest<HTMLDialogElement>("dialog.archive-reader[open]");
+    const recordId = parseRecordId(card?.dataset.archiveRecordId);
+    if (!dialog || recordId === undefined || !records.has(recordId) || !selected.recordIds.includes(recordId)) return;
+    topicReturn.current = { scope: readerScope, sectionId: selected.id, recordId, scrollTop: dialog.scrollTop, entered: false };
+  }
+
+  useLayoutEffect(() => {
+    const saved = topicReturn.current;
+    if (!saved) return;
+    if (readerScope !== saved.scope || view !== "topics" || search.reading !== "topic" || sectionId !== saved.sectionId) {
+      topicReturn.current = null;
+      return;
+    }
+    if (childId !== undefined) {
+      if (childId === saved.recordId) saved.entered = true;
+      else topicReturn.current = null;
+      return;
+    }
+    if (!saved.entered || !ready || failure) return;
+    topicReturn.current = null;
+    if (!selected || !selected.recordIds.includes(saved.recordId) || !records.has(saved.recordId)) return;
+    // The dialog is reopened from the current authorized data. Restore only
+    // the offset and the still-available originating link, never old content.
+    const card = chapterRoot.current?.querySelector<HTMLAnchorElement>(
+      `dialog.archive-reader[open] .chapter-topic-items a[data-archive-record-id="${saved.recordId}"]`,
+    );
+    const dialog = card?.closest<HTMLDialogElement>("dialog");
+    if (!card || !dialog) return;
+    dialog.scrollTop = saved.scrollTop;
+    card.focus({ preventScroll: true });
+  }, [readerScope, view, search.reading, sectionId, childId, ready, failure, selected, records]);
+
   // A standalone timeline bookmark has its own record and version checks.
   // An unrelated catalogue failure still belongs to the timeline UI.
   const independentBookmark = view === "timeline" && !hasSection && !!recordOverlay &&
@@ -113,7 +164,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
     : recordOverlay;
 
   return (
-    <div className="chapter-section">
+    <div className="chapter-section" ref={chapterRoot} onClickCapture={view === "topics" ? rememberTopicReturn : undefined}>
       <h2 tabIndex={view === "timeline" ? -1 : undefined}>{titles[view]}</h2>
       {view === "timeline" && <YearControls apply={setFilters} />}
       {failure ? (
