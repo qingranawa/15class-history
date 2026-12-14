@@ -75,18 +75,42 @@ const initialJavaScript = sumFiles(graph.initialJavaScriptFiles);
 const initialCss = sumFiles(graph.initialCssFiles);
 const initialOtherAssets = sumFiles(graph.initialOtherAssetFiles);
 const initialResources = sumFiles(graph.initialFiles);
-const largestAsyncChunk = maxSingleFile(graph.dynamicJavaScriptFiles);
-const largestDynamicRoute = graph.dynamicRoutes.reduce(
-  (largest, route) => {
-    const sizes = sumFiles(route.files);
-    return {
-      rawBytes: Math.max(largest.rawBytes, sizes.rawBytes),
-      gzipBytes: Math.max(largest.gzipBytes, sizes.gzipBytes),
-      brotliBytes: Math.max(largest.brotliBytes, sizes.brotliBytes),
-    };
-  },
-  { rawBytes: 0, gzipBytes: 0, brotliBytes: 0 },
+const sessionEntry = "src/session/session-manager.ts";
+const sessionPaths = graph.dynamicRoutes.filter((route) =>
+  route.path.includes(sessionEntry),
 );
+const ordinaryRoutes = graph.dynamicRoutes.filter(
+  (route) => !route.path.includes(sessionEntry),
+);
+const ordinaryRouteFiles = new Set(ordinaryRoutes.flatMap((route) => route.files));
+const ordinaryAsyncJavaScript = graph.dynamicJavaScriptFiles.filter(
+  (file) => ordinaryRouteFiles.has(file),
+);
+const largestAsyncChunk = maxSingleFile(ordinaryAsyncJavaScript);
+const maxPathBytes = (routes, { includeInitial = false } = {}) =>
+  routes.reduce(
+    (largest, route) => {
+      const files = includeInitial
+        ? [
+            ...new Set([
+              ...graph.initialJavaScriptFiles,
+              ...route.files.filter((file) =>
+                graph.dynamicJavaScriptFiles.includes(file),
+              ),
+            ]),
+          ]
+        : route.files;
+      const sizes = sumFiles(files);
+      return {
+        rawBytes: Math.max(largest.rawBytes, sizes.rawBytes),
+        gzipBytes: Math.max(largest.gzipBytes, sizes.gzipBytes),
+        brotliBytes: Math.max(largest.brotliBytes, sizes.brotliBytes),
+      };
+    },
+    { rawBytes: 0, gzipBytes: 0, brotliBytes: 0 },
+  );
+const largestDynamicRoute = maxPathBytes(ordinaryRoutes);
+const authenticatedStartup = maxPathBytes(sessionPaths, { includeInitial: true });
 const totalOutputBytes = graph.artifactFiles.reduce(
   (sum, file) => sum + fs.statSync(path.join(outputRoot, file)).size,
   0,
@@ -589,6 +613,35 @@ if (budget) {
       `${metric} ${actual[metric]} exceeds frozen budget ${maximum}`,
     );
   }
+  const sessionBudget = budget.sessionStartup;
+  assert.ok(sessionBudget, "an explicit session startup budget is required");
+  assert.ok(
+    sessionPaths.some((route) => route.path.length === 1 && route.entry === sessionEntry),
+    "the public entry must declare session startup as a dynamic import",
+  );
+  assert.ok(
+    Number.isInteger(sessionBudget.anonymousInitialJavaScriptRawBytes) &&
+      sessionBudget.anonymousInitialJavaScriptRawBytes > 0 &&
+      initialJavaScript.rawBytes <= sessionBudget.anonymousInitialJavaScriptRawBytes,
+    "anonymous JavaScript exceeds the pre-session limit",
+  );
+  for (const [metric, artifactSuffix] of [
+    ["rawBytes", "RawBytes"],
+    ["gzipBytes", "GzipBytes"],
+    ["brotliBytes", "BrotliBytes"],
+  ]) {
+    const maximum = sessionBudget.authenticatedJavaScript[metric];
+    assert.ok(
+      Number.isInteger(maximum) &&
+        maximum > 0 &&
+        maximum <= budget.artifact[`initialJavaScript${artifactSuffix}`],
+      `session startup ${metric} cap must not exceed the existing full-entry cap`,
+    );
+    assert.ok(
+      authenticatedStartup[metric] <= maximum,
+      `authenticated startup ${metric} ${authenticatedStartup[metric]} exceeds cap ${maximum}`,
+    );
+  }
   verifyReportConsistency();
 }
 
@@ -596,6 +649,7 @@ process.stdout.write(
   `${JSON.stringify(
     {
       actual,
+      authenticatedStartup,
       budgets: budget?.artifact || null,
       initialFiles: graph.initialFiles,
       dynamicRoutes: graph.dynamicRoutes,

@@ -384,3 +384,20 @@ test("sign-out clears the same credential after an overlapping refresh rotates i
   assert.equal(manager.getSnapshot().identity, null);
   assert.equal(revokeAborted, true);
 });
+
+test("a removed credential cannot leave a deferred manager in restoring state", () => {
+  const { credentials } = createCredentials();
+  const manager = new SessionManager({
+    queryClient: createAppQueryClient(),
+    credentials,
+    fetcher: async () => {
+      throw new Error("No identity request is expected");
+    },
+  });
+  assert.equal(manager.getSnapshot().status, "restoring");
+  credentials.clearAccessToken();
+  const stop = manager.start();
+  assert.equal(manager.getSnapshot().status, "anonymous");
+  assert.equal(manager.getSnapshot().identity, null);
+  stop();
+});

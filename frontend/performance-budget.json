@@ -66,6 +66,14 @@
     "largestDynamicRouteBrotliBytes": 1052,
     "totalOutputBytes": 466437
   },
+  "sessionStartup": {
+    "anonymousInitialJavaScriptRawBytes": 344553,
+    "authenticatedJavaScript": {
+      "rawBytes": 445805,
+      "gzipBytes": 138064,
+      "brotliBytes": 119242
+    }
+  },
   "legacyP75RegressionCaps": {
     "desktop": {
       "coldFcpMs": 720,

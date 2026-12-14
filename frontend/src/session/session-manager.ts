@@ -2,6 +2,17 @@ import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError, createApiClient, type ApiClient } from "../api/client.ts";
 import { appQueryClient } from "../api/query-client.ts";
+import {
+  appBrowserCredentials,
+  type SessionCredentialStore,
+} from "./browser-credentials.ts";
+
+export {
+  BrowserSessionCredentialStore,
+  selectLegacyTokenKey,
+  type LegacyTokenKey,
+  type SessionCredentialStore,
+} from "./browser-credentials.ts";
 
 export const sessionIdentitySchema = z.object({
   id: z.number().int().positive(),
@@ -21,86 +32,11 @@ export interface SessionSnapshot {
   readonly status: SessionStatus;
 }
 
-export interface SessionCredentialStore {
-  getAccessToken(): string | null;
-  clearAccessToken(expectedToken?: string): void;
-  subscribe?(listener: () => void): () => void;
-}
-
 export interface SessionManagerOptions {
   queryClient: QueryClient;
   credentials: SessionCredentialStore;
   apiClient?: ApiClient;
   fetcher?: typeof fetch;
-}
-
-export type LegacyTokenKey = "site_token" | "admin_token";
-
-export function selectLegacyTokenKey(
-  pathname: string,
-  search: string,
-): LegacyTokenKey {
-  const params = new URLSearchParams(search);
-  const isAdminEntry =
-    /(?:^|\/)admin\.html$/i.test(pathname) ||
-    (/(?:^|\/)editorial\.html$/i.test(pathname) &&
-      params.get("embedded") === "1");
-  return isAdminEntry ? "admin_token" : "site_token";
-}
-
-export class BrowserSessionCredentialStore implements SessionCredentialStore {
-  private readonly tokenKey: LegacyTokenKey;
-
-  constructor(
-    tokenKey = typeof window === "undefined"
-      ? "site_token"
-      : selectLegacyTokenKey(window.location.pathname, window.location.search),
-  ) {
-    this.tokenKey = tokenKey;
-  }
-
-  getAccessToken(): string | null {
-    if (typeof window === "undefined") return null;
-    try {
-      return window.localStorage.getItem(this.tokenKey);
-    } catch {
-      return null;
-    }
-  }
-
-  clearAccessToken(expectedToken?: string): void {
-    if (typeof window === "undefined") return;
-    try {
-      const storage = window.localStorage;
-      if (
-        expectedToken === undefined ||
-        storage.getItem(this.tokenKey) === expectedToken
-      ) {
-        storage.removeItem(this.tokenKey);
-        if (this.tokenKey === "site_token") storage.removeItem("site_user");
-      }
-    } catch {
-      // Session state and query caches are still cleared when browser storage is unavailable.
-    }
-  }
-
-  subscribe(listener: () => void): () => void {
-    if (typeof window === "undefined") return () => undefined;
-    const onStorage = (event: StorageEvent) => {
-      try {
-        if (
-          event.storageArea === window.localStorage &&
-          (event.key === this.tokenKey || event.key === null)
-        ) {
-          listener();
-        }
-      } catch {
-        // Ignore inaccessible storage events; the active request path still fails closed.
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }
 }
 
 function abortError(): Error {
@@ -310,7 +246,10 @@ export class SessionManager {
       void this.restoreSession();
     });
 
-    if (!this.initialRestoreStarted && this.credentials.getAccessToken()) {
+    const token = this.credentials.getAccessToken();
+    if (!token) {
+      if (this.currentSnapshot.status !== "anonymous") this.invalidate();
+    } else if (!this.initialRestoreStarted || token !== this.credentialToken) {
       this.initialRestoreStarted = true;
       void this.restoreSession();
     }
@@ -354,5 +293,5 @@ export class SessionManager {
 
 export const appSessionManager = new SessionManager({
   queryClient: appQueryClient,
-  credentials: new BrowserSessionCredentialStore(),
+  credentials: appBrowserCredentials,
 });

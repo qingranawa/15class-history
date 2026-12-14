@@ -136,3 +136,53 @@ test("shell restores, switches and signs out synthetic identities", async ({
   expect(authTokens).toEqual(["synthetic-token-a", "synthetic-token-b"]);
   expect(revokedTokens).toEqual(["synthetic-token-b"]);
 });
+
+test("anonymous first load stays below its frozen limit and defers session boot", async ({
+  page,
+}) => {
+  test.skip(process.env.REACT_TEST_DEV_SERVER === "1", "Requires the Vite build");
+  let identityRequests = 0;
+  await page.route("**/api/auth/me", async (route) => {
+    identityRequests += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(syntheticIdentities["synthetic-token-a"]),
+    });
+  });
+
+  await page.goto(baseURL);
+  await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
+  const loadedJavaScript = await page.evaluate(() =>
+    performance
+      .getEntriesByType("resource")
+      .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
+      .map((entry) => ({
+        name: new URL(entry.name).pathname,
+        bytes: (entry as PerformanceResourceTiming).decodedBodySize,
+      })),
+  );
+  expect(loadedJavaScript.length).toBeGreaterThan(0);
+  expect(loadedJavaScript.reduce((sum, script) => sum + script.bytes, 0)).toBeLessThanOrEqual(
+    344_553,
+  );
+  expect(
+    loadedJavaScript.some((script) => script.name.includes("session-manager")),
+  ).toBe(false);
+  expect(identityRequests).toBe(0);
+
+  await page.evaluate(() => {
+    const key = "site_token";
+    const newValue = "synthetic-token-a";
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key,
+        newValue,
+        storageArea: localStorage,
+      }),
+    );
+  });
+  await expect(page.getByText("当前账户：synthetic-editor-a")).toBeVisible();
+  expect(identityRequests).toBe(1);
+});
