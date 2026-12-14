@@ -1,13 +1,22 @@
-.people-graph { display: grid; gap: 12px; }
-.ui-dialog:has(.people-graph) { width: min(48rem, calc(100vw - 2rem)); }
+.people-graph { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ui-dialog:has(.people-graph) {
+  width: min(48rem, calc(100vw - 2rem));
+  max-height: min(48rem, calc(100dvh - 2rem));
+  margin: auto;
+}
 .people-graph-controls, .people-graph-nodes { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .people-graph-controls label { display: grid; gap: 4px; }
 .people-graph :is(button, input, select) { min-height: 40px; max-width: 100%; border: 1px solid var(--border); border-radius: .4rem; padding: 4px 8px; }
 .people-graph button[aria-pressed="true"] { color: var(--primary-foreground); background: var(--primary); }
-.people-graph-canvas { overflow: auto; max-height: 52dvh; border: 1px solid var(--border); }
+.people-graph-canvas { overflow: auto; max-height: 52dvh; scrollbar-gutter: stable; border: 1px solid var(--border); }
 .people-graph-canvas svg { display: block; max-width: none; background: var(--background); }
 .people-graph-canvas line { stroke: var(--muted-foreground); }
 .people-graph-canvas g { cursor: pointer; }
 .people-graph-canvas circle { fill: var(--muted); stroke: var(--primary); }
 .people-graph-canvas .is-selected circle { fill: var(--primary); }
-.people-graph-canvas text { fill: var(--foreground); font-size: .8rem; paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
+.people-graph-canvas text { fill: var(--foreground); font-size: .875rem; paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
+@media (max-width: 480px) {
+  .people-graph-controls label:first-of-type { flex: 1 1 48%; min-width: 0; }
+  .people-graph-controls label:last-of-type { flex: 1 1 7rem; min-width: 0; }
+  .people-graph-controls label :is(input, select) { width: 100%; min-width: 0; }
+}
