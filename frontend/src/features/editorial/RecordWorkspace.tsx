@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
@@ -236,7 +236,10 @@ function ReviewForm({ row, finish }: { row: RecordRow; finish: () => Promise<unk
   );
 }
 
-function RecordDetails({ row, mode, refresh }: { row: RecordRow; mode: Mode; refresh: () => Promise<unknown> }) {
+function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
+  row: RecordRow; mode: Mode; refresh: () => Promise<unknown>; panelId: string;
+  focusHeading: (node: HTMLHeadingElement | null) => void; close: () => void;
+}) {
   const { identity, write, confirmDiscard } = useEditor();
   const [target, setTarget] = useState<EditorTarget | null>(null);
   const query = useEditorQuery(["record-lifecycle-versions", row.id], `/api/records/${row.id}/versions`, versionsSchema);
@@ -267,8 +270,9 @@ function RecordDetails({ row, mode, refresh }: { row: RecordRow; mode: Mode; ref
   }
 
   return (
-    <section className="editorial-panel">
-      <h3>{row.title}</h3>
+    <section className="editorial-panel" id={panelId} aria-labelledby={`${panelId}-title`}>
+      <h3 ref={focusHeading} id={`${panelId}-title`} tabIndex={-1}>{row.title}</h3>
+      <div className="editorial-actions"><button type="button" onClick={close}>返回史事列表</button></div>
       {row.review_comment && <p className="editorial-prose">审核意见：{row.review_comment}</p>}
       {query.isError ? <ErrorState title="阅读版本加载失败" onRetry={() => { if (leaveForMutation()) void query.refetch(); }} />
         : !versions ? <LoadingState label="正在读取原文与阅读版本" />
@@ -327,6 +331,9 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   // Each selection has its own lease, even when re-opening the same record.
   const [selection, setSelection] = useState<{ id: number } | null>(null);
   const current = useRef<typeof selection>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const focusOnOpen = useRef(false);
+  const panelId = useId();
   const activeId = selection?.id;
   useLayoutEffect(() => {
     current.current = selection;
@@ -335,6 +342,7 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   function select(id: number | null) {
     const next = id === null ? null : { id };
     current.current = next;
+    focusOnOpen.current = next !== null;
     setSelection(next);
     setUnavailable(false);
   }
@@ -349,13 +357,25 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
       ? ["draft", "rejected", "pending_review", "approved"].includes(row.status)
       : row.status === "draft" || row.status === "rejected") &&
     (mode !== "drafts" || identity.role !== "DraftWriter" || row.author_id === identity.id)) : undefined;
-  const active = rows?.find((row) => row.id === activeId);
   const refresh = () => query.refetch({ throwOnError: true });
   if (!allowed) return <p role="status">当前账户不能进入此工作区。</p>;
   // Filtering or retrying replaces a selected record, but leaves the separate new draft mounted.
   const canRefreshList = () => creating || confirmDiscard();
   function isCurrent() {
     return selection !== null && current.current === selection;
+  }
+  function focusHeading(node: HTMLHeadingElement | null) {
+    // Focus only for an explicit open, not on polling, revalidation or Retry.
+    if (!node || !focusOnOpen.current) return;
+    focusOnOpen.current = false;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "center", behavior: "instant" });
+  }
+  function closeDetails() {
+    if (!confirmDiscard()) return;
+    const trigger = list.current?.querySelector<HTMLButtonElement>(`[data-record-trigger="${activeId}"]`);
+    select(null);
+    trigger?.focus();
   }
   function retire() {
     if (!isCurrent()) return;
@@ -370,15 +390,20 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   }} />;
   else if (!rows) items = <LoadingState label="正在读取稿件" />;
   else if (!rows.length) items = <p>暂无稿件。</p>;
-  else items = <ul className="editorial-list">
+  else items = <ul ref={list} className="editorial-list">
     {rows.map((row) => <li key={row.id} className="editorial-card">
-      <button type="button" aria-pressed={row.id === activeId} onClick={() => {
+      <button type="button" data-record-trigger={row.id} aria-pressed={row.id === activeId}
+        aria-controls={row.id === activeId ? panelId : undefined} onClick={() => {
         if (!confirmDiscard()) return;
         setCreating(false);
         select(row.id === activeId ? null : row.id);
       }}>{row.title}</button>
       <p>{row.grade} · {typeNames[row.type]} · {statuses[row.status]} · Lv.{row.access_level}
         {row.author_name ? ` · ${row.author_name}` : ""}</p>
+      {row.id === activeId && <RecordSelection.Provider value={{ isCurrent, retire }}>
+        <RecordDetails key={row.revision} row={row} mode={mode} refresh={refresh}
+          panelId={panelId} focusHeading={focusHeading} close={closeDetails} />
+      </RecordSelection.Provider>}
     </li>)}
   </ul>;
   return (
@@ -408,9 +433,6 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
       {creating && mode === "drafts" && <RecordForm finish={async () => { setCreating(false); await refresh(); }} />}
       {unavailable && <p role="alert">记录或阅读版本已不可用，或当前操作未获授权。原表单已清除，请重新选择。</p>}
       {items}
-      {active && <RecordSelection.Provider value={{ isCurrent, retire }}>
-        <RecordDetails key={`${active.id}:${active.revision}`} row={active} mode={mode} refresh={refresh} />
-      </RecordSelection.Provider>}
     </div>
   );
 }

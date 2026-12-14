@@ -53,3 +53,93 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   await main.getByLabel("稿件状态").selectOption("rejected");
   await expect(main.getByRole("button", { name: rows[2]!.title })).toBeVisible();
 });
+
+test("a long admin list opens inline details in view and returns keyboard focus safely", async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const rows = Array.from({ length: 24 }, (_, i) => ({
+    id: 101 + i, revision: 4, author_id: 20, access_level: 1, title: "合成已发布篇 " + String(i + 1).padStart(2, "0"),
+    grade: "八上", type: "zhengshi", status: "approved", date: "2026-09-01",
+  }));
+  const first = rows[0]!;
+  let fail = false;
+  let versionReads = 0;
+  const unexpected: string[] = [];
+  await page.addInitScript(() => localStorage.setItem("admin_token", "synthetic-admin-long-list"));
+  await page.route((url) => url.origin !== baseURL, (route) => route.abort());
+  await page.route((url) => url.origin === baseURL && url.pathname.startsWith("/api/"), async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() !== "GET" || request.headers().authorization !== "Bearer synthetic-admin-long-list") {
+      unexpected.push(request.method() + " " + url.pathname);
+      return route.abort();
+    }
+    if (url.pathname === "/api/auth/me") return route.fulfill({ json: {
+      id: 10, username: "合成总监制", role: "SupervisorGeneral", accessLevel: 4, rosterVerified: false,
+    } });
+    if (url.pathname === "/api/records") {
+      const status = url.searchParams.get("status");
+      return route.fulfill({ json: rows.filter((row) => !status || row.status === status) });
+    }
+    if (url.pathname === "/api/records/101/versions") {
+      versionReads++;
+      if (fail) return route.fulfill({ status: 503, json: { error: "synthetic versions unavailable" } });
+      return route.fulfill({ json: [{
+        id: 301, record_id: first.id, revision: 4, is_original: 1, is_default: 1, default_revision: 1,
+        access_level: 1, sort_order: 0, status: "published", name: "原文", body: "合成首篇已发布正文",
+      }] });
+    }
+    unexpected.push(url.pathname);
+    return route.abort();
+  });
+
+  await page.goto("/admin.html?tab=records");
+  const main = page.getByLabel("管理工作区");
+  const filter = main.getByLabel("稿件状态");
+  await filter.selectOption("approved");
+  const triggers = main.getByRole("button", { name: /^合成已发布篇 / });
+  await expect(triggers).toHaveCount(24);
+  const trigger = main.getByRole("button", { name: first.title, exact: true });
+  const title = main.getByRole("heading", { name: first.title, exact: true });
+  const body = main.getByRole("region", { name: "史事原文" }).getByText("合成首篇已发布正文");
+  const back = main.getByRole("button", { name: "返回史事列表", exact: true });
+  await expect(trigger).toBeInViewport();
+  await trigger.press("Enter");
+  await expect(body).toBeInViewport();
+  await expect(title).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  fail = true;
+  await page.keyboard.press("Enter");
+  await expect(main.getByText("阅读版本加载失败")).toBeInViewport();
+  await expect(title).toBeFocused();
+  await expect(body).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  fail = false;
+  await page.keyboard.press("Enter");
+  await expect(body).toBeInViewport();
+  await main.getByRole("button", { name: "编辑原文" }).click();
+  const input = main.getByLabel("原文正文");
+  await input.fill("合成尚未保存正文");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await back.click();
+  await expect(input).toHaveValue("合成尚未保存正文");
+  page.once("dialog", (dialog) => dialog.accept());
+  await back.click();
+  await expect(input).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute("aria-pressed", "false");
+  await expect(filter).toHaveValue("approved");
+  await expect(triggers).toHaveCount(24);
+  expect(versionReads).toBe(3);
+  expect(unexpected).toEqual([]);
+});
