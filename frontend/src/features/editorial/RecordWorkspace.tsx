@@ -23,7 +23,7 @@ const versionsSchema = z.array(z.object({
 }));
 type RecordRow = z.infer<typeof recordSchema>;
 type Version = z.infer<typeof versionsSchema>[number];
-type Mode = "drafts" | "review" | "published";
+type Mode = "drafts" | "review" | "published" | "all";
 type EditorTarget = "original" | "new-version" | number;
 const typeNames = { zhengshi: "正史", waishi: "外史", xishi: "戏史" };
 const statuses: Record<string, string> = {
@@ -285,7 +285,7 @@ function RecordDetails({ row, mode, refresh }: { row: RecordRow; mode: Mode; ref
                 <VersionForm key={`${versionTarget.id}:${versionTarget.revision}`}
                   row={versionTarget} parent={row} finish={finish} />}
             </section>}
-            {!target && original && mode === "review" && row.status === "pending_review" && roleAtLeast(identity.role, "Reviewer") &&
+            {!target && original && (mode === "review" || mode === "all") && row.status === "pending_review" && roleAtLeast(identity.role, "Reviewer") &&
               <ReviewForm row={row} finish={refresh} />}
             {original && mine && writer && draft && <button type="button" disabled={save.blocked} onClick={() => {
               if (window.confirm("确认提交此稿件审核？") && leaveForMutation()) {
@@ -303,19 +303,23 @@ function RecordDetails({ row, mode, refresh }: { row: RecordRow; mode: Mode; ref
   );
 }
 
-const headings: Record<Mode, string> = { drafts: "草稿与退回稿件", review: "稿件审核", published: "已发布史事" };
+const headings: Record<Mode, string> = { drafts: "草稿与退回稿件", review: "稿件审核", published: "已发布史事", all: "全部史事" };
 
-export function RecordWorkspace({ mode, initialCreate = false }: { mode: Mode; initialCreate?: boolean }) {
+export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: {
+  mode: Mode; initialCreate?: boolean; initialStatus?: "approved" | undefined;
+}) {
   const { identity, confirmDiscard } = useEditor();
   const [activeId, setActiveId] = useState<number | null>(null);
   const [creating, setCreating] = useState(initialCreate && mode === "drafts");
-  const [filter, setFilter] = useState("");
-  const allowed = roleAtLeast(identity.role, mode === "drafts" ? "DraftWriter" : "Reviewer");
+  const [filter, setFilter] = useState(mode === "all" ? initialStatus ?? "" : "");
+  const allowed = roleAtLeast(identity.role, mode === "all" ? "SupervisorGeneral" : mode === "drafts" ? "DraftWriter" : "Reviewer");
   const status = mode === "review" ? "pending_review" : mode === "published" ? "approved" : filter;
   const query = useEditorQuery(["record-lifecycle", mode, status], `/api/records${status ? `?status=${status}` : ""}`, recordsSchema, allowed);
   const rows = query.isSuccess && !query.isFetching ? query.data.filter((row) =>
     row.access_level <= identity.accessLevel &&
-    (status ? row.status === status : row.status === "draft" || row.status === "rejected") &&
+    (status ? row.status === status : mode === "all"
+      ? ["draft", "rejected", "pending_review", "approved"].includes(row.status)
+      : row.status === "draft" || row.status === "rejected") &&
     (mode !== "drafts" || identity.role !== "DraftWriter" || row.author_id === identity.id)) : undefined;
   const active = rows?.find((row) => row.id === activeId);
   const refresh = () => query.refetch({ throwOnError: true });
@@ -349,6 +353,17 @@ export function RecordWorkspace({ mode, initialCreate = false }: { mode: Mode; i
           setActiveId(null);
           setFilter(event.currentTarget.value);
         }}><option value="">草稿与退回</option><option value="draft">草稿</option><option value="rejected">已驳回</option></select></label>
+      </div>}
+      {mode === "all" && <div className="editorial-controls">
+        <label>稿件状态<select value={filter} onChange={(event) => {
+          if (!confirmDiscard()) return;
+          setActiveId(null);
+          setFilter(event.currentTarget.value);
+        }}>
+          <option value="">全部状态</option><option value="draft">草稿</option>
+          <option value="rejected">已驳回</option><option value="pending_review">待审核</option>
+          <option value="approved">已发布</option>
+        </select></label>
       </div>}
       {creating && mode === "drafts" && <RecordForm finish={async () => { setCreating(false); await refresh(); }} />}
       {items}

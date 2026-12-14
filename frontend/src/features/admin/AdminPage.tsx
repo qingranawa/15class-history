@@ -18,6 +18,7 @@ import { useSession } from "@/session/session-context";
 import "./admin.css";
 
 const LifecyclePanel = lazy(() => import("@/features/editorial/EditorialEntry").then((module) => ({ default: module.LifecyclePanel })));
+const AllRecords = lazy(() => import("@/features/editorial/RecordWorkspace").then((module) => ({ default: module.RecordWorkspace })));
 const CharactersWorkspace = lazy(() => import("./CharactersWorkspace").then((module) => ({ default: module.CharactersWorkspace })));
 const RosterWorkspace = lazy(() => import("./RosterWorkspace").then((module) => ({ default: module.RosterWorkspace })));
 const SystemWorkspace = lazy(() => import("./SystemWorkspace").then((module) => ({ default: module.SystemWorkspace })));
@@ -271,7 +272,9 @@ function AdminWorkspace() {
               </div>
               <SystemWorkspace mode={system === "logs" || search.tab === "logs" ? "logs" : "config"} />
             </>
-          ) : <LifecyclePanel key={active} tab={active === "records" ? "published" : active} search={search} updateYear={updateYear} />}
+          ) : active === "records" ? <AllRecords key={search.tab === "published" ? "published" : active} mode="all"
+              initialStatus={search.tab === "published" ? "approved" : undefined} />
+            : <LifecyclePanel key={active} tab={active} search={search} updateYear={updateYear} />}
         </Suspense>
       </div>
     </div>

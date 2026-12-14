@@ -234,7 +234,7 @@ test("switching record editors or changing version default never silently discar
       return [200, { revision: 2 }];
     }
   } });
-  await page.goto(origin + "/admin.html?tab=records");
+  await page.goto(origin + "/admin.html?tab=published");
   await page.getByRole("button", { name: published.title }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
   const editor = page.getByRole("region", { name: "当前编辑表单" });
