@@ -36,3 +36,27 @@ All API requests are fulfilled from explicit synthetic GET fixtures. Non-GET API
 requests and external traffic are blocked. Confirm narrower permissions and
 alternate panels with additional separate fixture scenes rather than declaring
 every admin/editorial tab measured by the dashboard/own biography scene.
+
+## Version 2 diagnostics
+
+Keep five fresh contexts per scenario for byte comparability. Each result retains
+all asset paths and raw/gzip/Brotli sizes for initial and action, plus an ownership
+ledger: assets initial in all scenes, initial in only some scenes, seen only on
+actions across several scenes, seen only on one scene's action, and the complete
+observed union. The four ownership buckets are mutually exclusive. Paths fetched
+before an action are not charged to it again. The existing artifact graph is
+still necessary for static, nested, or unvisited dependencies.
+
+The profiler also records the browser time to the named visible landmark, FCP
+and the last LCP candidate only for a document navigation, the largest
+layout-shift window within the observed phase (excluding recent input), and
+observed long-task time. Unsupported measurements are null. The asset
+quiescence window is diagnostic; a same-document navigation does not become a
+new FCP or LCP. These are synthetic samples, not field Core Web Vitals or a
+substitute for real low-end mobile, Safari, or cold/warm release checks.
+
+Keep byte proposals specific to the measured route, profile and compression.
+Absolute anonymous/credential shell caps and the frozen foundation history are
+independent. Validate reproducibility and obtain maintainer approval before
+adopting any distinct business budget; this script installs no budget or release
+exception.

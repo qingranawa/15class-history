@@ -130,3 +130,29 @@ test("password change uses the site credential; wrong current password keeps a v
   expect(await page.evaluate(() => ({ site: localStorage.getItem("site_token"), admin: localStorage.getItem("admin_token") })))
     .toEqual({ site: siteToken, admin: adminToken });
 });
+
+for (const loginPath of ["/login.html", "/history/login.html"]) {
+  test(`login at ${loginPath} does not preload other legacy pages and keeps its return URL`, async ({ page }) => {
+    test.skip(process.env.REACT_TEST_DEV_SERVER === "1", "Requires the packaged browser entry");
+    await seed(page, true);
+    const scripts = new Set<string>();
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.origin === baseURL && url.pathname.endsWith(".js")) scripts.add(url.pathname);
+    });
+    await page.route("**/api/**", (route) => {
+      const request = route.request();
+      if (request.method() !== "GET" || new URL(request.url()).pathname !== "/api/auth/me" ||
+          request.headers().authorization !== "Bearer " + siteToken) return route.abort();
+      return route.fulfill({ json: {
+        id: 71, username: "synthetic_existing", role: "user", accessLevel: 1, rosterVerified: true,
+      } });
+    });
+    const returnPath = "/history/index.html?view=waishi";
+    await page.goto(baseURL + loginPath + "?redirect=" + encodeURIComponent(returnPath));
+    await expect(page.getByRole("heading", { name: "账户登录" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "继续访问" })).toHaveAttribute("href", returnPath);
+    expect([...scripts].some((path) => /^\/assets\/LoginPage-/.test(path))).toBe(true);
+    expect([...scripts].some((path) => /^\/assets\/LegacyEntryPage-/.test(path))).toBe(false);
+  });
+}

@@ -67,7 +67,72 @@ async function waitForQuiet(inflight, lastEvent) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
+function sampleBrowserClock() {
+  return {
+    timeOrigin: performance.timeOrigin,
+    now: performance.now(),
+    fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null,
+    observed: globalThis.__phase4SurfaceClock ?? null,
+  };
+}
+
+function runtimeMetrics(before, ready, settled) {
+  const observed = settled.observed;
+  const hardNavigation = before.timeOrigin !== ready.timeOrigin;
+  const since = hardNavigation ? 0 : before.now;
+  const round = (value) => Math.round(value);
+  const within = ([start]) => start >= since && start <= settled.now;
+  const shifts = observed?.shifts.filter(within) ?? [];
+  let largestWindow = 0;
+  let windowStart = 0;
+  let lastShift = -Infinity;
+  let windowScore = 0;
+  for (const [timestamp, score] of shifts) {
+    if (timestamp - lastShift > 1000 || timestamp - windowStart > 5000) {
+      windowStart = timestamp;
+      windowScore = 0;
+    }
+    windowScore += score;
+    lastShift = timestamp;
+    largestWindow = Math.max(largestWindow, windowScore);
+  }
+  return {
+    navigation: hardNavigation ? "new-document" : "same-document",
+    browserReadyMs: round(ready.now - since),
+    fcpMs: hardNavigation && settled.fcp != null ? round(settled.fcp) : null,
+    lcpCandidateMs: hardNavigation && observed?.lcp.length ? round(observed.lcp.at(-1)[0]) : null,
+    layoutShift: observed?.supported.includes("layout-shift") ? Number(largestWindow.toFixed(4)) : null,
+    longTaskMs: observed?.supported.includes("longtask")
+      ? round(observed.tasks.filter(within).reduce((sum, [, duration]) => sum + duration, 0)) : null,
+  };
+}
+
+function assetOwnership(samples) {
+  const usage = new Map();
+  for (const sample of samples) {
+    for (const phase of ["initial", "action"]) {
+      for (const asset of sample[phase].files) {
+        if (!usage.has(asset.path)) usage.set(asset.path, { asset, initial: new Set(), action: new Set() });
+        usage.get(asset.path)[phase].add(sample.name);
+      }
+    }
+  }
+  const count = new Set(samples.map((sample) => sample.name)).size;
+  const byPath = [...usage.values()].sort((a, b) => a.asset.path.localeCompare(b.asset.path)).map(
+    ({ asset, initial, action }) => ({ ...asset, initial: [...initial].sort(), action: [...action].sort() }),
+  );
+  return {
+    commonInitial: totals(byPath.filter((row) => row.initial.length === count)),
+    otherInitial: totals(byPath.filter((row) => row.initial.length > 0 && row.initial.length < count)),
+    sharedActionOnly: totals(byPath.filter((row) => !row.initial.length && row.action.length > 1)),
+    dedicatedActionOnly: totals(byPath.filter((row) => !row.initial.length && row.action.length === 1)),
+    union: totals(byPath),
+    byPath,
+  };
+}
+
 const results = [];
+
 try {
   for (let sample = 1; sample <= requestedSamples; sample++) {
   for (const scenario of plan.scenarios) {
@@ -108,6 +173,19 @@ try {
       await context.addInitScript(({ storage, origin }) => {
         if (window.location.origin === origin) {
           for (const [key, value] of Object.entries(storage)) localStorage.setItem(key, value);
+          const supported = PerformanceObserver.supportedEntryTypes;
+          const data = { supported, lcp: [], shifts: [], tasks: [] };
+          globalThis.__phase4SurfaceClock = data;
+          const observe = (type, collect) => {
+            if (supported.includes(type)) new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) collect(entry);
+            }).observe({ type, buffered: true });
+          };
+          observe("largest-contentful-paint", (entry) => data.lcp.push([entry.startTime]));
+          observe("layout-shift", (entry) => {
+            if (!entry.hadRecentInput) data.shifts.push([entry.startTime, entry.value]);
+          });
+          observe("longtask", (entry) => data.tasks.push([entry.startTime, entry.duration]));
         }
       }, { storage: scenario.storage ?? {}, origin: origin.origin });
       const page = await context.newPage();
@@ -139,13 +217,16 @@ try {
             !(actions.at(-1)?.role || actions.at(-1)?.text) || actions.at(-1).click ||
             actions.at(-1).fill !== undefined) throw new Error("Each phase needs a visible readiness check");
         const baseline = new Set(seen);
+        const before = await page.evaluate(sampleBrowserClock);
         const started = performance.now();
         for (const action of actions) await step(page, action);
         const visibleMs = Math.round(performance.now() - started);
+        const ready = await page.evaluate(sampleBrowserClock);
         await waitForQuiet(inflight, () => Math.max(lastAssetEvent, started));
+        const settled = await page.evaluate(sampleBrowserClock);
         if (inflight.size || problems.length) throw new Error(scenario.name + ": " + problems.join("; "));
         const files = await Promise.all([...seen].filter((path) => !baseline.has(path)).sort().map(measure));
-        phases[phase] = { visibleMs, totals: totals(files), files };
+        phases[phase] = { visibleMs, runtime: runtimeMetrics(before, ready, settled), totals: totals(files), files };
       }
       results.push({ name: scenario.name, sample, ...phases });
     } finally {
@@ -156,5 +237,8 @@ try {
 } finally {
   await browser.close();
 }
-await writeFile(output, JSON.stringify({ schemaVersion: 1, browser: version, node: process.version,
-  viewport: plan.viewport ?? { width: 1440, height: 900 }, samplesPerScenario: requestedSamples, accounting: "Browser observed same-origin, per-context distinct JS/CSS; local dist raw and independent compression; action excludes initial", results }, null, 2) + "\n");
+await writeFile(output, JSON.stringify({ schemaVersion: 2, browser: version, node: process.version,
+  viewport: plan.viewport ?? { width: 1440, height: 900 }, samplesPerScenario: requestedSamples,
+  accounting: "Browser-observed same-origin eligible assets; each path once per context, action excludes initial; compression is computed from local artifacts, not server wire",
+  runtimeAccounting: "Synthetic at the named visible landmark; paint/LCP candidate only for a new document; max layout-shift window excluding recent input, and long-task time within the phase observation window. Not field Core Web Vitals.",
+  assetOwnership: assetOwnership(results), results }, null, 2) + "\n");
