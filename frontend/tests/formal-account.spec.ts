@@ -61,6 +61,12 @@ test("class activation posts exactly the roster contract and does not sign in au
   });
   await page.goto(baseURL + "/history/login.html");
   await page.getByRole("tab", { name: "班级身份激活" }).click();
+  if (process.env.REACT_TEST_DEV_SERVER !== "1") {
+    const assets = await page.evaluate(() =>
+      performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname),
+    );
+    expect(assets.some((asset) => /^\/assets\/(?:account-registration|client|session-manager|QueryClientProvider)-/.test(asset))).toBe(false);
+  }
   await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
   await page.getByLabel("名册登记姓名").fill(synthetic.legalName);
   await page.getByLabel("一次性激活凭据").fill(synthetic.activationCredential);

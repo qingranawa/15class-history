@@ -3,7 +3,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
-import { accountError, savedPassword, useMySubmissions } from "./account-data";
+import { savedPassword, useMySubmissions } from "./account-data";
+import { accountError } from "./account-errors";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 

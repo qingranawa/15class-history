@@ -1,9 +1,9 @@
 import { useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { buttonBaseClasses, buttonLargeClasses, buttonPrimaryClasses } from "@/components/ui/button-classes";
 import { LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
-import { accountError, activateAccount, registerAccount } from "./account-data";
+import { accountError } from "./account-errors";
 import { accountReturnPath } from "./return-url";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
@@ -89,6 +89,10 @@ export function LoginPage() {
         if (!controller.signal.aborted) window.location.replace(target);
         return;
       }
+      // Registration/activation validation is needed only for a submitted
+      // form. Do not load either the write client or the query cache here.
+      const { registerAccount, activateAccount } = await import("./account-registration");
+      if (controller.signal.aborted) return;
       if (tab === "register") {
         await registerAccount(username, password, controller.signal);
       } else {
@@ -174,10 +178,10 @@ export function LoginPage() {
                           minLength={tab === "register" ? 6 : tab === "activation" ? 8 : undefined} required
                         />
                       </label>
-                      <Button type="submit" size="lg">
+                      <button type="submit" data-slot="button" className={`${buttonBaseClasses} ${buttonPrimaryClasses} ${buttonLargeClasses}`}>
                         {pending ? "处理中…" : tab === "login" ? "登录并返回班史"
                           : tab === "register" ? "注册账户" : "验证并激活班级身份"}
-                      </Button>
+                      </button>
                     </fieldset>
                     <p className="account-secondary">
                       {tab === "login" ? "普通用户可登录查看并投稿。编纂委员请从管理后台进入管理面板。"
