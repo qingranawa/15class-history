@@ -6,7 +6,8 @@ import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { isLegacyPagePath, type LegacySearch } from "@/app/legacy-routing";
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/states";
-import { accountError, registerAccount } from "@/features/account/account-data";
+import { accountError } from "@/features/account/account-errors";
+import { registerAccount } from "@/features/account/account-registration";
 import { useLocalRequest } from "@/features/account/use-local-request";
 import type { LifecycleTab } from "@/features/editorial/EditorialEntry";
 import {

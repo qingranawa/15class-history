@@ -1,5 +1,6 @@
 @import "tailwindcss" source(none);
 @source "../components/ui/button.tsx";
+@source "../components/ui/button-classes.ts";
 @source "../../index.html";
 @import "./theme.css";
 
