@@ -112,6 +112,7 @@ function Notes({ storageKey, author, verify, deny }: {
     <h4>🪶 雁过留声</h4>
     <p>{storageKey ? "公开史事的评注只保存在本机浏览器，并按当前账户分开；不会发送给他人。"
       : "此处仅提供临时评注。离开阅读页、切换账户或页面不再可见时清除，不会写入本机存储。"}</p>
+    {storageKey && <p>旧版本机评注未迁入新版。这里不会读取或删除旧评注，你仍可添加新评注。</p>}
     <form ref={formRef} onSubmit={(event) => { void submit(event); }} className="archive-parity-comment-form">
       <label>署名 <input name="author" defaultValue={author} maxLength={40} placeholder="匿名" /></label>
       <label>评注内容 <textarea name="note" required maxLength={1200} rows={3} placeholder="留下你的评注…" /></label>
