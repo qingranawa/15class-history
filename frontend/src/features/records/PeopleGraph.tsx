@@ -5,6 +5,7 @@ import { appBrowserCredentials } from "@/session/browser-credentials";
 import { useSession } from "@/session/session-context";
 import { currentResult } from "./data";
 import { characterMatcher } from "./record-matches";
+import { curveControl, fitNetwork, forceNetwork } from "./force-network";
 import { readPublicInsights, usePublicArchiveData } from "./public-insights";
 import "./people-graph.css";
 
@@ -28,22 +29,20 @@ function buildGraph(data: PublicData) {
   return { nodes, edges: [...edges.values()] };
 }
 
-function plotGraph(graph: ReturnType<typeof buildGraph> | undefined, term: string, threshold: number, width = 680, height = 480) {
+function solveGraph(graph: ReturnType<typeof buildGraph> | undefined, term: string, threshold: number) {
   const needle = term.trim().toLowerCase();
-  const visible = (graph?.nodes ?? []).filter((node) =>
+  const nodes = (graph?.nodes ?? []).filter((node) =>
     !needle || [node.name, ...(node.nicknames ?? [])].some((name) => name.toLowerCase().includes(needle)));
-  const verticalRadius = Math.min(height * (175 / 480), Math.max(0, height / 2 - 48));
-  const plotted = visible.map((node, index) => {
-    const angle = index * 2 * Math.PI / visible.length - Math.PI / 2;
-    return { ...node, x: width / 2 + (visible.length === 1 ? 0 : width * (245 / 680) * Math.cos(angle)),
-      y: height / 2 + (visible.length === 1 ? 0 : verticalRadius * Math.sin(angle)) };
-  });
+  const ids = new Set(nodes.map(({ id }) => id));
+  const edges = (graph?.edges ?? []).filter(({ a, b, count }) => count >= threshold && ids.has(a) && ids.has(b));
+  return { nodes, edges, positions: forceNetwork([...ids], edges) };
+}
+
+function plotGraph({ nodes, edges, positions }: ReturnType<typeof solveGraph>, width = 680, height = 480) {
+  const fitted = fitNetwork(positions, width, height);
+  const plotted = nodes.map((node) => ({ ...node, ...fitted.get(node.id)! }));
   const byId = new Map(plotted.map((node) => [node.id, node]));
-  const edges = (graph?.edges ?? []).flatMap(({ a, b, count }) => {
-    const from = byId.get(a), to = byId.get(b);
-    return count >= threshold && from && to ? [{ a: from, b: to, count }] : [];
-  });
-  return { plotted, byId, edges };
+  return { plotted, byId, edges: edges.map(({ a, b, count }) => ({ a: byId.get(a)!, b: byId.get(b)!, count })) };
 }
 
 function renderPlot(
@@ -90,15 +89,16 @@ function renderPlot(
   ctx.translate((canvas.width - width * scale) / 2 - left * scale,
     (canvas.height - height * scale) / 2 - top * scale);
   ctx.scale(scale, scale);
-  ctx.strokeStyle = "#756859";
+  ctx.strokeStyle = "#a33a2a";
   for (const { a, b, count } of edges) {
     const from = positions.get(a.id), to = positions.get(b.id);
     if (!from || !to) continue;
-    ctx.globalAlpha = selected == null || [a.id, b.id].includes(selected) ? 1 : .12;
-    ctx.lineWidth = Math.min(9, 1 + count);
+    ctx.globalAlpha = selected == null || [a.id, b.id].includes(selected) ? .44 : .12;
+    ctx.lineWidth = Math.max(1, Math.min(6, count));
+    const control = curveControl(from, to);
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
-    ctx.lineTo(to.x, to.y);
+    ctx.quadraticCurveTo(control.x, control.y, to.x, to.y);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -156,7 +156,8 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
   const canvasHeight = Math.max(220, Math.min(480, canvasWidth * (480 / 680)));
   const height = Math.round(canvasHeight * scale);
   const graph = useMemo(() => data && buildGraph(data), [data]);
-  const { plotted, byId, edges } = useMemo(() => plotGraph(graph, term, threshold, width, height), [graph, term, threshold, width, height]);
+  const solved = useMemo(() => solveGraph(graph, term, threshold), [graph, term, threshold]);
+  const { plotted, byId, edges } = useMemo(() => plotGraph(solved, width, height), [solved, width, height]);
   const hasCanvas = !query.isError && plotted.length > 0;
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -281,7 +282,7 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
       // and person anonymously and derive the PNG exclusively from new results.
       const fresh = await readPublicInsights(request.signal);
       if (request.signal.aborted) return;
-      const verified = plotGraph(buildGraph(fresh), term, threshold);
+      const verified = plotGraph(solveGraph(buildGraph(fresh), term, threshold));
       if (!fresh.records.length || !verified.plotted.length ||
           (edges.length > 0 && verified.edges.length === 0)) {
         setExportStatus("revoked");
@@ -341,8 +342,11 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
                 {edges.map(({ a, b, count }) => {
                   const from = position(a), to = position(b);
                   const edgeKey = a.id + ":" + b.id;
-                  return <line key={edgeKey} x1={from.x} y1={from.y} x2={to.x} y2={to.y}
-                    strokeWidth={Math.min(9, 1 + count)} opacity={!selected || [a.id, b.id].includes(selected.id) ? 1 : .12}
+                  const control = curveControl(from, to);
+                  return <path key={edgeKey} className="people-graph-edge"
+                    d={`M ${from.x} ${from.y} Q ${control.x} ${control.y} ${to.x} ${to.y}`}
+                    strokeWidth={Math.max(1, Math.min(6, count))}
+                    opacity={hoverEdge === edgeKey ? .85 : !selected || [a.id, b.id].includes(selected.id) ? .48 : .12}
                     onPointerEnter={(event) => { if (event.pointerType === "mouse" && !motion.current) setHoverEdge(edgeKey); }}
                     onPointerLeave={() => setHoverEdge((current) => current === edgeKey ? null : current)} />;
                 })}
