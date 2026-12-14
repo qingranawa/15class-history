@@ -1,0 +1,192 @@
+import { useRouterState } from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { useSession } from "@/session/session-context";
+import { accountError, savedPassword, useMySubmissions } from "./account-data";
+import { useLocalRequest } from "./use-local-request";
+import "./account.css";
+
+const roleLabels = new Map(Object.entries({
+  user: "普通用户",
+  MaterialCollector: "执书委员",
+  DraftWriter: "执笔委员",
+  Reviewer: "审定委员",
+  SupervisorGeneral: "总监制委员",
+  DeputySupervisor: "总副监制委员",
+  Chairperson: "主任委员",
+  ExecutiveDeputyChair: "常务副主任委员",
+}));
+const decisionLabels = new Map([
+  ["pending", "待处理"], ["accepted", "已采纳"], ["rejected", "未采纳"],
+]);
+const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric" });
+
+function dateLabel(value: string | null | undefined) {
+  if (!value) return "时间未知";
+  const stamp = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(value)
+    ? value.replace(" ", "T") + "Z" : value;
+  const date = new Date(stamp);
+  return Number.isNaN(date.getTime()) ? "时间未知" : dateFormat.format(date);
+}
+
+function excerpt(value: string | null | undefined) {
+  const text = value?.replace(/\s+/g, " ").trim() ?? "";
+  return text.length > 120 ? text.slice(0, 120) + "…" : text || "未填写正文";
+}
+
+function Panel({ heading, number, description, children, caption }: {
+  heading: string; number: string; description: string; children: ReactNode; caption?: ReactNode;
+}) {
+  const id = `personal-panel-${number}`;
+  return (
+    <section className="account-panel" aria-labelledby={id}>
+      <header>
+        <span className="account-panel-number" aria-hidden="true">{number}</span>
+        <div><h2 id={id}>{heading}</h2><p className="account-secondary">{description}</p></div>
+        {caption}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function OwnSubmissions() {
+  const query = useMySubmissions();
+  const rows = query.isSuccess && !query.isFetching ? query.data : undefined;
+  return (
+    <Panel heading="我的投稿" number="02" description="查看编委会对你提交的内容建议的处理结果。"
+      caption={rows && <span className="account-decision">{rows.length} 条</span>}
+    >
+      {query.isError ? (
+        <ErrorState title="投稿记录加载失败" onRetry={() => { void query.refetch(); }} />
+      ) : !rows ? (
+        <LoadingState label="正在加载投稿记录" />
+      ) : !rows.length ? (
+        <EmptyState
+          title="还没有投稿" description="提交你的第一条班级史事建议吧。"
+          action={<a className="text-link" href="/submit.html">去提交草稿</a>}
+        />
+      ) : (
+        <ul className="account-submission-list" aria-label="我的投稿记录">
+          {rows.map((row) => {
+            const decision = row.decision && decisionLabels.has(row.decision) ? row.decision : "pending";
+            return (
+              <li key={row.id}>
+                <article className="account-submission">
+                  <div className="account-submission-top">
+                    <time dateTime={row.created_at ?? ""}>{dateLabel(row.created_at)}</time>
+                    <span className="account-decision" data-decision={decision}>{decisionLabels.get(decision)}</span>
+                  </div>
+                  <h3>{row.title}</h3>
+                  <p>{excerpt(row.content)}</p>
+                  {row.decision_at && <small>结果更新于 {dateLabel(row.decision_at)}</small>}
+                </article>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+function PasswordForm() {
+  const { request } = useSession();
+  const operation = useLocalRequest();
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!request) return;
+    const form = event.currentTarget;
+    const controller = operation.begin();
+    if (!controller) return;
+    const data = new FormData(form);
+    const currentPassword = String(data.get("currentPassword") ?? "");
+    const newPassword = String(data.get("newPassword") ?? "");
+    const confirmation = String(data.get("confirmation") ?? "");
+    data.delete("currentPassword");
+    data.delete("newPassword");
+    data.delete("confirmation");
+    form.reset();
+    setNotice(null);
+    setPending(true);
+    try {
+      if (!currentPassword || newPassword.length < 6 || newPassword !== confirmation ||
+          currentPassword === newPassword) {
+        const text = newPassword !== confirmation ? "两次输入的新密码不一致。"
+          : currentPassword === newPassword ? "新密码不能与当前密码相同。"
+            : "请输入当前密码，新密码至少 6 位。";
+        setNotice({ text, error: true });
+        return;
+      }
+      await request("/api/auth/password", savedPassword, {
+        method: "PUT", signal: controller.signal,
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      if (!controller.signal.aborted) setNotice({ text: "密码已更新。" });
+    } catch (error) {
+      if (!controller.signal.aborted) setNotice({ text: accountError(error, "password"), error: true });
+    } finally {
+      operation.end(controller);
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+  return (
+    <Panel heading="修改密码" number="01" description="使用当前密码确认身份，再设置新的登录密码。">
+      <form className="account-form" method="post" onSubmit={(event) => { void submit(event); }}>
+        <fieldset disabled={pending || !request}>
+          <label>当前密码<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
+          <label>新密码<input name="newPassword" type="password" autoComplete="new-password" minLength={6} required /></label>
+          <label>确认新密码<input name="confirmation" type="password" autoComplete="new-password" minLength={6} required /></label>
+          <Button type="submit" size="lg">{pending ? "正在保存…" : "保存新密码"}</Button>
+        </fieldset>
+        {notice && <p className="account-notice" role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+      </form>
+    </Panel>
+  );
+}
+
+export function AccountPage() {
+  const { snapshot } = useSession();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  useEffect(() => { document.title = "账户 · 15班史记"; }, []);
+  const prefix = pathname.startsWith("/history/") ? "/history/" : "/";
+  if (snapshot.status === "restoring") return <LoadingState label="正在验证账户状态…" />;
+  const identity = snapshot.identity;
+  if (!identity) {
+    const current = window.location.pathname + window.location.search + window.location.hash;
+    return (
+      <section className="account-guard" aria-labelledby="account-title">
+        <h1 id="account-title">账户</h1>
+        <p>账户页需要登录。<a className="text-link" href={`${prefix}login.html?redirect=${encodeURIComponent(current)}`}>登录账户</a></p>
+      </section>
+    );
+  }
+  return (
+    <section className="account-page" aria-labelledby="account-title" key={`${identity.id}:${snapshot.epoch}`}>
+      <header className="account-header">
+        <div>
+          <p className="account-kicker">个人档案</p>
+          <h1 id="account-title">账户</h1>
+          <p className="account-secondary">管理你的登录信息，查看提交给班史编纂委员会的内容建议。</p>
+        </div>
+        <div className="account-identity" role="group" aria-label="当前账户信息">
+          <span>当前用户</span><strong>{identity.username}</strong>
+          <small>{roleLabels.get(identity.role) ?? identity.role} · Lv.{identity.accessLevel}</small>
+        </div>
+      </header>
+      {identity.rosterVerified && (
+        <aside className="account-biography" aria-label="本人列传">
+          <a className="text-link" href={`${prefix}editorial.html?tab=biography&own=1`}>编辑本人列传</a>
+        </aside>
+      )}
+      <div className="account-grid">
+        <PasswordForm />
+        <OwnSubmissions />
+      </div>
+    </section>
+  );
+}

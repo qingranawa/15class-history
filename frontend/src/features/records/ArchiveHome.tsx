@@ -1,0 +1,136 @@
+import { useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { isKnownLegacyView, type LegacySearch } from "@/app/legacy-routing";
+import { EmptyState, LoadingState } from "@/components/ui/states";
+import { useSession } from "@/session/session-context";
+import { CommemorationBanner } from "./CommemorationBanner";
+import { chapterView } from "./model";
+import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
+import { ArchiveRecordListing } from "./ArchiveRecordListing";
+import { lazyQuerySurface } from "@/api/lazy-query-surface";
+import { RecordOrdering } from "./RecordOrdering";
+import { ArchiveFilters } from "./ArchiveFilters";
+import { publicCommemoration, publicGrade, publicRecords, usePublicResource } from "./public-home-data";
+import {
+  DEFAULT_GRADE, getArchiveView, isLegacyGrade, withoutRecordReader,
+} from "./model";
+import "./archive-home.css";
+
+const RandomDialog = lazyQuerySurface(() => import("./RandomReading").then((module) => module.RandomDialog));
+const Reader = lazyQuerySurface(() => import("./ArchiveReader").then((module) => module.ArchiveReader));
+const Stats = lazyQuerySurface(() => import("./ArchiveStats").then((module) => module.ArchiveStats));
+const People = lazyQuerySurface(() => import("./People").then((module) => module.PeopleDirectory));
+const Sections = lazyQuerySurface(() => import("./ReadingSections").then((module) => module.ReadingSections));
+const ScopedListing = lazyQuerySurface(() => import("./ScopedArchiveQueries").then((module) => module.ScopedArchiveListing));
+const ScopedBanner = lazyQuerySurface(() => import("./ScopedArchiveQueries").then((module) => module.ScopedCommemoration));
+
+declare module "@tanstack/history" {
+  interface HistoryState {
+    archiveReaderEntry?: number;
+  }
+}
+
+function RandomEntry({ reading }: { reading: boolean }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (reading) setOpen(false); }, [reading]);
+  return (
+    <>
+      <button className="archive-random-trigger" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>🎲 随机品读</button>
+      {open && !reading && (
+        <Suspense fallback={<LoadingState label="正在打开随机品读" />}><RandomDialog close={() => setOpen(false)} /></Suspense>
+      )}
+    </>
+  );
+}
+
+export function ArchiveHome() {
+  const { snapshot } = useSession();
+  const search = useSearch({ from: "/" }) as LegacySearch;
+  const router = useRouter();
+  const navigate = useNavigate({ from: "/" });
+  const originEntry = useRouterState({ select: (state) => state.location.state.archiveReaderEntry });
+  const useConfiguredGrade = !isKnownLegacyView(search.view) ||
+    (search.view === "grade" && !isLegacyGrade(search.grade));
+  const configuration = usePublicResource(useConfiguredGrade, "public-grade", publicGrade).result;
+  const grade = configuration.phase === "ready" ? configuration.data.defaultGrade : DEFAULT_GRADE;
+  const state = getArchiveView(search, grade);
+  const needsGrade = useConfiguredGrade && configuration.phase === "loading";
+  const scope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
+  const guest = snapshot.status === "anonymous";
+  const signedIn = snapshot.status === "authenticated";
+  const guestListing = guest && !!state.type && (state.view === "latest" || state.sort !== "characters");
+  const type = state.type;
+  const loadRecords = useCallback((signal: AbortSignal) =>
+    type ? publicRecords(type, signal) : Promise.reject(new Error("没有可用的史事分类")), [type]);
+  const listing = usePublicResource(guestListing, `${scope}:${type}`, loadRecords);
+  const commemoration = usePublicResource(guest, scope, publicCommemoration).result;
+  const chapter = chapterView(state.view);
+  const hasSorting = !!state.type && state.view !== "latest";
+
+  useEffect(() => { document.title = "15班史记 · 数字班史与档案"; }, []);
+
+  function close() {
+    if (originEntry === state.readingId) router.history.back();
+    else void navigate({ to: "/", search: withoutRecordReader, replace: true, resetScroll: false });
+  }
+
+  const recordOverlay = state.readingId && (
+    <Suspense fallback={<LoadingState label="正在打开阅读页" />}>
+      <Reader key={state.readingId} id={state.readingId} close={close} />
+    </Suspense>
+  );
+
+  return (
+    <div className="archive-home">
+      <header className="archive-hero">
+        <div>
+          <span className="archive-eyebrow">2025级十五班 · 数字班史</span>
+          <h1>15班史记</h1>
+          <p>七上至九下 · 英雄志与荒诞事</p>
+        </div>
+        <div className="archive-hero-aside">
+          <span>{chapter ? "当前栏目" : "当前卷"}</span>
+          <strong>{state.grade ?? state.label}</strong>
+          <p>从教室里的第一声喧闹开始，记录每一个名字、每一次事件，以及它们在时间里的位置。</p>
+        </div>
+      </header>
+      {signedIn ? <Suspense fallback={null}><ScopedBanner /></Suspense>
+        : <CommemorationBanner item={commemoration.phase === "ready" ? commemoration.data : null} />}
+      <div className="archive-actions">
+        <ArchiveSearchEntry
+          key={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
+          reading={!!state.readingId || !!search.reading || !!search.readingPerson}
+        />
+        {state.view !== "characters" && !chapter && (
+          <RandomEntry key={snapshot.epoch} reading={!!state.readingId} />
+        )}
+      </div>
+      <ArchiveFilters state={state} />
+      {hasSorting && !needsGrade && <RecordOrdering state={state} />}
+      <section aria-label={state.label} className="archive-browser">
+        {chapter ? (
+          <Suspense fallback={<LoadingState label="正在加载栏目" />}>
+            <Sections key={chapter} view={chapter} search={search} recordOverlay={recordOverlay} />
+          </Suspense>
+        ) : state.view === "stats" ? (
+          <Suspense fallback={<LoadingState label="正在打开统计" />}><Stats /></Suspense>
+        ) : state.view === "characters" ? (
+          <Suspense fallback={<LoadingState label="正在加载人物" />}>
+            <People search={search} reading={!!state.readingId} />
+          </Suspense>
+        ) : !state.type ? (
+          <EmptyState title={state.label} description="这部分仍由旧版班史提供，尚未迁入此版。" />
+        ) : needsGrade || (!guest && !signedIn) ? (
+          <LoadingState label="正在加载史事" />
+        ) : guestListing ? (
+          <ArchiveRecordListing state={state} loading={listing.result.phase === "loading"}
+            error={listing.result.phase === "error"} retry={listing.retry}
+            data={listing.result.phase === "ready" ? { records: listing.result.data, characters: [] } : undefined} />
+        ) : (
+          <Suspense fallback={<LoadingState label="正在加载史事" />}><ScopedListing state={state} /></Suspense>
+        )}
+      </section>
+      {!chapter && recordOverlay}
+    </div>
+  );
+}

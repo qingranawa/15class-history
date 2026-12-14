@@ -1,0 +1,98 @@
+.login-page { display: grid; justify-items: center; padding-block: clamp(1.25rem, 5vw, 4.5rem); }
+.login-card,
+.account-panel,
+.account-guard,
+.account-identity {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--card-foreground);
+}
+.login-card {
+  width: min(100%, 38rem);
+  padding: clamp(1rem, 5vw, 2.5rem);
+  overflow-wrap: anywhere;
+}
+.login-card h1, .account-page h1, .account-guard h1 {
+  color: var(--foreground);
+  font: 700 clamp(1.9rem, 4vw, 2.7rem)/1.25 var(--font-display);
+  margin: 0 0 .6rem;
+}
+.login-back { display: inline-block; color: var(--primary); margin-bottom: 1rem; }
+.account-secondary { color: var(--muted-foreground); }
+.login-existing { background: var(--muted); border-radius: var(--radius); padding: .75rem; margin-top: 1rem; }
+.login-existing a { margin-inline-start: .5rem; text-decoration: underline; }
+.login-tabs {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 1.5rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.login-tabs button {
+  min-height: 44px;
+  padding: .5rem .75rem;
+  border-bottom: 2px solid transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.login-tabs button[aria-selected="true"] { border-color: var(--primary); color: var(--primary); font-weight: 650; }
+.login-tabs button[aria-disabled="true"] { cursor: default; }
+.account-form fieldset {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.account-form label { display: grid; gap: 5px; min-width: 0; }
+.account-form input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: .6rem .8rem;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: .4rem;
+  font: inherit;
+}
+.account-form fieldset button { justify-self: start; white-space: normal; cursor: pointer; }
+.account-form > p { margin-top: 1rem; }
+.account-notice { color: var(--primary); font-weight: 600; }
+.account-notice[role="alert"] { color: var(--destructive); }
+.account-page { max-width: 1050px; margin-inline: auto; overflow-wrap: anywhere; }
+.account-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
+.account-kicker { color: var(--primary); font-size: .8rem; letter-spacing: .12em; margin-bottom: .35rem; }
+.account-identity {
+  display: grid;
+  gap: .25rem;
+  min-width: min(100%, 12rem);
+  padding: 12px 18px;
+}
+.account-identity span, .account-identity small { color: var(--muted-foreground); }
+.account-guard { max-width: 38rem; padding: 1.25rem; margin: 1rem auto; }
+.account-biography { margin: 0 0 1.25rem; }
+.account-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 16px; align-items: start; }
+.account-panel { padding: clamp(1rem, 3vw, 1.75rem); }
+.account-panel > header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; margin-bottom: 1.25rem; }
+.account-panel > header h2 { color: var(--primary); font: 700 1.45rem var(--font-display); }
+.account-panel > header .account-decision { margin-inline-start: auto; }
+.account-panel-number { color: var(--primary); font-size: .85rem; background: var(--muted); padding: .2rem .5rem; border-radius: .35rem; }
+.account-submission-list { display: grid; gap: 12px; }
+.account-submission { border: 1px solid var(--border); border-radius: .5rem; padding: 12px 14px; }
+.account-submission h3 { font-weight: 650; margin-block: .35rem; }
+.account-submission-top { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.account-submission time, .account-submission small { color: var(--muted-foreground); font-size: .8rem; }
+.account-decision { color: var(--foreground); background: var(--muted); border-radius: 20px; padding: .2rem .65rem; font-size: .8rem; }
+.account-decision[data-decision="accepted"] { color: var(--primary); }
+.account-decision[data-decision="rejected"] { color: var(--destructive); }
+@media (max-width: 760px) {
+  .account-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 375px) {
+  .login-tabs { gap: 3px; }
+  .login-tabs button { padding-inline: .5rem; }
+}

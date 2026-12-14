@@ -1,0 +1,300 @@
+import { useState } from "react";
+import { EmptyState } from "@/components/ui/states";
+import { Button } from "@/components/ui/button";
+import { z } from "zod";
+import {
+  EditorialInputError, EditorQueryState, personChoices, queryData, roleAtLeast, sourceChoices, useEditor, useEditorQuery, writeError,
+} from "./lifecycle";
+import {
+  biography, biographyHistory, historyItems, ids, mapCommittee, mapMemorial, mapTopic, memorials, topics, type FieldValue,
+} from "./section-editor-data";
+import { AssociationPicker, formIds, formValue, LevelOptions, SafeForm } from "./SectionForms";
+
+export type SectionMode = "committee" | "topics" | "commemorations";
+const headings = { committee: "委员会史", topics: "专题史", commemorations: "纪念日" };
+const routes = { committee: "/api/committee-history", topics: "/api/topics", commemorations: "/api/commemorations" };
+const strings = {
+  draft: "草稿", published: "已发布", hidden: "隐藏", withdrawn: "撤回",
+};
+const allowedCover = (source: string) => {
+  if (!source) return true;
+  try {
+    const url = new URL(source, window.location.origin);
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password;
+  } catch { return false; }
+};
+
+export function EditorialSection({ mode, dirty, saved, discard }: {
+  mode: SectionMode; dirty: () => void; saved: () => void; discard: () => boolean;
+}) {
+  const { identity, write } = useEditor();
+  const [item, setItem] = useState<{ id: number; revision: number } | null>(null);
+  const [form, setForm] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
+  const base = routes[mode];
+  const recordsQuery = useEditorQuery(["section-associations"], "/api/records", sourceChoices);
+  const peopleQuery = useEditorQuery(["people"], "/api/characters", personChoices, mode === "committee");
+  const historiesQuery = useEditorQuery(["chapters"], routes.committee, historyItems, mode === "committee");
+  const topicsQuery = useEditorQuery(["chapters"], routes.topics, topics, mode !== "committee");
+  const memorialsQuery = useEditorQuery(["chapters"], routes.commemorations + "?all=1", memorials, mode === "commemorations");
+  const records = queryData(recordsQuery);
+  const people = queryData(peopleQuery);
+  const histories = queryData(historiesQuery);
+  const topicRows = queryData(topicsQuery);
+  const commemorations = queryData(memorialsQuery);
+  const heading = headings[mode];
+  const currentRows = mode === "committee" ? historiesQuery : mode === "topics" ? topicsQuery : memorialsQuery;
+  if (unavailable && currentRows.isFetching) return <p role="alert">内容已不存在或不可访问，原表单已清除。正在核对栏目。</p>;
+  if (!records) return <EditorQueryState query={recordsQuery} label="史事" />;
+  if (mode === "committee" && !people) return <EditorQueryState query={peopleQuery} label="人物" />;
+  if (mode === "committee" && !histories) return <EditorQueryState query={historiesQuery} label={heading} />;
+  if (mode !== "committee" && !topicRows) return <EditorQueryState query={topicsQuery} label="专题" />;
+  if (mode === "commemorations" && !commemorations) {
+    return <EditorQueryState query={memorialsQuery} label={heading} />;
+  }
+  const rows = mode === "committee" ? (histories ?? []).map(mapCommittee)
+    : mode === "topics" ? (topicRows ?? []).map(mapTopic) : (commemorations ?? []).map(mapMemorial);
+  const current = item && rows.find((row) => row.id === item.id && row.level <= identity.accessLevel);
+  const currentSelection = !item || (!!current && current.revision === item.revision);
+  const fields: Record<string, FieldValue> | undefined = currentSelection && current ? current.fields : undefined;
+  const get = (key: string, fallback: string | number = "") => {
+    const value = fields?.[key];
+    return typeof value === "string" || typeof value === "number" ? value : fallback;
+  };
+  const recordOptions = records.filter((row) => row.access_level <= identity.accessLevel)
+    .map((row) => ({ id: row.id, label: row.title }));
+  const levelOptions = Math.min(5, identity.accessLevel);
+  function select(next: typeof item) {
+    if (!discard()) return;
+    setItem(next && { id: next.id, revision: next.revision });
+    setUnavailable(false);
+    setForm((current) => current + 1);
+  }
+  function clearUnavailable() {
+    saved();
+    setItem(null);
+    setUnavailable(true);
+    setForm((next) => next + 1);
+    void currentRows.refetch();
+  }
+  async function save(data: FormData) {
+    if (!currentSelection) throw new EditorialInputError("内容权限或修订已改变，请重新读取。");
+    const str = (key: string) => formValue(data, key);
+    const title = str("title").trim();
+    if (!title) throw new EditorialInputError("标题不能为空。");
+    const common = { title, accessLevel: Number(str("accessLevel")) };
+    let body: object;
+    if (mode === "committee") {
+      body = { ...common, body: str("body"), notes: str("notes"), commentary: str("commentary"),
+        eventDate: str("eventDate"), status: str("status"), relatedRecordIds: formIds(data, "relatedRecordIds"),
+        relatedCharacterIds: formIds(data, "relatedCharacterIds") };
+    } else if (mode === "topics") {
+      const coverImage = str("coverImage").trim();
+      if (!allowedCover(coverImage)) throw new EditorialInputError("只接受 HTTP 或 HTTPS 封面链接。");
+      body = { ...common, summary: str("summary"), coverImage, status: str("status"), sortMode: str("sortMode"),
+        displayOrder: Number(str("displayOrder")), recordIds: formIds(data, "recordIds") };
+    } else {
+      body = { ...common, month: Number(str("month")), day: Number(str("day")),
+        eventYear: str("eventYear") ? Number(str("eventYear")) : null,
+        description: str("description"), relatedRecordIds: formIds(data, "relatedRecordIds"),
+        relatedTopicIds: formIds(data, "relatedTopicIds"), enabled: data.has("enabled"),
+        displayFrom: str("displayFrom"), displayUntil: str("displayUntil") };
+    }
+    await write(item ? `${base}/${item.id}` : base, item ? "PUT" : "POST", body, item?.revision);
+  }
+  return (
+    <>
+      <section className="editorial-panel">
+        <h2>{heading}</h2>
+        <ul className="editorial-list">
+          {rows.filter((row) => row.level <= identity.accessLevel).map((row) => (
+            <li key={row.id} className="editorial-card">
+              <h3>{row.title}</h3>
+              <p>Lv.{row.level} · {typeof row.fields.status === "string" && row.fields.status in strings
+                ? strings[row.fields.status as keyof typeof strings] : row.fields.enabled ? "启用" : "停用"}</p>
+              <p className="editorial-excerpt">{String(row.fields.body ?? row.fields.summary ?? row.fields.description ?? "")}</p>
+              <Button type="button" variant="outline" onClick={() => select(row)}>编辑</Button>
+            </li>
+          ))}
+        </ul>
+        {!rows.length && <p>暂无条目。</p>}
+      </section>
+      <section className="editorial-panel">
+        <h2>{currentSelection && item ? `编辑：${get("title")}` : item ? `重新读取${heading}` : `新增${heading}`}</h2>
+        {item && (
+          <div className="editorial-actions">
+            <Button type="button" variant="outline" onClick={() => select(null)}>新建条目</Button>
+            <Button type="button" variant="outline" onClick={() => select(current || null)}>载入当前修订</Button>
+          </div>
+        )}
+        {!currentSelection && <p role="alert">
+          {current ? "修订已改变，请重新读取并核对。" : "内容已不可访问，已隐藏原有表单。"}
+        </p>}
+        {unavailable && <p role="alert">内容已不存在或不可访问，原表单已清除。请从重新核对的列表选择。</p>}
+        {currentSelection && <SafeForm key={form} save={save} dirty={dirty} onUnavailable={clearUnavailable}
+          after={() => { saved(); setItem(null); setUnavailable(false); setForm((next) => next + 1); }}>
+          <label>标题<input name="title" defaultValue={get("title")} maxLength={200} required /></label>
+          {mode === "committee" && (
+            <>
+              <label>日期<input type="date" name="eventDate" defaultValue={get("eventDate")} /></label>
+              <label>正文<textarea name="body" defaultValue={get("body")} rows={8} /></label>
+              <label>注释<textarea name="notes" defaultValue={get("notes")} /></label>
+              <label>史评<textarea name="commentary" defaultValue={get("commentary")} /></label>
+              <AssociationPicker name="relatedCharacterIds" label="关联人物" initial={ids(fields?.relatedCharacterIds)}
+                choices={(people ?? []).map(({ id, name }) => ({ id, label: name }))} changed={dirty} />
+            </>
+          )}
+          {mode === "topics" && (
+            <>
+              <label>简介<textarea name="summary" defaultValue={get("summary")} /></label>
+              <label>封面图 URL<input name="coverImage" defaultValue={get("coverImage")} /></label>
+              <label>展示排序<select name="sortMode" defaultValue={get("sortMode", "chronology")}>
+                <option value="chronology">按时间</option><option value="custom">指定顺序</option>
+              </select></label>
+              <label>专题顺序<input name="displayOrder" type="number" defaultValue={get("displayOrder", 0)} /></label>
+            </>
+          )}
+          {mode === "commemorations" ? (
+            <>
+              <div className="editorial-controls">
+                <label>月份<input name="month" type="number" min={1} max={12} defaultValue={get("month")} required /></label>
+                <label>日期<input name="day" type="number" min={1} max={31} defaultValue={get("day")} required /></label>
+                <label>成立年份<input name="eventYear" type="number" min={1900} max={9999} defaultValue={get("eventYear")} /></label>
+              </div>
+              <label>说明<textarea name="description" defaultValue={get("description")} /></label>
+              <label>展示开始日期<input name="displayFrom" type="date" defaultValue={get("displayFrom")} /></label>
+              <label>展示结束日期<input name="displayUntil" type="date" defaultValue={get("displayUntil")} /></label>
+              <label className="editorial-check"><input name="enabled" type="checkbox" defaultChecked={!!fields?.enabled} /> 启用首页横幅</label>
+              <AssociationPicker name="relatedTopicIds" label="关联专题" initial={ids(fields?.relatedTopicIds)}
+                choices={(topicRows ?? []).filter((row) => row.status === "published" && row.access_level <= identity.accessLevel)
+                  .map(({ id, title }) => ({ id, label: title }))} changed={dirty} />
+            </>
+          ) : (
+            <label>发布状态<select name="status" defaultValue={get("status", "draft")}>
+              <option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option>
+            </select></label>
+          )}
+          <label>访问等级<select name="accessLevel" defaultValue={get("accessLevel", 0)}><LevelOptions max={levelOptions} /></select></label>
+          <AssociationPicker name={mode === "topics" ? "recordIds" : "relatedRecordIds"} label="关联史事"
+            ordered={mode === "topics"} choices={recordOptions} changed={dirty}
+            initial={ids(fields?.[mode === "topics" ? "recordIds" : "relatedRecordIds"])} />
+        </SafeForm>}
+      </section>
+    </>
+  );
+}
+
+const historySnapshot = z.object({ title: z.string().optional(), body: z.string().optional() });
+function Revisions({ id }: { id: number }) {
+  const revisions = useEditorQuery(["biography-history", id], `/api/biographies/${id}/revisions`, biographyHistory);
+  const list = queryData(revisions);
+  if (!list) return <EditorQueryState query={revisions} label="列传修订历史" />;
+  return (
+    <section className="editorial-panel" aria-label="列传修订历史">
+      <h3>列传修订历史</h3>
+      {list.length ? <ul className="editorial-list">{list.map((row) => {
+        let data: unknown;
+        try { data = JSON.parse(row.snapshot) as unknown; } catch { return null; }
+        const draft = historySnapshot.safeParse(data);
+        if (!draft.success) return null;
+        return (
+          <li className="editorial-card" key={row.id}>
+            <h4>{row.created_at || "修订"} · {row.editor_name || (row.editor_kind === "committee" ? "委员会" : "本人")}</h4>
+            <p>{draft.data.title}</p><p className="editorial-prose">{draft.data.body}</p>
+          </li>
+        );
+      })}</ul> : <p>暂无修订记录。</p>}
+    </section>
+  );
+}
+
+export function BiographyWorkspace({ own, dirty, saved, discard }: {
+  own: boolean; dirty: () => void; saved: () => void; discard: () => boolean;
+}) {
+  const { identity, write } = useEditor();
+  const ownedQuery = useEditorQuery(["my-biography"], "/api/biographies/me", biography.nullable(), own || identity.rosterVerified);
+  const listQuery = useEditorQuery(["biographies"], "/api/biographies", z.array(biography), !own);
+  const recordsQuery = useEditorQuery(["biography-record-picker"], own ? "/api/records?status=approved" : "/api/records", sourceChoices);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [history, setHistory] = useState<number | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const [operation, setOperation] = useState(false);
+  const [notice, setNotice] = useState("");
+  const owned = queryData(ownedQuery);
+  const list = queryData(listQuery);
+  const records = queryData(recordsQuery);
+  if (own ? owned === undefined : !list || (identity.rosterVerified && owned === undefined)) {
+    return own || (identity.rosterVerified && owned === undefined) ? <EditorQueryState query={ownedQuery} label="本人列传" /> : <EditorQueryState query={listQuery} label="列传" />;
+  }
+  if (!records) return <EditorQueryState query={recordsQuery} label="关联史事" />;
+  const item = own ? owned : list?.find((row) => row.id === selected);
+  const ownGuard = own || (item && owned?.id === item.id);
+  const recordOptions = records.filter((row) => row.access_level <= identity.accessLevel && (!own || row.status === "approved"))
+    .map(({ id, title }) => ({ id, label: title }));
+
+  return (
+    <>
+      <section className="editorial-panel">
+        <h2>{own ? "本人列传" : "列传管理"}</h2>
+        <p>{own ? "首次创建后发布。本人修改保留现有发布状态，修订历史可查。" : "选择已有列传进行编纂；人物归属由名册核验。"}</p>
+        {!own && (
+          <ul className="editorial-list">{(list ?? []).filter((row) => row.access_level <= identity.accessLevel).map((row) => (
+            <li key={row.id} className="editorial-card">
+              <h3>{row.title}</h3>
+              <p>{row.person_name || "归属待核验"} · Lv.{row.access_level} · {row.status}</p>
+              <div className="editorial-actions">
+                <Button type="button" variant="outline" onClick={() => { if (discard()) setSelected(row.id); }}>编辑</Button>
+                <Button type="button" variant="outline" onClick={() => setHistory(row.id)}>查看修订历史</Button>
+                {!!row.identity_issue && !row.person_name && roleAtLeast(identity.role, "SupervisorGeneral") && (
+                  <Button type="button" variant="outline" disabled={operation}
+                    onClick={() => {
+                      if (!discard() || !window.confirm("已核对该列传的身份失效，需要解除旧人物关联？")) return;
+                      setOperation(true); setNotice("");
+                      void write(`/api/biographies/${row.id}`, "PUT", { characterId: null }, row.revision)
+                        .then(() => setNotice("失效关联已解除。"), (error: unknown) => setNotice(writeError(error)))
+                        .finally(() => setOperation(false));
+                    }}>解除失效关联</Button>
+                )}
+              </div>
+            </li>
+          ))}</ul>
+        )}
+        {own && item && <Button type="button" variant="outline" onClick={() => setHistory(item.id)}>查看修订历史</Button>}
+        {notice && <p role="status">{notice}</p>}
+      </section>
+      {(own || item) && (
+        <section className="editorial-panel">
+          <h3>{item ? "编辑列传" : "创建列传"}</h3>
+          <SafeForm key={`${item?.id ?? "own-new"}:${item?.revision ?? 0}:${formKey}`} reload={() => {
+            if (discard()) void (own ? ownedQuery : listQuery).refetch().then(() => setFormKey((next) => next + 1));
+          }} label={item ? "保存列传" : "发布列传"} dirty={dirty} after={saved}
+            save={async (data) => {
+              const title = formValue(data, "title").trim();
+              const body = formValue(data, "body");
+              if (!title || !body.trim()) throw new EditorialInputError("请填写列传标题和正文。");
+              const fields = { title, body, relatedRecordIds: formIds(data, "relatedRecordIds") };
+              const patch = ownGuard ? fields : { ...fields, accessLevel: Number(formValue(data, "accessLevel")), status: formValue(data, "status") };
+              if (item) await write(`/api/biographies/${item.id}`, "PUT", patch, item.revision);
+              else if (own) await write("/api/biographies/me", "POST", fields);
+            }}
+          >
+            <label>列传标题<input name="title" required maxLength={120} defaultValue={item?.title || "列传"} /></label>
+            <label>正文<textarea name="body" required rows={10} defaultValue={item?.body ?? ""} /></label>
+            {!ownGuard && item && (
+              <>
+                <label>访问等级<select name="accessLevel" defaultValue={item.access_level}><LevelOptions max={identity.accessLevel} /></select></label>
+                <label>发布状态<select name="status" defaultValue={item.status}>
+                  <option value="published">发布</option><option value="hidden">隐藏</option><option value="withdrawn">撤回</option>
+                </select></label>
+              </>
+            )}
+            <AssociationPicker name="relatedRecordIds" label="关联史事" choices={recordOptions}
+              initial={ids(item?.related_record_ids)} changed={dirty} />
+          </SafeForm>
+        </section>
+      )}
+      {!own && !(list?.length) && <EmptyState title="暂无列传" />}
+      {history !== null && <Revisions id={history} />}
+    </>
+  );
+}

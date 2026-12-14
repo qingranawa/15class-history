@@ -1,5 +1,5 @@
 @import "tailwindcss" source(none);
-@source "../";
+@source "../components/ui/button.tsx";
 @source "../../index.html";
 @import "./theme.css";
 
@@ -426,3 +426,6 @@ a {
     transition-duration: 0.01ms !important;
   }
 }
+
+.site-account-status__entry { display: inline-flex; align-items: center; min-height: 36px; color: var(--primary); }
+.site-account-status__entry[aria-current="page"], .site-account-status__entry:hover { text-decoration: underline; }

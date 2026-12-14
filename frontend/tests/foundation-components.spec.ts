@@ -74,9 +74,10 @@ test("notifications and shared loading, empty and error states expose usable sem
   await expect(
     page.getByRole("main", { name: "公共组件合成测试" }),
   ).toContainText("合成空状态");
-  await expect(page.getByRole("alert")).toContainText("合成错误状态");
+  const harness = page.getByRole("main", { name: "公共组件合成测试" });
+  await expect(harness.getByRole("alert")).toContainText("合成错误状态");
 
-  await page.getByRole("button", { name: "重试" }).click();
+  await harness.getByRole("button", { name: "重试" }).click();
   await expect(page.getByTestId("retry-count")).toHaveText("1");
 
   await page.getByRole("button", { name: "显示成功通知" }).click();

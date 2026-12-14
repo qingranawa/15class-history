@@ -1,0 +1,68 @@
+.archive-person-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr));
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.archive-person-card {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+  height: 100%;
+  min-width: 0;
+  padding: 22px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-decoration: none;
+  color: var(--card-foreground);
+  overflow-wrap: anywhere;
+}
+.archive-person-card:hover, .archive-person-records a:hover {
+  border-color: var(--primary);
+  background: var(--muted);
+}
+.archive-person-card strong {
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--primary);
+  color: var(--primary);
+  font: 700 1.2rem/1.45 var(--font-display);
+}
+.archive-aliases { color: var(--muted-foreground); font-size: .875rem; }
+.archive-person-bio {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.archive-person-detail { overflow-wrap: anywhere; }
+.archive-person-detail h3 { color: var(--primary); font: 700 1.6rem var(--font-display); }
+.archive-person-detail p { margin-top: .5rem; }
+.archive-person-description { white-space: pre-line; line-height: 1.8; }
+.archive-record-people,
+.archive-person-detail section {
+  border-top: 1px solid var(--border);
+  margin-top: 32px;
+  padding-top: 24px;
+}
+.archive-record-people h4, .archive-person-detail h4 {
+  font-size: 1.1rem;
+  color: var(--primary);
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+.archive-person-records { display: grid; gap: 10px; }
+.archive-person-records a {
+  display: block;
+  padding: 12px 18px;
+  border-inline-start: 3px solid var(--primary);
+  border-radius: .4rem;
+  color: var(--foreground);
+  background: var(--background);
+  text-decoration: none;
+}
+@media (max-width: 600px) {
+  .archive-person-grid { grid-template-columns: minmax(0, 1fr); }
+}

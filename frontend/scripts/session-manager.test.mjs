@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";
 import { createAppQueryClient } from "../src/api/query-client.ts";
-import { createApiClient } from "../src/api/client.ts";
 import {
+  BrowserSessionCredentialStore,
   selectLegacyTokenKey,
   SessionManager,
   sessionQueryKey,
@@ -56,6 +56,9 @@ test("legacy credential selection follows the existing site/admin entry scope", 
     "admin_token",
   );
   assert.equal(selectLegacyTokenKey("/admin.html", ""), "admin_token");
+  assert.equal(selectLegacyTokenKey("/history/admin.html", ""), "admin_token");
+  assert.equal(selectLegacyTokenKey("/admin.html/", ""), "site_token");
+  assert.equal(selectLegacyTokenKey("/history/editorial.html/", "?embedded=1"), "site_token");
 });
 
 test("identity and permission changes cancel requests, clear cache, and reject late results", async () => {
@@ -63,19 +66,15 @@ test("identity and permission changes cancel requests, clear cache, and reject l
   const credentials = createCredentials();
   let capturedSignal;
   let resolveFetch;
-  const apiClient = createApiClient({
-    getAccessToken: () => credentials.credentials.getAccessToken(),
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
     fetcher: async (_input, init) => {
       capturedSignal = init.signal;
       return new Promise((resolve) => {
         resolveFetch = resolve;
       });
     },
-  });
-  const manager = new SessionManager({
-    queryClient,
-    credentials: credentials.credentials,
-    apiClient,
   });
 
   const prior = manager.setIdentity(identity());
@@ -119,12 +118,13 @@ test("identical identity revalidation preserves state while permission changes r
   assert.equal(queryClient.getQueryData(cacheKey), undefined);
 });
 
-test("restore validates /auth/me and sign-out revokes then clears the scoped token and cache", async () => {
+test("restore validates /auth/me and sign-out revokes the original credential after local cleanup", async () => {
   const queryClient = createAppQueryClient();
   const credentials = createCredentials("site-session-token");
   const requests = [];
-  const apiClient = createApiClient({
-    getAccessToken: () => credentials.credentials.getAccessToken(),
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
     fetcher: async (input, init) => {
       requests.push({
         input,
@@ -136,11 +136,6 @@ test("restore validates /auth/me and sign-out revokes then clears the scoped tok
         return jsonResponse({ revoked: true });
       throw new Error("unexpected request");
     },
-  });
-  const manager = new SessionManager({
-    queryClient,
-    credentials: credentials.credentials,
-    apiClient,
   });
 
   assert.equal(manager.getSnapshot().status, "restoring");
@@ -172,14 +167,10 @@ test("restore validates /auth/me and sign-out revokes then clears the scoped tok
 test("401 clears only the active credential and drops all cached session data", async () => {
   const queryClient = createAppQueryClient();
   const credentials = createCredentials("expired-token");
-  const apiClient = createApiClient({
-    getAccessToken: () => credentials.credentials.getAccessToken(),
-    fetcher: async () => jsonResponse({ error: "登录状态已过期" }, 401),
-  });
   const manager = new SessionManager({
     queryClient,
     credentials: credentials.credentials,
-    apiClient,
+    fetcher: async () => jsonResponse({ error: "登录状态已过期" }, 401),
   });
   const snapshot = manager.setIdentity(identity());
   const cacheKey = sessionQueryKey(snapshot, ["private-records"]);
@@ -225,17 +216,13 @@ test("a credential changed in flight invalidates the old snapshot before its res
   const queryClient = createAppQueryClient();
   const credentials = createCredentials("first-account-token");
   let resolveFetch;
-  const apiClient = createApiClient({
-    getAccessToken: () => credentials.credentials.getAccessToken(),
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
     fetcher: async () =>
       new Promise((resolve) => {
         resolveFetch = resolve;
       }),
-  });
-  const manager = new SessionManager({
-    queryClient,
-    credentials: credentials.credentials,
-    apiClient,
   });
   const snapshot = manager.setIdentity(identity());
   const cacheKey = sessionQueryKey(snapshot, ["private-records"]);
@@ -254,8 +241,9 @@ test("a credential changed in flight invalidates the old snapshot before its res
 test("403 triggers identity revalidation and clears data before new permissions are exposed", async () => {
   const queryClient = createAppQueryClient();
   const credentials = createCredentials("active-token");
-  const apiClient = createApiClient({
-    getAccessToken: () => credentials.credentials.getAccessToken(),
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
     fetcher: async (input) => {
       if (input === "/api/private") {
         return jsonResponse({ error: "无权访问" }, 403);
@@ -265,11 +253,6 @@ test("403 triggers identity revalidation and clears data before new permissions 
       }
       throw new Error("unexpected request");
     },
-  });
-  const manager = new SessionManager({
-    queryClient,
-    credentials: credentials.credentials,
-    apiClient,
   });
   const snapshot = manager.setIdentity(identity());
   const cacheKey = sessionQueryKey(snapshot, ["private-records"]);
@@ -284,17 +267,63 @@ test("403 triggers identity revalidation and clears data before new permissions 
   assert.equal(queryClient.getQueryData(cacheKey), undefined);
 });
 
-test("sign-out for a superseded identity does not clear the newly selected account token", async () => {
+test("sign-out synchronously retires reads and cache before a delayed revoke", async () => {
+  const queryClient = createAppQueryClient();
+  const credentials = createCredentials("first-token");
+  const read = Promise.withResolvers();
+  const revoke = Promise.withResolvers();
+  let readSignal;
+  let revokeHeader;
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
+    fetcher: async (input, init) => {
+      if (input === "/api/private") {
+        readSignal = init.signal;
+        return read.promise;
+      }
+      if (input === "/api/auth/revoke-session") {
+        revokeHeader = new Headers(init.headers).get("Authorization");
+        return revoke.promise;
+      }
+      throw new Error("unexpected request");
+    },
+  });
+  const prior = manager.setIdentity(identity());
+  const key = sessionQueryKey(prior, ["private-records"]);
+  queryClient.setQueryData(key, [{ id: 8 }]);
+  const pending = manager.request(prior, "/api/private", identitySchema);
+
+  const signingOut = manager.signOut();
+  assert.equal(credentials.token, null);
+  assert.equal(manager.getSnapshot().status, "anonymous");
+  assert.equal(manager.getSnapshot().identity, null);
+  assert.ok(manager.getSnapshot().epoch > prior.epoch);
+  assert.equal(queryClient.getQueryData(key), undefined);
+  assert.equal(readSignal.aborted, true);
+  assert.equal(revokeHeader, "Bearer first-token");
+  read.resolve(jsonResponse({ id: 8 }));
+  await assert.rejects(pending, { name: "AbortError" });
+
+  // An overlapping refresh can no longer recover the signed-out account.
+  assert.equal((await manager.restoreSession()).status, "anonymous");
+  revoke.reject(new Error("offline"));
+  assert.equal(await signingOut, false);
+  assert.equal(manager.getSnapshot().identity, null);
+});
+
+test("a stale sign-out and a late revoke cannot affect the next identity", async () => {
   const queryClient = createAppQueryClient();
   const credentials = createCredentials("old-token");
-  let resolveRevoke;
-  const apiClient = createApiClient({
-    getAccessToken: () => credentials.credentials.getAccessToken(),
-    fetcher: async (input) => {
+  const revoke = Promise.withResolvers();
+  const revocations = [];
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
+    fetcher: async (input, init) => {
       if (input === "/api/auth/revoke-session") {
-        return new Promise((resolve) => {
-          resolveRevoke = resolve;
-        });
+        revocations.push(new Headers(init.headers).get("Authorization"));
+        return revoke.promise;
       }
       if (input === "/api/auth/me") {
         return jsonResponse(identity({ id: 31, username: "second-editor" }));
@@ -302,87 +331,104 @@ test("sign-out for a superseded identity does not clear the newly selected accou
       throw new Error("unexpected request");
     },
   });
-  const manager = new SessionManager({
-    queryClient,
-    credentials: credentials.credentials,
-    apiClient,
-  });
-  manager.setIdentity(identity());
-
-  const signOut = manager.signOut();
+  const old = manager.setIdentity(identity());
+  const signingOut = manager.signOut(old);
   credentials.credentials.setToken("new-token");
-  await manager.restoreSession();
-  resolveRevoke(jsonResponse({ revoked: true }));
+  const next = await manager.restoreSession();
+  assert.equal(next.identity?.id, 31);
+  const key = sessionQueryKey(next, ["summary"]);
+  queryClient.setQueryData(key, { count: 1 });
+  assert.equal(await manager.signOut(old), false);
+  revoke.resolve(jsonResponse({ error: "expired" }, 401));
 
-  assert.equal(await signOut, false);
-  assert.equal(credentials.credentials.getAccessToken(), "new-token");
-  assert.equal(manager.getSnapshot().identity?.id, 31);
+  assert.equal(await signingOut, false);
+  assert.deepEqual(revocations, ["Bearer old-token"]);
+  assert.equal(credentials.token, "new-token");
+  assert.strictEqual(manager.getSnapshot(), next);
+  assert.deepEqual(queryClient.getQueryData(key), { count: 1 });
 });
 
-test("sign-out clears the same credential after an overlapping refresh rotates its epoch", async () => {
-  const queryClient = createAppQueryClient();
-  const credentials = createCredentials("same-account-token");
-  let resolveIdentity;
-  let revokeAborted = false;
-  let revokeStarted;
-  let identityRequestStarted;
-  const revokeStartedPromise = new Promise((resolve) => {
-    revokeStarted = resolve;
-  });
-  const identityRequestStartedPromise = new Promise((resolve) => {
-    identityRequestStarted = resolve;
-  });
-  const apiClient = createApiClient({
-    getAccessToken: () => credentials.credentials.getAccessToken(),
+test("same-document credential replacement before sign-out preserves the new token", async () => {
+  const credentials = createCredentials("old-token");
+  let revoked;
+  const manager = new SessionManager({
+    queryClient: createAppQueryClient(),
+    credentials: credentials.credentials,
     fetcher: async (input, init) => {
-      if (input === "/api/auth/revoke-session") {
-        return new Promise((_resolve, reject) => {
-          const error = new Error("superseded by session refresh");
-          error.name = "AbortError";
-          init.signal.addEventListener(
-            "abort",
-            () => {
-              revokeAborted = true;
-              reject(error);
-            },
-            { once: true },
-          );
-          revokeStarted();
-        });
-      }
-      if (input === "/api/auth/me") {
-        identityRequestStarted();
-        return new Promise((resolve) => {
-          resolveIdentity = resolve;
-        });
-      }
-      throw new Error("unexpected request");
+      if (input === "/api/auth/me") return jsonResponse(identity({ id: 31 }));
+      revoked = new Headers(init.headers).get("Authorization");
+      return jsonResponse({ revoked: true });
     },
   });
+  const old = manager.setIdentity(identity());
+  credentials.credentials.setToken("new-token");
+  await manager.signOut(old);
+  assert.equal(revoked, "Bearer old-token");
+  assert.equal(credentials.token, "new-token");
+  assert.notEqual(manager.getSnapshot().identity?.id, old.identity.id);
+});
+
+test("a pending identity refresh cannot restore a locally signed-out session", async () => {
+  const credentials = createCredentials();
+  const me = Promise.withResolvers();
+  const manager = new SessionManager({
+    queryClient: createAppQueryClient(),
+    credentials: credentials.credentials,
+    fetcher: async (path) =>
+      path === "/api/auth/me" ? me.promise : jsonResponse({ revoked: true }),
+  });
+  const refresh = manager.restoreSession();
+  await manager.signOut();
+  me.resolve(jsonResponse(identity()));
+  await refresh;
+  assert.equal(credentials.token, null);
+  assert.equal(manager.getSnapshot().status, "anonymous");
+});
+
+test("scope changes rotate even when both credentials are absent or identical", async (t) => {
+  const storage = new Map();
+  const browser = new EventTarget();
+  browser.localStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    removeItem: (key) => storage.delete(key),
+  };
+  globalThis.window = browser;
+  let stop;
+  t.after(() => {
+    stop?.();
+    delete globalThis.window;
+  });
+  const credentials = new BrowserSessionCredentialStore("site_token");
+  credentials.setRoute("/admin.html", "");
+  assert.equal(credentials.scopeEpoch, 1);
+
+  const queryClient = createAppQueryClient();
   const manager = new SessionManager({
     queryClient,
-    credentials: credentials.credentials,
-    apiClient,
+    credentials,
+    fetcher: async (path) =>
+      path === "/api/auth/me" ? jsonResponse(identity()) : jsonResponse({ revoked: true }),
   });
-  const snapshot = manager.setIdentity(identity());
-  const privateKey = sessionQueryKey(snapshot, ["private-records"]);
-  queryClient.setQueryData(privateKey, [{ id: 8 }]);
+  stop = manager.start();
+  const anonymous = manager.getSnapshot();
+  assert.equal(anonymous.epoch, credentials.scopeEpoch);
+  credentials.setRoute("/history/editorial.html", "?embedded=1");
+  assert.strictEqual(manager.getSnapshot(), anonymous);
+  credentials.setRoute("/editorial.html", "?own=1");
+  assert.ok(manager.getSnapshot().epoch > anonymous.epoch);
 
-  const signingOut = manager.signOut();
-  await revokeStartedPromise;
-  const restoring = manager.restoreSession();
-  await identityRequestStartedPromise;
-  await signingOut;
-
-  assert.equal(credentials.token, null);
+  storage.set("site_token", "same-token");
+  storage.set("admin_token", "same-token");
+  const prior = await manager.restoreSession();
+  const key = sessionQueryKey(prior, ["summary"]);
+  queryClient.setQueryData(key, { count: 1 });
+  credentials.setRoute("/history/admin.html", "");
+  assert.ok(manager.getSnapshot().epoch > prior.epoch);
   assert.equal(manager.getSnapshot().identity, null);
-  assert.equal(queryClient.getQueryData(privateKey), undefined);
-
-  resolveIdentity(jsonResponse(identity()));
-  await restoring;
-  assert.equal(credentials.token, null);
-  assert.equal(manager.getSnapshot().identity, null);
-  assert.equal(revokeAborted, true);
+  assert.equal(queryClient.getQueryData(key), undefined);
+  await manager.signOut();
+  assert.equal(storage.get("site_token"), "same-token");
+  assert.equal(storage.has("admin_token"), false);
 });
 
 test("a removed credential cannot leave a deferred manager in restoring state", () => {
@@ -400,4 +446,20 @@ test("a removed credential cannot leave a deferred manager in restoring state", 
   assert.equal(manager.getSnapshot().status, "anonymous");
   assert.equal(manager.getSnapshot().identity, null);
   stop();
+});
+
+test("resource 403 with the same confirmed identity does not discard the active editor epoch", async () => {
+  const queryClient = createAppQueryClient();
+  const credentials = createCredentials("synthetic-token-retain");
+  const expected = identity();
+  const manager = new SessionManager({
+    queryClient, credentials: credentials.credentials,
+    fetcher: async (input) => input === "/api/auth/me"
+      ? new Response(JSON.stringify(expected), { headers: { "Content-Type": "application/json" } })
+      : new Response(JSON.stringify({ error: "synthetic resource refusal" }),
+        { status: 403, headers: { "Content-Type": "application/json" } }),
+  });
+  const stable = manager.setIdentity(expected);
+  await assert.rejects(manager.request(stable, "/api/private", identitySchema), (error) => error?.status === 403);
+  assert.equal(manager.getSnapshot(), stable);
 });

@@ -1,0 +1,135 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { useSession } from "@/session/session-context";
+import {
+  allYears, useReadingSections, type Chapter, type YearEntry, type YearFilter,
+} from "./chapter-data";
+import {
+  BiographyList, ReadingTimeline, TopicList, type ReadingCard, type RecordMap,
+} from "./ChapterCards";
+import { ChapterReader } from "./ChapterReader";
+import { currentResult, useArchiveCatalogue } from "./data";
+import { parseRecordId, type ChapterView } from "./model";
+import "./people.css";
+import "./reading-sections.css";
+
+const titles = { biographies: "列传", committee: "委员会史", topics: "专题史", timeline: "大事年表" };
+
+function YearControls({ apply }: { apply: (filter: YearFilter) => void }) {
+  return (
+    <form
+      className="chapter-controls" aria-label="年表筛选"
+      onReset={() => apply(allYears)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        apply({
+          year: String(values.get("year") || ""),
+          semester: String(values.get("semester") || ""),
+          source: String(values.get("source") || ""),
+        });
+      }}
+    >
+      <label>年份<input name="year" type="number" min={1900} max={9999} inputMode="numeric" /></label>
+      <label>学期
+        <select name="semester">
+          <option value="">全部</option>
+          {LEGACY_GRADES.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
+        </select>
+      </label>
+      <label>来源
+        <select name="source">
+          <option value="">全部</option>
+          <option value="record">史事</option>
+          <option value="committee_history">委员会史</option>
+        </select>
+      </label>
+      <button type="submit">筛选</button>
+      <button type="reset">重置</button>
+    </form>
+  );
+}
+
+function Chronology({ items, events, records, filters }: {
+  items: Chapter[]; events: YearEntry[]; records: RecordMap; filters: YearFilter;
+}) {
+  const histories = new Map(items.map((item) => [item.id, item]));
+  const years = new Map<string, ReadingCard[]>();
+  const unconfirmed = !!filters.semester && !["七上", "七下", "八上"].includes(filters.semester);
+  for (const event of events) {
+    const official = event.source_type === "record";
+    const target = official ? records.get(event.source_id) : histories.get(event.source_id);
+    if (!target || ("kind" in target && target.kind !== "committee")) continue;
+    if ("kind" in target ? unconfirmed : filters.semester && target.grade !== filters.semester) continue;
+    const date = event.event_date ?? "";
+    const year = /^\d{4}/.test(date) ? date.slice(0, 4) + "年" : "日期未录";
+    const group = years.get(year) ?? [];
+    group.push({
+      eventId: event.id, target, summary: event.summary ?? "",
+      source: official ? "史事" : "委员会史",
+    });
+    years.set(year, group);
+  }
+  return (
+    <>
+      {unconfirmed && filters.source !== "record" && <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>}
+      {years.size ? [...years].map(([year, cards]) => (
+        <section key={year} className="chapter-year" aria-label={year}>
+          <h3>{year}</h3>
+          <ReadingTimeline cards={cards} />
+        </section>
+      )) : <EmptyState title="暂无年表条目。" />}
+    </>
+  );
+}
+
+function committeeCards(items: Chapter[]): ReadingCard[] {
+  return items.flatMap((target) => target.kind === "committee" ? [{ target }] : []);
+}
+
+export function ReadingSections({ view, search, recordOverlay }: {
+  view: ChapterView; search: LegacySearch; recordOverlay: ReactNode;
+}) {
+  const { snapshot } = useSession();
+  const [filters, setFilters] = useState(allYears);
+  const dataQuery = useReadingSections(view, filters);
+  const data = currentResult(dataQuery);
+  const needsRecords = view === "topics" || (view === "timeline" && filters.source !== "committee_history");
+  const recordsQuery = useArchiveCatalogue(needsRecords);
+  const rows = currentResult(recordsQuery);
+  const records = useMemo(() => new Map(rows?.map((row) => [row.id, row])), [rows]);
+  const failure = dataQuery.isError ? dataQuery : needsRecords && recordsQuery.isError ? recordsQuery : null;
+  const sectionId = parseRecordId(search.readingId);
+  const hasSection = search.reading !== undefined || search.readingId !== undefined;
+  const selected = data?.chapters.find((item) => item.kind === search.reading && item.id === sectionId);
+  const ready = !!data && (!needsRecords || !!rows);
+  const overlay = hasSection && (!recordOverlay || !selected)
+    ? <ChapterReader key={sectionId} item={selected} records={records} />
+    : recordOverlay;
+
+  return (
+    <div className="chapter-section">
+      <h2>{titles[view]}</h2>
+      {view === "timeline" && <YearControls apply={setFilters} />}
+      {failure ? (
+        <ErrorState
+          title={view === "timeline" ? "年表暂时无法加载。" : "栏目暂时无法加载，请稍后重试。"}
+          onRetry={() => { void failure.refetch(); }}
+        />
+      ) : !ready || !data ? (
+        <LoadingState label="正在加载栏目" />
+      ) : view === "biographies" ? (
+        <BiographyList key={snapshot.epoch} items={data.chapters} />
+      ) : view === "topics" ? (
+        <TopicList items={data.chapters} records={records} />
+      ) : view === "committee" ? (
+        data.chapters.length ? <ReadingTimeline cards={committeeCards(data.chapters)} />
+          : <EmptyState title="暂无史事记录" />
+      ) : (
+        <Chronology items={data.chapters} events={data.events} filters={filters} records={records} />
+      )}
+      {ready && !failure && overlay}
+    </div>
+  );
+}
