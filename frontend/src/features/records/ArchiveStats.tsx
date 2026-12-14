@@ -55,6 +55,39 @@ function datesByMonth(records: ArchiveRecord[]): DataRow[] {
   }));
 }
 
+type PlotPoint = { x: number; y: number };
+const timelineTension = 0.3;
+const timelineBaseline = 86;
+
+function timelineCurve(points: readonly PlotPoint[]) {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return { path: "", area: "" };
+  // Estimate a tangent from the surrounding samples. Divide its handles in
+  // proportion to the neighboring distance, like the legacy .3-tension line.
+  const handles = points.map((point, i) => {
+    const previous = points[i - 1] ?? point;
+    const next = points[i + 1] ?? point;
+    const before = Math.hypot(point.x - previous.x, point.y - previous.y);
+    const after = Math.hypot(next.x - point.x, next.y - point.y);
+    const scale = timelineTension / (before + after || 1);
+    const at = (distance: number) => ({
+      x: point.x + (next.x - previous.x) * distance * scale,
+      y: point.y + (next.y - previous.y) * distance * scale,
+    });
+    return { incoming: at(-before), outgoing: at(after) };
+  });
+  const clamp = (value: number, a: number, b: number) => Math.min(Math.max(a, b), Math.max(Math.min(a, b), value));
+  const path = points.slice(1).reduce((line, point, i) => {
+    const previous = points[i]!;
+    // Keep displayed values between these two samples, including sharp peaks.
+    const control = (handle: PlotPoint) =>
+      `${clamp(handle.x, previous.x, point.x)},${clamp(handle.y, previous.y, point.y)}`;
+    return `${line} C ${control(handles[i]!.outgoing)} ${control(handles[i + 1]!.incoming)} ${point.x},${point.y}`;
+  }, `M ${first.x},${first.y}`);
+  return { path, area: `${path} L ${last.x},${timelineBaseline} L ${first.x},${timelineBaseline} Z` };
+}
+
 function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
   const [activeKey, setActiveKey] = useState<DataRow["key"] | null>(null);
   const active = rows.find((row) => row.key === activeKey);
@@ -85,10 +118,9 @@ function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
   const points = mode === "timeline" ? rows.map((row, index) => ({
     row,
     x: (index + 0.5) * 100 / rows.length,
-    y: 86 - row.quantity * 72 / maximum,
+    y: timelineBaseline - row.quantity * 72 / maximum,
   })) : [];
-  const path = points.map(({ x, y }) => `${x},${y}`).join(" ");
-  const area = points.length ? `${points[0]!.x},86 ${path} ${points[points.length - 1]!.x},86` : "";
+  const { path, area } = timelineCurve(points);
 
   return (
     <div className="archive-stat-chart">
@@ -119,8 +151,8 @@ function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
               <div className="archive-stat-line-plot">
                 <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
                   <line x1="0" x2="100" y1="86" y2="86" className="archive-stat-axis" />
-                  <polygon points={area} className="archive-stat-area" />
-                  <polyline points={path} className="archive-stat-series" />
+                  <path d={area} className="archive-stat-area" />
+                  <path d={path} className="archive-stat-series" />
                 </svg>
                 <span className="archive-stat-y-label" aria-hidden="true" style={{ top: "14%" }}>{maximum}</span>
                 <span className="archive-stat-y-label" aria-hidden="true" style={{ top: "86%" }}>0</span>
