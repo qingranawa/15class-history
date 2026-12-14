@@ -28,14 +28,15 @@ function buildGraph(data: PublicData) {
   return { nodes, edges: [...edges.values()] };
 }
 
-function plotGraph(graph: ReturnType<typeof buildGraph> | undefined, term: string, threshold: number) {
+function plotGraph(graph: ReturnType<typeof buildGraph> | undefined, term: string, threshold: number, width = 680, height = 480) {
   const needle = term.trim().toLowerCase();
   const visible = (graph?.nodes ?? []).filter((node) =>
     !needle || [node.name, ...(node.nicknames ?? [])].some((name) => name.toLowerCase().includes(needle)));
+  const verticalRadius = Math.min(height * (175 / 480), Math.max(0, height / 2 - 48));
   const plotted = visible.map((node, index) => {
     const angle = index * 2 * Math.PI / visible.length - Math.PI / 2;
-    return { ...node, x: visible.length === 1 ? 340 : 340 + 245 * Math.cos(angle),
-      y: visible.length === 1 ? 240 : 240 + 175 * Math.sin(angle) };
+    return { ...node, x: width / 2 + (visible.length === 1 ? 0 : width * (245 / 680) * Math.cos(angle)),
+      y: height / 2 + (visible.length === 1 ? 0 : verticalRadius * Math.sin(angle)) };
   });
   const byId = new Map(plotted.map((node) => [node.id, node]));
   const edges = (graph?.edges ?? []).flatMap(({ a, b, count }) => {
@@ -91,8 +92,22 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
   const [threshold, setThreshold] = useState(1);
   const [selection, setSelection] = useState<number | null>(null);
   const [scale, setScale] = useState(1);
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const [canvasWidth, setCanvasWidth] = useState(680);
+  const width = Math.round(canvasWidth * scale);
+  const height = Math.round(Math.max(220, Math.min(480, canvasWidth * (480 / 680))) * scale);
   const graph = useMemo(() => data && buildGraph(data), [data]);
-  const { plotted, byId, edges } = plotGraph(graph, term, threshold);
+  const { plotted, byId, edges } = plotGraph(graph, term, threshold, width, height);
+  const hasCanvas = !query.isError && plotted.length > 0;
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!hasCanvas || !canvas) return;
+    const measure = () => { if (canvas.clientWidth > 0) setCanvasWidth(canvas.clientWidth); };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [hasCanvas]);
   const selected = byId.get(selection ?? -1);
   const toggle = (id: number) => setSelection((previous) => previous === id ? null : id);
 
@@ -174,16 +189,22 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
         {query.isError ? <ErrorState title="图谱加载失败" onRetry={() => { void query.refetch(); }} />
           : !graph ? <LoadingState label="正在加载关系图谱" />
           : !plotted.length ? <EmptyState title="暂无匹配人物" />
-          : <><div className="people-graph-canvas" tabIndex={0} aria-label="图谱画布，可滚动">
-            <svg viewBox="0 0 680 480" width={680 * scale} height={480 * scale} aria-hidden="true">
+          : <><div ref={canvasRef} className="people-graph-canvas" tabIndex={0} aria-label="图谱画布，可滚动">
+            <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true">
               {edges.map(({ a, b, count }) => (
                 <line key={a.id + ":" + b.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
                   strokeWidth={Math.min(9, 1 + count)} opacity={!selected || [a.id, b.id].includes(selected.id) ? 1 : .12} />
               ))}
-              {plotted.map((node) => <g key={node.id} onClick={() => toggle(node.id)} className={selected?.id === node.id ? "is-selected" : ""}>
-                <circle cx={node.x} cy={node.y} r={7 + Math.min(17, Math.sqrt(node.count) * 3)} />
-                <text x={node.x} y={node.y + 31} textAnchor="middle">{node.name}</text>
-              </g>)}
+              {plotted.map((node) => {
+                const radius = 7 + Math.min(17, Math.sqrt(node.count) * 3);
+                const labelAbove = canvasWidth < 400 && node.y < height / 2;
+                const labelY = labelAbove ? node.y - radius - 5 : node.y + radius + 16;
+                return <g key={node.id} onClick={() => toggle(node.id)} className={selected?.id === node.id ? "is-selected" : ""}>
+                  <rect className="people-graph-hit" x={node.x - 22} y={node.y - 22} width={44} height={44} fill="transparent" />
+                  <circle cx={node.x} cy={node.y} r={radius} />
+                  <text x={node.x} y={labelY} textAnchor="middle">{node.name}</text>
+                </g>;
+              })}
             </svg>
           </div>
           <div aria-live="polite">
