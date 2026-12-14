@@ -522,3 +522,66 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
     method: "PUT", path: "/api/records/702", tag: '"3"', body: expect.objectContaining({ title: saved.title }),
   }]);
 });
+
+test("submission guards dirty and pending work on same-document navigation", async ({ page }) => {
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/materials" && req.method === "POST") return [201, { id: 917, revision: 1 }];
+  } });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(origin + "/api/materials", async (route) => {
+    if (route.request().method() === "POST") await pending;
+    await route.fallback();
+  });
+  await page.goto(origin + "/submit.html");
+  const home = page.getByRole("link", { name: "15班史记", exact: true });
+  const body = page.getByLabel("投稿内容");
+  const prompts: string[] = [];
+  let confirmDiscard = false;
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.message());
+    if (confirmDiscard) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await body.fill("合成未保存投稿");
+  await home.click();
+  expect(prompts).toEqual(["当前编辑尚未保存，确定退出吗？"]);
+  await expect(page).toHaveURL(origin + "/submit.html");
+  await expect(body).toHaveValue("合成未保存投稿");
+
+  confirmDiscard = true;
+  await home.click();
+  await expect(page).toHaveURL(origin + "/");
+  await page.goBack();
+  await expect(body).toBeVisible();
+  await expect(body).toHaveValue("");
+
+  // The preceding brand-link push and Back were same-document; guard the POP as well.
+  confirmDiscard = false;
+  await body.fill("合成必须保护的投稿");
+  const traversalPrompt = page.waitForEvent("dialog");
+  await page.evaluate(() => history.forward());
+  await traversalPrompt;
+  await expect(page).toHaveURL(origin + "/submit.html");
+  await expect(body).toHaveValue("合成必须保护的投稿");
+  expect(prompts).toHaveLength(3);
+
+  await page.getByLabel("投稿标题").fill("合成标题");
+  const dispatched = page.waitForRequest((req) => req.url() === origin + "/api/materials" && req.method() === "POST");
+  await page.getByRole("button", { name: "提交投稿" }).click();
+  await dispatched;
+  await home.click();
+  await expect(page).toHaveURL(origin + "/submit.html");
+  expect(prompts).toHaveLength(3);
+  release();
+  await expect(page.getByRole("status").filter({ hasText: "投稿成功" })).toBeVisible();
+  await expect(body).toHaveValue("");
+  await home.click();
+  await expect(page).toHaveURL(origin + "/");
+  expect(prompts).toHaveLength(3);
+  expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([{
+    path: "/api/materials", method: "POST", body: {
+      title: "合成标题", content: "合成必须保护的投稿", materialType: "text",
+    },
+  }]);
+});

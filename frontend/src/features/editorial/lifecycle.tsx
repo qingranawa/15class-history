@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { z } from "zod";
 import { ApiError, type ApiClient } from "@/api/client";
@@ -26,6 +27,7 @@ const response = z.object({});
 export function EditorProvider({ children }: { children: ReactNode }) {
   const { snapshot, request } = useSession();
   const queryClient = useQueryClient();
+  const { history } = useRouter();
   // In-flight and uncertain request identities are kept in memory only, scoped
   // to this panel and account. An explicitly repeated request uses the same key.
   const writes = useRef(new Map<string, { key: string; busy: boolean }>());
@@ -38,17 +40,27 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     const beforeUnload = (event: BeforeUnloadEvent) => {
       if (dirty.current || pending()) { event.preventDefault(); event.returnValue = ""; }
     };
+    const shouldBlockExit = () => pending() ||
+      (dirty.current && !window.confirm("当前编辑尚未保存，确定退出吗？"));
     const beforeExit = (event: Event) => {
-      if (pending() || (dirty.current && !window.confirm("当前编辑尚未保存，确定退出吗？"))) event.preventDefault();
+      if (shouldBlockExit()) event.preventDefault();
     };
+    // The browser's beforeunload does not see router links or same-document
+    // history traversal. Same-page fields and filters keep their own guard.
+    const unblock = history.block({
+      enableBeforeUnload: false,
+      blockerFn: ({ currentLocation, nextLocation }) =>
+        currentLocation.pathname !== nextLocation.pathname && shouldBlockExit(),
+    });
     window.addEventListener("beforeunload", beforeUnload);
     window.addEventListener("archive-editor-before-sign-out", beforeExit);
     return () => {
+      unblock();
       controller.abort(); writes.current.clear(); dirty.current = false;
       window.removeEventListener("beforeunload", beforeUnload);
       window.removeEventListener("archive-editor-before-sign-out", beforeExit);
     };
-  }, [snapshot.epoch]);
+  }, [history, snapshot.epoch]);
   const memo = useMemo<Editor | null>(() => {
     const identity = snapshot.identity;
     if (!identity || !request || snapshot.status !== "authenticated") return null;
