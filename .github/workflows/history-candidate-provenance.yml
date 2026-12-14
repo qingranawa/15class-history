@@ -53,7 +53,7 @@ jobs:
           [[ "$RUNNER_NAME" =~ ^qingran-history-formal-[A-Za-z0-9_-]+$ ]]
           [[ "$DEDICATED_LABEL" =~ ^qingran-history-formal-[a-z0-9-]+$ ]]
           export PATH=/opt/qingran-history-ci/bin:/usr/bin:/bin
-          [[ "$(command -v node)" == /opt/qingran-history-ci/bin/node && "$(node --version)" == v24.15.0 ]]
+          [[ "$(command -v node)" == /opt/qingran-history-ci/bin/node && "$(node --version)" == v24.24.0 ]]
           [[ "$(command -v npm)" == /opt/qingran-history-ci/bin/npm ]]
           [[ "$(command -v gpg)" == /opt/qingran-history-ci/bin/gpg ]]
           [[ "$(command -v python3)" == /opt/qingran-history-ci/bin/python3 ]]
