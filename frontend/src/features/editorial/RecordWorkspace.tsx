@@ -192,6 +192,7 @@ function VersionCard({ row, parent, defaultRevision, editable, finish, edit, lea
 function ReviewForm({ row, finish }: { row: RecordRow; finish: () => Promise<unknown> }) {
   const { write, clearDirty } = useEditor();
   const save = useSave(async () => { clearDirty(); return finish(); });
+  const [reasonRequired, setReasonRequired] = useState(false);
   function decide(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -201,19 +202,20 @@ function ReviewForm({ row, finish }: { row: RecordRow; finish: () => Promise<unk
     const comment = get(new FormData(event.currentTarget), "comment").trim();
     if (action === "reject" && !comment) {
       const input = event.currentTarget.elements.namedItem("comment");
-      if (input instanceof HTMLTextAreaElement) {
-        input.setCustomValidity("请说明驳回原因。");
-        input.reportValidity();
-      }
+      setReasonRequired(true);
+      if (input instanceof HTMLTextAreaElement) input.focus();
       return;
     }
+    setReasonRequired(false);
     if (action === "approve" && !window.confirm("确认通过审核并发布原文？")) return;
     void save.run(() => write(`/api/records/${row.id}/review`, "POST", { action, comment }, row.revision));
   }
   return (
     <form className="editorial-form" onSubmit={decide}>
       <fieldset disabled={save.blocked}>
-        <label>审核意见<textarea name="comment" onChange={(event) => event.currentTarget.setCustomValidity("")} /></label>
+        <label>审核意见<textarea name="comment" aria-invalid={reasonRequired}
+          onChange={() => setReasonRequired(false)} /></label>
+        {reasonRequired && <p role="alert">请说明驳回原因。</p>}
         <button type="submit" value="approve">通过并发布</button>
         <button type="submit" value="reject">驳回并退回</button>
       </fieldset>
@@ -324,9 +326,11 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   const active = rows?.find((row) => row.id === activeId);
   const refresh = () => query.refetch({ throwOnError: true });
   if (!allowed) return <p role="status">当前账户不能进入此工作区。</p>;
+  // Filtering or retrying replaces a selected record, but leaves the separate new draft mounted.
+  const canRefreshList = () => creating || confirmDiscard();
   let items: ReactNode;
   if (query.isError) items = <ErrorState title="稿件加载失败" onRetry={() => {
-    if (confirmDiscard()) void query.refetch();
+    if (canRefreshList()) void query.refetch();
   }} />;
   else if (!rows) items = <LoadingState label="正在读取稿件" />;
   else if (!rows.length) items = <p>暂无稿件。</p>;
@@ -349,7 +353,7 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
           {creating ? "取消新建" : "新建稿件"}
         </button>
         <label>稿件状态<select value={filter} onChange={(event) => {
-          if (!confirmDiscard()) return;
+          if (!canRefreshList()) return;
           setActiveId(null);
           setFilter(event.currentTarget.value);
         }}><option value="">草稿与退回</option><option value="draft">草稿</option><option value="rejected">已驳回</option></select></label>

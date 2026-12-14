@@ -290,3 +290,70 @@ test("an unavailable section save clears the draft, revalidates the list and doe
     method: "GET", path: "/api/committee-history", bearer: `Bearer ${token("staff")}`,
   }));
 });
+
+test("filtering and retrying the list preserves the new draft's unsaved guard", async ({ page }) => {
+  let attempts = 0;
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/records?status=rejected") {
+      return ++attempts === 1 ? [503, { error: "temporary" }] : [200, []];
+    }
+  } });
+  await page.goto(origin + "/admin.html?tab=drafts");
+  await page.getByRole("button", { name: "新建稿件" }).click();
+  const body = page.getByLabel("原文正文");
+  await body.fill("未保存的合成草稿");
+  const prompts: string[] = [];
+  let canceling = false;
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.message());
+    if (canceling) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await page.getByLabel("稿件状态").selectOption("rejected");
+  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(page.getByText("暂无稿件。")).toBeVisible();
+  await expect(body).toHaveValue("未保存的合成草稿");
+  canceling = true;
+  await page.getByRole("button", { name: "取消新建" }).click();
+  await expect(body).toHaveValue("未保存的合成草稿");
+  expect(prompts).toEqual(["当前编辑尚未保存，确定放弃吗？"]);
+  expect(seen.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+test("an empty rejection does not prevent a later confirmed approval without a comment", async ({ page }) => {
+  let approved = false;
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/records?status=pending_review") return [200, approved ? [] : [sample]];
+    if (req.path === "/api/records/702/versions") return [200, [{
+      id: 705, record_id: 702, is_original: 1, is_default: 1, revision: 2, default_revision: 1,
+      access_level: 1, status: "draft", name: "原文", body: "合成稿件原文", sort_order: 0,
+    }]];
+    if (req.path === "/api/records/702/review" && req.method === "POST") {
+      approved = true;
+      return [200, { revision: 4, status: "approved" }];
+    }
+  } });
+  await page.goto(origin + "/admin.html?tab=review");
+  await page.getByRole("button", { name: sample.title }).click();
+  await page.getByRole("button", { name: "驳回并退回" }).click();
+  await expect(page.getByRole("alert")).toHaveText("请说明驳回原因。");
+  await expect(page.getByLabel("审核意见")).toBeFocused();
+  const approve = page.getByRole("button", { name: "通过并发布" });
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.message());
+    if (prompts.length === 1) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await approve.click();
+  expect(prompts).toEqual(["确认通过审核并发布原文？"]);
+  expect(seen.filter(({ method }) => method !== "GET")).toEqual([]);
+  await approve.click();
+  await expect(page.getByText("暂无稿件。")).toBeVisible();
+  const writes = seen.filter(({ method }) => method !== "GET");
+  expect(writes).toMatchObject([{
+    path: "/api/records/702/review", method: "POST", tag: '"3"',
+    bearer: `Bearer ${token("staff")}`, body: { action: "approve", comment: "" },
+  }]);
+  expect(writes[0]!.key).toBeTruthy();
+});
