@@ -23,7 +23,7 @@ let startupSnapshot = anonymous;
 
 // Keep the anonymous path scoped without importing the session runtime.
 function getStartupSnapshot(): SessionSnapshot {
-  const epoch = appBrowserCredentials.scopeEpoch;
+  const epoch = appBrowserCredentials.credentialEpoch;
   const status = appBrowserCredentials.getAccessToken() ? "restoring" : "anonymous";
   if (startupSnapshot.epoch !== epoch || startupSnapshot.status !== status) {
     startupSnapshot = { epoch, status, identity: null };
@@ -43,6 +43,7 @@ export interface SessionContextValue {
   signInSite(username: string, password: string, signal: AbortSignal): Promise<void>;
   signInAdmin(username: string, password: string, signal: AbortSignal): Promise<void>;
   signOut(): Promise<boolean>;
+  retryRestore(): void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -56,7 +57,9 @@ export function SessionProvider({
   manager,
 }: SessionProviderProps) {
   const [loadedManager, setLoadedManager] = useState<SessionManager | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
+  const [failedAttempt, setFailedAttempt] = useState<string | null>(null);
+  const [requestedRuntime, setRequestedRuntime] = useState(false);
   const activeManager = manager ?? loadedManager;
   const snapshot = useSyncExternalStore(
     activeManager?.subscribe ?? subscribeToCredentials,
@@ -64,42 +67,53 @@ export function SessionProvider({
     getAnonymous,
   );
   const hasCredential = snapshot.status === "restoring";
+  const attempt = `${snapshot.epoch}:${retryCount}`;
 
   useEffect(() => {
-    if (activeManager) return;
-    if (!hasCredential) {
-      setLoadFailed(false);
-      return;
-    }
+    if (activeManager || (!hasCredential && !requestedRuntime)) return;
     let cancelled = false;
     void import("./session-manager").then(
       ({ appSessionManager }) => {
         if (!cancelled) setLoadedManager(appSessionManager);
       },
       () => {
-        if (!cancelled) setLoadFailed(true);
+        if (!cancelled) setFailedAttempt(attempt);
       },
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [activeManager, hasCredential]);
+    return () => { cancelled = true; };
+  }, [activeManager, hasCredential, requestedRuntime, attempt]);
+
+  const retryRestore = useCallback(() => {
+    if (activeManager) { void activeManager.restoreSession(); return; }
+    setRequestedRuntime(true);
+    setRetryCount((count) => count + 1);
+  }, [activeManager]);
+
+  const managerForSignIn = useCallback(async (signal: AbortSignal) => {
+    if (activeManager) return activeManager;
+    try {
+      return (await import("./session-manager")).appSessionManager;
+    } catch (error) {
+      if (!signal.aborted) setFailedAttempt(attempt);
+      throw error;
+    }
+  }, [activeManager, attempt]);
 
   useEffect(() => activeManager?.start(), [activeManager]);
 
   const signInSite = useCallback(async (username: string, password: string, signal: AbortSignal) => {
-    const signingManager = activeManager ?? (await import("./session-manager")).appSessionManager;
+    const signingManager = await managerForSignIn(signal);
     if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
     await signingManager.signInSite(username, password, signal);
     if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
-  }, [activeManager]);
+  }, [activeManager, managerForSignIn]);
 
   const signInAdmin = useCallback(async (username: string, password: string, signal: AbortSignal) => {
-    const signingManager = activeManager ?? (await import("./session-manager")).appSessionManager;
+    const signingManager = await managerForSignIn(signal);
     if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
     await signingManager.signInAdmin(username, password, signal);
     if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
-  }, [activeManager]);
+  }, [activeManager, managerForSignIn]);
 
   const signOut = useCallback(
     () => activeManager?.signOut(snapshot) ?? Promise.resolve(false),
@@ -107,7 +121,7 @@ export function SessionProvider({
   );
 
   const request = useMemo<ApiClient["request"] | null>(
-    () => activeManager
+    () => activeManager && snapshot.status === "authenticated"
       ? (path, schema, init) => activeManager.request(snapshot, path, schema, init)
       : null,
     [activeManager, snapshot],
@@ -115,15 +129,16 @@ export function SessionProvider({
 
   const value = useMemo<SessionContextValue>(
     () => ({
-      snapshot: !activeManager && loadFailed
-        ? { ...snapshot, status: "anonymous" }
+      snapshot: !activeManager && failedAttempt === attempt
+        ? { ...snapshot, fault: "module" }
         : snapshot,
       request,
       signInSite,
       signInAdmin,
       signOut,
+      retryRestore,
     }),
-    [activeManager, loadFailed, request, snapshot, signInSite, signInAdmin, signOut],
+    [activeManager, attempt, failedAttempt, request, retryRestore, snapshot, signInSite, signInAdmin, signOut],
   );
 
   return (
