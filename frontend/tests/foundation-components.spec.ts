@@ -1,12 +1,33 @@
-import { expect, test } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 
-const baseURL =
-  process.env.REACT_TEST_DEV_SERVER === "1"
-    ? "http://127.0.0.1:4174"
-    : "http://127.0.0.1:4173";
+const test = base.extend<{}, { harnessURL: string }>({
+  harnessURL: [async ({}, use) => {
+    const harness = fileURLToPath(new URL("./fixtures/serve-foundation-harness.mjs", import.meta.url));
+    // Keep Vite and its native build plugins isolated from the Playwright runner.
+    const child = fork(harness, { stdio: ["ignore", "ignore", "inherit", "ipc"], execArgv: [] });
+    const exited = once(child, "exit");
+    try {
+      const port = new Promise<number>((resolve, reject) => {
+        child.once("error", reject);
+        child.once("message", (message: { port?: number }) => {
+          if (typeof message?.port !== "number") reject(new Error("未取得试验夹具地址"));
+          else resolve(message.port);
+        });
+      });
+      const address = await Promise.race([port, exited.then(() => { throw new Error("试验夹具提前退出"); })]);
+      await use(`http://127.0.0.1:${address}`);
+    } finally {
+      if (child.connected) child.disconnect();
+      if (child.exitCode === null && child.signalCode === null) await exited;
+    }
+  }, { scope: "worker" }],
+});
 
-async function mountHarness(page: import("@playwright/test").Page) {
-  await page.goto(baseURL);
+async function mountHarness(page: Page, harnessURL: string) {
+  await page.goto(harnessURL);
   await page.evaluate(async () => {
     const { mountFoundationHarness } =
       await import("/tests/fixtures/foundation-harness.tsx");
@@ -18,10 +39,10 @@ async function mountHarness(page: import("@playwright/test").Page) {
 }
 
 test("entry theme follows system preference and updates without a reload", async ({
-  page,
+  page, harnessURL,
 }) => {
   await page.emulateMedia({ colorScheme: "dark" });
-  await mountHarness(page);
+  await mountHarness(page, harnessURL);
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(
     await page
@@ -43,9 +64,9 @@ test("entry theme follows system preference and updates without a reload", async
 });
 
 test("dialog is modal, closes on Escape and restores focus", async ({
-  page,
+  page, harnessURL,
 }) => {
-  await mountHarness(page);
+  await mountHarness(page, harnessURL);
   await page.setViewportSize({ width: 390, height: 844 });
   const opener = page.getByRole("button", { name: "打开对话框" });
   await opener.click();
@@ -64,9 +85,9 @@ test("dialog is modal, closes on Escape and restores focus", async ({
 });
 
 test("notifications and shared loading, empty and error states expose usable semantics", async ({
-  page,
+  page, harnessURL,
 }) => {
-  await mountHarness(page);
+  await mountHarness(page, harnessURL);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
     page.getByRole("status").filter({ hasText: "合成加载状态" }),
@@ -74,9 +95,10 @@ test("notifications and shared loading, empty and error states expose usable sem
   await expect(
     page.getByRole("main", { name: "公共组件合成测试" }),
   ).toContainText("合成空状态");
-  await expect(page.getByRole("alert")).toContainText("合成错误状态");
+  const harness = page.getByRole("main", { name: "公共组件合成测试" });
+  await expect(harness.getByRole("alert")).toContainText("合成错误状态");
 
-  await page.getByRole("button", { name: "重试" }).click();
+  await harness.getByRole("button", { name: "重试" }).click();
   await expect(page.getByTestId("retry-count")).toHaveText("1");
 
   await page.getByRole("button", { name: "显示成功通知" }).click();
