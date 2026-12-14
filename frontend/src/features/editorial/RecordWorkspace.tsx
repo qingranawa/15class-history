@@ -33,13 +33,13 @@ const statuses: Record<string, string> = {
 const get = (data: FormData, key: string) => String(data.get(key) ?? "");
 const bool = (data: FormData, key: string) => data.has(key);
 
-// Only existing-record actions retire the current view on an inaccessible write.
-// A new draft has no existing record to refresh and must not be discarded.
-const InaccessibleRecord = createContext<(() => void) | null>(null);
+// Existing-record writes may finish after the user selects a different editor.
+// A new draft has no existing record to retire or refresh.
+const RecordSelection = createContext<{ isCurrent(): boolean; retire(): void } | null>(null);
 
 function useSave(after: () => Promise<unknown>) {
   const { confirmDiscard } = useEditor();
-  const retire = useContext(InaccessibleRecord);
+  const selection = useContext(RecordSelection);
   const [status, setStatus] = useState<"idle" | "busy" | "conflict" | "failed" | "saved">("idle");
   const [reason, setReason] = useState("");
   async function run(change: () => Promise<void>) {
@@ -48,8 +48,8 @@ function useSave(after: () => Promise<unknown>) {
     try {
       await change();
     } catch (error) {
-      if (retire && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-        retire();
+      if (selection && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+        selection.retire();
         return;
       }
       const conflict = error instanceof ApiError && [409, 412, 428].includes(error.status);
@@ -61,6 +61,9 @@ function useSave(after: () => Promise<unknown>) {
       setStatus(conflict ? "conflict" : "failed");
       return;
     }
+    // The server write and its cache invalidation already completed. Do not
+    // clear another editor's dirty state or explicitly refresh for this view.
+    if (selection && !selection.isCurrent()) return;
     setStatus("saved");
     try { await after(); }
     catch { setReason("保存已返回成功，但列表未能更新，请重新读取。"); setStatus("failed"); }
@@ -351,8 +354,11 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   if (!allowed) return <p role="status">当前账户不能进入此工作区。</p>;
   // Filtering or retrying replaces a selected record, but leaves the separate new draft mounted.
   const canRefreshList = () => creating || confirmDiscard();
+  function isCurrent() {
+    return selection !== null && current.current === selection;
+  }
   function retire() {
-    if (!selection || current.current !== selection) return;
+    if (!isCurrent()) return;
     clearDirty();
     select(null);
     setUnavailable(true);
@@ -402,9 +408,9 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
       {creating && mode === "drafts" && <RecordForm finish={async () => { setCreating(false); await refresh(); }} />}
       {unavailable && <p role="alert">记录或阅读版本已不可用，或当前操作未获授权。原表单已清除，请重新选择。</p>}
       {items}
-      {active && <InaccessibleRecord.Provider value={retire}>
+      {active && <RecordSelection.Provider value={{ isCurrent, retire }}>
         <RecordDetails key={`${active.id}:${active.revision}`} row={active} mode={mode} refresh={refresh} />
-      </InaccessibleRecord.Provider>}
+      </RecordSelection.Provider>}
     </div>
   );
 }
