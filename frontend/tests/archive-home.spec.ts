@@ -260,7 +260,9 @@ test("mobile selector opens, changes category, remains within viewport and reade
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await article(page, history.title).click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
-  await expect(reader.getByRole("heading", { name: history.title })).toBeVisible();
+  const title = reader.getByRole("heading", { name: history.title });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("font-weight", "700");
   expect(await reader.boundingBox()).toMatchObject({ x: 0, y: 0, width: 320, height: 720 });
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(reader).toHaveCount(0);
