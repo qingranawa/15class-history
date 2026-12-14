@@ -186,6 +186,25 @@ test("skip link and navigation remain keyboard reachable", async ({ page }) => {
   expect(urlOf(navigationPage).searchParams.get("view")).toBe("characters");
 });
 
+for (const width of [390, 1440]) {
+  test(`focused skip link is visible above the header at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto(`${baseURL}/`);
+    await expect(page.getByRole("link", { name: "15班史记", exact: true })).toBeVisible();
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "跳转到主内容" });
+    await expect(skip).toBeFocused();
+    await expect.poll(() => skip.evaluate((link) => {
+      const { left, right, top, bottom } = link.getBoundingClientRect();
+      if (left < 0 || right > window.innerWidth || top < 0 || bottom > window.innerHeight) return false;
+      const hit = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+      return link.contains(hit);
+    })).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(page.locator("#main-content")).toBeFocused();
+  });
+}
+
 test("shell navigation fits narrow viewports without document overflow", async ({
   page,
 }) => {

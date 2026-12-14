@@ -178,6 +178,7 @@ export class SessionManager {
       return result;
     } catch (error) {
       if (this.isCurrent(snapshot) && error instanceof ApiError) {
+        this.getPinnedAccessToken();
         if (error.status === 401 && path === "/api/auth/password" && init.method === "PUT") {
           // A wrong current password is also a 401. Confirm the session on
           // its usual identity route before applying the invalidation rule.
@@ -270,6 +271,7 @@ export class SessionManager {
   }
 
   async restoreSession(): Promise<SessionSnapshot> {
+    this.observedScopeEpoch = this.credentials.scopeEpoch ?? 0;
     const token = this.credentials.getAccessToken();
     if (!token) return this.invalidate();
     this.credentialToken = token;
@@ -294,6 +296,10 @@ export class SessionManager {
 
   async signOut(snapshot = this.currentSnapshot): Promise<boolean> {
     if (!this.isCurrent(snapshot)) return false;
+    if ((this.credentials.scopeEpoch ?? 0) !== this.observedScopeEpoch) {
+      void this.restoreSession();
+      return false;
+    }
 
     // Retire the displayed session synchronously, even if the network stalls.
     const token = this.credentialToken;
@@ -334,7 +340,10 @@ export class SessionManager {
     });
 
     const token = this.credentials.getAccessToken();
-    if (!token) {
+    if (this.observedScopeEpoch !== (this.credentials.scopeEpoch ?? 0)) {
+      this.initialRestoreStarted = true;
+      void this.restoreSession();
+    } else if (!token) {
       if (
         this.currentSnapshot.status !== "anonymous" ||
         this.currentSnapshot.epoch < (this.credentials.scopeEpoch ?? 0)
@@ -377,6 +386,12 @@ export class SessionManager {
   }
 
   private getPinnedAccessToken(): string | null {
+    if ((this.credentials.scopeEpoch ?? 0) !== this.observedScopeEpoch) {
+      // A stopped or not-yet-subscribed manager still cannot use a lease
+      // captured in another scope, even when those stored values coincide.
+      void this.restoreSession();
+      throw abortError();
+    }
     if (this.credentials.getAccessToken() !== this.credentialToken) {
       if (this.credentials.refreshAccessToken) {
         this.rotateSession(null, "restoring");

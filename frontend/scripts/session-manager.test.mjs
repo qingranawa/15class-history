@@ -463,3 +463,30 @@ test("resource 403 with the same confirmed identity does not discard the active 
   await assert.rejects(manager.request(stable, "/api/private", identitySchema), (error) => error?.status === 403);
   assert.equal(manager.getSnapshot(), stable);
 });
+
+test("local scope rotation retires a stopped manager lease before resuming reads", async () => {
+  let scope = 0;
+  const queryClient = createAppQueryClient();
+  const freshIdentity = identity({ id: 43, username: "synthetic-next-scope" });
+  const requests = [];
+  const manager = new SessionManager({
+    queryClient,
+    credentials: {
+      get scopeEpoch() { return scope; },
+      getAccessToken: () => "synthetic-unchanged-credential",
+      clearAccessToken: () => assert.fail("resuming another scope must not clear its credential"),
+    },
+    fetcher: async (path) => {
+      requests.push(path);
+      assert.equal(path, "/api/auth/me");
+      return jsonResponse(freshIdentity);
+    },
+  });
+  const previous = manager.setIdentity(identity());
+  const key = sessionQueryKey(previous, ["old-scope-cache"]);
+  queryClient.setQueryData(key, "synthetic-prior-scope");
+  scope++;
+  await assert.rejects(manager.request(previous, "/api/private", identitySchema), { name: "AbortError" });
+  assert.equal(queryClient.getQueryData(key), undefined);
+  assert.deepEqual(requests, ["/api/auth/me"]);
+});

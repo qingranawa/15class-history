@@ -18,7 +18,6 @@ export const router = createRouter({
   defaultPreload: "intent",
 });
 
-// Covers links, redirects and back/forward before the next route loads.
 router.subscribe("onBeforeLoad", ({ toLocation }) => {
   appBrowserCredentials.setRoute(toLocation.pathname, toLocation.searchStr);
 });
