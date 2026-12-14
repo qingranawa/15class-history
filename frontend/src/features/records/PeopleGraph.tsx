@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorState, LoadingState, EmptyState } from "@/components/ui/states";
 import { appBrowserCredentials } from "@/session/browser-credentials";
@@ -82,6 +82,23 @@ function renderPlot({ plotted, edges }: ReturnType<typeof plotGraph>, selected: 
   return new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
 }
 
+type Point = { x: number; y: number };
+type Camera = Point & { scale: number };
+type Motion =
+  | { kind: "drag"; pointer: number; person: number | null; start: Point; at: Point; moved: boolean }
+  | { kind: "pinch"; camera: Camera; anchor: Point; begin: Point; span: number };
+const origin: Point = { x: 0, y: 0 };
+const fit: Camera = { ...origin, scale: 1 };
+
+function midpoint(a: Point, b: Point): Point { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+
+function zoomAt(camera: Camera, factor: number, anchor: Point, delta = origin): Camera {
+  const scale = Math.max(.75, Math.min(2, camera.scale * factor));
+  const ratio = scale / camera.scale;
+  return { scale, x: anchor.x - (anchor.x - camera.x) * ratio + delta.x,
+    y: anchor.y - (anchor.y - camera.y) * ratio + delta.y };
+}
+
 export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?: (id: number) => void }) {
   const active = useRef<AbortController | null>(null);
   const [exportStatus, setExportStatus] = useState<"idle" | "working" | "error" | "revoked">("idle");
@@ -91,13 +108,20 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
   const [term, setTerm] = useState("");
   const [threshold, setThreshold] = useState(1);
   const [selection, setSelection] = useState<number | null>(null);
-  const [scale, setScale] = useState(1);
+  const [camera, setCamera] = useState(fit);
+  const [offsets, setOffsets] = useState<Record<number, Point>>({});
+  const [hover, setHover] = useState<number | null>(null);
+  const [hoverEdge, setHoverEdge] = useState<string | null>(null);
+  const { scale } = camera;
+  const points = useRef(new Map<number, Point>());
+  const motion = useRef<Motion | null>(null);
+  const clickPerson = useRef<number | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const [canvasWidth, setCanvasWidth] = useState(680);
   const width = Math.round(canvasWidth * scale);
   const height = Math.round(Math.max(220, Math.min(480, canvasWidth * (480 / 680))) * scale);
   const graph = useMemo(() => data && buildGraph(data), [data]);
-  const { plotted, byId, edges } = plotGraph(graph, term, threshold, width, height);
+  const { plotted, byId, edges } = useMemo(() => plotGraph(graph, term, threshold, width, height), [graph, term, threshold, width, height]);
   const hasCanvas = !query.isError && plotted.length > 0;
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -106,10 +130,94 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(canvas);
-    return () => observer.disconnect();
+    const svg = canvas.querySelector("svg");
+    const wheel = (event: WheelEvent) => {
+      if (!svg || !event.deltaY || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      const box = svg.getBoundingClientRect();
+      const anchor = { x: event.clientX - box.left, y: event.clientY - box.top };
+      setCamera((view) => zoomAt(view, event.deltaY < 0 ? 1.12 : 1 / 1.12, anchor));
+    };
+    svg?.addEventListener("wheel", wheel, { passive: false });
+    return () => {
+      observer.disconnect();
+      svg?.removeEventListener("wheel", wheel);
+      points.current.clear();
+      motion.current = null;
+      clickPerson.current = null;
+    };
   }, [hasCanvas]);
   const selected = byId.get(selection ?? -1);
   const toggle = (id: number) => setSelection((previous) => previous === id ? null : id);
+  const hovered = byId.get(hover ?? -1);
+  const hoveredEdge = hoverEdge === null ? undefined : edges.find(({ a, b }) => a.id + ":" + b.id === hoverEdge);
+  function position(node: Point & { id: number }): Point {
+    const offset = offsets[node.id] ?? origin;
+    return { x: node.x + offset.x * scale, y: node.y + offset.y * scale };
+  }
+  function start(event: PointerEvent<SVGSVGElement>) {
+    if (event.button !== 0) return;
+    clickPerson.current = null;
+    const begin = { x: event.clientX, y: event.clientY };
+    if (event.pointerType === "touch") {
+      if (points.current.size >= 2) return;
+      points.current.set(event.pointerId, begin);
+    } else if (motion.current) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setHoverEdge(null);
+    const [a, b] = [...points.current.values()];
+    if (a && b) {
+      const begin = midpoint(a, b);
+      const box = event.currentTarget.getBoundingClientRect();
+      motion.current = { kind: "pinch", camera, begin,
+        anchor: { x: begin.x - box.left, y: begin.y - box.top }, span: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
+      setHover(null);
+      return;
+    }
+    const node = event.target instanceof Element && event.target.closest("[data-person-id]");
+    const person = node ? Number(node.getAttribute("data-person-id")) : null;
+    motion.current = { kind: "drag", pointer: event.pointerId, person, start: begin,
+      at: person === null ? camera : offsets[person] ?? origin, moved: false };
+  }
+  function move(event: PointerEvent<SVGSVGElement>) {
+    if (points.current.has(event.pointerId)) points.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const op = motion.current;
+    if (op?.kind === "pinch") {
+      const [a, b] = [...points.current.values()];
+      if (a && b) {
+        const now = midpoint(a, b);
+        setCamera(zoomAt(op.camera, Math.hypot(a.x - b.x, a.y - b.y) / op.span, op.anchor,
+          { x: now.x - op.begin.x, y: now.y - op.begin.y }));
+      }
+    } else if (op?.kind === "drag" && op.pointer === event.pointerId) {
+      const dx = event.clientX - op.start.x, dy = event.clientY - op.start.y;
+      if (!op.moved && Math.hypot(dx, dy) < 5) return;
+      op.moved = true;
+      setHover(null);
+      const id = op.person;
+      if (id === null) setCamera((previous) => ({ ...previous, x: op.at.x + dx, y: op.at.y + dy }));
+      else setOffsets((previous) => ({ ...previous, [id]: { x: op.at.x + dx / scale, y: op.at.y + dy / scale } }));
+    }
+  }
+  function end(event: PointerEvent<SVGSVGElement>) {
+    const wasTouch = points.current.delete(event.pointerId);
+    const op = motion.current;
+    if (!op || (op.kind === "pinch" && !wasTouch) || (op.kind === "drag" && op.pointer !== event.pointerId)) return;
+    motion.current = null;
+    if (event.type !== "pointerup" || op.kind !== "drag" || op.moved || op.person === null || !byId.has(op.person)) return;
+    clickPerson.current = op.person;
+  }
+
+  function activatePointerClick() {
+    const person = clickPerson.current;
+    clickPerson.current = null;
+    if (person === null || !byId.has(person)) return;
+    // Wait for the browser click to finish on this SVG before replacing its dialog.
+    // Replacing it on pointerup lets the synthesized touch click hit the next page.
+    if (onPerson) { active.current?.abort(); onPerson(person); }
+    else toggle(person);
+  }
+
 
   // Invalidate in-flight exports on unmount, route/account scope changes,
   // and clearing/replacing the legacy credential before the next render.
@@ -172,17 +280,18 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
         <p>节点越大，出场次数越多；连线越粗，共同出场次数越多。仅统计公开史事。</p>
         <div className="people-graph-controls">
           <label>搜索人物<input type="search" value={term} onChange={(event) => {
-            setTerm(event.currentTarget.value); setSelection(null);
+            setTerm(event.currentTarget.value); setSelection(null); setHover(null); setHoverEdge(null); setOffsets({});
+            setCamera((view) => ({ ...view, ...origin }));
           }} /></label>
           <label>最少共同出场<select value={threshold} onChange={(event) => setThreshold(Number(event.currentTarget.value))}>
             {[1, 2, 3, 5, 10].map((value) => <option value={value} key={value}>{value} 次</option>)}
           </select></label>
-          <button type="button" onClick={() => setScale((value) => Math.min(2, value + .25))}>放大</button>
-          <button type="button" onClick={() => setScale((value) => Math.max(.75, value - .25))}>缩小</button>
+          <button type="button" onClick={() => setCamera((view) => ({ ...view, scale: Math.min(2, view.scale + .25) }))}>放大</button>
+          <button type="button" onClick={() => setCamera((view) => ({ ...view, scale: Math.max(.75, view.scale - .25) }))}>缩小</button>
           <button type="button" disabled={!plotted.length || exportStatus === "working"} onClick={() => { void download(); }}>
             {exportStatus === "working" ? "正在核对公开关系…" : "下载 PNG"}
           </button>
-          <button type="button" onClick={() => { setTerm(""); setThreshold(1); setScale(1); setSelection(null); }}>重置</button>
+          <button type="button" onClick={() => { setTerm(""); setThreshold(1); setCamera(fit); setOffsets({}); setHover(null); setHoverEdge(null); setSelection(null); }}>重置</button>
         </div>
         {exportStatus === "error" && <p role="alert">无法核对公开数据或生成图片，未下载。请重试。</p>}
         {exportStatus === "revoked" && <p role="alert">筛选范围内的公开图谱已失效，未下载。</p>}
@@ -190,23 +299,33 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
           : !graph ? <LoadingState label="正在加载关系图谱" />
           : !plotted.length ? <EmptyState title="暂无匹配人物" />
           : <><div ref={canvasRef} className="people-graph-canvas" tabIndex={0} aria-label="图谱画布，可滚动">
-            <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true">
-              {edges.map(({ a, b, count }) => (
-                <line key={a.id + ":" + b.id} x1={a.x} y1={a.y} x2={b.x} y2={b.y}
-                  strokeWidth={Math.min(9, 1 + count)} opacity={!selected || [a.id, b.id].includes(selected.id) ? 1 : .12} />
-              ))}
-              {plotted.map((node) => {
-                const radius = 7 + Math.min(17, Math.sqrt(node.count) * 3);
-                const labelAbove = canvasWidth < 400 && node.y < height / 2;
-                const labelY = labelAbove ? node.y - radius - 5 : node.y + radius + 16;
-                return <g key={node.id} onClick={() => toggle(node.id)} className={selected?.id === node.id ? "is-selected" : ""}>
-                  <rect className="people-graph-hit" x={node.x - 22} y={node.y - 22} width={44} height={44} fill="transparent" />
-                  <circle cx={node.x} cy={node.y} r={radius} />
-                  <text x={node.x} y={labelY} textAnchor="middle">{node.name}</text>
-                </g>;
-              })}
+            <svg className="people-graph-plot" viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true"
+              onPointerDown={start} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onClick={activatePointerClick}>
+              <g transform={`translate(${camera.x}, ${camera.y})`}>
+                {edges.map(({ a, b, count }) => {
+                  const from = position(a), to = position(b);
+                  const edgeKey = a.id + ":" + b.id;
+                  return <line key={edgeKey} x1={from.x} y1={from.y} x2={to.x} y2={to.y}
+                    strokeWidth={Math.min(9, 1 + count)} opacity={!selected || [a.id, b.id].includes(selected.id) ? 1 : .12}
+                    onPointerEnter={(event) => { if (event.pointerType === "mouse" && !motion.current) setHoverEdge(edgeKey); }}
+                    onPointerLeave={() => setHoverEdge((current) => current === edgeKey ? null : current)} />;
+                })}
+                {plotted.map((node) => {
+                  const { x, y } = position(node);
+                  const radius = (7 + Math.min(17, Math.sqrt(node.count) * 3)) * scale;
+                  const labelY = canvasWidth < 400 && y < height / 2 ? y - radius - 5 : y + radius + 16;
+                  return <g key={node.id} data-person-id={node.id} className={selected?.id === node.id ? "is-selected" : ""}
+                    onPointerEnter={(event) => { if (event.pointerType === "mouse" && !motion.current) setHover(node.id); }}
+                    onPointerLeave={() => setHover((current) => current === node.id ? null : current)}>
+                    <rect className="people-graph-hit" x={x - 22} y={y - 22} width={44} height={44} fill="transparent" />
+                    <circle cx={x} cy={y} r={radius} />
+                    <text x={x} y={labelY} textAnchor="middle">{node.name}</text>
+                  </g>;
+                })}
+              </g>
             </svg>
           </div>
+          <p className="people-graph-key">{hovered ? `${hovered.name} · 出场 ${hovered.count} 次` : hoveredEdge ? `共同出现 ${hoveredEdge.count} 次` : "● 人物节点　— 共同出场关系"}</p>
           <div aria-live="polite">
             {selected ? <>
               <h3>{selected.name} · 出场 {selected.count} 次</h3>

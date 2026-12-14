@@ -11,7 +11,9 @@
 .people-graph-canvas { overflow: auto; max-height: 52dvh; scrollbar-gutter: stable; border: 1px solid var(--border); }
 .people-graph-canvas svg { display: block; max-width: none; background: var(--background); }
 .people-graph-canvas line { stroke: var(--muted-foreground); }
-.people-graph-canvas g { cursor: pointer; }
+.people-graph-plot { cursor: grab; touch-action: none; user-select: none; }
+.people-graph-plot:active { cursor: grabbing; }
+.people-graph-key { min-height: 1.5em; color: var(--muted-foreground); font-size: .875rem; }
 .people-graph-canvas circle { fill: var(--muted); stroke: var(--primary); }
 .people-graph-canvas .is-selected circle { fill: var(--primary); }
 .people-graph-canvas text { fill: var(--foreground); font-size: .875rem; paint-order: stroke; stroke: var(--background); stroke-width: 3px; }
