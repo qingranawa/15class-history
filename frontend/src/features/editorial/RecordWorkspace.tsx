@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
@@ -33,8 +33,13 @@ const statuses: Record<string, string> = {
 const get = (data: FormData, key: string) => String(data.get(key) ?? "");
 const bool = (data: FormData, key: string) => data.has(key);
 
+// Only existing-record actions retire the current view on an inaccessible write.
+// A new draft has no existing record to refresh and must not be discarded.
+const InaccessibleRecord = createContext<(() => void) | null>(null);
+
 function useSave(after: () => Promise<unknown>) {
   const { confirmDiscard } = useEditor();
+  const retire = useContext(InaccessibleRecord);
   const [status, setStatus] = useState<"idle" | "busy" | "conflict" | "failed" | "saved">("idle");
   const [reason, setReason] = useState("");
   async function run(change: () => Promise<void>) {
@@ -43,6 +48,10 @@ function useSave(after: () => Promise<unknown>) {
     try {
       await change();
     } catch (error) {
+      if (retire && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+        retire();
+        return;
+      }
       const conflict = error instanceof ApiError && [409, 412, 428].includes(error.status);
       setReason(conflict
         ? "服务器的数据可能已变化。请保留草稿，重新读取后核对；没有自动重试。"
@@ -310,8 +319,22 @@ const headings: Record<Mode, string> = { drafts: "草稿与退回稿件", review
 export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: {
   mode: Mode; initialCreate?: boolean; initialStatus?: "approved" | undefined;
 }) {
-  const { identity, confirmDiscard } = useEditor();
-  const [activeId, setActiveId] = useState<number | null>(null);
+  const { identity, confirmDiscard, clearDirty } = useEditor();
+  const [unavailable, setUnavailable] = useState(false);
+  // Each selection has its own lease, even when re-opening the same record.
+  const [selection, setSelection] = useState<{ id: number } | null>(null);
+  const current = useRef<typeof selection>(null);
+  const activeId = selection?.id;
+  useLayoutEffect(() => {
+    current.current = selection;
+    return () => { current.current = null; };
+  }, [selection]);
+  function select(id: number | null) {
+    const next = id === null ? null : { id };
+    current.current = next;
+    setSelection(next);
+    setUnavailable(false);
+  }
   const [creating, setCreating] = useState(initialCreate && mode === "drafts");
   const [filter, setFilter] = useState(mode === "all" ? initialStatus ?? "" : "");
   const allowed = roleAtLeast(identity.role, mode === "all" ? "SupervisorGeneral" : mode === "drafts" ? "DraftWriter" : "Reviewer");
@@ -328,6 +351,13 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   if (!allowed) return <p role="status">当前账户不能进入此工作区。</p>;
   // Filtering or retrying replaces a selected record, but leaves the separate new draft mounted.
   const canRefreshList = () => creating || confirmDiscard();
+  function retire() {
+    if (!selection || current.current !== selection) return;
+    clearDirty();
+    select(null);
+    setUnavailable(true);
+    void query.refetch();
+  }
   let items: ReactNode;
   if (query.isError) items = <ErrorState title="稿件加载失败" onRetry={() => {
     if (canRefreshList()) void query.refetch();
@@ -339,7 +369,7 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
       <button type="button" aria-pressed={row.id === activeId} onClick={() => {
         if (!confirmDiscard()) return;
         setCreating(false);
-        setActiveId(row.id === activeId ? null : row.id);
+        select(row.id === activeId ? null : row.id);
       }}>{row.title}</button>
       <p>{row.grade} · {typeNames[row.type]} · {statuses[row.status]} · Lv.{row.access_level}
         {row.author_name ? ` · ${row.author_name}` : ""}</p>
@@ -349,19 +379,19 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
     <div className="editorial-panel">
       <h2>{headings[mode]}</h2>
       {mode === "drafts" && <div className="editorial-controls">
-        <button type="button" onClick={() => { if (confirmDiscard()) { setCreating(!creating); setActiveId(null); } }}>
+        <button type="button" onClick={() => { if (confirmDiscard()) { setCreating(!creating); select(null); } }}>
           {creating ? "取消新建" : "新建稿件"}
         </button>
         <label>稿件状态<select value={filter} onChange={(event) => {
           if (!canRefreshList()) return;
-          setActiveId(null);
+          select(null);
           setFilter(event.currentTarget.value);
         }}><option value="">草稿与退回</option><option value="draft">草稿</option><option value="rejected">已驳回</option></select></label>
       </div>}
       {mode === "all" && <div className="editorial-controls">
         <label>稿件状态<select value={filter} onChange={(event) => {
           if (!confirmDiscard()) return;
-          setActiveId(null);
+          select(null);
           setFilter(event.currentTarget.value);
         }}>
           <option value="">全部状态</option><option value="draft">草稿</option>
@@ -370,8 +400,11 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
         </select></label>
       </div>}
       {creating && mode === "drafts" && <RecordForm finish={async () => { setCreating(false); await refresh(); }} />}
+      {unavailable && <p role="alert">记录或阅读版本已不可用，或当前操作未获授权。原表单已清除，请重新选择。</p>}
       {items}
-      {active && <RecordDetails key={`${active.id}:${active.revision}`} row={active} mode={mode} refresh={refresh} />}
+      {active && <InaccessibleRecord.Provider value={retire}>
+        <RecordDetails key={`${active.id}:${active.revision}`} row={active} mode={mode} refresh={refresh} />
+      </InaccessibleRecord.Provider>}
     </div>
   );
 }

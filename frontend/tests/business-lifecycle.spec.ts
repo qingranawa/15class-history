@@ -357,3 +357,113 @@ test("an empty rejection does not prevent a later confirmed approval without a c
   }]);
   expect(writes[0]!.key).toBeTruthy();
 });
+
+for (const status of [403, 404]) {
+  test(`a ${status} on version save drops the stale editor and reloads the record list without resubmitting`, async ({ page }) => {
+    const record = { ...sample, title: "合成留存史事", status: "approved" };
+    const original = { id: 705, record_id: 702, is_original: 1, is_default: 1, revision: 2, default_revision: 1,
+      access_level: 1, status: "published", name: "合成原文", body: "合成保留正文", sort_order: 0 };
+    const version = { ...original, id: 706, is_original: 0, is_default: 0, revision: 4,
+      name: "合成撤下版本", body: "合成撤下正文", sort_order: 1 };
+    let retired = false;
+    const seen = await fakeApi(page, { seed: true, custom(req) {
+      if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`) {
+        return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 4 }];
+      }
+      if (req.path === "/api/records?status=approved") return [200, [record]];
+      if (req.path === "/api/records/702/versions") return [200, retired ? [original] : [original, version]];
+      if (req.path === "/api/record-versions/706" && req.method === "PUT") {
+        retired = true;
+        return [status, { error: "synthetic inaccessible version" }];
+      }
+    } });
+    await page.goto(origin + "/admin.html?tab=published");
+    const select = page.getByRole("button", { name: record.title });
+    await select.click();
+    await page.getByText(/^合成撤下版本 · 已发布/).click();
+    await page.getByRole("button", { name: "编辑阅读版本" }).click();
+    const editor = page.getByRole("region", { name: "当前编辑表单" });
+    await editor.getByRole("textbox", { name: "正文", exact: true }).fill("合成未保存异文");
+    await editor.getByRole("button", { name: "保存阅读版本" }).click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(editor).toHaveCount(0);
+    await expect(page.getByText(version.body, { exact: true })).toHaveCount(0);
+    await expect(select).toHaveAttribute("aria-pressed", "false");
+    const writes = seen.filter(({ method }) => method !== "GET");
+    expect(writes).toMatchObject([{ method: "PUT", path: "/api/record-versions/706", tag: '"4"' }]);
+    const reads = seen.slice(seen.indexOf(writes[0]!) + 1);
+    if (status === 403) expect(reads[0]).toMatchObject({
+      method: "GET", path: "/api/auth/me", bearer: `Bearer ${token("staff")}`,
+    });
+    expect(reads).toContainEqual(expect.objectContaining({
+      method: "GET", path: "/api/records?status=approved", bearer: `Bearer ${token("staff")}`,
+    }));
+    await select.click();
+    await expect(page.getByRole("region", { name: "史事原文" })).toContainText(original.body);
+    await expect(page.getByText(/合成撤下版本/)).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(seen.filter(({ method }) => method !== "GET")).toHaveLength(1);
+  });
+}
+
+test("a refused new draft retains the unsaved text and does not retry or falsely report a saved record", async ({ page }) => {
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/records" && req.method === "POST") return [403, { error: "synthetic refusal" }];
+  } });
+  await page.goto(origin + "/admin.html?tab=drafts");
+  await page.getByRole("button", { name: "新建稿件" }).click();
+  await page.getByLabel("标题", { exact: true }).fill("合成草稿");
+  await page.getByLabel("原文正文").fill("合成尚未保存正文");
+  await page.getByRole("button", { name: "创建稿件" }).click();
+  await expect(page.getByRole("alert")).toContainText("当前账户不能完成此操作");
+  await expect(page.getByLabel("原文正文")).toHaveValue("合成尚未保存正文");
+  await expect(page.getByRole("button", { name: "创建稿件" })).toBeDisabled();
+  expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([{ method: "POST", path: "/api/records" }]);
+});
+
+test("a late inaccessible save never clears a newer draft's unsaved guard", async ({ page }) => {
+  const draft = { ...sample, title: "合成旧草稿", author_id: staff.id, status: "draft" };
+  const seen = await fakeApi(page, { seed: true, custom(req) {
+    if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`) {
+      return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 4 }];
+    }
+    if (req.path === "/api/records" && req.method === "GET") return [200, [draft]];
+    if (req.path === "/api/records/702/versions") return [200, [{
+      id: 705, record_id: 702, is_original: 1, is_default: 1, revision: 2, default_revision: 1,
+      access_level: 1, status: "draft", name: "合成原文", body: "合成初始正文", sort_order: 0,
+    }]];
+    if (req.path === "/api/records/702" && req.method === "PUT") return [404, { error: "synthetic removal" }];
+  } });
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(origin + "/api/records/702", async (route) => {
+    await pending;
+    await route.fallback();
+  });
+  await page.goto(origin + "/admin.html?tab=drafts");
+  await page.getByRole("button", { name: draft.title }).click();
+  await page.getByRole("button", { name: "编辑原文" }).click();
+  const save = page.getByRole("button", { name: "保存史事原文" });
+  const create = page.getByRole("button", { name: "新建稿件" });
+  const response = page.waitForResponse(origin + "/api/records/702");
+  // Switch in the same task, before the async operation digest registers the in-flight write.
+  await save.evaluate((button, next) => {
+    (button as HTMLButtonElement).click();
+    (next as HTMLButtonElement).click();
+  }, await create.elementHandle());
+  const cancel = page.getByRole("button", { name: "取消新建" });
+  await expect(cancel).toBeVisible();
+  const body = page.getByLabel("原文正文");
+  await body.fill("合成新稿仍需保护");
+  release();
+  const refusal = await response;
+  expect(refusal.status()).toBe(404);
+  await refusal.finished();
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => { prompts.push(dialog.message()); await dialog.dismiss(); });
+  await cancel.click();
+  expect(prompts).toEqual(["当前编辑尚未保存，确定放弃吗？"]);
+  await expect(body).toHaveValue("合成新稿仍需保护");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([{ method: "PUT", path: "/api/records/702" }]);
+});
