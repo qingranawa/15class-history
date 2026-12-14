@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { ApiError, createApiClient, type ApiClient } from "../api/client.ts";
+import { ApiError, ApiNetworkError, createApiClient, type ApiClient } from "../api/client.ts";
 import { appQueryClient, clearSessionQueries } from "../api/query-client.ts";
 import { isStaffRole } from "./staff-roles.ts";
 import {
@@ -31,11 +31,13 @@ const loginResult = z.object({
 });
 
 export type SessionStatus = "anonymous" | "restoring" | "authenticated";
+export type SessionFault = "module" | "network" | "service" | "expired" | "scope";
 
 export interface SessionSnapshot {
   readonly epoch: number;
   readonly identity: Readonly<SessionIdentity> | null;
   readonly status: SessionStatus;
+  readonly fault?: SessionFault;
 }
 
 export interface SessionManagerOptions {
@@ -87,11 +89,13 @@ export class SessionManager {
   private listeners = new Set<() => void>();
   private stopCredentialSubscription: (() => void) | undefined;
   private initialRestoreStarted = false;
+  private observedScopeEpoch: number;
 
   constructor(options: SessionManagerOptions) {
     this.queryClient = options.queryClient;
     this.credentials = options.credentials;
     this.credentialToken = this.credentials.getAccessToken();
+    this.observedScopeEpoch = this.credentials.scopeEpoch ?? 0;
     this.currentSnapshot = Object.freeze({
       epoch: this.credentials.scopeEpoch ?? 0,
       identity: null,
@@ -127,9 +131,20 @@ export class SessionManager {
     return this.rotateSession(parsed, "authenticated");
   }
 
-  invalidate(): SessionSnapshot {
+  invalidate(fault?: SessionFault): SessionSnapshot {
     this.credentialToken = null;
-    return this.rotateSession(null, "anonymous");
+    return this.rotateSession(null, "anonymous", fault);
+  }
+
+  private restoreFailed(error: unknown): SessionSnapshot {
+    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+      const token = this.credentialToken;
+      if (token) this.credentials.clearAccessToken(token);
+      return this.invalidate(error.status === 401 ? "expired" : "scope");
+    }
+    // Neither transport failure nor an invalid server response proves logout.
+    // Drop all access and cached responses, retain the credential for retry.
+    return this.rotateSession(null, "restoring", error instanceof ApiNetworkError ? "network" : "service");
   }
 
   async request<T>(
@@ -176,7 +191,7 @@ export class SessionManager {
           const currentToken = this.credentials.getAccessToken();
           if (expiredToken) this.credentials.clearAccessToken(expiredToken);
           this.credentialToken = null;
-          this.invalidate();
+          this.invalidate("expired");
           if (currentToken && currentToken !== expiredToken) {
             void this.restoreSession();
           }
@@ -204,17 +219,15 @@ export class SessionManager {
       if (!this.isCurrent(snapshot)) return;
       this.getPinnedAccessToken();
       if (this.credentials.isAdminScope?.() && !isStaffRole(identity.role)) {
-        this.credentials.clearAccessToken(this.credentialToken ?? undefined);
-        this.invalidate();
+        const token = this.credentialToken;
+        if (token) this.credentials.clearAccessToken(token);
+        this.invalidate("scope");
       } else {
         this.setIdentity(identity);
       }
     } catch (error) {
       if (!this.isCurrent(snapshot) || signal.aborted) return;
-      if (error instanceof ApiError && error.status === 401) {
-        this.credentials.clearAccessToken(this.credentialToken ?? undefined);
-      }
-      this.invalidate();
+      this.restoreFailed(error);
     }
   }
 
@@ -271,22 +284,11 @@ export class SessionManager {
       if (!this.isCurrent(anonymous)) return this.currentSnapshot;
       if (this.credentials.isAdminScope?.() && !isStaffRole(identity.role)) {
         this.credentials.clearAccessToken(token);
-        return this.invalidate();
+        return this.invalidate("scope");
       }
       return this.setIdentity(identity);
     } catch (error) {
-      if (this.isCurrent(anonymous)) {
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "status" in error &&
-          error.status === 401
-        ) {
-          this.credentials.clearAccessToken(token);
-        }
-        this.invalidate();
-      }
-      return this.currentSnapshot;
+      return this.isCurrent(anonymous) ? this.restoreFailed(error) : this.currentSnapshot;
     }
   }
 
@@ -321,8 +323,14 @@ export class SessionManager {
       return () => this.stop();
     }
 
-    this.stopCredentialSubscription = this.credentials.subscribe?.(() => {
-      void this.restoreSession();
+    this.stopCredentialSubscription = this.credentials.subscribe?.((reason) => {
+      const epoch = this.credentials.scopeEpoch ?? 0;
+      const scopeChanged = epoch !== this.observedScopeEpoch;
+      this.observedScopeEpoch = epoch;
+      if (!reason || reason === "resume" || scopeChanged ||
+          this.credentials.getAccessToken() !== this.credentialToken) {
+        void this.restoreSession();
+      }
     });
 
     const token = this.credentials.getAccessToken();
@@ -347,6 +355,7 @@ export class SessionManager {
   private rotateSession(
     identity: SessionIdentity | null,
     status: SessionStatus,
+    fault?: SessionFault,
   ): SessionSnapshot {
     const previousController = this.epochController;
     this.currentSnapshot = Object.freeze({
@@ -356,6 +365,7 @@ export class SessionManager {
       ),
       identity: identity === null ? null : Object.freeze({ ...identity }),
       status,
+      ...(fault ? { fault } : {}),
     });
     this.epochController = new AbortController();
 
@@ -368,7 +378,12 @@ export class SessionManager {
 
   private getPinnedAccessToken(): string | null {
     if (this.credentials.getAccessToken() !== this.credentialToken) {
-      this.invalidate();
+      if (this.credentials.refreshAccessToken) {
+        this.rotateSession(null, "restoring");
+        this.credentials.refreshAccessToken();
+      } else {
+        this.invalidate();
+      }
       throw abortError();
     }
     return this.credentialToken;

@@ -4,6 +4,7 @@ import { getLegacyPage, isLegacyPagePath } from "@/app/legacy-routing";
 import type { LegacySearch } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
+import { SessionNotice } from "./SessionNotice";
 import { isStaffRole } from "@/session/staff-roles";
 
 type AppShellProps = {
@@ -31,7 +32,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
     return (
       <>
         <a className="skip-link" href="#main-content">跳转到管理工作区</a>
-        <main id="main-content" className="admin-surface" tabIndex={-1}>{children}</main>
+        <main id="main-content" className="admin-surface" tabIndex={-1}><SessionNotice />{children}</main>
       </>
     );
   }
@@ -78,7 +79,8 @@ export function AppShell({ pathname, children }: AppShellProps) {
             </ul>
           </nav>
 
-          {snapshot.status === "restoring" ? (
+          {snapshot.status === "restoring" && snapshot.fault ? <SessionNotice /> :
+          snapshot.status === "restoring" ? (
             <span
               className="site-session-status"
               role="status"
@@ -115,13 +117,12 @@ export function AppShell({ pathname, children }: AppShellProps) {
               </button>
             </div>
           ) : (
-            <a
-              className="site-login-link"
-              href="/login.html"
-              aria-current={isLogin ? "page" : undefined}
-            >
-              登录
-            </a>
+            <>
+              <SessionNotice />
+              <a className="site-login-link" href="/login.html" aria-current={isLogin ? "page" : undefined}>
+                登录
+              </a>
+            </>
           )}
         </div>
       </header>
