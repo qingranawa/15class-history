@@ -62,27 +62,23 @@ function renderPlot(
   // The trusted node list and edges come only from the fresh anonymous graph.
   // Import displacement, never the previous node label, count, or relationships.
   const positions = new Map<number, Point>();
-  let moved = false;
+  // Keep the original frame as a minimum, but fit labels in every export. A
+  // freshly authorized long name can reach past the edges before any drag.
+  let left = 0, right = 680, top = 0, bottom = 480;
   for (const node of plotted) {
     const offset = offsets[node.id];
     const dx = offset ? offset.x * 680 / screen.width : 0;
     const dy = offset ? offset.y * 480 / screen.height : 0;
     const valid = Number.isFinite(dx) && Number.isFinite(dy);
-    moved ||= valid && (dx !== 0 || dy !== 0);
-    positions.set(node.id, { x: node.x + (valid ? dx : 0), y: node.y + (valid ? dy : 0) });
-  }
-  // Preserve the default picture when nothing moved. Expand the fit bounds when
-  // a still-public dragged node or its freshly fetched label would be clipped.
-  let left = 0, right = 680, top = 0, bottom = 480;
-  if (moved) {
-    for (const node of plotted) {
-      const point = positions.get(node.id)!;
-      const halfWidth = Math.max(24, ctx.measureText(node.name).width / 2) + 12;
-      left = Math.min(left, point.x - halfWidth);
-      right = Math.max(right, point.x + halfWidth);
-      top = Math.min(top, point.y - 36);
-      bottom = Math.max(bottom, point.y + 48);
-    }
+    const x = node.x + (valid ? dx : 0), y = node.y + (valid ? dy : 0);
+    positions.set(node.id, { x, y });
+    const text = ctx.measureText(node.name);
+    const halfAdvance = text.width / 2;
+    // Ink can extend beyond the advance width (e.g. mixed scripts or italics).
+    left = Math.min(left, x - Math.max(24, halfAdvance, text.actualBoundingBoxLeft || 0) - 12);
+    right = Math.max(right, x + Math.max(24, halfAdvance, text.actualBoundingBoxRight || 0) + 12);
+    top = Math.min(top, y - 36);
+    bottom = Math.max(bottom, y + 48);
   }
   const width = right - left, height = bottom - top;
   const scale = Math.min(canvas.width / width, canvas.height / height);
