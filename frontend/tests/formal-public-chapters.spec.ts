@@ -194,3 +194,21 @@ test("standalone timeline bookmark is independent of a failed catalogue but stil
   expect(calls.slice(index)).not.toContain("/api/records/41");
   expect(unexpected).toEqual([]);
 });
+
+for (const [view, kind, id, title] of [
+  ["biographies", "biography", 11, biography.title],
+  ["committee", "committee", 21, committee.title],
+  ["topics", "topic", 31, topic.title],
+  ["timeline", "committee", 21, committee.title],
+] as const) {
+  test(`栏目书签关闭后焦点返回当前可读卡片：${view}`, async ({ page }) => {
+    const { unexpected } = await fixture(page);
+    await page.goto(`${base}/?view=${view}&reading=${kind}&readingId=${id}`);
+    const reader = page.getByRole("dialog", { name: "班史阅读" });
+    await expect(reader.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(reader).toHaveCount(0);
+    await expect(page.getByRole("link").filter({ hasText: title })).toBeFocused();
+    expect(unexpected).toEqual([]);
+  });
+}
