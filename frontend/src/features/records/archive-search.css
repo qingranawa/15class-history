@@ -91,5 +91,9 @@
   }
   .archive-search-dates input { width: 100%; }
   .archive-search-dates span { text-align: center; }
+}
+/* Short, wide screens can reveal only a sliver of the result list. Let the
+   dialog scroll through the filters and all results as a single surface. */
+@media (max-width: 540px), (max-height: 640px) {
   .archive-hits { max-height: none; overflow-y: visible; }
 }
