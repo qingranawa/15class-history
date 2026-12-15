@@ -31,6 +31,7 @@ export const topics = z.array(base.extend({
 }));
 export const memorials = z.array(base.extend({
   month: z.number().int(), day: z.number().int(), event_year: z.number().int().nullable(),
+  yearsSince: z.number().int().nonnegative().nullable(),
   description: shortText, related_record_ids: idList, related_topic_ids: idList,
   enabled: z.union([z.boolean(), z.literal(0), z.literal(1)]),
   display_from: shortText, display_until: shortText,
@@ -65,7 +66,7 @@ export function mapMemorial(row: z.infer<typeof memorials>[number]): Common {
   return {
     id: row.id, revision: row.revision, title: row.title, level: row.access_level,
     fields: { title: row.title, accessLevel: row.access_level, month: row.month, day: row.day,
-      eventYear: row.event_year, description: row.description ?? "", relatedRecordIds: ids(row.related_record_ids),
+      eventYear: row.event_year, yearsSince: row.yearsSince, description: row.description ?? "", relatedRecordIds: ids(row.related_record_ids),
       relatedTopicIds: ids(row.related_topic_ids), enabled: !!row.enabled,
       displayFrom: row.display_from ?? "", displayUntil: row.display_until ?? "" },
   };
