@@ -57,6 +57,22 @@ dialog.archive-reader {
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
+/* A tighter measure keeps the long-form record closer to a printed archive page.
+   Keep version controls and annotations aligned with the same column. */
+.archive-reader .archive-versions,
+.archive-reader .archive-versions + [role="tabpanel"] {
+  max-inline-size: 42rem;
+  margin-inline: auto;
+}
+.archive-reader .archive-versions + [role="tabpanel"] .archive-reader-article > .archive-text {
+  font-size: clamp(1.0625rem, 1rem + .2vw, 1.125rem);
+  line-height: 1.9;
+  line-break: strict;
+}
+.archive-reader .archive-versions + [role="tabpanel"] .archive-text a {
+  text-underline-offset: .16em;
+  scroll-margin-block-start: calc(4rem + env(safe-area-inset-top, 0px));
+}
 .archive-versions button {
   cursor: pointer;
   min-height: 44px;
