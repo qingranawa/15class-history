@@ -431,105 +431,374 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       try {
-        await installFixture(page, 'guest');
-        // Wait for the filter control below, not for all page assets to finish loading.
-        await page.goto(`${base}/`, { waitUntil: 'domcontentloaded' });
+          await installFixture(page, "guest");
+          // DOMContentLoaded is too early: auth.js still loads API/config before initHistory().
+          await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
+          // Wait for the app's existing readiness flag before asserting responsive state.
+          await page.waitForFunction(() => window._historyInitialized === true);
+          const openFilter = async () => {
+            const toggle = page.locator("#viewFilterToggle");
+            const panel = page.locator(".view-filter-panel");
+            const details = page.locator("#viewFilter");
+            const desktopState = await details.evaluate((details) => ({
+              innerWidth,
+              clientWidth: document.documentElement.clientWidth,
+              visualViewportWidth: window.visualViewport?.width,
+              desktopMediaMatches:
+                window.matchMedia("(min-width: 768px)").matches,
+              open: details.open,
+              openAttribute: details.hasAttribute("open"),
+              historyInitialized: window._historyInitialized === true,
+            }));
+            if (!desktopState.desktopMediaMatches) {
+              assert.equal(
+                await toggle.isVisible(),
+                true,
+                `compact filter toggle is visible at requested ${width}px: ${JSON.stringify(desktopState)}`,
+              );
+              // WebKit may update native <details> after an async actionability
+              // query at the 768px scrollbar boundary. Re-read the live state
+              // after checking the toggle, instead of acting on the earlier
+              // snapshot.
+              if (!(await details.evaluate((element) => element.open))) {
+                await toggle.click();
+                // WebKit queues the native <details> toggle after click dispatch;
+                // wait for the real disclosure state before checking its panel.
+                await page.waitForFunction(
+                  () => document.querySelector("#viewFilter")?.open === true,
+                  null,
+                  { timeout: 1000 },
+                );
+              }
+            } else {
+              const styles = await page
+                .locator("#viewFilter")
+                .evaluate((details) => {
+                  const summary = details.querySelector(":scope > summary");
+                  const panel = details.querySelector(".view-filter-panel");
+                  return {
+                    summaryDisplay: summary
+                      ? getComputedStyle(summary).display
+                      : null,
+                    panelDisplay: panel
+                      ? getComputedStyle(panel).display
+                      : null,
+                  };
+                });
+              assert.equal(
+                desktopState.open,
+                true,
+                `desktop filter disclosure is open at requested ${width}px: ${JSON.stringify({ ...desktopState, ...styles })}`,
+              );
+            }
+            await page.evaluate(
+              () =>
+                new Promise((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                ),
+            );
+            const panelVisible = await panel.isVisible();
+            const finalState = await details.evaluate((details) => {
+              const panel = details.querySelector(".view-filter-panel");
+              const style = panel ? getComputedStyle(panel) : null;
+              const rect = panel?.getBoundingClientRect();
+              return {
+                innerWidth,
+                clientWidth: document.documentElement.clientWidth,
+                desktopMediaMatches:
+                  window.matchMedia("(min-width: 768px)").matches,
+                open: details.open,
+                openAttribute: details.hasAttribute("open"),
+                panelDisplay: style?.display ?? null,
+                panelVisibility: style?.visibility ?? null,
+                panelRect: rect
+                  ? {
+                      x: rect.x,
+                      y: rect.y,
+                      width: rect.width,
+                      height: rect.height,
+                    }
+                  : null,
+              };
+            });
+            assert.equal(
+              panelVisible,
+              true,
+              `filter panel is available at requested ${width}px: ${JSON.stringify({ ...desktopState, ...finalState })}`,
+            );
+          };
         const select = async (type) => {
-          const summary = page.locator("#viewFilterToggle");
-          if (await summary.isVisible()) await summary.click();
+          await openFilter();
           await page.locator(`[data-type="${type}"]`).click();
         };
         const prefix = `${engine}-${scheme}-${width}`;
+        await openFilter();
+        if (engine === "webkit" && width === 768) {
+          const button = page.locator('[data-type="biographies"]');
+          const targetVisible = await button.isVisible();
+          const diagnostic = await page
+            .locator("#viewFilter")
+            .evaluate((details) => {
+              const summary = details.querySelector(":scope > summary");
+              const panel = details.querySelector(".view-filter-panel");
+              const target = panel?.querySelector('[data-type="biographies"]');
+              const describe = (element) => {
+                if (!element) return null;
+                const style = getComputedStyle(element);
+                const rect = element.getBoundingClientRect();
+                return {
+                  display: style.display,
+                  visibility: style.visibility,
+                  opacity: style.opacity,
+                  position: style.position,
+                  clipPath: style.clipPath,
+                  rect: {
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.width,
+                    height: rect.height,
+                  },
+                };
+              };
+              const rect = target?.getBoundingClientRect();
+              const hit =
+                rect &&
+                document.elementFromPoint(
+                  rect.x + rect.width / 2,
+                  rect.y + rect.height / 2,
+                );
+              return {
+                innerWidth,
+                clientWidth: document.documentElement.clientWidth,
+                visualViewportWidth: window.visualViewport?.width,
+                desktopMediaMatches:
+                  window.matchMedia("(min-width: 768px)").matches,
+                detailsOpen: details.open,
+                summary: describe(summary),
+                panel: describe(panel),
+                button: describe(target),
+                centerHit: hit
+                  ? `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}`
+                  : null,
+              };
+            });
+          console.log(
+            `webkit ${scheme} 768 filter diagnostic: ${JSON.stringify({ targetVisible, ...diagnostic })}`,
+          );
+        }
         await capture(page, `${prefix}-filter.png`);
         await select("biographies");
         await page.locator('[data-open-kind="biography"]').first().waitFor();
-        assert.equal(await page.locator('.reading-section .reading-own-entry').count(), 0, 'guest has no own-biography entry');
-        await page.locator('[data-person-search]').fill('合成人物');
-        assert.equal(await page.locator('[data-open-kind="biography"]').count(), 1);
-        await page.locator('[data-person-sort]').selectOption('title');
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'biography directory does not overflow');
+        assert.equal(
+          await page.locator(".reading-section .reading-own-entry").count(),
+          0,
+          "guest has no own-biography entry",
+        );
+        await page.locator("[data-person-search]").fill("合成人物");
+        assert.equal(
+          await page.locator('[data-open-kind="biography"]').count(),
+          1,
+        );
+        await page.locator("[data-person-sort]").selectOption("title");
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          true,
+          "biography directory does not overflow",
+        );
         await capture(page, `${prefix}-people.png`);
         await page.locator('[data-open-kind="biography"]').first().click();
-        await page.locator('#sectionReader:not(.hidden)').waitFor();
+        await page.locator("#sectionReader:not(.hidden)").waitFor();
         await verifyRelatedRecord(page);
         await capture(page, `${prefix}-biography.png`, true);
         await page.goBack();
-        await page.locator('#sectionReader').waitFor({ state: 'hidden' });
-        assert.equal(await page.locator('[data-person-search]').inputValue(), '合成人物');
-        assert.equal(await page.locator('[data-person-sort]').inputValue(), 'title');
-        assert.equal(await page.locator('[data-open-kind="biography"]').evaluate(el => el === document.activeElement), true, 'focus returns to biography');
+        await page.locator("#sectionReader").waitFor({ state: "hidden" });
+        assert.equal(
+          await page.locator("[data-person-search]").inputValue(),
+          "合成人物",
+        );
+        assert.equal(
+          await page.locator("[data-person-sort]").inputValue(),
+          "title",
+        );
+        assert.equal(
+          await page
+            .locator('[data-open-kind="biography"]')
+            .evaluate((el) => el === document.activeElement),
+          true,
+          "focus returns to biography",
+        );
         await page.goForward();
-        await page.locator('#sectionReader:not(.hidden)').waitFor();
-        await page.locator('#sectionReader .record-reader__back').click();
-        await page.waitForFunction(() => !new URL(location.href).searchParams.has('reading'));
-        await select('committee');
-        await page.locator('[data-open-kind="committee"] .content.is-truncated').waitFor();
+        await page.locator("#sectionReader:not(.hidden)").waitFor();
+        await page.locator("#sectionReader .record-reader__back").click();
+        await page.waitForFunction(
+          () => !new URL(location.href).searchParams.has("reading"),
+        );
+        await select("committee");
+        await page
+          .locator('[data-open-kind="committee"] .content.is-truncated')
+          .waitFor();
         await capture(page, `${prefix}-committee-preview.png`);
         await page.locator('[data-open-kind="committee"]').first().click();
-        await page.locator('#sectionReader:not(.hidden)').waitFor();
+        await page.locator("#sectionReader:not(.hidden)").waitFor();
         await capture(page, `${prefix}-committee.png`, true);
-        await page.locator('#sectionReader .record-reader__back').click();
-        await page.waitForFunction(() => !new URL(location.href).searchParams.has('reading'));
-        await select('timeline');
-        await page.locator('form[data-filter]').waitFor();
-        const yearGroups = page.locator('[data-items] .reading-year');
+        await page.locator("#sectionReader .record-reader__back").click();
+        await page.waitForFunction(
+          () => !new URL(location.href).searchParams.has("reading"),
+        );
+        await select("timeline");
+        await page.locator("form[data-filter]").waitFor();
+        const yearGroups = page.locator("[data-items] .reading-year");
         await yearGroups.first().waitFor();
-        assert.deepEqual(await yearGroups.locator('h2').allTextContents(), ['2025年', '2026年'], 'timeline is grouped in chronological years');
-        assert.deepEqual(await page.locator('[data-items] .reading-source').allTextContents(), ['来源：委员会史', '来源：史事']);
-        await page.locator('form[data-filter] select[name="source"]').selectOption('record');
-        const filtered = page.waitForResponse(response => response.url().includes('/api/timeline?') && new URL(response.url()).searchParams.get('source') === 'record');
+        assert.deepEqual(
+          await yearGroups.locator("h2").allTextContents(),
+          ["2025年", "2026年"],
+          "timeline is grouped in chronological years",
+        );
+        assert.deepEqual(
+          await page.locator("[data-items] .reading-source").allTextContents(),
+          ["来源：委员会史", "来源：史事"],
+        );
+        await page
+          .locator('form[data-filter] select[name="source"]')
+          .selectOption("record");
+        const filtered = page.waitForResponse(
+          (response) =>
+            response.url().includes("/api/timeline?") &&
+            new URL(response.url()).searchParams.get("source") === "record",
+        );
         await page.locator('form[data-filter] button[type="submit"]').click();
         assert.equal((await filtered).status(), 200);
-        await page.waitForFunction(() => document.querySelectorAll('[data-items] .reading-source').length === 1);
-        assert.deepEqual(await page.locator('[data-items] .reading-source').allTextContents(), ['来源：史事']);
+        await page.waitForFunction(
+          () =>
+            document.querySelectorAll("[data-items] .reading-source").length ===
+            1,
+        );
+        assert.deepEqual(
+          await page.locator("[data-items] .reading-source").allTextContents(),
+          ["来源：史事"],
+        );
         await page.locator('form[data-filter] button[type="reset"]').click();
-        await page.waitForFunction(() => document.querySelectorAll('[data-items] .reading-source').length === 2);
-        const timelineRecord = page.locator('[data-open-kind="record"]').first();
+        await page.waitForFunction(
+          () =>
+            document.querySelectorAll("[data-items] .reading-source").length ===
+            2,
+        );
+        const timelineRecord = page
+          .locator('[data-open-kind="record"]')
+          .first();
         await timelineRecord.scrollIntoViewIfNeeded();
         await timelineRecord.waitFor();
-        await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('[data-open-kind="record"]')).opacity) === 1);
+        await page.waitForFunction(
+          () =>
+            Number(
+              getComputedStyle(
+                document.querySelector('[data-open-kind="record"]'),
+              ).opacity,
+            ) === 1,
+        );
         await capture(page, `${prefix}-timeline.png`);
-        await select('topics');
+        await select("topics");
         await page.locator('[data-open-kind="topic"]').first().click();
-        await page.locator('#sectionReader:not(.hidden)').waitFor();
-        const topicRecord = page.locator('#sectionReader [data-open-kind="record"]').first();
+        await page.locator("#sectionReader:not(.hidden)").waitFor();
+        const topicRecord = page
+          .locator('#sectionReader [data-open-kind="record"]')
+          .first();
         await topicRecord.scrollIntoViewIfNeeded();
-        await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('#sectionReader [data-open-kind="record"]')).opacity) === 1);
+        await page.waitForFunction(
+          () =>
+            Number(
+              getComputedStyle(
+                document.querySelector(
+                  '#sectionReader [data-open-kind="record"]',
+                ),
+              ).opacity,
+            ) === 1,
+        );
         await capture(page, `${prefix}-topic.png`, true);
         await topicRecord.click();
-        await page.locator('#recordModal:not(.hidden)').waitFor();
+        await page.locator("#recordModal:not(.hidden)").waitFor();
         const deepLink = page.url();
-        assert.ok(await page.evaluate(() => Number(getComputedStyle(document.querySelector('#recordModal')).zIndex) > Number(getComputedStyle(document.querySelector('#sectionReader')).zIndex)), 'record reader above section reader');
-        const relation = page.locator('#modalRelationsGrid button').first();
+        assert.ok(
+          await page.evaluate(
+            () =>
+              Number(
+                getComputedStyle(document.querySelector("#recordModal")).zIndex,
+              ) >
+              Number(
+                getComputedStyle(document.querySelector("#sectionReader"))
+                  .zIndex,
+              ),
+          ),
+          "record reader above section reader",
+        );
+        const relation = page.locator("#modalRelationsGrid button").first();
         await relation.click();
-        await page.waitForFunction(() => new URL(location.href).searchParams.get('readingRecord') === '11' && document.querySelector('#recordModal')?.dataset.recordId === '11');
+        await page.waitForFunction(
+          () =>
+            new URL(location.href).searchParams.get("readingRecord") === "11" &&
+            document.querySelector("#recordModal")?.dataset.recordId === "11",
+        );
         await page.goBack();
-        await page.waitForFunction(() => new URL(location.href).searchParams.get('readingRecord') === '10' && document.querySelector('#recordModal:not(.hidden)')?.dataset.recordId === '10');
+        await page.waitForFunction(
+          () =>
+            new URL(location.href).searchParams.get("readingRecord") === "10" &&
+            document.querySelector("#recordModal:not(.hidden)")?.dataset
+              .recordId === "10",
+        );
         await page.goBack();
-        await page.locator('#recordModal').waitFor({ state: 'hidden' });
-        await page.locator('#sectionReader:not(.hidden)').waitFor();
-        assert.equal(await topicRecord.evaluate(el => el === document.activeElement), true, 'topic record focus restored');
-        await page.goto(deepLink, { waitUntil: 'domcontentloaded' });
-        await page.locator('#recordModal:not(.hidden)').waitFor();
+        await page.locator("#recordModal").waitFor({ state: "hidden" });
+        await page.locator("#sectionReader:not(.hidden)").waitFor();
+        assert.equal(
+          await topicRecord.evaluate((el) => el === document.activeElement),
+          true,
+          "topic record focus restored",
+        );
+        await page.goto(deepLink, { waitUntil: "domcontentloaded" });
+        await page.locator("#recordModal:not(.hidden)").waitFor();
         let release;
-        const gate = new Promise(resolve => { release = resolve; });
-        await page.route('**/api/records/11', async route => {
+        const gate = new Promise((resolve) => {
+          release = resolve;
+        });
+        await page.route("**/api/records/11", async (route) => {
           await gate;
           await route.fulfill({ json: secondRecord });
         });
-        const pending = page.waitForRequest(request => new URL(request.url()).pathname === '/api/records/11');
+        const pending = page.waitForRequest(
+          (request) => new URL(request.url()).pathname === "/api/records/11",
+        );
         await relation.click();
         await pending;
-        await page.locator('#recordModal .record-reader__back').click();
-        const late = page.waitForResponse(response => new URL(response.url()).pathname === '/api/records/11');
+        await page.locator("#recordModal .record-reader__back").click();
+        const late = page.waitForResponse(
+          (response) => new URL(response.url()).pathname === "/api/records/11",
+        );
         release();
         await late;
-        await page.unroute('**/api/records/11');
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        assert.equal(await page.locator('#recordModal').isVisible(), false, 'late relation cannot reopen a closed reader');
-        await page.waitForFunction(() => !new URL(location.href).searchParams.has('readingRecord'));
-        await page.locator('#sectionReader:not(.hidden)').waitFor();
-        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'no horizontal page overflow');
+        await page.unroute("**/api/records/11");
+        await page.evaluate(
+          () =>
+            new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve)),
+            ),
+        );
+        assert.equal(
+          await page.locator("#recordModal").isVisible(),
+          false,
+          "late relation cannot reopen a closed reader",
+        );
+        await page.waitForFunction(
+          () => !new URL(location.href).searchParams.has("readingRecord"),
+        );
+        await page.locator("#sectionReader:not(.hidden)").waitFor();
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          true,
+          "no horizontal page overflow",
+        );
         assert.deepEqual(errors, []);
         await verifyMemberAndAdmin(browser, scheme, width, prefix);
         console.log(`${engine} ${scheme} ${width}: public flow passed`);

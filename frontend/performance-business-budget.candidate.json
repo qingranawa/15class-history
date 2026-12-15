@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "profile": "complete-business-release",
+  "status": "candidate-not-enabled",
+  "approvedForCandidateValidationAt": "2026-12-14T17:03:24+08:00",
+  "evidenceSourceCommit": "f09793cca758df049e5076fff1ba8a46e1dd4c0c",
+  "candidateParentCommit": "adc5a9a7c2f9c8c95040e4f2c4f4c5cfe3db7718",
+  "measurement": {
+    "node": "v24.24.0",
+    "vite": "8.4.2",
+    "gzipLevel": 9,
+    "brotli": "Node defaults"
+  },
+  "protectedGitBlobs": {
+    "frontend/performance-budget.json": "959696f6241ff5d377abc47f46ec87473e3f28a1",
+    "frontend/scripts/check-performance-budget.mjs": "ce45f9b45bc86b4ed036f64ea7eace2a440e572c",
+    "frontend/scripts/performance-graph.mjs": "a4d1b646e2fa26b51d04b0e83c37408ce2db3974",
+    "frontend/scripts/scan-artifact.mjs": "c15ac3dac5112b375d77eabcf738f9fd087187b4",
+    "docs/qa/react-foundation-performance-baseline.json": "c2ab185330879f70d927ed5c2aaca4756c770154",
+    "docs/qa/react-foundation-performance-baseline.md": "9804f2d7c6aa0174ea71756269cdc9ff02c9ef86"
+  },
+  "requiredBusinessEntries": [
+    "src/features/account/LoginPage.tsx",
+    "src/features/account/AccountPage.tsx",
+    "src/features/admin/AdminPage.tsx",
+    "src/features/editorial/EditorialEntry.tsx",
+    "src/features/editorial/Materials.tsx",
+    "src/features/records/ArchiveHome.tsx",
+    "src/features/records/ArchiveReader.tsx",
+    "src/features/records/ArchiveSearch.tsx",
+    "src/features/records/ArchiveStats.tsx",
+    "src/features/records/People.tsx",
+    "src/features/records/ReadingSections.tsx"
+  ],
+  "requiredNestedBusinessPaths": [
+    [
+      "src/features/records/ArchiveHome.tsx",
+      "src/features/records/ArchiveReader.tsx",
+      "src/features/admin/QuickRecordEdit.tsx"
+    ],
+    [
+      "src/features/records/ArchiveHome.tsx",
+      "src/features/records/ArchiveReader.tsx",
+      "src/features/admin/CharactersWorkspace.tsx"
+    ]
+  ],
+  "artifactLimits": {
+    "largestAsyncChunkRawBytes": 88064,
+    "largestAsyncChunkGzipBytes": 25600,
+    "largestAsyncChunkBrotliBytes": 22528,
+    "largestDynamicRouteRawBytes": 193536,
+    "largestDynamicRouteGzipBytes": 67584,
+    "largestDynamicRouteBrotliBytes": 59392,
+    "totalOutputBytes": 754688
+  }
+}

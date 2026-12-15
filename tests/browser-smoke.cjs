@@ -78,21 +78,47 @@ const browsers = requestedEngines
         await page.keyboard.press('Escape');
         const closed = await page.locator('#recordModal').evaluate(node => node.classList.contains('hidden'));
         const focus = await card.evaluate(node => node === document.activeElement);
+        const desktopFilterLayout = await page.evaluate(
+          () => window.matchMedia("(min-width: 768px)").matches,
+        );
         const chooseFilter = async selector => {
-          if (width < 768) await page.locator('#viewFilterToggle').click();
+          if (!desktopFilterLayout)
+            await page.locator("#viewFilterToggle").click();
           await page.locator(selector).click();
         };
-        if (width >= 768) {
+        if (desktopFilterLayout) {
           const directFilter = await page.evaluate(() => {
-            const panel = document.querySelector('.view-filter-panel');
-            const search = document.querySelector('.search-trigger-box').getBoundingClientRect();
-            return { summaryHidden: getComputedStyle(document.querySelector('#viewFilterToggle')).display === 'none',
+            const panel = document.querySelector(".view-filter-panel");
+            const summary = document.querySelector("#viewFilterToggle");
+            const summaryRect = summary.getBoundingClientRect();
+            const summaryStyle = getComputedStyle(summary);
+            const search = document
+              .querySelector(".search-trigger-box")
+              .getBoundingClientRect();
+            return {
+              summaryVisuallyHidden:
+                summaryRect.width <= 1 &&
+                summaryRect.height <= 1 &&
+                summaryStyle.overflow === "hidden" &&
+                summaryStyle.clipPath !== "none",
               panelVisible: panel.getBoundingClientRect().height > 0,
               panelPosition: getComputedStyle(panel).position,
-              belowSearch: document.querySelector('.view-filter-bar').getBoundingClientRect().top >= search.bottom };
+              belowSearch:
+                document
+                  .querySelector(".view-filter-bar")
+                  .getBoundingClientRect().top >= search.bottom,
+            };
           });
-          if (!directFilter.summaryHidden || !directFilter.panelVisible || directFilter.panelPosition !== 'static' || !directFilter.belowSearch) {
-            throw new Error('Desktop filter is not expanded below search: ' + JSON.stringify(directFilter));
+          if (
+            !directFilter.summaryVisuallyHidden ||
+            !directFilter.panelVisible ||
+            directFilter.panelPosition !== "static" ||
+            !directFilter.belowSearch
+          ) {
+            throw new Error(
+              "Desktop filter is not expanded below search: " +
+                JSON.stringify(directFilter),
+            );
           }
         }
         await chooseFilter('[data-type="latest"]');

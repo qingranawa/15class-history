@@ -1,0 +1,37 @@
+import { Link } from "@tanstack/react-router";
+import { ApiError } from "@/api/client";
+import { ErrorState, LoadingState } from "@/components/ui/states";
+import { currentResult } from "./data";
+import { useRecordRelations } from "./record-detail-data";
+import { withoutRecordReader } from "./model";
+
+export function RecordRelations({ id }: { id: number }) {
+  const query = useRecordRelations(id);
+  const records = currentResult(query);
+  if (query.isPending || query.isFetching) return <LoadingState label="正在读取相关史事" />;
+  if (query.isError) {
+    if (query.error instanceof ApiError && [401, 403, 404].includes(query.error.status)) return null;
+    return (
+      <ErrorState title="相关史事加载失败" onRetry={() => { void query.refetch(); }} />
+    );
+  }
+  if (!records?.length) return null;
+  return (
+    <section className="archive-relations" aria-label="相关史事">
+      <h4><span aria-hidden="true">🔗 </span>相关史事</h4>
+      <ul>
+        {records.map(({ id: relationId, relation, targetId, title }) => (
+          <li key={relationId}>
+            <Link
+              to="/" preload={false} resetScroll={false}
+              search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: targetId })}
+              state={{ archiveReaderEntry: targetId }}
+            >
+              <span>{relation} · </span>{title}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

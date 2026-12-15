@@ -1,0 +1,189 @@
+html:has(.archive-reader[open]) { overflow: hidden; }
+dialog.archive-reader {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: auto;
+  background: var(--card);
+  color: var(--card-foreground);
+  overscroll-behavior: contain;
+}
+.archive-reader .ui-dialog__panel { padding: 0; }
+.archive-reader .ui-dialog__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 20px;
+  min-height: 56px;
+  padding-block: calc(4px + env(safe-area-inset-top, 0px)) 4px;
+  padding-inline-start: max(20px, env(safe-area-inset-left, 0px), calc((100% - 920px) / 2));
+  padding-inline-end: max(20px, env(safe-area-inset-right, 0px), calc((100% - 920px) / 2));
+  color: var(--primary);
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.archive-reader .ui-dialog__title {
+  font-size: .9rem;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.archive-reader .ui-dialog__close {
+  cursor: pointer;
+  padding-inline: 8px;
+  font-size: .95rem;
+  min-height: 44px;
+}
+.archive-reader .ui-dialog__content {
+  max-width: 900px;
+  padding-block: 40px max(40px, calc(env(safe-area-inset-bottom, 0px) + 24px));
+  padding-inline-start: max(32px, env(safe-area-inset-left, 0px));
+  padding-inline-end: max(32px, env(safe-area-inset-right, 0px));
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.archive-versions {
+  display: flex;
+  gap: 8px;
+  margin: 0 -4px 14px;
+  padding: 8px 6px 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+/* A tighter measure keeps the long-form record closer to a printed archive page.
+   Keep version controls and annotations aligned with the same column. */
+.archive-reader .archive-versions,
+.archive-reader .archive-versions + [role="tabpanel"] {
+  max-inline-size: 42rem;
+  margin-inline: auto;
+}
+.archive-reader .archive-versions + [role="tabpanel"] .archive-reader-article > .archive-text {
+  font-size: clamp(1.0625rem, 1rem + .2vw, 1.125rem);
+  line-height: 1.9;
+  line-break: strict;
+}
+.archive-reader .archive-versions + [role="tabpanel"] .archive-text a {
+  text-underline-offset: .16em;
+  scroll-margin-block-start: calc(4rem + env(safe-area-inset-top, 0px));
+}
+.archive-versions button {
+  cursor: pointer;
+  min-height: 44px;
+  flex: 0 0 auto;
+  max-width: min(78vw, 100%);
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+  text-align: start;
+  overflow-wrap: anywhere;
+  scroll-margin-inline: 8px;
+}
+.archive-versions button[aria-selected="true"],
+.archive-versions button:hover {
+  color: var(--primary);
+  border-color: var(--primary);
+  background: var(--muted);
+}
+.archive-reader-article h3 {
+  color: var(--primary);
+  font: 700 2rem/1.35 var(--font-display);
+  margin-bottom: 16px;
+}
+.archive-reader [role="tabpanel"] > .archive-reader-article > header > h3 {
+  font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
+  font-weight: 500;
+}
+.archive-reader-article .archive-date {
+  padding: 0;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: .95rem;
+  background: transparent;
+}
+.archive-reader-article .archive-text { margin-top: 20px; }
+.archive-reader-article .archive-commentary { margin-top: 24px; white-space: pre-line; }
+.archive-text { line-height: 1.9; }
+.archive-text a { color: var(--primary); text-decoration: underline; }
+.archive-text-center { text-align: center; }
+.archive-poem {
+  text-align: center;
+  font-style: italic;
+  color: var(--primary);
+  border-left: 1px solid var(--primary);
+  margin-block: 1em;
+  padding-inline-start: 1em;
+}
+.archive-notes, .archive-relations {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.archive-notes h4, .archive-relations h4 {
+  color: var(--primary);
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+.archive-notes p {
+  white-space: pre-line;
+  color: var(--foreground);
+  background: var(--muted);
+  padding: 16px 20px;
+  border-radius: var(--radius);
+  line-height: 1.8;
+}
+.archive-relations ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 16px;
+}
+.archive-relations a {
+  display: block;
+  height: 100%;
+  min-height: 44px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+.archive-relations a span { color: var(--primary); }
+.archive-relations a:is(:focus-visible, :hover) {
+  border-color: var(--primary);
+  background: var(--muted);
+}
+.archive-reader-links {
+  margin-top: 32px;
+  display: flex;
+  justify-content: center;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+.archive-reader-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+  font-size: .9rem;
+}
+@media (max-width: 600px) {
+  .archive-reader .ui-dialog__content {
+    padding-top: 24px;
+    padding-inline-start: max(20px, env(safe-area-inset-left, 0px));
+    padding-inline-end: max(20px, env(safe-area-inset-right, 0px));
+  }
+  .archive-reader-article h3 { font-size: 1.65rem; }
+  .archive-relations ul { grid-template-columns: minmax(0, 1fr); }
+}

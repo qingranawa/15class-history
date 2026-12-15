@@ -1,0 +1,1156 @@
+{
+  "measuredAt": "2026-12-13T16:38:16.211Z",
+  "refreshScope": "react-foundation",
+  "runtime": {
+    "node": "v24.19.0",
+    "platform": "Linux 6.18.64 (x64)",
+    "cpuModel": "AMD EPYC 9V74 80-Core Processor",
+    "logicalCores": 3,
+    "reportedMemoryBytes": 10452434944,
+    "chromium": "154.0.8037.57",
+    "playwright": "1.66.0",
+    "executablePath": "/usr/bin/chromium"
+  },
+  "methodology": {
+    "rounds": 5,
+    "coldAndWarm": "5 fresh contexts per surface; one initial navigation and one reload per context.",
+    "mobileEmulation": {
+      "viewport": "390x844",
+      "deviceScaleFactor": 1,
+      "cpuSlowdown": 4,
+      "rttMs": 150,
+      "downloadBytesPerSecond": 200000,
+      "uploadBytesPerSecond": 93750,
+      "physicalDevice": false
+    },
+    "desktopViewport": "1365x900",
+    "data": "Local sanitized legacy release files; fetch requests to /api/** return empty synthetic responses or a synthetic 401, external fetches are rejected, and no production API or data is used.",
+    "measures": [
+      "navigation response start",
+      "DOMContentLoaded",
+      "load",
+      "FCP",
+      "LCP",
+      "CLS",
+      "long tasks",
+      "resource transfer bytes",
+      "Event Timing INP",
+      "click-to-next-paint for available legacy controls"
+    ]
+  },
+  "results": [
+    {
+      "label": "legacy-home-desktop",
+      "viewport": {
+        "width": 1365,
+        "height": 900
+      },
+      "rounds": 5,
+      "cache": {
+        "cold": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 6.2,
+              "p75": 8.9,
+              "p95": 10.5,
+              "max": 10.5
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 525.1,
+              "p75": 630.4,
+              "p95": 712.9,
+              "max": 712.9
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 880.7,
+              "p75": 915.1,
+              "p95": 1167.7,
+              "max": 1167.7
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 644,
+              "p75": 720,
+              "p95": 840,
+              "max": 840
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 680,
+              "p75": 748,
+              "p95": 908,
+              "max": 908
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 57,
+              "p75": 60,
+              "p95": 79,
+              "max": 79
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 57,
+              "p75": 60,
+              "p95": 79,
+              "max": 79
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 36,
+              "p75": 36,
+              "p95": 37,
+              "max": 37
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 528685,
+              "p75": 528685,
+              "p95": 528985,
+              "max": 528985
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 517885,
+              "p75": 517885,
+              "p95": 517885,
+              "max": 517885
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 158967,
+              "p75": 158967,
+              "p95": 158967,
+              "max": 158967
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 91298,
+              "p75": 91298,
+              "p95": 91298,
+              "max": 91298
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 35,
+              "p75": 35,
+              "p95": 35,
+              "max": 35
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 252655,
+              "p75": 252655,
+              "p95": 252655,
+              "max": 252655
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 71247,
+              "p75": 71247,
+              "p95": 71247,
+              "max": 71247
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 57585,
+              "p75": 57585,
+              "p95": 57585,
+              "max": 57585
+            }
+          }
+        },
+        "warm": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 2.3,
+              "p75": 2.8,
+              "p95": 13.6,
+              "max": 13.6
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 73.7,
+              "p75": 75.3,
+              "p95": 104.8,
+              "max": 104.8
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 92.9,
+              "p75": 100.5,
+              "p95": 124.6,
+              "max": 124.6
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 124,
+              "p75": 156,
+              "p95": 172,
+              "max": 172
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 124,
+              "p75": 156,
+              "p95": 172,
+              "max": 172
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 60,
+              "p75": 60,
+              "p95": 60,
+              "max": 60
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 1889365,
+              "p75": 1889365,
+              "p95": 1889365,
+              "max": 1889365
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 35,
+              "p75": 35,
+              "p95": 35,
+              "max": 35
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 252655,
+              "p75": 252655,
+              "p95": 252655,
+              "max": 252655
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 71247,
+              "p75": 71247,
+              "p95": 71247,
+              "max": 71247
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 57585,
+              "p75": 57585,
+              "p95": 57585,
+              "max": 57585
+            }
+          }
+        }
+      },
+      "interactionToNextPaintMs": {
+        "searchOpen": {
+          "samples": 5,
+          "p50": 32.5,
+          "p75": 33.7,
+          "p95": 45.2,
+          "max": 45.2
+        },
+        "filterToggle": null
+      },
+      "measuredInpMs": {
+        "samples": 5,
+        "p50": 16,
+        "p75": 16,
+        "p95": 24,
+        "max": 24
+      },
+      "interactiveContentAvailable": true,
+      "measuredAt": "2026-12-12T06:31:55.212Z"
+    },
+    {
+      "label": "legacy-home-mobile-emulated",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "rounds": 5,
+      "cache": {
+        "cold": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 4.2,
+              "p75": 5.2,
+              "p95": 5.3,
+              "max": 5.3
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 3840.5,
+              "p75": 3845.7,
+              "p95": 3866.9,
+              "max": 3866.9
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 10321.9,
+              "p75": 10343.7,
+              "p95": 10365.2,
+              "max": 10365.2
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 4048,
+              "p75": 4052,
+              "p95": 4100,
+              "max": 4100
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 4112,
+              "p75": 4112,
+              "p95": 4164,
+              "max": 4164
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 257,
+              "p75": 267,
+              "p95": 270,
+              "max": 270
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 192,
+              "p75": 214,
+              "p95": 216,
+              "max": 216
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 36,
+              "p75": 36,
+              "p95": 37,
+              "max": 37
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 528685,
+              "p75": 528685,
+              "p95": 528985,
+              "max": 528985
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 517885,
+              "p75": 517885,
+              "p95": 517885,
+              "max": 517885
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 158967,
+              "p75": 158967,
+              "p95": 158967,
+              "max": 158967
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 91298,
+              "p75": 91298,
+              "p95": 91298,
+              "max": 91298
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 35,
+              "p75": 35,
+              "p95": 35,
+              "max": 35
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 252655,
+              "p75": 252655,
+              "p95": 252655,
+              "max": 252655
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 71247,
+              "p75": 71247,
+              "p95": 71247,
+              "max": 71247
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 57585,
+              "p75": 57585,
+              "p95": 57585,
+              "max": 57585
+            }
+          }
+        },
+        "warm": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 2.2,
+              "p75": 2.7,
+              "p95": 9.2,
+              "max": 9.2
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 458.8,
+              "p75": 487.7,
+              "p95": 510.8,
+              "max": 510.8
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 576.8,
+              "p75": 630.1,
+              "p95": 654.4,
+              "max": 654.4
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 608,
+              "p75": 656,
+              "p95": 676,
+              "max": 676
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 608,
+              "p75": 656,
+              "p95": 676,
+              "max": 676
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 271,
+              "p75": 306,
+              "p95": 332,
+              "max": 332
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 127,
+              "p75": 149,
+              "p95": 149,
+              "max": 149
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 58,
+              "p75": 58,
+              "p95": 58,
+              "max": 58
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 1750725,
+              "p75": 1750725,
+              "p95": 1750725,
+              "max": 1750725
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 35,
+              "p75": 35,
+              "p95": 35,
+              "max": 35
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 252655,
+              "p75": 252655,
+              "p95": 252655,
+              "max": 252655
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 71247,
+              "p75": 71247,
+              "p95": 71247,
+              "max": 71247
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 57585,
+              "p75": 57585,
+              "p95": 57585,
+              "max": 57585
+            }
+          }
+        }
+      },
+      "interactionToNextPaintMs": {
+        "searchOpen": {
+          "samples": 5,
+          "p50": 108.7,
+          "p75": 119.9,
+          "p95": 126.4,
+          "max": 126.4
+        },
+        "filterToggle": {
+          "samples": 5,
+          "p50": 44.5,
+          "p75": 49.1,
+          "p95": 55.8,
+          "max": 55.8
+        }
+      },
+      "measuredInpMs": {
+        "samples": 5,
+        "p50": 64,
+        "p75": 64,
+        "p95": 72,
+        "max": 72
+      },
+      "interactiveContentAvailable": true,
+      "measuredAt": "2026-12-12T06:31:55.212Z"
+    },
+    {
+      "label": "react-foundation-desktop",
+      "viewport": {
+        "width": 1365,
+        "height": 900
+      },
+      "rounds": 5,
+      "cache": {
+        "cold": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 11,
+              "p75": 14.3,
+              "p95": 54.2,
+              "max": 54.2
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 247.4,
+              "p75": 416.7,
+              "p95": 544.2,
+              "max": 544.2
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 247.5,
+              "p75": 417.6,
+              "p95": 544.9,
+              "max": 544.9
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 616,
+              "p75": 860,
+              "p95": 1036,
+              "max": 1036
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 616,
+              "p75": 860,
+              "p95": 1036,
+              "max": 1036
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 93,
+              "p75": 265,
+              "p95": 351,
+              "max": 351
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 93,
+              "p75": 212,
+              "p95": 231,
+              "max": 231
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 2,
+              "p75": 2,
+              "p95": 3,
+              "max": 3
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 439150,
+              "p75": 439150,
+              "p95": 439450,
+              "max": 439450
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 438550,
+              "p75": 438550,
+              "p95": 438550,
+              "max": 438550
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 424876,
+              "p75": 424876,
+              "p95": 424876,
+              "max": 424876
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 14274,
+              "p75": 14274,
+              "p95": 14274,
+              "max": 14274
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 3,
+              "p75": 3,
+              "p95": 3,
+              "max": 3
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 438999,
+              "p75": 438999,
+              "p95": 438999,
+              "max": 438999
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 135803,
+              "p75": 135803,
+              "p95": 135803,
+              "max": 135803
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 117282,
+              "p75": 117282,
+              "p95": 117282,
+              "max": 117282
+            }
+          }
+        },
+        "warm": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 12.1,
+              "p75": 14.2,
+              "p95": 25.2,
+              "max": 25.2
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 53.7,
+              "p75": 75.4,
+              "p95": 243.7,
+              "max": 243.7
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 56.9,
+              "p75": 91,
+              "p95": 246.6,
+              "max": 246.6
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 116,
+              "p75": 160,
+              "p95": 484,
+              "max": 484
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 116,
+              "p75": 160,
+              "p95": 484,
+              "max": 484
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 70,
+              "max": 70
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 70,
+              "max": 70
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 2,
+              "p75": 2,
+              "p95": 2,
+              "max": 2
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 438550,
+              "p75": 438550,
+              "p95": 438550,
+              "max": 438550
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 3,
+              "p75": 3,
+              "p95": 3,
+              "max": 3
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 438999,
+              "p75": 438999,
+              "p95": 438999,
+              "max": 438999
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 135803,
+              "p75": 135803,
+              "p95": 135803,
+              "max": 135803
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 117282,
+              "p75": 117282,
+              "p95": 117282,
+              "max": 117282
+            }
+          }
+        }
+      },
+      "interactionToNextPaintMs": {
+        "searchOpen": null,
+        "filterToggle": null,
+        "viewNavigation": {
+          "samples": 5,
+          "p50": 20.8,
+          "p75": 22.5,
+          "p95": 24.5,
+          "max": 24.5
+        }
+      },
+      "measuredInpMs": null,
+      "interactiveContentAvailable": true,
+      "measuredAt": "2026-12-13T16:38:16.211Z"
+    },
+    {
+      "label": "react-foundation-mobile-emulated",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "rounds": 5,
+      "cache": {
+        "cold": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 8.9,
+              "p75": 11.6,
+              "p95": 13.6,
+              "max": 13.6
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 3035.5,
+              "p75": 3052.8,
+              "p95": 3095.5,
+              "max": 3095.5
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 3037.8,
+              "p75": 3056.8,
+              "p95": 3099.6,
+              "max": 3099.6
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 3504,
+              "p75": 3568,
+              "p95": 3740,
+              "max": 3740
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 3504,
+              "p75": 3568,
+              "p95": 3740,
+              "max": 3740
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0.04,
+              "p75": 0.04,
+              "p95": 0.04,
+              "max": 0.04
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 477,
+              "p75": 542,
+              "p95": 637,
+              "max": 637
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 269,
+              "p75": 327,
+              "p95": 410,
+              "max": 410
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 2,
+              "p75": 2,
+              "p95": 3,
+              "max": 3
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 439150,
+              "p75": 439150,
+              "p95": 439450,
+              "max": 439450
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 438550,
+              "p75": 438550,
+              "p95": 438550,
+              "max": 438550
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 424876,
+              "p75": 424876,
+              "p95": 424876,
+              "max": 424876
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 14274,
+              "p75": 14274,
+              "p95": 14274,
+              "max": 14274
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 3,
+              "p75": 3,
+              "p95": 3,
+              "max": 3
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 438999,
+              "p75": 438999,
+              "p95": 438999,
+              "max": 438999
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 135803,
+              "p75": 135803,
+              "p95": 135803,
+              "max": 135803
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 117282,
+              "p75": 117282,
+              "p95": 117282,
+              "max": 117282
+            }
+          }
+        },
+        "warm": {
+          "metrics": {
+            "responseStartMs": {
+              "samples": 5,
+              "p50": 16.8,
+              "p75": 21,
+              "p95": 27.3,
+              "max": 27.3
+            },
+            "domContentLoadedMs": {
+              "samples": 5,
+              "p50": 345.6,
+              "p75": 407.7,
+              "p95": 408.3,
+              "max": 408.3
+            },
+            "loadMs": {
+              "samples": 5,
+              "p50": 347.9,
+              "p75": 408.6,
+              "p95": 411.6,
+              "max": 411.6
+            },
+            "fcpMs": {
+              "samples": 5,
+              "p50": 556,
+              "p75": 680,
+              "p95": 792,
+              "max": 792
+            },
+            "lcpMs": {
+              "samples": 5,
+              "p50": 556,
+              "p75": 680,
+              "p95": 792,
+              "max": 792
+            },
+            "cls": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "longTaskTotalMs": {
+              "samples": 5,
+              "p50": 85,
+              "p75": 119,
+              "p95": 226,
+              "max": 226
+            },
+            "maxLongTaskMs": {
+              "samples": 5,
+              "p50": 85,
+              "p75": 94,
+              "p95": 119,
+              "max": 119
+            }
+          },
+          "resources": {
+            "requestCount": {
+              "samples": 5,
+              "p50": 2,
+              "p75": 2,
+              "p95": 2,
+              "max": 2
+            },
+            "transferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "encodedBodyBytes": {
+              "samples": 5,
+              "p50": 438550,
+              "p75": 438550,
+              "p95": 438550,
+              "max": 438550
+            },
+            "javascriptTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "cssTransferBytes": {
+              "samples": 5,
+              "p50": 0,
+              "p75": 0,
+              "p95": 0,
+              "max": 0
+            },
+            "assetFileCount": {
+              "samples": 5,
+              "p50": 3,
+              "p75": 3,
+              "p95": 3,
+              "max": 3
+            },
+            "assetRawBytes": {
+              "samples": 5,
+              "p50": 438999,
+              "p75": 438999,
+              "p95": 438999,
+              "max": 438999
+            },
+            "assetGzipBytes": {
+              "samples": 5,
+              "p50": 135803,
+              "p75": 135803,
+              "p95": 135803,
+              "max": 135803
+            },
+            "assetBrotliBytes": {
+              "samples": 5,
+              "p50": 117282,
+              "p75": 117282,
+              "p95": 117282,
+              "max": 117282
+            }
+          }
+        }
+      },
+      "interactionToNextPaintMs": {
+        "searchOpen": null,
+        "filterToggle": null,
+        "viewNavigation": {
+          "samples": 5,
+          "p50": 68.5,
+          "p75": 71.5,
+          "p95": 84,
+          "max": 84
+        }
+      },
+      "measuredInpMs": null,
+      "interactiveContentAvailable": true,
+      "measuredAt": "2026-12-13T16:38:16.211Z"
+    }
+  ],
+  "sourceCommit": "607e2bfab9dcc2b2adc08429c47c5e17878c1619"
+}

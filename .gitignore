@@ -12,4 +12,8 @@ package.json
 !/package.json
 !/package-lock.json
 !/eslint.config.mjs
+!frontend/package.json
+!frontend/package-lock.json
+frontend/test-results/
+frontend/playwright-report/
 !/worker/package-lock.json

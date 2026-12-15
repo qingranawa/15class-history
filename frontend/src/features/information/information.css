@@ -1,0 +1,15 @@
+.archive-information { max-width: 52rem; margin: clamp(1rem, 5vw, 3rem) auto; }
+.archive-information__content { padding: clamp(1.125rem, 5vw, 3.25rem); border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--card-foreground); overflow-wrap: anywhere; }
+.archive-information h1 { font: 700 clamp(1.65rem, 5vw, 2.35rem)/1.35 var(--font-display, serif); color: var(--primary); }
+.archive-information h2 { margin-block: 1.25rem .5rem; font-size: 1.2rem; font-weight: 700; color: var(--primary); }
+.archive-information p { margin: .875rem 0; line-height: 1.75; }
+.archive-information p:last-child { margin-bottom: 0; }
+.archive-information ul { list-style: disc; padding-inline-start: 1.5rem; }
+.archive-information li { margin-block: .4rem; }
+.archive-information a { color: var(--primary); text-decoration: underline; text-underline-offset: .2em; }
+.archive-information .info-page__note { padding: .75rem 1rem; background: var(--muted); border-inline-start: 2px solid var(--primary); border-radius: .35rem; }
+.archive-information .info-page__mono, .archive-information .info-contact-card__wechat { font-family: ui-monospace, monospace; }
+.archive-information .info-contact-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .875rem; }
+.archive-information .info-contact-card { padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.archive-information .info-contact-card__name { font-weight: 700; color: var(--primary); }
+.archive-information .info-contact-card p { margin: 0; }
