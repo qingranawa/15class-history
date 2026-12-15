@@ -63,6 +63,9 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
   };
   const recordOptions = records.filter((row) => row.access_level <= identity.accessLevel)
     .map((row) => ({ id: row.id, label: row.title }));
+  // Intersect section links with the records visible to this editor (including draft ownership).
+  const visibleRecords = new Set(recordOptions.map(({ id }) => id));
+  const readableIds = (value: FieldValue | undefined) => ids(value).filter((id) => visibleRecords.has(id));
   const levelOptions = Math.min(5, identity.accessLevel);
   function select(next: typeof item) {
     if (!discard()) return;
@@ -109,9 +112,16 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
         <ul className="editorial-list">
           {rows.filter((row) => row.level <= identity.accessLevel).map((row) => (
             <li key={row.id} className="editorial-card">
-              <h3>{row.title}</h3>
+              <h3>{mode === "committee" && `${row.fields.eventDate || "未定日期"} · `}{row.title}</h3>
+              {mode === "commemorations" && (
+                <p>{row.fields.month} 月 {row.fields.day} 日 · {row.fields.yearsSince == null
+                  ? "周年待设" : `${row.fields.yearsSince} 周年`}</p>
+              )}
               <p>Lv.{row.level} · {typeof row.fields.status === "string" && row.fields.status in strings
-                ? strings[row.fields.status as keyof typeof strings] : row.fields.enabled ? "启用" : "停用"}</p>
+                ? strings[row.fields.status as keyof typeof strings] : row.fields.enabled ? "启用" : "停用"}
+                {mode === "topics" && ` · ${readableIds(row.fields.recordIds).length} 条可访问史事`}
+                {mode === "commemorations" && ` · 关联史事 ${readableIds(row.fields.relatedRecordIds).join(", ") || "无"}`}
+              </p>
               <p className="editorial-excerpt">{String(row.fields.body ?? row.fields.summary ?? row.fields.description ?? "")}</p>
               <Button type="button" variant="outline" onClick={() => select(row)}>编辑</Button>
             </li>

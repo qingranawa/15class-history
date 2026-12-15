@@ -260,6 +260,45 @@ test("switching record editors or changing version default never silently discar
   ]);
 });
 
+test("editorial lists retain dated headings, accessible topic counts and server anniversaries", async ({ page }) => {
+  const base = { revision: 1, access_level: 0, status: "published" };
+  const topic = { ...base, sort_mode: "chronology", display_order: 0 };
+  const memorial = { ...base, month: 4, day: 2, enabled: 1, event_year: 2020, description: "合成说明" };
+  await fakeApi(page, { seed: true, custom({ path }) {
+    if (path === "/api/records") return [200, [
+      { ...sample, id: 41 }, { ...sample, id: 999, access_level: 5 },
+    ]];
+    if (path === "/api/committee-history") return [200, [
+      { ...base, id: 1, title: "已定", event_date: "2025-04-06" },
+      { ...base, id: 2, title: "未定", event_date: null },
+    ]];
+    if (path === "/api/topics") return [200, [
+      { ...topic, id: 3, title: "合成专题", records: [{ id: 41 }, { id: 999 }] },
+      { ...topic, id: 4, title: "空专题", records: [] },
+    ]];
+    if (path === "/api/commemorations?all=1") return [200, [
+      { ...memorial, id: 5, title: "合成纪念日", yearsSince: 5, related_record_ids: [41, 999] },
+      { ...memorial, id: 6, title: "当年", yearsSince: 0, enabled: 0 },
+      { ...memorial, id: 7, title: "无年份", event_year: null, yearsSince: null },
+    ]];
+  } });
+  const card = (name: string) => page.locator(".editorial-card").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  await page.goto(origin + "/admin.html?tab=committee");
+  await expect(card("2025-04-06 · 已定")).toBeVisible();
+  await expect(card("未定日期 · 未定")).toBeVisible();
+  await page.goto(origin + "/admin.html?tab=topics");
+  await expect(card("合成专题")).toContainText("1 条可访问史事");
+  await expect(card("空专题")).toContainText("0 条可访问史事");
+  await page.goto(origin + "/admin.html?tab=commemorations");
+  await expect(card("合成纪念日")).toContainText("4 月 2 日 · 5 周年");
+  await expect(card("合成纪念日")).toContainText("Lv.0 · 启用 · 关联史事 41");
+  await expect(card("合成纪念日")).not.toContainText("999");
+  await expect(card("合成纪念日")).toContainText("合成说明");
+  await expect(card("当年")).toContainText("4 月 2 日 · 0 周年");
+  await expect(card("当年")).toContainText("停用");
+  await expect(card("无年份")).toContainText("周年待设");
+});
+
 test("an unavailable section save clears the draft, revalidates the list and does not resubmit", async ({ page }) => {
   let disappeared = false;
   const title = "将撤回的合成委员会史";
