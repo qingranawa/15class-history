@@ -104,7 +104,9 @@ export function ReadingSections({ view, search, recordOverlay }: {
   const readerScope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
   const chapterRoot = useRef<HTMLDivElement>(null);
   const topicReturn = useRef<TopicReturn | null>(null);
-  const committeeBookmark = useRef<{ scope: string; id: number } | null>(null);
+  const chapterBookmark = useRef<{
+    scope: string; view: ChapterView; kind: Chapter["kind"]; id: number;
+  } | null>(null);
   const sectionEntry = useRouterState({ select: (state) => state.location.state.archiveSectionEntry });
   const [filters, setFilters] = useState(allYears);
   const dataQuery = useReadingSections(view, filters);
@@ -159,26 +161,29 @@ export function ReadingSections({ view, search, recordOverlay }: {
   }, [readerScope, view, search.reading, sectionId, childId, ready, failure, selected, records]);
 
   useLayoutEffect(() => {
-    if (view !== "committee" || recordOverlay || !ready || failure) {
-      committeeBookmark.current = null;
+    if (recordOverlay || !ready || failure) {
+      chapterBookmark.current = null;
       return;
     }
     if (hasSection) {
       // List-opened dialogs already have a native focus origin.
-      committeeBookmark.current = !sectionEntry && selected?.kind === "committee"
-        ? { scope: readerScope, id: selected.id }
+      chapterBookmark.current = !sectionEntry && selected
+        ? { scope: readerScope, view, kind: selected.kind, id: selected.id }
         : null;
       return;
     }
-    const saved = committeeBookmark.current;
-    committeeBookmark.current = null;
-    if (!saved || saved.scope !== readerScope || document.activeElement !== document.body ||
-      !data?.chapters.some((item) => item.kind === "committee" && item.id === saved.id)) return;
+    const saved = chapterBookmark.current;
+    chapterBookmark.current = null;
+    if (!saved || saved.scope !== readerScope || view !== saved.view || document.activeElement !== document.body ||
+      !data?.chapters.some((item) => item.kind === saved.kind && item.id === saved.id)) return;
     // Use the currently rendered authorized listing, without changing its order.
-    const links = chapterRoot.current?.querySelectorAll<HTMLAnchorElement>(".chapter-timeline a");
+    const links = chapterRoot.current?.querySelectorAll<HTMLAnchorElement>(
+      "a.chapter-card, .chapter-timeline a:not([data-archive-record-id])",
+    );
     const origin = Array.from(links ?? []).find((link) => {
       const query = new URLSearchParams(link.search);
-      return query.get("reading") === "committee" && parseRecordId(query.get("readingId")) === saved.id;
+      return query.get("reading") === saved.kind && parseRecordId(query.get("readingId")) === saved.id &&
+        link.getClientRects().length > 0 && getComputedStyle(link).visibility === "visible";
     });
     origin?.focus();
   }, [view, recordOverlay, ready, failure, hasSection, sectionEntry, selected, readerScope, data]);
