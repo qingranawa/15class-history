@@ -299,10 +299,45 @@ jobs:
     name: L1 backend and data regression
     needs: scope
     if: needs.scope.outputs.backend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: >-
+      ${{ vars.HISTORY_MAC_BACKUP_ENABLED == 'true' &&
+          github.repository == 'qingranawa/15class-history' &&
+          github.actor == 'qingranawa' && github.triggering_actor == 'qingranawa' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+           (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+            github.event.pull_request.user.login == 'qingranawa' &&
+            github.event.pull_request.head.repo.id == github.event.repository.id &&
+            ((github.event.number == 24 && github.head_ref == 'feat/react-session-cache' &&
+              vars.HISTORY_PR24_PAIR == format('{0}:{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)) ||
+             (github.event.number == 25 && github.head_ref == 'phase4/public-startup' &&
+              vars.HISTORY_PR25_PAIR == format('{0}:{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha))))) &&
+          'qingran-history-mac-backup' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
+      - name: Require the dedicated Mac service account
+        if: runner.environment == 'self-hosted'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          APPROVED_PAIR: ${{ github.event.number == 24 && vars.HISTORY_PR24_PAIR || vars.HISTORY_PR25_PAIR }}
+        run: |
+          set -eu
+          test "$RUNNER_OS" = macOS && test "$RUNNER_ARCH" = X64
+          test "$(id -un)" = gha_history_pilot_v4
+          test "$GITHUB_REPOSITORY" = qingranawa/15class-history
+          test "$GITHUB_ACTOR" = qingranawa && test "$GITHUB_TRIGGERING_ACTOR" = qingranawa
+          case "$GITHUB_EVENT_NAME" in
+            push) test "$GITHUB_REF" = refs/heads/main ;;
+            pull_request)
+              case "$GITHUB_REF" in refs/pull/24/merge|refs/pull/25/merge) ;; *) exit 1 ;; esac
+              test -n "$PR_BASE" && test -n "$PR_HEAD"
+              test "$APPROVED_PAIR" = "$PR_BASE:$PR_HEAD"
+              ;;
+            *) exit 1 ;;
+          esac
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24.15.0
