@@ -403,3 +403,33 @@ test("revalidation clears public homepage cards on a malformed response and reco
   expect(api.seen.every(({ bearer }) => !bearer)).toBe(true);
   expect(api.disallowed).toEqual([]);
 });
+
+test("archive back to top preserves people sorting and stays out of open dialogs", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const api = routeArchive(page);
+  await api.attach;
+  const people = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, name: `合成人物${i + 1}` }));
+  await page.route("**/api/characters*", route => route.fulfill({ json: people }));
+  await page.goto(baseURL + "/?view=characters&sort=alphabet&order=asc");
+  const person = page.getByText("合成人物13", { exact: true }).first();
+  await expect(person).toBeVisible();
+  const url = page.url();
+  const top = page.getByRole("button", { name: "返回顶部", exact: true });
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await expect(top).toBeHidden();
+  await page.evaluate(() => window.scrollTo(0, 640));
+  await expect(top).toBeVisible();
+  await person.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(top).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(top).toBeVisible();
+  await top.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(top).toBeHidden();
+  await expect(page).toHaveURL(url);
+  expect(api.disallowed).toEqual([]);
+});
