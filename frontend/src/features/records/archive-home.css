@@ -337,3 +337,29 @@
   cursor: pointer;
 }
 .archive-random-trigger:hover { border-color: var(--primary); background: var(--muted); }
+
+.archive-back-to-top {
+  position: fixed;
+  z-index: 4;
+  right: max(30px, env(safe-area-inset-right));
+  bottom: max(30px, env(safe-area-inset-bottom));
+  width: 48px;
+  height: 48px;
+  border: none;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 24px;
+  cursor: pointer;
+  transition: opacity .3s ease, transform .3s ease;
+}
+.archive-back-to-top:disabled,
+.archive-home:has(dialog[open]) .archive-back-to-top {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(10px);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .archive-back-to-top:enabled:hover { transform: translateY(-4px); }
+}

@@ -49,6 +49,28 @@ function RandomEntry({ reading, visible }: { reading: boolean; visible: boolean 
   );
 }
 
+function BackToTop() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const update = () => setVisible(window.scrollY > 300);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
+
+  function returnToTop() {
+    if (document.querySelector("dialog[open]")) return;
+    document.getElementById("main-content")?.focus({ preventScroll: true });
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "instant" : "smooth" });
+  }
+
+  return (
+    <button type="button" className="archive-back-to-top" aria-label="返回顶部"
+      disabled={!visible} onClick={returnToTop}>↑</button>
+  );
+}
+
 export function ArchiveHome() {
   const { snapshot } = useSession();
   const search = useSearch({ from: "/" }) as LegacySearch;
@@ -163,6 +185,7 @@ export function ArchiveHome() {
         )}
       </section>
       {!chapter && recordOverlay}
+      <BackToTop />
     </div>
   );
 }
