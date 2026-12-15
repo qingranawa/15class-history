@@ -1,0 +1,134 @@
+name: History candidate provenance (diagnostic only)
+
+on:
+  push:
+    branches: [phase4/public-startup]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: history-mac-provenance-serial
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    name: History exact-SHA diagnostic
+    if: >-
+      github.repository == 'qingranawa/15class-history' &&
+      github.repository_id == '1225666243' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/phase4/public-startup' &&
+      github.ref_protected &&
+      github.actor == 'qingranawa' &&
+      github.triggering_actor == 'qingranawa' &&
+      github.run_attempt == '1' &&
+      vars.HISTORY_CI_ARMED == 'true' &&
+      vars.HISTORY_CI_APPROVED_SHA == github.sha &&
+      vars.HISTORY_CI_RUNNER_RECORD_JSON != '' &&
+      vars.HISTORY_CI_SIGNER_FINGERPRINT != '' &&
+      vars.HISTORY_CI_SIGNER_PUBLIC_KEY != '' &&
+      startsWith(github.event.head_commit.message, '[CF-Pages-Skip]') &&
+      startsWith(vars.HISTORY_CI_RUNNER_LABEL, 'qingran-history-formal-')
+    runs-on: ${{ vars.HISTORY_CI_RUNNER_LABEL }}
+    timeout-minutes: 45
+    env:
+      APPROVED_SHA: ${{ vars.HISTORY_CI_APPROVED_SHA }}
+      DEDICATED_LABEL: ${{ vars.HISTORY_CI_RUNNER_LABEL }}
+      RUNNER_RECORD: ${{ vars.HISTORY_CI_RUNNER_RECORD_JSON }}
+      APPROVED_SIGNER: ${{ vars.HISTORY_CI_SIGNER_FINGERPRINT }}
+      GIT_CONFIG_NOSYSTEM: '1'
+      GIT_CONFIG_GLOBAL: /dev/null
+      GIT_TERMINAL_PROMPT: '0'
+      BASH_ENV: /dev/null
+      ENV: /dev/null
+    steps:
+      - name: Prepare private execution directories
+        id: workspace
+        shell: /bin/bash --noprofile --norc -euo pipefail {0}
+        run: |
+          umask 077
+          [[ "$RUNNER_OS" == macOS && "$RUNNER_ARCH" == X64 && "$RUNNER_ENVIRONMENT" == self-hosted ]]
+          [[ "$GITHUB_REF_PROTECTED" == true && "$GITHUB_SHA" == "$APPROVED_SHA" ]]
+          [[ "$RUNNER_NAME" =~ ^qingran-history-formal-[A-Za-z0-9_-]+$ ]]
+          [[ "$DEDICATED_LABEL" =~ ^qingran-history-formal-[a-z0-9-]+$ ]]
+          export PATH=/opt/qingran-history-ci/bin:/usr/bin:/bin
+          [[ "$(command -v node)" == /opt/qingran-history-ci/bin/node && "$(node --version)" == v24.24.0 ]]
+          [[ "$(command -v npm)" == /opt/qingran-history-ci/bin/npm ]]
+          [[ "$(command -v gpg)" == /opt/qingran-history-ci/bin/gpg ]]
+          [[ "$(command -v python3)" == /opt/qingran-history-ci/bin/python3 ]]
+          [[ "$(command -v git)" == /opt/qingran-history-ci/bin/git ]]
+          node -e 'const path = process.env.RUNNER_TEMP; if (!path || !path.startsWith("/") || /[\r\n]/.test(path)) process.exit(1);'
+          root="$(mktemp -d "${RUNNER_TEMP%/}/history-provenance.XXXXXXXX")"
+          mkdir -m 700 "$root/home" "$root/gpg" "$root/npm"
+          : >"$root/npmrc"
+          {
+            printf '%s\n' 'PATH=/opt/qingran-history-ci/bin:/usr/bin:/bin'
+            printf 'HOME=%s\nGNUPGHOME=%s\n' "$root/home" "$root/gpg"
+            printf 'npm_config_userconfig=%s\nnpm_config_cache=%s\n' "$root/npmrc" "$root/npm"
+            printf '%s\n' 'npm_config_registry=https://registry.npmjs.org/'
+          } >> "$GITHUB_ENV"
+          printf 'root=%s\n' "$root" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout approved exact source without persistent credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: qingranawa/15class-history
+          ref: ${{ github.sha }}
+          path: history-candidate
+          clean: true
+          fetch-depth: 1
+          persist-credentials: false
+          submodules: false
+          lfs: false
+
+      - name: Verify signed exact source and create build expectations
+        shell: /bin/bash --noprofile --norc -euo pipefail {0}
+        env:
+          PRIVATE_ROOT: ${{ steps.workspace.outputs.root }}
+          SIGNER_PUBLIC_KEY: ${{ vars.HISTORY_CI_SIGNER_PUBLIC_KEY }}
+        run: |
+          umask 077
+          root="$GITHUB_WORKSPACE/history-candidate"
+          [[ "$APPROVED_SIGNER" =~ ^[A-F0-9]{40}$ || "$APPROVED_SIGNER" =~ ^[A-F0-9]{64}$ ]]
+          test "$(git -C "$root" rev-parse HEAD)" = "$APPROVED_SHA"
+          printf '%s\n' "$SIGNER_PUBLIC_KEY" | gpg --batch --no-tty --quiet --import
+          gpg_output="$(git -C "$root" -c gpg.program=/opt/qingran-history-ci/bin/gpg verify-commit --raw "$APPROVED_SHA" 2>&1)"
+          printf '%s\n' "$gpg_output" | awk -v expected="$APPROVED_SIGNER" '
+            $1 == "[GNUPG:]" && $2 == "VALIDSIG" { valid++; if ($3 == expected || $12 == expected) pinned++ }
+            $1 == "[GNUPG:]" && $2 ~ /^(REVKEYSIG|EXPKEYSIG|EXPSIG|BADSIG|ERRSIG|NO_PUBKEY)$/ { bad++ }
+            END { exit !(valid == 1 && pinned == 1 && !bad) }'
+          git -C "$root" config --local gpg.program /opt/qingran-history-ci/bin/gpg
+          node "$root/scripts/ci/history-ci-expectations.mjs" "$PRIVATE_ROOT/expectations.json"
+
+      - name: Build exact-SHA provenance bundle
+        shell: /bin/bash --noprofile --norc -euo pipefail {0}
+        env:
+          PRIVATE_ROOT: ${{ steps.workspace.outputs.root }}
+        run: |
+          umask 077
+          root="$GITHUB_WORKSPACE/history-candidate"
+          node "$root/frontend/scripts/business-ci-provenance.mjs" build "$root" "$PRIVATE_ROOT/expectations.json" "$PRIVATE_ROOT/build"
+          test -f "$PRIVATE_ROOT/build/bundle/proof.json"
+          test -f "$PRIVATE_ROOT/build/bundle/dist/.vite/manifest.json"
+
+      - name: Upload exact-SHA diagnostic bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: history-provenance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.workspace.outputs.root }}/build/bundle/
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: false
+          retention-days: 7
+
+      - name: Clean private evidence directory
+        if: always() && steps.workspace.outputs.root != ''
+        shell: /bin/bash --noprofile --norc -euo pipefail {0}
+        env:
+          PRIVATE_ROOT: ${{ steps.workspace.outputs.root }}
+        run: |
+          [[ "$PRIVATE_ROOT" == "${RUNNER_TEMP%/}"/history-provenance.* ]]
+          remainder="${PRIVATE_ROOT#"${RUNNER_TEMP%/}"/history-provenance.}"
+          [[ "$remainder" =~ ^[a-zA-Z0-9]{8}$ && ! -L "$PRIVATE_ROOT" && -d "$PRIVATE_ROOT" ]]
+          /bin/rm -rf -- "$PRIVATE_ROOT"

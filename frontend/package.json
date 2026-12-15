@@ -1,0 +1,47 @@
+{
+  "name": "15class-history-react-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "performanceProfile": "complete-business-v1",
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --strictPort",
+    "build": "node scripts/scan-artifact.mjs --prepare && npm run typecheck && vite build && node scripts/scan-artifact.mjs --finalize && npm run check:artifact && npm run check:performance-budget",
+    "preview": "vite preview --host 127.0.0.1 --strictPort",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test:unit": "node --test --test-reporter=spec scripts/scan-artifact.test.mjs scripts/component-smoke.test.mjs scripts/performance-graph.test.mjs scripts/performance-route-scope.test.mjs scripts/api-client.test.mjs scripts/session-manager.test.mjs scripts/public-home-contract.test.mjs scripts/session-restore-faults.test.mjs",
+    "test:e2e": "playwright test",
+    "check:artifact": "node scripts/scan-artifact.mjs --verify",
+    "check:performance-budget": "node scripts/check-complete-business-budget.mjs",
+    "check:performance-budget:shell": "node scripts/check-performance-budget.mjs",
+    "measure:performance": "node scripts/measure-performance.mjs",
+    "check": "npm run test:unit && npm run build && npm run test:e2e"
+  },
+  "dependencies": {
+    "@radix-ui/react-slot": "1.5.3",
+    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-router": "1.171.0",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.90.0",
+    "motion": "15.0.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwind-merge": "3.7.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.2"
+  }
+}

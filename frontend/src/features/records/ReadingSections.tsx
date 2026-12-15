@@ -1,0 +1,223 @@
+import { useRouterState } from "@tanstack/react-router";
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { useSession } from "@/session/session-context";
+import {
+  allYears, useReadingSections, type Chapter, type YearEntry, type YearFilter,
+} from "./chapter-data";
+import {
+  BiographyList, ReadingTimeline, TopicList, type ReadingCard, type RecordMap,
+} from "./ChapterCards";
+import { ChapterReader } from "./ChapterReader";
+import { currentResult, useArchiveCatalogue } from "./data";
+import { parseRecordId, type ChapterView } from "./model";
+import "./people.css";
+import "./reading-sections.css";
+
+const titles = { biographies: "列传", committee: "委员会史", topics: "专题史", timeline: "大事年表" };
+
+function YearControls({ apply }: { apply: (filter: YearFilter) => void }) {
+  return (
+    <form
+      className="chapter-controls" aria-label="年表筛选"
+      onReset={() => apply(allYears)}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const values = new FormData(event.currentTarget);
+        apply({
+          year: String(values.get("year") || ""),
+          semester: String(values.get("semester") || ""),
+          source: String(values.get("source") || ""),
+        });
+      }}
+    >
+      <label>年份<input name="year" type="number" min={1900} max={9999} inputMode="numeric" /></label>
+      <label>学期
+        <select name="semester">
+          <option value="">全部</option>
+          {LEGACY_GRADES.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
+        </select>
+      </label>
+      <label>来源
+        <select name="source">
+          <option value="">全部</option>
+          <option value="record">史事</option>
+          <option value="committee_history">委员会史</option>
+        </select>
+      </label>
+      <button type="submit">筛选</button>
+      <button type="reset">重置</button>
+    </form>
+  );
+}
+
+function Chronology({ items, events, records, filters }: {
+  items: Chapter[]; events: YearEntry[]; records: RecordMap; filters: YearFilter;
+}) {
+  const histories = new Map(items.map((item) => [item.id, item]));
+  const years = new Map<string, ReadingCard[]>();
+  const unconfirmed = !!filters.semester && !["七上", "七下", "八上"].includes(filters.semester);
+  for (const event of events) {
+    const official = event.source_type === "record";
+    const target = official ? records.get(event.source_id) : histories.get(event.source_id);
+    if (!target || ("kind" in target && target.kind !== "committee")) continue;
+    if ("kind" in target ? unconfirmed : filters.semester && target.grade !== filters.semester) continue;
+    const date = event.event_date ?? "";
+    const year = /^\d{4}/.test(date) ? date.slice(0, 4) + "年" : "日期未录";
+    const group = years.get(year) ?? [];
+    group.push({
+      eventId: event.id, target, summary: event.summary ?? "",
+      source: official ? "史事" : "委员会史",
+    });
+    years.set(year, group);
+  }
+  return (
+    <>
+      {unconfirmed && filters.source !== "record" && <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>}
+      {years.size ? [...years].map(([year, cards]) => (
+        <section key={year} className="chapter-year" aria-label={year}>
+          <h3>{year}</h3>
+          <ReadingTimeline cards={cards} />
+        </section>
+      )) : <EmptyState title="暂无年表条目。" />}
+    </>
+  );
+}
+
+function committeeCards(items: Chapter[]): ReadingCard[] {
+  return items.flatMap((target) => target.kind === "committee" ? [{ target }] : []);
+}
+
+type TopicReturn = {
+  scope: string;
+  sectionId: number;
+  recordId: number;
+  scrollTop: number;
+  entered: boolean;
+};
+
+export function ReadingSections({ view, search, recordOverlay }: {
+  view: ChapterView; search: LegacySearch; recordOverlay: ReactNode;
+}) {
+  const { snapshot } = useSession();
+  const readerScope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
+  const chapterRoot = useRef<HTMLDivElement>(null);
+  const topicReturn = useRef<TopicReturn | null>(null);
+  const chapterBookmark = useRef<{
+    scope: string; view: ChapterView; kind: Chapter["kind"]; id: number;
+  } | null>(null);
+  const sectionEntry = useRouterState({ select: (state) => state.location.state.archiveSectionEntry });
+  const [filters, setFilters] = useState(allYears);
+  const dataQuery = useReadingSections(view, filters);
+  const data = currentResult(dataQuery);
+  const needsRecords = view === "topics" || (view === "timeline" && filters.source !== "committee_history");
+  const recordsQuery = useArchiveCatalogue(needsRecords);
+  const rows = currentResult(recordsQuery);
+  const records = useMemo(() => new Map(rows?.map((row) => [row.id, row])), [rows]);
+  const failure = dataQuery.isError ? dataQuery : needsRecords && recordsQuery.isError ? recordsQuery : null;
+  const sectionId = parseRecordId(search.readingId);
+  const hasSection = search.reading !== undefined || search.readingId !== undefined;
+  const selected = data?.chapters.find((item) => item.kind === search.reading && item.id === sectionId);
+  const ready = !!data && (!needsRecords || !!rows);
+  const childId = parseRecordId(search.readingRecord);
+
+  function rememberTopicReturn(event: MouseEvent<HTMLDivElement>) {
+    if (view !== "topics" || selected?.kind !== "topic" || recordOverlay ||
+      event.button !== 0 || event.defaultPrevented ||
+      event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const from = event.target instanceof Element ? event.target : undefined;
+    const card = from?.closest<HTMLAnchorElement>(".chapter-topic-items a[data-archive-record-id]");
+    const dialog = card?.closest<HTMLDialogElement>("dialog.archive-reader[open]");
+    const recordId = parseRecordId(card?.dataset.archiveRecordId);
+    if (!dialog || recordId === undefined || !records.has(recordId) || !selected.recordIds.includes(recordId)) return;
+    topicReturn.current = { scope: readerScope, sectionId: selected.id, recordId, scrollTop: dialog.scrollTop, entered: false };
+  }
+
+  useLayoutEffect(() => {
+    const saved = topicReturn.current;
+    if (!saved) return;
+    if (readerScope !== saved.scope || view !== "topics" || search.reading !== "topic" || sectionId !== saved.sectionId) {
+      topicReturn.current = null;
+      return;
+    }
+    if (childId !== undefined) {
+      if (childId === saved.recordId) saved.entered = true;
+      else topicReturn.current = null;
+      return;
+    }
+    if (!saved.entered || !ready || failure) return;
+    topicReturn.current = null;
+    if (!selected || !selected.recordIds.includes(saved.recordId) || !records.has(saved.recordId)) return;
+    // The dialog is reopened from the current authorized data. Restore only
+    // the offset and the still-available originating link, never old content.
+    const card = chapterRoot.current?.querySelector<HTMLAnchorElement>(
+      `dialog.archive-reader[open] .chapter-topic-items a[data-archive-record-id="${saved.recordId}"]`,
+    );
+    const dialog = card?.closest<HTMLDialogElement>("dialog");
+    if (!card || !dialog) return;
+    dialog.scrollTop = saved.scrollTop;
+    card.focus({ preventScroll: true });
+  }, [readerScope, view, search.reading, sectionId, childId, ready, failure, selected, records]);
+
+  useLayoutEffect(() => {
+    if (recordOverlay || !ready || failure) {
+      chapterBookmark.current = null;
+      return;
+    }
+    if (hasSection) {
+      // List-opened dialogs already have a native focus origin.
+      chapterBookmark.current = !sectionEntry && selected
+        ? { scope: readerScope, view, kind: selected.kind, id: selected.id }
+        : null;
+      return;
+    }
+    const saved = chapterBookmark.current;
+    chapterBookmark.current = null;
+    if (!saved || saved.scope !== readerScope || view !== saved.view || document.activeElement !== document.body ||
+      !data?.chapters.some((item) => item.kind === saved.kind && item.id === saved.id)) return;
+    // Use the currently rendered authorized listing, without changing its order.
+    const links = chapterRoot.current?.querySelectorAll<HTMLAnchorElement>(
+      "a.chapter-card, .chapter-timeline a:not([data-archive-record-id])",
+    );
+    const origin = Array.from(links ?? []).find((link) => {
+      const query = new URLSearchParams(link.search);
+      return query.get("reading") === saved.kind && parseRecordId(query.get("readingId")) === saved.id &&
+        link.getClientRects().length > 0 && getComputedStyle(link).visibility === "visible";
+    });
+    origin?.focus();
+  }, [view, recordOverlay, ready, failure, hasSection, sectionEntry, selected, readerScope, data]);
+
+  // A standalone timeline bookmark has its own record and version checks.
+  // An unrelated catalogue failure still belongs to the timeline UI.
+  const independentBookmark = view === "timeline" && !hasSection && !!recordOverlay &&
+    !!data && needsRecords && recordsQuery.isError;
+  const overlay = hasSection && (!recordOverlay || !selected)
+    ? <ChapterReader key={sectionId} item={selected} records={records} />
+    : recordOverlay;
+
+  return (
+    <div className="chapter-section" ref={chapterRoot} onClickCapture={view === "topics" ? rememberTopicReturn : undefined}>
+      <h2 tabIndex={view === "timeline" ? -1 : undefined}>{titles[view]}</h2>
+      {view === "timeline" && <YearControls apply={setFilters} />}
+      {failure ? (
+        <ErrorState
+          title={view === "timeline" ? "年表暂时无法加载。" : "栏目暂时无法加载，请稍后重试。"}
+          onRetry={() => { void failure.refetch(); }}
+        />
+      ) : !ready || !data ? (
+        <LoadingState label="正在加载栏目" />
+      ) : view === "biographies" ? (
+        <BiographyList key={snapshot.epoch} items={data.chapters} />
+      ) : view === "topics" ? (
+        <TopicList items={data.chapters} records={records} />
+      ) : view === "committee" ? (
+        data.chapters.length ? <ReadingTimeline cards={committeeCards(data.chapters)} />
+          : <EmptyState title="暂无史事记录" />
+      ) : (
+        <Chronology items={data.chapters} events={data.events} filters={filters} records={records} />
+      )}
+      {((ready && !failure) || independentBookmark) && overlay}
+    </div>
+  );
+}

@@ -1,0 +1,116 @@
+import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
+import { ApiError } from "@/api/client";
+import { idSchema, metadata, useReadSession, type ReadSession } from "./data";
+
+const versionList = z.array(z.object({
+  id: idSchema,
+  name: z.string().min(1),
+  record_id: idSchema,
+  status: z.string(),
+  access_level: z.number().int().min(0).max(5),
+  is_default: z.union([z.boolean(), z.literal(0), z.literal(1)]),
+  body: z.string().nullish(),
+  notes: z.string().nullish(),
+  commentary: z.string().nullish(),
+}));
+// The relation endpoint can include targets that only appear in the editorial
+// workspace. Drop its title, date and any attached text at the API boundary.
+const relations = z.array(z.object({
+  id: idSchema,
+  target_record_id: idSchema,
+  relation_type: z.string().min(1),
+  access_level: z.number().int().min(0).max(5),
+}));
+export type ArchiveVersion = z.infer<typeof versionList>[number];
+export type ArchiveDetail = {
+  record: z.infer<typeof metadata>;
+  versions: ArchiveVersion[];
+  version: ArchiveVersion;
+};
+
+const detailUnavailable = () => new ApiError(404, "史事暂不可访问");
+
+export async function publishedVersions(
+  session: ReadSession, record: z.infer<typeof metadata>, signal: AbortSignal,
+) {
+  const versions = await session.scopedRequest(`/api/records/${record.id}/versions`, versionList, { signal });
+  // API order is sort_order then id. Filter before picking a default or
+  // exposing a label, including for reviewers, editors and original authors.
+  return versions.filter((version) =>
+    version.record_id === record.id && version.status === "published" &&
+    version.access_level >= record.access_level && version.access_level <= session.level);
+}
+
+export function defaultVersion(versions: ArchiveVersion[]) {
+  return versions.find((entry) => entry.is_default) ?? versions[0];
+}
+
+async function readDetail(session: ReadSession, id: number, signal: AbortSignal): Promise<ArchiveDetail> {
+  const record = await session.scopedRequest(`/api/records/${id}`, metadata, { signal });
+  if (record.status !== "approved" || record.id !== id || record.access_level > session.level) {
+    throw detailUnavailable();
+  }
+  const versions = await publishedVersions(session, record, signal);
+  const version = defaultVersion(versions);
+  if (!version) throw detailUnavailable();
+  return { record, versions, version };
+}
+
+export function useRecordDetail(id: number) {
+  const session = useReadSession();
+  return useQuery({
+    queryKey: [...session.key, "detail", id],
+    enabled: session.ready,
+    gcTime: 0,
+    networkMode: "always",
+    queryFn: ({ signal }) => readDetail(session, id, signal),
+  });
+}
+
+async function readRelations(session: ReadSession, id: number, signal: AbortSignal) {
+  const candidates = await session.scopedRequest(`/api/records/${id}/relations`, relations, { signal });
+  const allowed = candidates.filter((item) =>
+    item.target_record_id !== id && item.access_level <= session.level);
+  const targets = [...new Set(allowed.map((item) => item.target_record_id))];
+  const titles = new Map<number, string>();
+
+  // A relation is not proof that the target is approved. Recheck each distinct
+  // target, bounded across cards, without storing target bodies in this query.
+  let cursor = 0;
+  let failed = false;
+  const readNext = async () => {
+    while (!failed && !signal.aborted) {
+      const target = targets[cursor++];
+      if (!target) return;
+      try {
+        const { record } = await readDetail(session, target, signal);
+        titles.set(target, record.title);
+      } catch (error) {
+        if (error instanceof ApiError && [403, 404].includes(error.status)) continue;
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, targets.length) }, readNext));
+  if (signal.aborted) throw new DOMException("读取已取消", "AbortError");
+  return allowed.flatMap((item) => {
+    const title = titles.get(item.target_record_id);
+    return title ? [{
+      id: item.id, targetId: item.target_record_id, relation: item.relation_type, title,
+    }] : [];
+  });
+}
+
+// Mounted only while the source record has a readable published version.
+export function useRecordRelations(id: number) {
+  const session = useReadSession();
+  return useQuery({
+    queryKey: [...session.key, "relations", id],
+    enabled: session.ready,
+    gcTime: 0,
+    networkMode: "always",
+    queryFn: ({ signal }) => readRelations(session, id, signal),
+  });
+}

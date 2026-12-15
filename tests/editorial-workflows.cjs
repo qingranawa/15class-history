@@ -187,9 +187,22 @@ async function waitForLog(fixture, predicate, description) {
     if (match) return match;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
-  console.error("Recent synthetic API requests:", fixture.log.slice(-8));
+  const summarize = (item) => ({
+    method: item.method,
+    endpoint: item.endpoint,
+    body: item.body,
+    ifMatch: item.ifMatch,
+    responseStatus: item.responseStatus,
+    responseCompleted: item.responseCompleted,
+  });
+  const observed = fixture.log.filter(predicate).map(summarize);
+  const recent = fixture.log.slice(-5).map(summarize);
+  console.error(
+    "Recent synthetic API requests:",
+    fixture.log.slice(-8).map(summarize),
+  );
   throw new Error(
-    `Timed out waiting for synthetic API request: ${description}`,
+    `Timed out waiting for successful synthetic API request: ${description}; matching=${JSON.stringify(observed)}; recent=${JSON.stringify(recent)}`,
   );
 }
 
@@ -274,238 +287,653 @@ async function verifyReaderAndAdmin(browser) {
       const fixture = apiFixture();
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       page.setDefaultTimeout(8000);
-      await page.addInitScript(() => localStorage.setItem('admin_token', 'synthetic-only'));
+      await page.addInitScript(() =>
+        localStorage.setItem("admin_token", "synthetic-only"),
+      );
       const errors = [];
-      let activationDialog = '';
-      page.on('pageerror', error => errors.push(error.message));
-      page.on('dialog', async dialog => { activationDialog = dialog.message(); await dialog.accept(); });
-      await page.route('**/api/**', fixture.handler);
+      let activationDialog = "";
+      page.on("pageerror", (error) => errors.push(error.message));
+      page.on("dialog", async (dialog) => {
+        activationDialog = dialog.message();
+        await dialog.accept();
+      });
+      await page.route("**/api/**", fixture.handler);
       await page.goto(`${baseURL}/admin.html`);
-      await page.locator('#sidebarNav [data-nav="committee"]').waitFor({ state: 'attached' });
-      await selectAdminSection(page, 'committee');
+      await page
+        .locator('#sidebarNav [data-nav="committee"]')
+        .waitFor({ state: "attached" });
+      await selectAdminSection(page, "committee");
       const committeeTab = page.locator('#sidebarNav [data-nav="committee"]');
-      assert.equal(await committeeTab.getAttribute('aria-current'), 'page', 'current admin navigation is identified');
-      assert.equal(await page.locator('iframe[title="编纂管理"]').count(), 0, 'management runs inside the admin page');
-      const committeePicker = page.locator('#editorForm [data-association-picker="relatedRecordIds"]');
+      assert.equal(
+        await committeeTab.getAttribute("aria-current"),
+        "page",
+        "current admin navigation is identified",
+      );
+      assert.equal(
+        await page.locator('iframe[title="编纂管理"]').count(),
+        0,
+        "management runs inside the admin page",
+      );
+      const committeePicker = page.locator(
+        '#editorForm [data-association-picker="relatedRecordIds"]',
+      );
       await committeePicker.waitFor();
-      assert.equal(await committeePicker.locator('option').count(), fixture.state.records.length,
-        'association options come only from the permission-filtered records API response');
-      const committeeOptions = await committeePicker.locator('option').evaluateAll(options => options.map(option => option.textContent));
-      assert.deepEqual(committeeOptions, [...committeeOptions].sort((left, right) => left.localeCompare(right, 'zh-CN')),
-        'history choices are ordered by title, then date');
-      assert.equal(committeeOptions.some(label => label.includes('RESTRICTED-ONLY')), false,
-        'the picker does not add records outside the API response');
-      await committeePicker.selectOption('10');
-      assert.equal(await page.locator('#editorForm input[name="relatedRecordIds"]').inputValue(), '10',
-        'the accessible picker remains compatible with the CSV field');
-      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee created');
-      await page.locator('#workspace form#editorForm input[name="eventDate"]').fill('2026-04-02');
-      await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic committee text');
-      await page.locator('#workspace form#editorForm textarea[name="notes"]').fill('synthetic note');
-      await page.locator('#workspace form#editorForm textarea[name="commentary"]').fill('synthetic review');
-      await page.locator('#workspace form#editorForm [data-association-picker="relatedCharacterIds"]').selectOption('7');
-      await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      await page.getByText('Synthetic committee created').waitFor();
-      const committeePost = await waitForLog(fixture, item => item.endpoint === '/committee-history' && item.method === 'POST', 'POST /committee-history');
+      assert.equal(
+        await committeePicker.locator("option").count(),
+        fixture.state.records.length,
+        "association options come only from the permission-filtered records API response",
+      );
+      const committeeOptions = await committeePicker
+        .locator("option")
+        .evaluateAll((options) => options.map((option) => option.textContent));
+      assert.deepEqual(
+        committeeOptions,
+        [...committeeOptions].sort((left, right) =>
+          left.localeCompare(right, "zh-CN"),
+        ),
+        "history choices are ordered by title, then date",
+      );
+      assert.equal(
+        committeeOptions.some((label) => label.includes("RESTRICTED-ONLY")),
+        false,
+        "the picker does not add records outside the API response",
+      );
+      await committeePicker.selectOption("10");
+      assert.equal(
+        await page
+          .locator('#editorForm input[name="relatedRecordIds"]')
+          .inputValue(),
+        "10",
+        "the accessible picker remains compatible with the CSV field",
+      );
+      await page
+        .locator('#workspace form#editorForm input[name="title"]')
+        .fill("Synthetic committee created");
+      await page
+        .locator('#workspace form#editorForm input[name="eventDate"]')
+        .fill("2026-04-02");
+      await page
+        .locator('#workspace form#editorForm textarea[name="body"]')
+        .fill("synthetic committee text");
+      await page
+        .locator('#workspace form#editorForm textarea[name="notes"]')
+        .fill("synthetic note");
+      await page
+        .locator('#workspace form#editorForm textarea[name="commentary"]')
+        .fill("synthetic review");
+      await page
+        .locator(
+          '#workspace form#editorForm [data-association-picker="relatedCharacterIds"]',
+        )
+        .selectOption("7");
+      await page
+        .locator('#workspace form#editorForm select[name="status"]')
+        .selectOption("published");
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      await page.getByText("Synthetic committee created").waitFor();
+      const committeePost = await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/committee-history" && item.method === "POST",
+        "POST /committee-history",
+      );
       assert.equal(committeePost.body.relatedRecordIds[0], 10);
       assert.equal(committeePost.body.relatedCharacterIds[0], 7);
-      assert.equal(committeePost.body.status, 'published');
+      assert.equal(committeePost.body.status, "published");
       await page.locator('#workspace button[data-edit="1"]').click();
-      assert.equal(await page.locator('#workspace form#editorForm input[name="relatedRecordIds"]').inputValue(), '10');
-      assert.equal(await page.locator('#workspace form#editorForm [data-association-picker="relatedRecordIds"] option:checked').count(), 1,
-        'editing prefills the permission-filtered picker');
-      assert.equal(await page.locator('#workspace form#editorForm input[name="relatedCharacterIds"]').inputValue(), '7');
-      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic committee updated');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      const committeeUpdate = await waitForLog(fixture, item => item.endpoint === '/committee-history/1' && item.method === 'PUT', 'PUT /committee-history/1');
+      assert.equal(
+        await page
+          .locator('#workspace form#editorForm input[name="relatedRecordIds"]')
+          .inputValue(),
+        "10",
+      );
+      assert.equal(
+        await page
+          .locator(
+            '#workspace form#editorForm [data-association-picker="relatedRecordIds"] option:checked',
+          )
+          .count(),
+        1,
+        "editing prefills the permission-filtered picker",
+      );
+      assert.equal(
+        await page
+          .locator(
+            '#workspace form#editorForm input[name="relatedCharacterIds"]',
+          )
+          .inputValue(),
+        "7",
+      );
+      await page
+        .locator('#workspace form#editorForm input[name="title"]')
+        .fill("Synthetic committee updated");
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      const committeeUpdate = await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/committee-history/1" && item.method === "PUT",
+        "PUT /committee-history/1",
+      );
       assert.equal(committeeUpdate.ifMatch, '"1"');
       assert.deepEqual(committeeUpdate.body.relatedRecordIds, [10]);
       assert.deepEqual(committeeUpdate.body.relatedCharacterIds, [7]);
 
-      await selectAdminSection(page, 'biography');
+      await selectAdminSection(page, "biography");
       await page.locator('#workspace button[data-revisions="1"]').click();
-      await page.locator('#biographyRevisions').getByText('Synthetic biography revision').waitFor();
-      assert.equal(fixture.log.some(item => item.endpoint === '/biographies/1/revisions' && item.method === 'GET'), true);
+      await page
+        .locator("#biographyRevisions")
+        .getByText("Synthetic biography revision")
+        .waitFor();
+      assert.equal(
+        fixture.log.some(
+          (item) =>
+            item.endpoint === "/biographies/1/revisions" &&
+            item.method === "GET",
+        ),
+        true,
+      );
       await page.locator('#workspace button[data-edit="1"]').click();
-      assert.equal(await page.locator('#workspace form#editorForm [name="characterId"]').count(), 0,
-        'the editor does not suggest an unsupported character binding');
-      await page.locator('#workspace form#editorForm textarea[name="body"]').fill('synthetic biography revised');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/biographies/1' && item.method === 'PUT', 'PUT /biographies/1')).ifMatch, '"1"');
+      assert.equal(
+        await page
+          .locator('#workspace form#editorForm [name="characterId"]')
+          .count(),
+        0,
+        "the editor does not suggest an unsupported character binding",
+      );
+      await page
+        .locator('#workspace form#editorForm textarea[name="body"]')
+        .fill("synthetic biography revised");
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      assert.equal(
+        (
+          await waitForLog(
+            fixture,
+            (item) =>
+              item.endpoint === "/biographies/1" && item.method === "PUT",
+            "PUT /biographies/1",
+          )
+        ).ifMatch,
+        '"1"',
+      );
 
-      await selectAdminSection(page, 'timeline');
-      await page.locator('#timelineFilter input[name="year"]').fill('2026');
-      await page.locator('#timelineFilter select[name="semester"]').selectOption('八上');
-      await page.locator('#timelineFilter select[name="source"]').selectOption('record');
+      await selectAdminSection(page, "timeline");
+      await page.locator('#timelineFilter input[name="year"]').fill("2026");
+      await page
+        .locator('#timelineFilter select[name="semester"]')
+        .selectOption("八上");
+      await page
+        .locator('#timelineFilter select[name="source"]')
+        .selectOption("record");
       await page.locator('#timelineFilter button[type="submit"]').click();
-      await page.waitForFunction(() => location.search.includes('year=2026') && location.search.includes('semester=') && location.search.includes('source=record'));
-      await page.locator('#workspace form#editorForm select[name="sourceId"]').selectOption('10');
-      await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic timeline summary');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      const timelineWrite = await waitForLog(fixture, item => item.endpoint === '/timeline' && item.method === 'POST' && item.body.sourceId === 10, 'POST /timeline');
+      await page.waitForFunction(
+        () =>
+          location.search.includes("year=2026") &&
+          location.search.includes("semester=") &&
+          location.search.includes("source=record"),
+      );
+      await page
+        .locator('#workspace form#editorForm select[name="sourceId"]')
+        .selectOption("10");
+      await page
+        .locator('#workspace form#editorForm textarea[name="summary"]')
+        .fill("synthetic timeline summary");
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      const timelineWrite = await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/timeline" &&
+          item.method === "POST" &&
+          item.body.sourceId === 10,
+        "POST /timeline",
+      );
       assert.equal(timelineWrite.ifMatch, '"1"');
-      assert.equal(fixture.log.some(item => item.endpoint.startsWith('/timeline?year=2026')), true);
+      assert.equal(
+        fixture.log.some((item) =>
+          item.endpoint.startsWith("/timeline?year=2026"),
+        ),
+        true,
+      );
 
-      await selectAdminSection(page, 'relations');
-      await page.locator('#relationCreate').waitFor();
-      assert.equal(await page.locator('#workspace datalist#relationTypePresets option').count(), 5,
-        'relationship editor offers presets and leaves the input editable');
-      const relationForm = page.locator('#relationCreate');
-      await relationForm.locator('[name="sourceId"]').selectOption('10');
-      await relationForm.locator('[name="targetRecordId"]').selectOption('11');
-      await relationForm.locator('[name="relationType"]').fill('synthetic correction');
-      await page.locator('#relationLookup [name="sourceId"]').selectOption('10');
+      await selectAdminSection(page, "relations");
+      await page.locator("#relationCreate").waitFor();
+      assert.equal(
+        await page
+          .locator("#workspace datalist#relationTypePresets option")
+          .count(),
+        5,
+        "relationship editor offers presets and leaves the input editable",
+      );
+      const relationForm = page.locator("#relationCreate");
+      await relationForm.locator('[name="sourceId"]').selectOption("10");
+      await relationForm.locator('[name="targetRecordId"]').selectOption("11");
+      await relationForm
+        .locator('[name="relationType"]')
+        .fill("synthetic correction");
+      await page
+        .locator('#relationLookup [name="sourceId"]')
+        .selectOption("10");
       await page.locator('#relationLookup button[type="submit"]').click();
-      await page.locator('#relationList').waitFor();
+      await page.locator("#relationList").waitFor();
       await relationForm.locator('button[type="submit"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/records/10/relations' && item.method === 'POST', 'POST /records/10/relations');
-      await page.locator('#relationList').getByText('Synthetic related event').waitFor();
-      assert.equal(fixture.log.filter(item => item.endpoint === '/records/10/relations' && item.method === 'GET').length, 2,
-        'saving a relation reloads an already displayed history immediately');
+      await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/records/10/relations" && item.method === "POST",
+        "POST /records/10/relations",
+      );
+      await page
+        .locator("#relationList")
+        .getByText("Synthetic related event")
+        .waitFor();
+      assert.equal(
+        fixture.log.filter(
+          (item) =>
+            item.endpoint === "/records/10/relations" && item.method === "GET",
+        ).length,
+        2,
+        "saving a relation reloads an already displayed history immediately",
+      );
       await page.locator('#relationList [data-unlink="1"]').click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/relations/1' && item.method === 'DELETE', 'DELETE /relations/1')).ifMatch, '"1"');
-      await selectAdminSection(page, 'records');
-      assert.equal(await page.locator('#sidebarNav [data-nav="versions"]').count(), 0,
-        'reading versions are managed from the manuscript editor instead of a management tab');
+      assert.equal(
+        (
+          await waitForLog(
+            fixture,
+            (item) =>
+              item.endpoint === "/relations/1" && item.method === "DELETE",
+            "DELETE /relations/1",
+          )
+        ).ifMatch,
+        '"1"',
+      );
+      await selectAdminSection(page, "records");
+      assert.equal(
+        await page.locator('#sidebarNav [data-nav="versions"]').count(),
+        0,
+        "reading versions are managed from the manuscript editor instead of a management tab",
+      );
       await page.locator('button[onclick="editDraft(10)"]').click();
-      await page.locator('#draftTitle').fill('Synthetic unsaved parent title');
-      const newVersion = page.locator('#newDraftVersion');
-      await page.locator('#modalContent .draft-version-item').last().locator('summary').click();
-      await newVersion.locator('[name="name"]').fill('Synthetic alternate version');
-      await newVersion.locator('[name="body"]').fill('synthetic version body');
-      await newVersion.locator('[name="status"]').selectOption('published');
+      await page.locator("#draftTitle").fill("Synthetic unsaved parent title");
+      const newVersion = page.locator("#newDraftVersion");
+      await page
+        .locator("#modalContent .draft-version-item")
+        .last()
+        .locator("summary")
+        .click();
+      await newVersion
+        .locator('[name="name"]')
+        .fill("Synthetic alternate version");
+      await newVersion.locator('[name="body"]').fill("synthetic version body");
+      await newVersion.locator('[name="status"]').selectOption("published");
       await newVersion.locator('button[type="submit"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/records/10/versions' && item.method === 'POST', 'POST /records/10/versions');
-      assert.equal(await page.locator('#draftTitle').inputValue(), 'Synthetic unsaved parent title',
-        'saving a reading version preserves unsaved manuscript edits');
-      await page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' }).locator('summary').click();
-      const defaultAction = page.locator('#modalContent [data-set-default="2"]');
+      await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/records/10/versions" && item.method === "POST",
+        "POST /records/10/versions",
+      );
+      assert.equal(
+        await page.locator("#draftTitle").inputValue(),
+        "Synthetic unsaved parent title",
+        "saving a reading version preserves unsaved manuscript edits",
+      );
+      await page
+        .locator("#modalContent details")
+        .filter({ hasText: "Synthetic alternate version" })
+        .locator("summary")
+        .click();
+      const defaultAction = page.locator(
+        '#modalContent [data-set-default="2"]',
+      );
       await defaultAction.waitFor();
       await defaultAction.click();
-      const setDefault = await waitForLog(fixture, item => item.endpoint === '/records/10/default-version' && item.method === 'PUT', 'PUT /records/10/default-version');
+      const setDefault = await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/records/10/default-version" &&
+          item.method === "PUT",
+        "PUT /records/10/default-version",
+      );
       await defaultAction.waitFor({ state: "detached" });
-      await page.waitForLoadState("networkidle");
       assert.deepEqual(setDefault.body, { versionId: 2, versionRevision: 1 });
-      assert.equal(setDefault.ifMatch, '"1"', 'default selection uses the mapping revision');
-      const alternateEditor = page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' });
+      assert.equal(
+        setDefault.ifMatch,
+        '"1"',
+        "default selection uses the mapping revision",
+      );
+      // The API response completes before the click handler finishes refreshVersionEditor(); wait for its rendered state before editing the replaced form.
+      await page
+        .getByText("Synthetic alternate version · 默认 · published", {
+          exact: true,
+        })
+        .waitFor();
+      await page
+        .locator('#modalContent [data-set-default="2"]')
+        .waitFor({ state: "detached" });
+      const alternateEditor = page
+        .locator("#modalContent details")
+        .filter({ hasText: "Synthetic alternate version" });
       const sortOrderInput = alternateEditor.locator("[name='sortOrder']");
+      await sortOrderInput.waitFor({ state: "visible" });
       await sortOrderInput.fill("4");
       await sortOrderInput.press("Tab");
-      assert.equal(
-        await sortOrderInput.inputValue(),
-        "4",
-        "the version order edit commits the entered value before submission",
-      );
+      assert.equal(await sortOrderInput.inputValue(), "4");
       await alternateEditor.locator("button[type='submit']").click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'PUT' && item.body.sortOrder === 4,
-        'PUT /record-versions/2')).ifMatch, '"1"');
-      await page.locator('#modalContent details').filter({ hasText: 'Synthetic alternate version' }).locator('summary').click();
+      const versionUpdate = await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/record-versions/2" && item.method === "PUT",
+        "PUT /record-versions/2",
+      );
+      assert.equal(versionUpdate.responseStatus, 200);
+      assert.equal(
+        versionUpdate.body.sortOrder,
+        4,
+        "version update sends the requested sort order",
+      );
+      assert.equal(
+        versionUpdate.ifMatch,
+        '"1"',
+        "version update uses the current version revision",
+      );
+      await page
+        .locator("#modalContent details")
+        .filter({ hasText: "Synthetic alternate version" })
+        .locator("summary")
+        .click();
       await page.locator('#modalContent [data-delete-version="2"]').click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/record-versions/2' && item.method === 'DELETE',
-        'DELETE /record-versions/2')).ifMatch, '"2"',
-        'deletion uses the revised version returned after the preceding update');
-      await page.locator('#modalContent .modal-actions button').first().click();
-      await selectAdminSection(page, 'topics');
-      const topicPicker = page.locator('#workspace [data-association-picker="recordIds"]');
+      assert.equal(
+        (
+          await waitForLog(
+            fixture,
+            (item) =>
+              item.endpoint === "/record-versions/2" &&
+              item.method === "DELETE",
+            "DELETE /record-versions/2",
+          )
+        ).ifMatch,
+        '"2"',
+        "deletion uses the revised version returned after the preceding update",
+      );
+      await page.locator("#modalContent .modal-actions button").first().click();
+      await selectAdminSection(page, "topics");
+      const topicPicker = page.locator(
+        '#workspace [data-association-picker="recordIds"]',
+      );
       await topicPicker.waitFor();
-      assert.equal(await topicPicker.locator('option').count(), fixture.state.records.length);
-      await topicPicker.selectOption('10');
-      await topicPicker.selectOption(['10', '11']);
-      await page.locator('#workspace [data-picked="recordIds"] button[aria-label^="上移 "]').nth(1).click();
-      assert.equal(await page.locator('#workspace input[name="recordIds"]').inputValue(), '11,10');
-      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic topic created');
-      await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic overview');
-      await page.locator('#workspace form#editorForm select[name="status"]').selectOption('published');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      const topicPost = await waitForLog(fixture, item => item.endpoint === '/topics' && item.method === 'POST', 'POST /topics');
+      assert.equal(
+        await topicPicker.locator("option").count(),
+        fixture.state.records.length,
+      );
+      await topicPicker.selectOption("10");
+      await topicPicker.selectOption(["10", "11"]);
+      await page
+        .locator(
+          '#workspace [data-picked="recordIds"] button[aria-label^="上移 "]',
+        )
+        .nth(1)
+        .click();
+      assert.equal(
+        await page.locator('#workspace input[name="recordIds"]').inputValue(),
+        "11,10",
+      );
+      await page
+        .locator('#workspace form#editorForm input[name="title"]')
+        .fill("Synthetic topic created");
+      await page
+        .locator('#workspace form#editorForm textarea[name="summary"]')
+        .fill("synthetic topic overview");
+      await page
+        .locator('#workspace form#editorForm select[name="status"]')
+        .selectOption("published");
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      const topicPost = await waitForLog(
+        fixture,
+        (item) => item.endpoint === "/topics" && item.method === "POST",
+        "POST /topics",
+      );
       assert.deepEqual(topicPost.body.recordIds, [11, 10]);
       await page.locator('#workspace button[data-edit="2"]').click();
-      assert.equal(await page.locator('#workspace input[name="recordIds"]').inputValue(), '11,10');
-      await page.locator('#workspace form#editorForm textarea[name="summary"]').fill('synthetic topic revised');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/topics/2' && item.method === 'PUT', 'PUT /topics/2')).ifMatch, '"1"');
+      assert.equal(
+        await page.locator('#workspace input[name="recordIds"]').inputValue(),
+        "11,10",
+      );
+      await page
+        .locator('#workspace form#editorForm textarea[name="summary"]')
+        .fill("synthetic topic revised");
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      assert.equal(
+        (
+          await waitForLog(
+            fixture,
+            (item) => item.endpoint === "/topics/2" && item.method === "PUT",
+            "PUT /topics/2",
+          )
+        ).ifMatch,
+        '"1"',
+      );
 
-      fixture.state.topics.push({ id: 99, title: 'Synthetic draft topic', status: 'draft', records: [] });
-      fixture.state.topics.push({ id: 100, title: 'Synthetic withdrawn topic', status: 'withdrawn', records: [] });
-      await selectAdminSection(page, 'commemorations');
-      assert.equal(await page.locator('#workspace [data-association-picker="relatedTopicIds"] option[value="99"], #workspace [data-association-picker="relatedTopicIds"] option[value="100"]').count(), 0);
-      await page.locator('#workspace [data-association-picker="relatedRecordIds"]').selectOption('10');
-      await page.locator('#workspace [data-association-picker="relatedTopicIds"]').selectOption('1');
-      await page.locator('#workspace form#editorForm input[name="title"]').fill('Synthetic commemoration created');
-      await page.locator('#workspace form#editorForm input[name="month"]').fill('4');
-      await page.locator('#workspace form#editorForm input[name="day"]').fill('2');
-      await page.locator('#workspace form#editorForm input[name="eventYear"]').fill('2026');
-      await page.locator('#workspace form#editorForm input[name="enabled"]').check();
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      const commemorationPost = await waitForLog(fixture, item => item.endpoint === '/commemorations' && item.method === 'POST' && item.body.enabled, 'POST /commemorations');
+      fixture.state.topics.push({
+        id: 99,
+        title: "Synthetic draft topic",
+        status: "draft",
+        records: [],
+      });
+      fixture.state.topics.push({
+        id: 100,
+        title: "Synthetic withdrawn topic",
+        status: "withdrawn",
+        records: [],
+      });
+      await selectAdminSection(page, "commemorations");
+      assert.equal(
+        await page
+          .locator(
+            '#workspace [data-association-picker="relatedTopicIds"] option[value="99"], #workspace [data-association-picker="relatedTopicIds"] option[value="100"]',
+          )
+          .count(),
+        0,
+      );
+      await page
+        .locator('#workspace [data-association-picker="relatedRecordIds"]')
+        .selectOption("10");
+      await page
+        .locator('#workspace [data-association-picker="relatedTopicIds"]')
+        .selectOption("1");
+      await page
+        .locator('#workspace form#editorForm input[name="title"]')
+        .fill("Synthetic commemoration created");
+      await page
+        .locator('#workspace form#editorForm input[name="month"]')
+        .fill("4");
+      await page
+        .locator('#workspace form#editorForm input[name="day"]')
+        .fill("2");
+      await page
+        .locator('#workspace form#editorForm input[name="eventYear"]')
+        .fill("2026");
+      await page
+        .locator('#workspace form#editorForm input[name="enabled"]')
+        .check();
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      const commemorationPost = await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/commemorations" &&
+          item.method === "POST" &&
+          item.body.enabled,
+        "POST /commemorations",
+      );
       assert.deepEqual(commemorationPost.body.relatedRecordIds, [10]);
       assert.deepEqual(commemorationPost.body.relatedTopicIds, [1]);
       await page.locator('#workspace button[data-edit="1"]').click();
-      await page.locator('#workspace form#editorForm textarea[name="description"]').fill('synthetic revised description');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      assert.equal((await waitForLog(fixture, item => item.endpoint === '/commemorations/1' && item.method === 'PUT', 'PUT /commemorations/1')).ifMatch, '"1"');
+      await page
+        .locator('#workspace form#editorForm textarea[name="description"]')
+        .fill("synthetic revised description");
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      assert.equal(
+        (
+          await waitForLog(
+            fixture,
+            (item) =>
+              item.endpoint === "/commemorations/1" && item.method === "PUT",
+            "PUT /commemorations/1",
+          )
+        ).ifMatch,
+        '"1"',
+      );
 
-      await selectAdminSection(page, 'roster');
-      await page.locator('#workspace form#editorForm textarea[name="entries"]').fill('{"entries":[{"examNo":"0424251557","legalName":"Synthetic Student"}]}');
-      await page.locator('#workspace form#editorForm button[type="submit"]').click();
-      await page.locator('#notice.success').waitFor();
+      await selectAdminSection(page, "roster");
+      await page
+        .locator('#workspace form#editorForm textarea[name="entries"]')
+        .fill(
+          '{"entries":[{"examNo":"0424251557","legalName":"Synthetic Student"}]}',
+        );
+      await page
+        .locator('#workspace form#editorForm button[type="submit"]')
+        .click();
+      await page.locator("#notice.success").waitFor();
       assert.match(activationDialog, /synthetic-one-time-credential/);
-      const rosterImport = await waitForLog(fixture, item => item.endpoint === '/roster' && item.method === 'POST', 'POST /roster');
-      assert.equal(rosterImport.ifMatch, '"1"', 'roster import uses the metadata revision shown at load');
+      const rosterImport = await waitForLog(
+        fixture,
+        (item) => item.endpoint === "/roster" && item.method === "POST",
+        "POST /roster",
+      );
+      assert.equal(
+        rosterImport.ifMatch,
+        '"1"',
+        "roster import uses the metadata revision shown at load",
+      );
       assert.match(rosterImport.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
 
-      await selectAdminSection(page, 'access');
-      await page.locator('[data-level="2"]').selectOption('2');
+      await selectAdminSection(page, "access");
+      await page.locator('[data-level="2"]').selectOption("2");
       await page.locator('[data-save-level="2"]').click();
-      const accessUpdate = await waitForLog(fixture, item => item.endpoint === '/users/2/access-level' && item.method === 'PUT', 'PUT /users/2/access-level');
-      assert.equal(accessUpdate.ifMatch, '"1"', 'user access change uses the revision returned in the user list');
+      const accessUpdate = await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/users/2/access-level" && item.method === "PUT",
+        "PUT /users/2/access-level",
+      );
+      assert.equal(
+        accessUpdate.ifMatch,
+        '"1"',
+        "user access change uses the revision returned in the user list",
+      );
       assert.match(accessUpdate.idempotencyKey, /^[A-Za-z0-9._~-]{16,128}$/);
-      assert.equal(fixture.state.users.find(user => user.id === 2).revision, 2,
-        'the fixture advances the user revision after a successful access-level update');
-      await page.locator('#recordLevelFilter').selectOption('0');
-      await page.locator('#selectAllRecords').click();
-      await page.locator('#bulkLevelForm select[name="accessLevel"]').selectOption('2');
+      assert.equal(
+        fixture.state.users.find((user) => user.id === 2).revision,
+        2,
+        "the fixture advances the user revision after a successful access-level update",
+      );
+      await page.locator("#recordLevelFilter").selectOption("0");
+      await page.locator("#selectAllRecords").click();
+      await page
+        .locator('#bulkLevelForm select[name="accessLevel"]')
+        .selectOption("2");
       await page.locator('#bulkLevelForm button[type="submit"]').click();
-      await waitForLog(fixture, item => item.endpoint === '/records/access-level' && item.method === 'PUT', 'PUT /records/access-level');
+      await waitForLog(
+        fixture,
+        (item) =>
+          item.endpoint === "/records/access-level" && item.method === "PUT",
+        "PUT /records/access-level",
+      );
 
       if (width === 390) {
-        const admin = await browser.newPage({ viewport: { width, height: 900 } });
+        const admin = await browser.newPage({
+          viewport: { width, height: 900 },
+        });
         admin.setDefaultTimeout(8000);
-        await admin.addInitScript(() => localStorage.setItem('admin_token', 'synthetic-only'));
-        await admin.route('**/api/**', fixture.handler);
+        await admin.addInitScript(() =>
+          localStorage.setItem("admin_token", "synthetic-only"),
+        );
+        await admin.route("**/api/**", fixture.handler);
         await admin.goto(`${baseURL}/admin.html`);
-        await admin.locator('#sidebarNav [data-nav="drafts"]').waitFor({ state: 'attached' });
-        await selectAdminSection(admin, 'drafts');
+        await admin
+          .locator('#sidebarNav [data-nav="drafts"]')
+          .waitFor({ state: "attached" });
+        await selectAdminSection(admin, "drafts");
         await admin.locator('button[onclick="showCreateDraftModal()"]').click();
-        assert.equal(await admin.locator('#draftAccessLevel').count(), 1,
-          'the normal create editor exposes access level to SupervisorGeneral+');
-        await admin.locator('#draftTitle').fill('Synthetic access-level draft');
-        await admin.locator('#draftContent').fill('synthetic body');
-        await admin.locator('#draftAccessLevel').selectOption('2');
-        await admin.locator('#modalSaveBtn').click();
-        const createdRecord = await waitForLog(fixture, item => item.endpoint === '/records' && item.method === 'POST' && item.body.title === 'Synthetic access-level draft', 'POST /records');
+        assert.equal(
+          await admin.locator("#draftAccessLevel").count(),
+          1,
+          "the normal create editor exposes access level to SupervisorGeneral+",
+        );
+        await admin.locator("#draftTitle").fill("Synthetic access-level draft");
+        await admin.locator("#draftContent").fill("synthetic body");
+        await admin.locator("#draftAccessLevel").selectOption("2");
+        await admin.locator("#modalSaveBtn").click();
+        const createdRecord = await waitForLog(
+          fixture,
+          (item) =>
+            item.endpoint === "/records" &&
+            item.method === "POST" &&
+            item.body.title === "Synthetic access-level draft",
+          "POST /records",
+        );
         assert.equal(createdRecord.body.accessLevel, 2);
         await admin.locator('button[onclick="editDraft(12)"]').click();
-        assert.equal(await admin.locator('#draftAccessLevel').inputValue(), '2',
-          'the normal edit editor prefills the existing access level');
-        await admin.locator('#draftAccessLevel').selectOption('3');
-        await admin.locator('#modalSaveBtn').click();
-        const updatedRecord = await waitForLog(fixture, item => item.endpoint === '/records/12' && item.method === 'PUT', 'PUT /records/12');
+        assert.equal(
+          await admin.locator("#draftAccessLevel").inputValue(),
+          "2",
+          "the normal edit editor prefills the existing access level",
+        );
+        await admin.locator("#draftAccessLevel").selectOption("3");
+        await admin.locator("#modalSaveBtn").click();
+        const updatedRecord = await waitForLog(
+          fixture,
+          (item) => item.endpoint === "/records/12" && item.method === "PUT",
+          "PUT /records/12",
+        );
         assert.equal(updatedRecord.body.accessLevel, 3);
         await admin.close();
       }
 
-      const mutations = fixture.log.filter(item => item.idempotencyKey);
-      assert.ok(mutations.length >= 12, `editorial forms use idempotency keys at ${width}px`);
-      assert.equal(mutations.every(item => /^[A-Za-z0-9._~-]{16,128}$/.test(item.idempotencyKey)), true);
-      assert.equal(mutations.filter(item => item.method === 'PUT' || item.method === 'DELETE')
-        .every(item => /^"[1-9]\d*"$/.test(item.ifMatch)), true,
-      'editorial updates and deletes send the revision displayed by the API');
+      const mutations = fixture.log.filter((item) => item.idempotencyKey);
+      assert.ok(
+        mutations.length >= 12,
+        `editorial forms use idempotency keys at ${width}px`,
+      );
+      assert.equal(
+        mutations.every((item) =>
+          /^[A-Za-z0-9._~-]{16,128}$/.test(item.idempotencyKey),
+        ),
+        true,
+      );
+      assert.equal(
+        mutations
+          .filter((item) => item.method === "PUT" || item.method === "DELETE")
+          .every((item) => /^"[1-9]\d*"$/.test(item.ifMatch)),
+        true,
+        "editorial updates and deletes send the revision displayed by the API",
+      );
 
-      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `editorial workflow horizontal overflow at ${width}px`);
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+        true,
+        `editorial workflow horizontal overflow at ${width}px`,
+      );
       assert.deepEqual(errors, []);
-      console.log(`${browserName} editorial workflows ${width}px: passed (${fixture.log.length} API requests)`);
+      console.log(
+        `${browserName} editorial workflows ${width}px: passed (${fixture.log.length} API requests)`,
+      );
       await page.close();
     }
 
