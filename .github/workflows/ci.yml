@@ -335,6 +335,27 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+      - name: Serialize heavy Mac work across repositories
+        id: mac_load_lock
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -eu
+          lock=/private/tmp/qingran-15class-mac-heavy-v1.lock
+          owner="$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_JOB"
+          umask 077
+          for ((attempt=0; attempt<120; attempt++)); do
+            if /bin/mkdir "$lock" 2>/dev/null; then
+              if ! printf '%s\n' "$owner" > "$lock/owner"; then
+                /bin/rmdir "$lock" || true
+                exit 1
+              fi
+              exit 0
+            fi
+            /bin/sleep 5
+          done
+          echo 'Timed out waiting for the Mac workload lock.' >&2
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -345,6 +366,16 @@ jobs:
       - run: npm ci
       - name: Business logic, API, permission, migration, data and MCP contracts
         run: npm run test:integration && node --test tests/performance-query.test.mjs
+      - name: Release this job's Mac workload lock
+        if: always() && steps.mac_load_lock.outcome == 'success'
+        shell: bash
+        run: |
+          set -eu
+          lock=/private/tmp/qingran-15class-mac-heavy-v1.lock
+          owner="$GITHUB_REPOSITORY:$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_JOB"
+          test "$(/bin/cat "$lock/owner")" = "$owner"
+          /bin/rm "$lock/owner"
+          /bin/rmdir "$lock"
 
   dependency-review:
     name: L1 dependency review
