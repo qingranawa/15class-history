@@ -22,6 +22,8 @@ const materialList = z.array(z.object({
 type Material = z.infer<typeof materialList>[number];
 type Notice = { text: string; error?: true };
 type Write = ReturnType<typeof useEditor>["write"];
+type MaterialFields = { title: string; content: string; materialType: string; fileUrl: string };
+type MaterialDraft = { id: number; revision: number; fields: MaterialFields };
 
 function fileLink(value: string) {
   try {
@@ -36,7 +38,9 @@ function useOperation(write: Write) {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [conflict, setConflict] = useState(false);
-  async function perform(path: string, method: "POST" | "PUT" | "DELETE", body: object | undefined, success: string, revision?: number) {
+  async function perform(path: string, method: "POST" | "PUT" | "DELETE", body: object | undefined,
+    success: string, revision?: number, preserveDraft?: () => void,
+  ) {
     if (active.current || conflict) return false;
     active.current = true;
     setPending(true);
@@ -48,6 +52,7 @@ function useOperation(write: Write) {
     } catch (error) {
       if (error instanceof ApiError && [409, 412, 428].includes(error.status)) {
         setConflict(true);
+        preserveDraft?.();
         setNotice({ error: true, text: "素材已变更或执行结果待确认。请刷新资料、重新核对后再操作。" });
       } else {
         setNotice({ error: true, text: error instanceof ApiError && [401, 403, 404].includes(error.status)
@@ -99,7 +104,7 @@ export function SubmitPage() {
 
 function MaterialForm({ item, pending, blocked, save, close }: {
   item: Material | null; pending: boolean; blocked: boolean;
-  save: (payload: { title: string; content: string; materialType: string; fileUrl: string }) => Promise<void>; close: () => void;
+  save: (payload: MaterialFields, input: MaterialFields) => Promise<void>; close: () => void;
 }) {
   const [error, setError] = useState("");
   const [type, setType] = useState<Material["material_type"]>(item?.material_type ?? "text");
@@ -107,16 +112,18 @@ function MaterialForm({ item, pending, blocked, save, close }: {
     event.preventDefault();
     if (pending || blocked) return;
     const data = new FormData(event.currentTarget);
-    const title = String(data.get("title") ?? "").trim();
-    const content = String(data.get("content") ?? "").trim();
-    const value = String(data.get("fileUrl") ?? "").trim();
+    const input = {
+      title: String(data.get("title") ?? ""), content: String(data.get("content") ?? ""),
+      materialType: type, fileUrl: String(data.get("fileUrl") ?? ""),
+    };
+    const title = input.title.trim(), content = input.content.trim(), value = input.fileUrl.trim();
     const url = value ? fileLink(value) : "";
     if (!title || url === null || (type !== "text" && !url)) {
       setError(!title ? "请填写素材标题。" : "请填写有效的 HTTP 或 HTTPS 附件链接。");
       return;
     }
     setError("");
-    void save({ title, content, materialType: type, fileUrl: url });
+    void save({ title, content, materialType: type, fileUrl: url }, input);
   }
   return (
     <form className="editorial-form" method="post" onSubmit={submit}>
@@ -145,6 +152,10 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<Material | null | undefined>(initialCreate ? null : undefined);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
+  // This editor unmounts on an account/permission epoch change. Keep only the
+  // user's input in memory; never persist it or replay it as a new write.
+  const [draft, setDraft] = useState<MaterialDraft | null>(null);
+  const [confirmReload, setConfirmReload] = useState(false);
   const op = useOperation(write);
   const query = useEditorQuery(["materials", filter], filter && collector ? "/api/materials?status=" + filter : "/api/materials", materialList, staff);
   const rows = query.isSuccess && !query.isFetching ? query.data : undefined;
@@ -157,16 +168,48 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
     archived: null,
   } as const;
   if (!staff) return <EmptyState title="当前角色不可访问素材工作台" />;
-  async function reload() {
+  function discard() {
+    if (!confirmDiscard()) return false;
+    setDraft(null);
+    setConfirmReload(false);
+    return true;
+  }
+  async function reload(recover?: MaterialDraft) {
+    setConfirmReload(false);
     const result = await query.refetch();
-    if (result.isSuccess) {
-      setEditing(undefined);
-      setConfirmDelete(null);
-      op.setConflict(false);
+    if (!result.isSuccess) {
+      if (recover && result.error instanceof ApiError && [401, 403, 404].includes(result.error.status)) {
+        setDraft(null);
+        setEditing(undefined);
+        clearDirty();
+      }
+      return;
     }
+    setConfirmDelete(null);
+    op.setConflict(false);
+    if (!recover) {
+      setEditing(undefined);
+      return;
+    }
+    const latest = result.data.find((row) => row.id === recover.id);
+    if (!latest) {
+      setDraft(null);
+      setEditing(undefined);
+      clearDirty();
+      op.setNotice({ error: true, text: "此素材已不存在或当前账户无法访问。保留的草稿已清除。" });
+      return;
+    }
+    setEditing(latest.revision > 0 ? latest : undefined);
+    op.setNotice({ text: latest.revision > 0
+      ? `已载入服务器修订 ${latest.revision}。请对照未保存草稿逐项核对，本次重新加载没有提交修改。`
+      : "此素材尚无可写修订。可复制未保存草稿，暂不能提交。" });
+  }
+  function requestReload() {
+    if (draft) setConfirmReload(true);
+    else if (discard()) void reload();
   }
   async function update(row: Material, extra: string, method: "PUT" | "DELETE", body: object | undefined) {
-    if (row.revision < 1 || !confirmDiscard()) return;
+    if (row.revision < 1 || !discard()) return;
     if (await op.perform("/api/materials/" + row.id + extra, method, body, "素材已更新。", row.revision)) await reload();
   }
   return (
@@ -174,27 +217,50 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
       <h2>素材</h2>
       <p>整理投稿，记录内容建议是否采纳。</p>
       <div className="editorial-controls">
-        <button type="button" disabled={blocked} onClick={() => { if (confirmDiscard()) setEditing(null); }}>上传新素材</button>
+        <button type="button" disabled={blocked} onClick={() => { if (discard()) setEditing(null); }}>上传新素材</button>
         {collector && <label>素材状态筛选<select value={filter} disabled={blocked || editing !== undefined} onChange={(event) => setFilter(event.currentTarget.value)}>
           <option value="">全部状态</option>
           {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select></label>}
-        {op.conflict && <button type="button" disabled={query.isFetching} onClick={() => { void reload(); }}>重新加载素材</button>}
+        {op.conflict && !confirmReload && <button type="button" disabled={query.isFetching} onClick={requestReload}>重新加载素材</button>}
       </div>
       <Feedback notice={op.notice} />
+      {draft && (!rows || rows.some((row) => row.id === draft.id)) && (
+        <section className="editorial-card" aria-label="未保存的素材草稿">
+          <h3>未保存的素材草稿</h3>
+          <p>以下是你基于修订 {draft.revision} 的输入。仅保留在当前页面，可以选择并复制，不会自动合并或提交。</p>
+          <div className="editorial-form">
+            <label>未保存标题<input readOnly value={draft.fields.title} /></label>
+            <label>未保存正文<textarea aria-label="未保存正文" readOnly value={draft.fields.content} /></label>
+            <p>原选类型：{types.find(([value]) => value === draft.fields.materialType)?.[1]}</p>
+            {draft.fields.fileUrl && <label>未保存附件链接<input readOnly value={draft.fields.fileUrl} /></label>}
+          </div>
+          {confirmReload && <div className="editorial-actions" role="group" aria-label="确认载入服务器修订">
+            <p>载入最新修订后，请手动核对并选择需要保留的修改。</p>
+            <button type="button" onClick={() => setConfirmReload(false)}>取消重新加载</button>
+            <button type="button" onClick={() => { void reload(draft); }}>载入最新修订</button>
+          </div>}
+        </section>
+      )}
       {editing && rows && !editableRevision && <p role="alert">当前素材或其修订已不可用，请重新读取。</p>}
       {(editing === null || editableRevision) && (
         <MaterialForm
-          key={editableRevision?.id ?? "new"} item={editableRevision || null} pending={op.pending} blocked={op.conflict}
-          close={() => { if (confirmDiscard()) setEditing(undefined); }}
-          save={async (body) => {
+          key={editableRevision ? `${editableRevision.id}:${editableRevision.revision}` : "new"}
+          item={editableRevision || null} pending={op.pending} blocked={op.conflict}
+          close={() => { if (discard()) setEditing(undefined); }}
+          save={async (body, input) => {
             if (editing && !editableRevision) return;
             if (await op.perform(editableRevision ? "/api/materials/" + editableRevision.id : "/api/materials",
-              editableRevision ? "PUT" : "POST", body, "素材已保存。", editableRevision?.revision)) { clearDirty(); await reload(); }
+              editableRevision ? "PUT" : "POST", body, "素材已保存。", editableRevision?.revision,
+              editableRevision ? () => setDraft({ id: editableRevision.id, revision: editableRevision.revision, fields: input }) : undefined)) {
+              clearDirty();
+              setDraft(null);
+              await reload();
+            }
           }}
         />
       )}
-      {query.isError ? <ErrorState title="素材加载失败" onRetry={() => { void reload(); }} />
+      {query.isError ? <ErrorState title="素材加载失败" onRetry={requestReload} />
         : !rows ? <LoadingState label="正在加载素材" />
         : rows.length === 0 ? <EmptyState title="暂无素材资料" />
         : <ul className="editorial-list">
@@ -219,7 +285,7 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
                 </details>
                 {row.revision < 1 && <p>尚无可写入的修订号。此素材暂只读，请刷新后再核对。</p>}
                 <div className="editorial-actions">
-                  <button type="button" disabled={frozen} onClick={() => { if (confirmDiscard()) setEditing(row); }}>编辑</button>
+                  <button type="button" disabled={frozen} onClick={() => { if (discard()) setEditing(row); }}>编辑</button>
                   <button type="button" disabled={frozen || row.decision === "accepted"} onClick={() => { void update(row, "/decision", "PUT", { decision: "accepted" }); }}>采纳</button>
                   <button type="button" disabled={blocked || row.decision === "rejected"} onClick={() => { void update(row, "/decision", "PUT", { decision: "rejected" }); }}>未采纳</button>
                   {next && <button type="button" disabled={frozen} onClick={() => { void update(row, "", "PUT", { status: next[0] }); }}>{next[1]}</button>}
