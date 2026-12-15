@@ -197,14 +197,31 @@ function AdminWorkspace() {
     return pathname + "?" + params.toString();
   }
   useEffect(() => {
+    const breakpoint = window.matchMedia("(max-width: 768px)");
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && opened) {
+      if (!opened || !breakpoint.matches || event.defaultPrevented ||
+        event.altKey || event.metaKey || event.ctrlKey) return;
+      if (event.key === "Escape") {
         event.preventDefault();
         setOpened(false);
         toggle.current?.focus();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      // While the workspace is inert, do not tab off the open navigation.
+      const sidebar = menu.current?.closest("aside");
+      const links = sidebar?.querySelectorAll<HTMLElement>("a[href], button:not(:disabled)") ?? [];
+      const controls = [toggle.current, ...links].filter(
+        (element): element is HTMLElement => !!element?.getClientRects().length,
+      );
+      const first = controls[0], last = controls.at(-1);
+      if (!first || !last) return;
+      const active = document.activeElement;
+      if (!controls.some((element) => element === active) || active === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
       }
     };
-    const breakpoint = window.matchMedia("(min-width: 769px)");
     const closeForWidth = () => setOpened(false);
     window.addEventListener("keydown", onKey);
     breakpoint.addEventListener("change", closeForWidth);
@@ -232,7 +249,7 @@ function AdminWorkspace() {
         aria-expanded={opened} onClick={() => setOpened((current) => !current)}>
         {opened ? "× 关闭菜单" : "☰ 管理菜单"}
       </Button>
-      {opened && <button type="button" className="admin-backdrop" aria-label="关闭管理菜单" onClick={() => {
+      {opened && <button type="button" tabIndex={-1} className="admin-backdrop" aria-label="关闭管理菜单" onClick={() => {
         setOpened(false); toggle.current?.focus();
       }} />}
       <aside className="admin-sidebar" data-open={opened}>
