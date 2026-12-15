@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { reviewedBusinessPolicy } from "../frontend/scripts/check-complete-business-budget.mjs";
 import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
 
 function fixture() {
@@ -106,4 +107,27 @@ test("React bundle budget is not applicable before the foundation exists", (t) =
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
   assert.equal(checkReactBundleBudget(root).applicable, false);
+});
+
+test("complete budget requires the reviewed checker, policy and shell baselines", (t) => {
+  const root = fixture();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const front = path.join(root, "frontend");
+  const copy = (file) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.copyFileSync(new URL("../" + file, import.meta.url), path.join(root, file));
+  };
+  const policy = "frontend/performance-business-budget.candidate.json";
+  const checker = "frontend/scripts/check-business-performance-candidate.mjs";
+  const config = JSON.parse(fs.readFileSync(new URL("../" + policy, import.meta.url), "utf8"));
+  const files = [policy, checker, ...Object.keys(config.protectedGitBlobs)];
+  for (const file of [...files, "frontend/package.json"]) copy(file);
+  assert.equal(reviewedBusinessPolicy(front).artifactLimits.totalOutputBytes, 754688);
+  for (const file of files) {
+    fs.appendFileSync(path.join(root, file), " ");
+    assert.throws(() => reviewedBusinessPolicy(front), /input changed/);
+    copy(file);
+  }
+  fs.writeFileSync(path.join(front, "package.json"), '{"performanceProfile":"unreviewed"}');
+  assert.throws(() => reviewedBusinessPolicy(front), /complete-business-v1/);
 });

@@ -1,5 +1,25 @@
 # Explicit complete-business budget candidate
 
+## Full business build profile (PR #26)
+
+The integration branch wires the separately reviewed `complete-business-v1`
+profile into both `npm run build` in frontend and the repository's
+`npm run check:react-bundle-budget`. Its activation requires independent
+review and a clean signed-source local retest. Use Node 24.24.0 and locked
+Vite 8.4.2. The files below remain immutable historical evidence; the
+`candidate-not-enabled` field belongs to that archival snapshot. The new
+entry point fixes the exact snapshot and evaluator hashes, not a mutable
+CLI override. Only ordinary JS (88,064 / 25,600 / 22,528 B), cumulative
+dynamic path (193,536 / 67,584 / 59,392 B; raw/gzip/Brotli respectively)
+and full finalized output (754,688 B) use the complete-business limits.
+Anonymous, authenticated and other shared budgets remain frozen. Shell-only
+history can still be evaluated with `npm run check:performance-budget:shell`.
+This is not CI success, preview authorization or production approval. The
+separate diagnostic and deployment guards remain unchanged. To roll back,
+revert the profile wiring commit without rewriting history, then rebuild.
+
+## Archived measurement and validation procedure (before integration)
+
 On 2026-12-14 at 17:03:24 (Asia/Shanghai), the maintainer approved validating
 the independent complete-business candidate and its three upper limits in
 principle. This is **not enabled** as a release gate. Do not add this command

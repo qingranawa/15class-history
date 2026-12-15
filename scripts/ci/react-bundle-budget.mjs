@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkCompleteBusinessBudget } from "../../frontend/scripts/check-complete-business-budget.mjs";
 
 export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
   const frontendRoot = path.resolve(repositoryRoot, "frontend");
@@ -39,7 +40,14 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
     artifactBudget.largestAsyncChunkRawBytes,
     artifactBudget.largestDynamicRouteRawBytes,
   ].filter((bytes) => Number.isSafeInteger(bytes) && bytes > 0);
-  const maxTotalBytes = budget.maxTotalBytes ?? artifactBudget.totalOutputBytes;
+  // The full-tree limit only applies after the complete profile, exact source,
+  // graph and unchanged frozen inputs have independently passed.
+  const { performanceProfile } = JSON.parse(
+    fs.readFileSync(path.join(frontendRoot, "package.json"), "utf8"),
+  );
+  const maxTotalBytes = performanceProfile === undefined
+    ? budget.maxTotalBytes ?? artifactBudget.totalOutputBytes
+    : checkCompleteBusinessBudget(frontendRoot).maxTotalBytes;
   const maxSingleAssetBytes =
     budget.maxSingleAssetBytes ?? Math.max(0, ...singleAssetCandidates);
   assert.ok(
