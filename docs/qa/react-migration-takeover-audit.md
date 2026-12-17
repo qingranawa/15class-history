@@ -27,7 +27,7 @@ code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 仓库          | `qingranawa/15class-history`（private，默认分支 main）                                                                                                                                         |
 | 接管起始 main | `5301a0ec259b558a847737ff7e130270c051e501`，提交“Merge pull request #26 from qingranawa/phase5/reader-and-search”                                                                              |
-| 本次工作分支  | `phase6/preview-acceptance`（本地；推送后为同一分支，见交付信息）                                                                                                                              |
+| 本次工作分支  | `phase6/preview-acceptance` → **PR #27**（Open；阶段六预览验收与收尾，不自动合并）                                                                                                             |
 | 旧分支        | `feat/react-foundation`、`feat/react-shell-compat`、`feat/react-api-layer`、`feat/react-session-cache`、`phase4/public-startup`、`phase5/reader-and-search` 在远端仍存在；不得作为无关分支误删 |
 | main 保护     | `GET /repos/.../branches/main` 返回 `protected: false`；保护规则端点返回 403（当前令牌不可用/未启用规则）                                                                                      |
 

@@ -19,7 +19,7 @@ code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
 | 当前阻塞               | GitHub Actions 账单/0 Runner；生产安全配置与密钥整改需批准；真实最低版本浏览器/Safari/真机性能；线上 MCP 维护人确认；合并 main/生产切换/回滚演练/旧资源退役需单独批准                                       |
 | 验证代码 HEAD          | `21b989428f9a7c074e4e7c24df6e0d0353a01b02`（本报告/手册为后续文档提交，不改变已构建与已验证的前端源码）                                                                                                     |
 | 初始 main              | `5301a0ec259b558a847737ff7e130270c051e501`（#26 合并提交；#19 当前为 CLOSED）                                                                                                                               |
-| 分支 / PR              | 工作分支 `phase6/preview-acceptance`；推送后创建一个阶段六收尾 PR（不复用也不重开 #19/#24/#25/#26；具体编号与状态见交付回复/PR 页面）                                                                       |
+| 分支 / PR              | 工作分支 `phase6/preview-acceptance` → **PR #27**（Open；阶段六预览验收与收尾，不复用也不重开 #19/#24/#25/#26；未合并）                                                                                     |
 | Actions / CI           | 接管时可用 runner **0**；最新正式 run `49665769083`/`49665769116` 因账户付款/额度失败且零步骤；已修复 workflow 的 Node 24.24 运行时冲突，待管理员恢复后正式复验                                             |
 | Runner                 | 0 个仓库 runner；未启用/未伪造自托管 runner                                                                                                                                                                 |
 | 自动化结果（最终代码） | React 构建通过（73 文件、754,530/754,688 B）；React 单测 41/41；React E2E Chromium/Firefox/WebKit 各 107/107；根单测 47/47；根集成 66/66；旧版 WebKit 768 light/dark 通过；独立预览三引擎×四视口 12/12 通过 |

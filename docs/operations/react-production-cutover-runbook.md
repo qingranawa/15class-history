@@ -49,7 +49,7 @@ status: "prepared-not-executed-awaiting-approval"
 ## 4. 生产切换步骤（获批后按顺序仅执行一次）
 
 1. **合并**：按批准策略将 PR 合入 `main`，记录合并 SHA。不得 force-push main，不改写既有历史，不删除旧分支。
-2. **检出与构建**：在干净工作区检出合并 SHA；用仓库固定的 Node v24.24.0（官方 ZIPSHA-256 校验）安装 root/frontend 依赖（`npm ci` / `npm ci --prefix frontend`），执行：
+2. **检出与构建**：在干净工作区检出合并 SHA；用仓库固定的 Node v24.24.0（官方 ZIP SHA-256 校验）安装 root/frontend 依赖（`npm ci` / `npm ci --prefix frontend`），执行：
    - `npm --prefix frontend run build`；确认 `sourceCommit`=合并 SHA、`production_approval` 仍未授予但这是切换审批所依据的构建；保存完整输出与 `BUILD-MANIFEST.txt`/`RELEASE-ARTIFACT-APPROVAL.txt` 的 SHA-256。
    - `npm run build:pages:release` 与旧版检查作为回滚/兼容基线。
 3. **构建 Pages Functions**：从同一 SHA 的 `functions/` 生成 Pages Functions 单 Worker bundle 与 `_routes.json`（预览演练使用 `wrangler pages functions build functions --minify` 与 `nodejs_compat` 构建标志；生产最终 bundle 由批准的执行者以锁定工具重现并记录哈希）。确认路由仅覆盖 `/api/*`，且源码未改后端。
