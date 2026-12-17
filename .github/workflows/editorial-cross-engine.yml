@@ -22,9 +22,6 @@ on:
 permissions:
   contents: read
 
-env:
-  GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-
 jobs:
   editorial-workflows:
     name: ${{ matrix.browser }} workflow and viewport matrix
@@ -37,8 +34,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24.24.0
