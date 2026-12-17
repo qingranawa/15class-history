@@ -1,0 +1,16 @@
+# Keep deterministic LF bytes for React, build tooling and hash-pinned inputs on Windows.
+frontend/** text=auto eol=lf
+scripts/** text=auto eol=lf
+tests/** text=auto eol=lf
+worker/** text=auto eol=lf
+functions/** text=auto eol=lf
+docs/** text=auto eol=lf
+.github/** text=auto eol=lf
+*.json text=auto eol=lf
+*.mjs text=auto eol=lf
+*.cjs text=auto eol=lf
+*.ts text=auto eol=lf
+*.tsx text=auto eol=lf
+*.md text=auto eol=lf
+*.yml text=auto eol=lf
+*.yaml text=auto eol=lf
