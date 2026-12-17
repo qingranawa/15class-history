@@ -36,7 +36,7 @@ jobs:
   local-release-preflight:
     name: Production build and isolated migration preflight
     if: inputs.mode == 'local-preflight'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
   read-only-deployment-smoke:
     name: Read-only Pages and Worker availability/version verification
     if: inputs.mode == 'read-only-deployment-smoke'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4

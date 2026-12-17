@@ -24,7 +24,7 @@ jobs:
   recurring-dependency-security:
     name: Weekly dependency security
     if: github.event_name == 'schedule' && github.event.schedule == '17 6 * * 1' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'security' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
   recurring-data-integrity:
     name: Monthly D1 and business data integrity audit
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -61,7 +61,7 @@ jobs:
   recurring-broken-links:
     name: Weekly broken-link scan
     if: github.event_name == 'schedule' && github.event.schedule == '17 6 * * 1' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'security' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +83,7 @@ jobs:
   recurring-full-regression:
     name: Monthly complete static and Chromium E2E regression
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -143,7 +143,7 @@ jobs:
   recurring-visual-regression:
     name: Monthly visual regression against reviewed snapshots
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     container:
       image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
@@ -192,7 +192,7 @@ jobs:
   recurring-lighthouse:
     name: Monthly Lighthouse CI performance budget
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -214,7 +214,7 @@ jobs:
   recurring-maintenance:
     name: Monthly SAST, dead-code, license and backend performance checks
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'security' || inputs.suite == 'regression' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 30
     permissions:
       contents: read

@@ -82,7 +82,7 @@ concurrency:
 jobs:
   manual-validation:
     name: Manual ${{ inputs.level }} ${{ inputs.module }} validation
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     container:
       image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:

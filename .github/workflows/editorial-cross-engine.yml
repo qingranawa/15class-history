@@ -30,7 +30,7 @@ jobs:
       max-parallel: 2
       matrix:
         browser: ${{ fromJSON(inputs.browser == 'all' && '["chromium","firefox","webkit"]' || format('["{0}"]', inputs.browser)) }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

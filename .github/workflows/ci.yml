@@ -24,7 +24,7 @@ concurrency:
 jobs:
   scope:
     name: Change scope
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 5
     outputs:
       plan: ${{ steps.scope.outputs.plan }}
@@ -52,7 +52,7 @@ jobs:
     name: L0 core quality
     needs: scope
     if: needs.scope.outputs.docs_only != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -104,7 +104,7 @@ jobs:
     name: L0 secret scan
     needs: scope
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -123,7 +123,7 @@ jobs:
     name: L1 component states and content stress
     needs: scope
     if: needs.scope.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -166,7 +166,7 @@ jobs:
     name: L1 frontend regression
     needs: [scope, l1-component-states]
     if: needs.scope.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     container:
       image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
@@ -299,7 +299,7 @@ jobs:
     name: L1 backend and data regression
     needs: scope
     if: needs.scope.outputs.backend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -315,7 +315,7 @@ jobs:
     name: L1 dependency review
     needs: scope
     if: needs.scope.outputs.dependencies == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -336,7 +336,7 @@ jobs:
     name: L2 full frontend acceptance
     needs: [scope, l1-frontend]
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.l2_required == 'true' && needs.scope.outputs.frontend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     container:
       image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
@@ -433,7 +433,7 @@ jobs:
     name: L2 backend acceptance
     needs: [scope, l1-backend]
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.l2_required == 'true' && needs.scope.outputs.backend == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -472,7 +472,7 @@ jobs:
         l2-backend,
         l2-cross-browser,
       ]
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.HISTORY_CI_RUNNER || '["ubuntu-latest"]') }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
