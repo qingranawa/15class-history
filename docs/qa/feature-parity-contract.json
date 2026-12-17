@@ -1,13 +1,17 @@
 {
-  "version": 1,
-  "principle": "A React route or domain migration must retain a legacy behavior test and add a React behavior test before status changes to implemented.",
+  "version": 2,
+  "principle": "Every user-facing capability is implemented in React and has React behavior evidence; server-only contracts stay explicitly scoped to their existing API tests.",
   "features": [
     {
       "id": "history-reading-search-filter",
       "legacyEntry": "history/index.html",
       "legacyEvidence": ["tests/browser-smoke.cjs", "tests/ui-matrix.cjs"],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/archive-home.spec.ts",
+        "frontend/tests/legacy-shell.spec.ts"
+      ]
     },
     {
       "id": "character-records-relationships",
@@ -16,8 +20,12 @@
         "tests/component-regression.cjs",
         "tests/ui-matrix.cjs"
       ],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/archive-home.spec.ts",
+        "frontend/tests/public-insights.spec.ts"
+      ]
     },
     {
       "id": "editorial-record-review-publish-withdraw",
@@ -26,8 +34,12 @@
         "tests/editorial-workflows.cjs",
         "tests/api-backend-integration.test.mjs"
       ],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/business-lifecycle.spec.ts",
+        "frontend/tests/formal-record-lifecycle.spec.ts"
+      ]
     },
     {
       "id": "record-reading-versions-and-criticism",
@@ -36,8 +48,12 @@
         "tests/api-backend-integration.test.mjs",
         "tests/ui-matrix.cjs"
       ],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/archive-home.spec.ts",
+        "frontend/tests/local-comments-scope.spec.ts"
+      ]
     },
     {
       "id": "biographies-and-character-associations",
@@ -46,8 +62,12 @@
         "tests/editorial-workflows.cjs",
         "tests/ui-matrix.cjs"
       ],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/formal-public-chapters.spec.ts",
+        "frontend/tests/archive-home.spec.ts"
+      ]
     },
     {
       "id": "material-submission-and-review",
@@ -56,8 +76,9 @@
         "tests/api-backend-integration.test.mjs",
         "tests/api-auth.test.mjs"
       ],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": ["frontend/tests/business-lifecycle.spec.ts"]
     },
     {
       "id": "accounts-and-role-boundaries",
@@ -67,8 +88,13 @@
         "tests/api-plugin-auth.test.mjs",
         "tests/login-regression.cjs"
       ],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/formal-account.spec.ts",
+        "frontend/tests/session-recovery.spec.ts",
+        "frontend/tests/formal-admin-functions.spec.ts"
+      ]
     },
     {
       "id": "roster-activation-and-audit",
@@ -77,14 +103,19 @@
         "tests/roster-management-migration.test.mjs",
         "tests/ui-matrix.cjs"
       ],
-      "reactStatus": "not-migrated",
-      "reactEvidence": null
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/formal-account.spec.ts",
+        "frontend/tests/formal-admin-functions.spec.ts"
+      ]
     },
     {
       "id": "mcp-scoped-api-contract",
       "legacyEntry": "worker/src/routes/plugin-credentials.js",
       "legacyEvidence": ["tests/api-plugin-auth.test.mjs"],
-      "reactStatus": "not-migrated",
+      "scope": "api-contract",
+      "reactStatus": "preserved-api",
       "reactEvidence": null
     }
   ]
