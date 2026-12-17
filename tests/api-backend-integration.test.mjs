@@ -939,11 +939,26 @@ for (const root of roots) {
         entries: [{ examNo: "0424251556", legalName: "Synthetic Executive" }],
       });
       assert.equal(issued.status, 200);
-      const credential = (await issued.json()).issued[0].activationCredential;
+      assert.equal((await issued.json()).issued.length, 1);
+      const obsoleteCredentialPayload = await call(
+        "POST",
+        "/auth/roster/activate",
+        2,
+        {
+          examNo: "0424251556",
+          legalName: "Synthetic Executive",
+          activationCredential:
+            "synthetic-credential-that-is-no-longer-accepted",
+        },
+      );
+      assert.equal(
+        obsoleteCredentialPayload.status,
+        400,
+        "class identity activation accepts only exam number and exact legal name",
+      );
       const wrongName = await call("POST", "/auth/roster/activate", 2, {
         examNo: "0424251556",
         legalName: "Synthetic Mismatch",
-        activationCredential: credential,
       });
       assert.equal(wrongName.status, 400);
       assert.equal(
@@ -956,7 +971,6 @@ for (const root of roots) {
       const activate = await call("POST", "/auth/roster/activate", 2, {
         examNo: "0424251556",
         legalName: "Synthetic Executive",
-        activationCredential: credential,
       });
       assert.equal(activate.status, 200);
       assert.equal(activate.headers.get("Cache-Control"), "private, no-store");
@@ -1016,7 +1030,6 @@ for (const root of roots) {
           await call("POST", "/auth/roster/activate", 2, {
             examNo: "0424251556",
             legalName: "Synthetic Executive",
-            activationCredential: credential,
           })
         ).status,
         400,

@@ -97,8 +97,8 @@ stateDiagram-v2
 
 ### 班级身份绑定与委员会角色权限
 
-已登录用户在 `/account` 通过姓名、完整考号和委员会签发的一次性凭据绑定现有账户。
-`POST /api/auth/roster/activate` 精确核对名册资料、限制错误次数并原子消费凭据；
+已登录用户在 `/account` 仅通过准确姓名和完整考号绑定现有账户。
+`POST /api/auth/roster/activate` 由已登录账户提交完整考号和准确姓名，服务端精确核对名册资料、限制错误次数并原子绑定身份；
 `GET /api/auth/roster/identity` 只返回当前用户自己的姓名与考号。`/api/auth/me` 响应
 与 MCP scope 保持不变。已绑定状态在刷新和重新登录后由 D1 恢复；撤销、重复绑定和重新
 签发继续遵守名册服务端规则。
