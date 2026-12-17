@@ -1,10 +1,12 @@
 ---
-last_updated: 2026-12-13
-status: stage-2-foundation-in-progress
+last_updated: 2026-12-17
+status: historical-stage-2-record-superseded-by-takeover-audit
 covers_branch: feat/react-session-cache
 ---
 
 # React 基础架构建设记录
+
+> **2026-12-17 接管说明：** 本文件记录阶段二/三建设时的历史状态，其中“PR #19 Open、业务页面尚未迁移、登录/账户/业务页面未迁移”等句子已被 main 上的 #24/#26 合并实现取代。当前代码、七阶段真实进度、预览与阻塞以 [接管审计报告](../qa/react-migration-takeover-audit.md) 和 [阶段验收报告](../qa/react-migration-stage-acceptance-2026-12-17.md) 为准。
 
 本文记录第二阶段在独立分支中的实际实现。权威迁移范围、业务清单、安全要求和七阶段路线见 [React 迁移规划](react-migration-plan.md)。第一阶段已合并；第二阶段基础工程、React Pages PR 预览及 CI 已建立，但阶段退出门槛尚未全部关闭。按维护人授权，第三阶段第一批 PR #22 与第二批 API、查询、会话及缓存 PR #23/#24 按依赖顺序提交审查；本分支在 PR #24 继续把 `SessionManager` 接入外壳，提供身份/服务端角色的只读展示和退出动作，不含登录、账户管理或业务页面。
 
