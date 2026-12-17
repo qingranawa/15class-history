@@ -1,0 +1,62 @@
+# React 前端架构
+
+本文记录当前生产前端的实现边界。源代码位于 `frontend/`；生产页面由
+React 组件和 TanStack Router 驱动。`history/` 中的旧页面仍保留为历史回滚
+与兼容测试输入，但不会进入 React Pages 产物。
+
+## 启动与路由
+
+- `frontend/index.html` 只提供 React 挂载点和 Vite 模块入口；
+  `frontend/src/main.tsx` 用 `createRoot` 挂载 `AppProviders` 与
+  `RouterProvider`。
+- `frontend/src/app/router.ts` 创建单一客户端路由树。首页 `/` 根据 URL
+  搜索参数显示 11 个史事与栏目视图：正史、学期、最新、外史、戏史、人物、
+  列传、委员会史、年表、专题和统计。
+- `/$legacyPath` 与 `/history/$legacyPath` 只接受
+  `frontend/src/app/legacy-routing.ts` 中登记的历史入口。旧首页 URL 会在
+  React 路由内规范化到 `/` 并保留允许的查询状态；登录、账户、投稿、管理、
+  编纂和说明页入口由 React 页面承接，未知或未授权入口进入站内回退页。
+- 页面之间通过 TanStack Router 导航；筛选、阅读、弹窗、表单、待保存状态及
+  动态列表都由 React props、state、context 和 Hooks 更新。
+
+## 组件与业务域
+
+`frontend/src/components/` 放置共享外壳和基础交互组件：导航、按钮、对话框、
+Toast、会话提示以及加载、空状态和错误状态。组件支持 class 覆盖、变体和
+组合；页面特有的布局与视觉仍由业务域决定。
+
+`frontend/src/features/` 按业务域组织组件：
+
+- `records/`：史事首页与筛选、搜索、阅读器、版本/关联/评注、人物档案、关系
+  图谱、年表、栏目、统计、随机阅读和分享。
+- `account/`：登录、注册、激活与账户页面。
+- `editorial/`：投稿素材、史事与栏目编纂、审核和版本生命周期。
+- `admin/`：人物、名册、系统设置与综合管理工作区。
+- `information/`：指南、免责声明、加入方式等内容页。
+
+颜色、间距、字体和语义状态集中在 `frontend/src/styles/theme.css` 与公共样式；
+`features/` 下的 CSS 保留各页面的阅读和业务特色，不强制统一页面版式。
+
+## 状态、API 与浏览器能力
+
+业务数据通过 `frontend/src/api/` 的同源 API 客户端、TanStack Query 和响应
+schema 处理。`frontend/src/session/` 管理已验证身份、权限范围、请求取消及
+身份切换后的缓存隔离；组件卸载和身份变化会清理订阅、未完成请求与临时状态。
+API、D1、Pages Functions、Worker、MCP 契约和权限实现属于后端边界，本次 React
+收尾未修改它们。
+
+源码不使用 iframe、`innerHTML`、`insertAdjacentHTML` 或 React HTML 字符串渲染。
+Canvas 只用于 `PeopleGraph` 的关系图绘制和 `ShareRecord` 的分享图片；生成、
+下载和清理均从这些 React 组件的事件与生命周期发起。下载链接使用短暂的
+`<a>` 浏览器对象 URL；它们不负责页面结构渲染。对应的静态架构门禁在
+`npm run check:feature-parity`，业务行为证据列于
+[`feature-parity-contract.json`](../qa/feature-parity-contract.json)。
+
+## 生产构建
+
+根命令 `npm run build:pages:react` 安装前端 lockfile 并执行严格类型检查、Vite
+构建、产物安全扫描和完整业务体积预算。Cloudflare Pages 输出目录固定为
+`frontend/dist`；旧版 `history/` 与 `dist/release` 不参与生产构建。正式上传把
+该 SHA 的 Pages Functions 一并打包，生产 D1 与既有项目绑定保持不变。
+具体发布命令见
+[`React Pages 构建与发布约定`](../operations/react-pages-build.md)。

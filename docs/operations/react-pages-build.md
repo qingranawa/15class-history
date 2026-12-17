@@ -5,6 +5,9 @@ Cloudflare Pages project `15class-history` builds the app through the root scrip
 and runs its typecheck, Vite production build, artifact scanner, and complete
 business bundle budget. The only production asset directory is `frontend/dist`.
 
+The current component tree and route boundaries are documented in
+[`react-frontend-architecture.md`](../project-knowledge/react-frontend-architecture.md).
+
 The Pages project build output directory is `frontend/dist`; it must never point
 to `history/` or the legacy release builder output. `npm run build:pages:release`
 remains a separate rollback artifact check and is not the production build.
