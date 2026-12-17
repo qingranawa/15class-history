@@ -450,24 +450,41 @@ async function verifyMemberAndAdmin(browser, scheme, width, prefix) {
               openAttribute: details.hasAttribute("open"),
               historyInitialized: window._historyInitialized === true,
             }));
+            await page.evaluate(
+              () => new Promise((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(resolve)),
+              ),
+            );
             if (!desktopState.desktopMediaMatches) {
               assert.equal(
                 await toggle.isVisible(),
                 true,
                 `compact filter toggle is visible at requested ${width}px: ${JSON.stringify(desktopState)}`,
               );
-              // WebKit may update native <details> after an async actionability
-              // query at the 768px scrollbar boundary. Re-read the live state
-              // after checking the toggle, instead of acting on the earlier
-              // snapshot.
-              if (!(await details.evaluate((element) => element.open))) {
+              // WebKit can briefly report the disclosure as open while the
+              // 768px scrollbar/media-query boundary reconciles after layout.
+              // If the panel is not actually usable, perform a real click and
+              // verify the live disclosure state after settling.
+              for (let attempt = 0; attempt < 3 && !(await panel.isVisible()); attempt += 1) {
+                if (await details.evaluate((element) => element.open)) {
+                  await page.evaluate(
+                    () => new Promise((resolve) =>
+                      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                    ),
+                  );
+                  if (await panel.isVisible()) break;
+                  if (await details.evaluate((element) => element.open)) continue;
+                }
                 await toggle.click();
-                // WebKit queues the native <details> toggle after click dispatch;
-                // wait for the real disclosure state before checking its panel.
                 await page.waitForFunction(
                   () => document.querySelector("#viewFilter")?.open === true,
                   null,
                   { timeout: 1000 },
+                );
+                await page.evaluate(
+                  () => new Promise((resolve) =>
+                    requestAnimationFrame(() => requestAnimationFrame(resolve)),
+                  ),
                 );
               }
             } else {

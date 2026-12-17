@@ -1,11 +1,13 @@
 ---
-last_updated: 2026-12-13
-status: stage-2-pending-stage-3-batch-2-in-progress
+last_updated: 2026-12-17
+status: historical-plan-superseded-by-2026-12-17-takeover-audit
 baseline_branch: main
 baseline_commit: 886b4ed3c154f4216ac194651843ee90160cfb89
 ---
 
 # 班史 2.0 React 架构迁移准备与规划
+
+> **2026-12-17 接管审计状态（优先于下文历史快照）：** PR #19 实际为 **CLOSED**（其说明指向 #24，并非 Open）；#24（merge commit `077eb43…`）与 #26（merge commit `5301a0ec259b558a847737ff7e130270c051e501`）已合并，main 已包含三至五阶段实现。七阶段最新真实进度、验收证据、缺陷与外部阻塞以 [接管审计报告](../qa/react-migration-takeover-audit.md) 和 [阶段验收报告](../qa/react-migration-stage-acceptance-2026-12-17.md) 为准；下文 §8 及各处“PR #19 Open / 第四阶段未开始 / main@a43eafc”等均为历史记录，不再代表当前状态。当前未获生产切换批准。
 
 > **状态说明：** 第一阶段（迁移准备）已完成。第二阶段 PR #19 仍为实施中/待验收；最低版本批准与实测、真实设备以及安全/发布/MCP 责任人确认未关闭。按独立授权，第三阶段第一批 PR #22、第二批 PR #23 和第三批 PR #24 已依序提交为 stacked PR。新修复已传播至整条 PR 链，但最新正式 Actions job 未获得 runner，故不能视为通过；不表示第二阶段已验收，也不授权第四阶段或生产切换。
 

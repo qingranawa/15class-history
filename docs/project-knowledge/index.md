@@ -1,14 +1,18 @@
 ---
-last_updated: 2026-12-12
-updated_by: codex-react-foundation
+last_updated: 2026-12-17
+updated_by: react-migration-takeover
 triggered_by_plan: null
-covers_branch: feat/react-foundation
+covers_branch: phase6/preview-acceptance
 ---
 
 # Project Knowledge Index
 
-- [react-migration-plan.md](react-migration-plan.md) — React 迁移准备与七阶段实施规划。基线：`main@886b4ed`；第一阶段已合并，第二阶段基础架构建设分支进行中。
-- [react-foundation.md](react-foundation.md) — 第二阶段实际架构、依赖、产物安全、检查结果及遗留门槛。
+- [接管审计报告（2026-12-17）](../qa/react-migration-takeover-audit.md) — **当前状态入口**：GitHub/PR/CI/Cloudflare/D1/MCP 实况、七阶段真实进度、修复与外部阻塞。
+- [七阶段验收报告（2026-12-17）](../qa/react-migration-stage-acceptance-2026-12-17.md) — 49 项任务计数、逐阶段验收证据、测试结果与需审批事项。
+- [生产切流与回滚手册](../operations/react-production-cutover-runbook.md) — 未执行的获批后方案：生产快照、回滚锚点、步骤、验收与回滚。
+
+- [react-migration-plan.md](react-migration-plan.md) — 历史迁移规划（`main@886b4ed` 基线），顶部已标注被 2026-12-17 审计取代；不再代表当前状态。
+- [react-foundation.md](react-foundation.md) — 阶段二/三历史建设记录，顶部已标注被接管审计取代。
 - [react-foundation-performance-baseline.md](../qa/react-foundation-performance-baseline.md) — legacy 与 React 空壳五轮冷/暖加载基线、构建字节预算及测量局限。
 - [react-migration-security-remediation.md](react-migration-security-remediation.md) — 独立 P1 安全/发布事项、当前证据、责任人确认与整改门槛。
 - [ci-cd-quality-assurance.md](ci-cd-quality-assurance.md) — CI/CD 长期质量保障规范，列明 L0—L5、触发、范围分析、验收和能力状态，已随 PR #20 合并至 main。
