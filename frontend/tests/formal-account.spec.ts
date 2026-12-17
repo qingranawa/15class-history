@@ -79,7 +79,6 @@ test("class activation is managed from Account, validates exact roster identity,
   const synthetic = {
     examNo: "0424251560",
     legalName: "合成验收人物",
-    activationCredential: "synthetic-activation-only-never-use",
   };
   const calls: unknown[] = [];
   let activated = false;
@@ -116,7 +115,7 @@ test("class activation is managed from Account, validates exact roster identity,
     if (
       body.legalName !== synthetic.legalName ||
       body.examNo !== synthetic.examNo ||
-      body.activationCredential !== synthetic.activationCredential
+      Object.keys(body).sort().join(",") !== "examNo,legalName"
     ) {
       return route.fulfill({
         status: 400,
@@ -137,15 +136,14 @@ test("class activation is managed from Account, validates exact roster identity,
   });
   await page.goto(baseURL + "/account");
   await expect(page.getByText("班级身份：未激活")).toBeVisible();
+  await expect(page.getByLabel("一次性激活凭据")).toHaveCount(0);
   await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
   await page.getByLabel("姓名", { exact: true }).fill("不匹配的姓名");
-  await page.getByLabel("一次性激活凭据").fill(synthetic.activationCredential);
   await page.getByRole("button", { name: "激活班级身份" }).click();
   await expect(page.getByRole("alert")).toContainText("无法完成身份激活");
   await expect(page.getByText("班级身份：未激活")).toBeVisible();
   await page.getByLabel("姓名", { exact: true }).fill(synthetic.legalName);
   await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
-  await page.getByLabel("一次性激活凭据").fill(synthetic.activationCredential);
   await page.getByRole("button", { name: "激活班级身份" }).click();
   await expect(page.getByText("班级身份：已激活")).toBeVisible();
   await expect(page.getByText(synthetic.legalName)).toBeVisible();
@@ -157,7 +155,6 @@ test("class activation is managed from Account, validates exact roster identity,
     body: {
       examNo: synthetic.examNo,
       legalName: "不匹配的姓名",
-      activationCredential: synthetic.activationCredential,
     },
   });
   expect(calls[1]).toMatchObject({

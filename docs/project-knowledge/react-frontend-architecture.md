@@ -47,7 +47,7 @@ schema 处理。`frontend/src/session/` 管理已验证身份、权限范围、�
 身份切换后的缓存隔离；组件卸载和身份变化会清理订阅、未完成请求与临时状态。
 班级身份状态始终来自服务端：`/api/auth/me` 保持原有响应契约；账户组件另以
 `GET /api/auth/roster/identity` 读取本人名册资料，并用已登录会话调用
-`POST /api/auth/roster/activate` 消费管理员签发的一次性凭据。名册匹配、次数限制和
+`POST /api/auth/roster/activate` 只接收完整考号和准确姓名；名册匹配、次数限制和
 单次绑定由服务端 D1 操作执行；MCP scope 与契约不变。
 
 角色能力与班级内容访问等级分开。Pages Functions 与 Worker 的 `ROLE_LEVELS` 将

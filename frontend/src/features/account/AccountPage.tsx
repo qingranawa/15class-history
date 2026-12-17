@@ -233,10 +233,8 @@ function ClassIdentityPanel() {
     const data = new FormData(form);
     const examNo = String(data.get("examNo") ?? "").trim();
     const legalName = String(data.get("legalName") ?? "").trim();
-    const activationCredential = String(data.get("activationCredential") ?? "");
     data.delete("examNo");
     data.delete("legalName");
-    data.delete("activationCredential");
     form.reset();
     setPending(true);
     setNotice(null);
@@ -244,7 +242,7 @@ function ClassIdentityPanel() {
       await request("/api/auth/roster/activate", activationResponse, {
         method: "POST",
         signal: controller.signal,
-        body: JSON.stringify({ examNo, legalName, activationCredential }),
+        body: JSON.stringify({ examNo, legalName }),
       });
       if (!controller.signal.aborted) retryRestore();
     } catch (error) {
@@ -322,19 +320,8 @@ function ClassIdentityPanel() {
                   required
                 />
               </label>
-              <label>
-                一次性激活凭据
-                <input
-                  name="activationCredential"
-                  type="password"
-                  autoComplete="off"
-                  minLength={24}
-                  maxLength={200}
-                  required
-                />
-              </label>
               <p className="account-secondary">
-                凭据由编纂委员会签发；姓名、考号须与名册完全一致。
+                姓名和完整考号须与班级名册完全一致。
               </p>
               <Button type="submit" size="lg">
                 {pending ? "正在核验…" : "激活班级身份"}

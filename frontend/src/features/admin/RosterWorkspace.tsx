@@ -14,7 +14,6 @@ const importSchema = z.object({ entries: z.array(entry).min(1).max(60) }).strict
   .refine(({ entries }) => new Set(entries.map((row) => row.examNo)).size === entries.length);
 const importResult = z.object({
   issuedCount: z.number().int().nonnegative(), skippedCount: z.number().int().nonnegative(),
-  issued: z.array(z.object({ examNo, activationCredential: z.string().min(24) })),
 });
 const rosterSchema = z.array(z.object({
   exam_no: examNo, legal_name: z.string(), revision, username: shortText,
@@ -73,9 +72,8 @@ function Roster() {
   const peopleQuery = useEditorQuery(["roster-characters"], "/api/characters", personChoices, canBind);
   const rows = queryData(rowsQuery), meta = queryData(metaQuery), people = queryData(peopleQuery);
   const op = useOperation();
-  // Digest and operation ID are memory-only; no credentials, records or raw JSON are retained for replay.
+  // Digest and operation ID are memory-only; credentials, records or raw JSON are never retained for replay.
   const pending = useRef<{ digest: string; key: string } | null>(null);
-  const [delivery, setDelivery] = useState<z.infer<typeof importResult>["issued"]>([]);
   const reload = () => op.reload(async () => {
     const results = await Promise.all([rowsQuery.refetch(), metaQuery.refetch(), ...(canBind ? [peopleQuery.refetch()] : [])]);
     return results.every((result) => result.isSuccess);
@@ -86,16 +84,9 @@ function Roster() {
   const metaRevision = meta.revision;
   return (
     <>
-      {delivery.length > 0 && (
-        <section aria-label="一次性激活凭据" className="editorial-panel">
-          <h2>一次性激活凭据</h2>
-          <p>请私下交付给对应本人。关闭后不再显示。</p>
-          <ul>{delivery.map((item) => <li key={item.examNo}>{item.examNo}：<code>{item.activationCredential}</code></li>)}</ul>
-          <button type="button" onClick={() => setDelivery([])}>关闭并清除凭据</button>
-        </section>
-      )}
       <section className="editorial-panel">
         <h2>名册与身份绑定</h2>
+        <p>本人登录后输入准确姓名和完整考号，即可在账户页完成身份绑定。</p>
         <p role="status">{op.notice}</p>
         <button type="button" onClick={() => { void reload(); }}>重新读取名册</button>
         {rows.length === 0 && <p>名册为空。</p>}
@@ -146,8 +137,7 @@ function Roster() {
           try { input = JSON.parse(String(form(event).get("entries") || "")) as unknown; } catch { input = null; }
           const parsed = importSchema.safeParse(input);
           if (!parsed.success) { op.setNotice("请核对名册 JSON、考号格式和重复项。"); return; }
-          if (!window.confirm("确认导入已核对的名册条目并签发凭据？")) return;
-          setDelivery([]);
+          if (!window.confirm("确认导入已核对的名册条目？")) return;
           void op.run(async () => {
             const body = JSON.stringify(parsed.data);
             const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
@@ -159,19 +149,22 @@ function Roster() {
             });
             pending.current = null;
             element.reset();
-            setDelivery(result.issued);
-            if (result.issued.length !== result.issuedCount) {
-              void rowsQuery.refetch(); void metaQuery.refetch();
-              return "名册已更新，但部分凭据当前不可展示。请核对。";
-            }
             void rowsQuery.refetch(); void metaQuery.refetch();
-            return "已签发 " + result.issuedCount + " 条，跳过 " + result.skippedCount + " 条。";
+            return (
+              "已更新 " +
+              result.issuedCount +
+              " 条，跳过 " +
+              result.skippedCount +
+              " 条。"
+            );
           });
         }}>
           <label>名册 JSON（entries: [&#123;examNo, legalName&#125;]）
             <textarea name="entries" rows={6} autoComplete="off" spellCheck={false} required />
           </label>
-          <button type="submit" disabled={op.disabled || delivery.length > 0}>导入名册</button>
+          <button type="submit" disabled={op.disabled}>
+            导入名册
+          </button>
         </form>
       </section>
     </>

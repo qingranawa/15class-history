@@ -101,6 +101,54 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
   mutation(writes[1], "POST", "/api/roster/0424251560/character", 4, { characterId: 21, biographyRevision: 8 });
 });
 
+test("名册导入只确认名册条目且不展示激活凭据", async ({ page }) => {
+  const activationCredential = "synthetic-unused-activation-credential";
+  const { main, writes } = await setup(
+    page,
+    "SupervisorGeneral",
+    5,
+    (route, url, request) => {
+      if (url.pathname === "/api/roster/meta")
+        return route.fulfill({ json: { revision: 1, count: 0 } });
+      if (url.pathname === "/api/roster" && request.method() === "GET")
+        return route.fulfill({ json: [] });
+      if (url.pathname === "/api/roster" && request.method() === "POST")
+        return route.fulfill({
+          json: {
+            issuedCount: 1,
+            skippedCount: 0,
+            issued: [{ examNo: "0424251560", activationCredential }],
+          },
+        });
+      if (url.pathname === "/api/characters")
+        return route.fulfill({ json: [] });
+    },
+  );
+  let confirmation = "";
+  page.on("dialog", async (dialog) => {
+    confirmation = dialog.message();
+    await dialog.accept();
+  });
+  await page.goto("/admin.html?tab=roster");
+  await main.getByLabel(/名册 JSON/).fill(
+    JSON.stringify({
+      entries: [{ examNo: "0424251560", legalName: "合成名册人员" }],
+    }),
+  );
+  await main.getByRole("button", { name: "导入名册" }).click();
+  await expect(main.getByText("已更新 1 条，跳过 0 条。")).toBeVisible();
+  expect(confirmation).toContain("确认导入已核对的名册条目");
+  expect(confirmation).not.toContain("凭据");
+  await expect(
+    page.getByText(activationCredential, { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByText("一次性激活凭据")).toHaveCount(0);
+  expect(writes).toHaveLength(1);
+  mutation(writes[0], "POST", "/api/roster", 1, {
+    entries: [{ examNo: "0424251560", legalName: "合成名册人员" }],
+  });
+});
+
 test("受委授权的副监制不能修改平级或停用已绑定账号", async ({ page }) => {
   const rows = [
     { id: 7, username: "合成管理员", role: "DeputySupervisor", access_level: 4, revision: 1 },

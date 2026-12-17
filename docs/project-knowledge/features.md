@@ -19,7 +19,7 @@ triggered_by_plan: null
 #### 用户认证
 **Enables** — 用户登录/注册/自动登录、进入账户页、激活本人班级身份、查看本人身份信息和修改密码，获取 JWT token 用于后续 API 鉴权。
 **Actors / Entry Points** — 所有用户 → React `/login.html` → `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`; 已登录用户 → React `/account` → `GET /api/auth/roster/identity`, `POST /api/auth/roster/activate`, `PUT /api/auth/password`。`/account.html` 仅以 308 兼容跳转至 `/account`。
-**Capability Boundary** — 首个注册用户自动成为 Chairperson。中文用户名被拦截。首页不再强制登录。班级身份在账户页通过现有名册和一次性凭据由服务端核验并持久化；班级身份与委员会职务是独立维度。账户页改密必须校验当前密码，不返回密码信息。支持 dev 模式跳过验证 (`?dev=true`)。
+**Capability Boundary** — 首个注册用户自动成为 Chairperson。中文用户名被拦截。首页不再强制登录。班级身份在账户页通过准确姓名、完整考号和现有名册由服务端核验并持久化；班级身份与委员会职务是独立维度。账户页改密必须校验当前密码，不返回密码信息。支持 dev 模式跳过验证 (`?dev=true`)。
 **References** — architecture.md §Scenario Sequences, ADR-002
 
 #### 稿件管理（创建-编辑-审核-发布）

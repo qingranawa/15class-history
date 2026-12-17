@@ -18,4 +18,4 @@ triggered_by_plan: null
 - **审定委员 (Reviewer)** — 审核稿件、通过/驳回的角色。→ ROLE_LEVELS=3
 - **总监制委员 (SupervisorGeneral) / 总副监制委员 (DeputySupervisor)** — 管理所有内容 + 下级账号。→ ROLE_LEVELS=4
 - **主任委员 (Chairperson) / 常务副主任委员 (ExecutiveDeputyChair)** — 最高委员会权限；服务端角色授权独立于 `users.access_level` 和班级身份绑定。→ `functions/_lib/utils.js` `ROLE_LEVELS=5`
-- **班级身份** — 当前登录账户与 D1 `class_roster` 中本人名册条目的绑定；姓名、考号和一次性凭据由服务端验证，账户页从 `GET /api/auth/roster/identity` 读取。
+- **班级身份** — 当前登录账户与 D1 `class_roster` 中本人名册条目的绑定；服务端通过准确姓名和完整考号验证，账户页从 `GET /api/auth/roster/identity` 读取。
