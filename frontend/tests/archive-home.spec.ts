@@ -262,7 +262,8 @@ test("mobile selector opens, changes category, remains within viewport and reade
   const reader = page.getByRole("dialog", { name: "史事详情" });
   const title = reader.getByRole("heading", { name: history.title });
   await expect(title).toBeVisible();
-  await expect(title).toHaveCSS("font-weight", "700");
+  // 旧版 base.css 的 h2 为 500；PR #26 的阅读器字体修复恢复该档案排版。
+  await expect(title).toHaveCSS("font-weight", "500");
   expect(await reader.boundingBox()).toMatchObject({ x: 0, y: 0, width: 320, height: 720 });
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(reader).toHaveCount(0);

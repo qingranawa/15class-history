@@ -89,8 +89,10 @@ function committeeCards(items: Chapter[]): ReadingCard[] {
   return items.flatMap((target) => target.kind === "committee" ? [{ target }] : []);
 }
 
-type TopicReturn = {
+type ChapterReturn = {
   scope: string;
+  view: ChapterView;
+  sectionKind: Chapter["kind"];
   sectionId: number;
   recordId: number;
   scrollTop: number;
@@ -103,7 +105,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
   const { snapshot } = useSession();
   const readerScope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
   const chapterRoot = useRef<HTMLDivElement>(null);
-  const topicReturn = useRef<TopicReturn | null>(null);
+  const chapterReturn = useRef<ChapterReturn | null>(null);
   const chapterBookmark = useRef<{
     scope: string; view: ChapterView; kind: Chapter["kind"]; id: number;
   } | null>(null);
@@ -121,44 +123,78 @@ export function ReadingSections({ view, search, recordOverlay }: {
   const selected = data?.chapters.find((item) => item.kind === search.reading && item.id === sectionId);
   const ready = !!data && (!needsRecords || !!rows);
   const childId = parseRecordId(search.readingRecord);
+  const catalogueFetching = recordsQuery.isFetching;
+  const catalogueUpdatedAt = recordsQuery.dataUpdatedAt;
 
-  function rememberTopicReturn(event: MouseEvent<HTMLDivElement>) {
-    if (view !== "topics" || selected?.kind !== "topic" || recordOverlay ||
+  function rememberChapterReturn(event: MouseEvent<HTMLDivElement>) {
+    if (!selected || recordOverlay ||
       event.button !== 0 || event.defaultPrevented ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const from = event.target instanceof Element ? event.target : undefined;
-    const card = from?.closest<HTMLAnchorElement>(".chapter-topic-items a[data-archive-record-id]");
+    const card = from?.closest<HTMLAnchorElement>(
+      ":is(.chapter-topic-items, .archive-relations) a[data-archive-record-id]",
+    );
     const dialog = card?.closest<HTMLDialogElement>("dialog.archive-reader[open]");
     const recordId = parseRecordId(card?.dataset.archiveRecordId);
-    if (!dialog || recordId === undefined || !records.has(recordId) || !selected.recordIds.includes(recordId)) return;
-    topicReturn.current = { scope: readerScope, sectionId: selected.id, recordId, scrollTop: dialog.scrollTop, entered: false };
+    if (!dialog || recordId === undefined || !selected.recordIds.includes(recordId)) return;
+    chapterReturn.current = {
+      scope: readerScope,
+      view,
+      sectionKind: selected.kind,
+      sectionId: selected.id,
+      recordId,
+      scrollTop: dialog.scrollTop,
+      entered: false,
+    };
   }
 
   useLayoutEffect(() => {
-    const saved = topicReturn.current;
+    const saved = chapterReturn.current;
     if (!saved) return;
-    if (readerScope !== saved.scope || view !== "topics" || search.reading !== "topic" || sectionId !== saved.sectionId) {
-      topicReturn.current = null;
+    if (
+      readerScope !== saved.scope ||
+      view !== saved.view ||
+      search.reading !== saved.sectionKind ||
+      sectionId !== saved.sectionId
+    ) {
+      chapterReturn.current = null;
       return;
     }
     if (childId !== undefined) {
       if (childId === saved.recordId) saved.entered = true;
-      else topicReturn.current = null;
+      else chapterReturn.current = null;
       return;
     }
     if (!saved.entered || !ready || failure) return;
-    topicReturn.current = null;
-    if (!selected || !selected.recordIds.includes(saved.recordId) || !records.has(saved.recordId)) return;
+    if (!selected || !selected.recordIds.includes(saved.recordId)) {
+      chapterReturn.current = null;
+      return;
+    }
     // The dialog is reopened from the current authorized data. Restore only
     // the offset and the still-available originating link, never old content.
     const card = chapterRoot.current?.querySelector<HTMLAnchorElement>(
-      `dialog.archive-reader[open] .chapter-topic-items a[data-archive-record-id="${saved.recordId}"]`,
+      `dialog.archive-reader[open] :is(.chapter-topic-items, .archive-relations) a[data-archive-record-id="${saved.recordId}"]`,
     );
     const dialog = card?.closest<HTMLDialogElement>("dialog");
-    if (!card || !dialog) return;
+    if (!card || !dialog) {
+      if (selected.kind === "topic" || !catalogueFetching) chapterReturn.current = null;
+      return;
+    }
+    chapterReturn.current = null;
     dialog.scrollTop = saved.scrollTop;
     card.focus({ preventScroll: true });
-  }, [readerScope, view, search.reading, sectionId, childId, ready, failure, selected, records]);
+  }, [
+    readerScope,
+    view,
+    search.reading,
+    sectionId,
+    childId,
+    ready,
+    failure,
+    selected,
+    catalogueFetching,
+    catalogueUpdatedAt,
+  ]);
 
   useLayoutEffect(() => {
     if (recordOverlay || !ready || failure) {
@@ -197,7 +233,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
     : recordOverlay;
 
   return (
-    <div className="chapter-section" ref={chapterRoot} onClickCapture={view === "topics" ? rememberTopicReturn : undefined}>
+    <div className="chapter-section" ref={chapterRoot} onClickCapture={rememberChapterReturn}>
       <h2 tabIndex={view === "timeline" ? -1 : undefined}>{titles[view]}</h2>
       {view === "timeline" && <YearControls apply={setFilters} />}
       {failure ? (
