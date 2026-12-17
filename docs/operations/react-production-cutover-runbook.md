@@ -1,14 +1,25 @@
 ---
 title: "React 前端生产切流与回滚手册"
 date: 2026-12-17
-status: "prepared-not-executed-awaiting-approval"
+status: "executed-production-live"
 ---
 
 # 班史 React 前端生产切流与回滚手册
 
-> **本手册未执行。** 合并 main、正式部署生产、生产 D1/密钥/权限变更、生产回滚演练必须分别取得维护人明确批准。下面给出可审核的前置条件、步骤、验证与回滚方案；技术准备与预览验证已完成，但不构成生产授权。
+> **执行状态（2026-12-17）：已获用户明确批准（“审批通过…直接上生产”）并执行。** 合并、生产切换、生产验证、安全配置整改与回滚演练均已完成；本手册保留为执行记录与后续发布参考。仍有外部阻塞：GitHub Actions（0 runner/账户额度）、真实最低版本浏览器/真机、线上 MCP 维护人确认；旧资源退役未开始。
 
-## 1. 当前生产快照（2026-12-17 只读）
+## 0. 执行结果（2026-12-17）
+
+- **合并**：PR #27 → main，合并提交 `279b00278f2f73e9e1753bdcbb0fb9d88970effc`（用户明确批准后）。
+- **生产部署**：Cloudflare Pages 项目 `15class-history`，production 环境，部署 id `0162a167-1d38-43e2-b275-91f53101c3e7`（short `0162a167`）；`trigger.type=ad_hoc`、branch `main`、commit `279b002…`、`uses_functions=true`、绑定生产 `DB`；aliases 为 `https://history.qing-ran.cn`、`https://history.qingran.vip`，项目子域 `https://15class-history.pages.dev`。
+- **产物一致性**：在合并 SHA 用 Node v24.24.0 重建（73 文件、754,530/754,688 B、`candidate_within_limits`）；生产 72/72 非 HTML 文件 SHA-256 一致，Pages 子域 `index.html` 剔除 Cloudflare Pages Analytics 注入后与本地逐字节一致（自定义域另含区域 Bot Management 注入）。
+- **生产验证**：规范域 Chromium 320/390/768/1440 真实数据流程通过；Pages 子域 Firefox 390/1440、WebKit 390 通过；公共 API 200 JSON、匿名 `/api/auth/me` 401；CORS allow-origin 仅为规范来源。
+- **回滚演练**：实际 rollback 到旧部署 `7bff9696-fce6-48bd-9ffe-cc10cf1d5406`，`history.qing-ran.cn` 返回旧版 `history/` 前端；再 rollback 到 `0162a167…`，传播完成后三个域名均恢复 React。旧部署 `7bff9696…` 保留。
+- **安全整改**：Worker 与 Pages production/preview 的 `JWT_SECRET` 已轮换为 `secret_text`；CORS 收紧到 `https://history.qingran.vip`；仓库 `worker/wrangler.toml` 移除明文 JWT（commit `4282e92`）。旧值仅在 Git 历史，已失效，严禁恢复。
+- **防旧版覆盖**：合并后观察到一个 Git 触发的旧构建 production 排队（`81e03c2b…`）及若干 preview；已关闭 Pages Git 自动部署（`deployments_enabled=false`、`production_deployments_enabled=false`、`preview_deployment_setting=none`），并删除 idle 的旧 production 排队构建 `81e03c2b…` 与 `0afbef80…`，未删除成功旧部署 `7bff9696…`。
+- **剩余外部阻塞**：托管 Actions/Runner（仍 0）、真实最低版本浏览器/Safari/真机、线上 MCP；旧资源退役待稳定后另行审批。Pages 主项目 preview 环境仍绑定生产 D1，preview 当前禁用，未来启用前必须隔离。
+
+## 1. 切换前生产快照（2026-12-17 执行前只读，历史）
 
 | 资源                        | 当前实况                                                                                                                                                                                            |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -89,9 +100,9 @@ status: "prepared-not-executed-awaiting-approval"
 
 ### 6.3 回滚能力现状
 
-- 旧生产部署 `7bff9696…` 当前在线且三个域名仍返回旧前端，是已实测可访问的回滚锚点；
+- 旧生产部署 `7bff9696…` 保留且 `GET deployment` 确认存在，是已保留的回滚锚点；
 - 旧版 `history/` 与 `dist/release` 可重建；
-- **生产回滚演练尚未执行**（需要明确批准）；本次只验证锚点与方案，不把“有旧部署”夸写成“已演练回滚”。
+- **生产回滚演练已于 2026-12-17 执行**：rollback 到 `7bff9696…` 后 `history.qing-ran.cn` 实测返回旧版；再 rollback 到 `0162a167…` 并等待传播后三域名恢复 React。演练期间个别域名/请求曾短暂超时或延迟，属边缘传播/网络观测；回滚锚点与恢复均验证有效。
 
 ## 7. 切换后退役（仅另行批准）
 
