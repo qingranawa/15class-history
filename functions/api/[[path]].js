@@ -1,7 +1,15 @@
 // ===================== 15class-history Pages Functions API 入口 =====================
 // 匹配 /api/* 的所有请求
 import { corsHeaders, errorResponse, jsonResponse } from '../_lib/utils.js';
-import { handleLogin, handleRegister, handleChangePassword, handleMe, handleActivate } from '../_lib/routes/auth.js';
+import {
+  handleLogin,
+  handleRegister,
+  handleChangePassword,
+  handleMe,
+  handleActivate,
+  handleActivateRosterIdentity,
+  handleGetRosterIdentity,
+} from "../_lib/routes/auth.js";
 import { handleRecordsRoute } from '../_lib/routes/records.js';
 import { handleEditorialRoute } from '../_lib/routes/editorial.js';
 import { handleCharactersRoute } from '../_lib/routes/characters.js';
@@ -29,41 +37,68 @@ export async function onRequest(context) {
 
   let response;
   try {
-    if (path === '/api/plugin-credentials' || path.startsWith('/api/plugin-credentials/')) {
+    if (
+      path === "/api/plugin-credentials" ||
+      path.startsWith("/api/plugin-credentials/")
+    ) {
       response = await handlePluginCredentials(request, env, path);
-    } else if (path === '/api/auth/revoke-session' && method === 'POST') {
+    } else if (path === "/api/auth/revoke-session" && method === "POST") {
       response = await handleRevokeSession(request, env);
-    } else if (path === '/api/auth/login' && method === 'POST') {
+    } else if (path === "/api/auth/login" && method === "POST") {
       response = await handleLogin(request, env);
-    } else if (path === '/api/auth/register' && method === 'POST') {
+    } else if (path === "/api/auth/register" && method === "POST") {
       response = await handleRegister(request, env);
-    } else if (path === '/api/auth/password' && method === 'PUT') {
+    } else if (path === "/api/auth/password" && method === "PUT") {
       response = await handleChangePassword(request, env);
-    } else if (path === '/api/auth/me' && method === 'GET') {
+    } else if (path === "/api/auth/me" && method === "GET") {
       response = await handleMe(request, env);
-    } else if (path === '/api/auth/activate' && method === 'POST') {
+    } else if (path === "/api/auth/activate" && method === "POST") {
       response = await handleActivate(request, env);
-    } else if (path.startsWith('/api/committee-history') || path.startsWith('/api/biographies') ||
-      path.startsWith('/api/topics') || path.startsWith('/api/timeline') || path.startsWith('/api/commemorations') ||
-      /^\/api\/(?:records\/\d+\/(?:versions|relations|default-version)|record-versions\/\d+|relations\/\d+)$/.test(path)) {
+    } else if (path === "/api/auth/roster/activate" && method === "POST") {
+      response = await handleActivateRosterIdentity(request, env);
+    } else if (path === "/api/auth/roster/identity" && method === "GET") {
+      response = await handleGetRosterIdentity(request, env);
+    } else if (
+      path.startsWith("/api/committee-history") ||
+      path.startsWith("/api/biographies") ||
+      path.startsWith("/api/topics") ||
+      path.startsWith("/api/timeline") ||
+      path.startsWith("/api/commemorations") ||
+      /^\/api\/(?:records\/\d+\/(?:versions|relations|default-version)|record-versions\/\d+|relations\/\d+)$/.test(
+        path,
+      )
+    ) {
       response = await handleEditorialRoute(request, env, path);
-    } else if (path.startsWith('/api/roster')) {
+    } else if (path.startsWith("/api/roster")) {
       response = await handleRosterRoute(request, env, path);
-    } else if (path.startsWith('/api/users') && /\/access-level$/.test(path) && method === 'PUT') {
+    } else if (
+      path.startsWith("/api/users") &&
+      /\/access-level$/.test(path) &&
+      method === "PUT"
+    ) {
       const accessMatch = path.match(/^\/api\/users\/(\d+)\/access-level$/);
-      response = accessMatch ? await handleUpdateAccessLevel(request, env, Number(accessMatch[1])) : errorResponse('路由不存在', 404);
-    } else if (path.startsWith('/api/records')) {
+      response = accessMatch
+        ? await handleUpdateAccessLevel(request, env, Number(accessMatch[1]))
+        : errorResponse("路由不存在", 404);
+    } else if (path.startsWith("/api/records")) {
       response = await handleRecordsRoute(request, env, path);
-    } else if (path.startsWith('/api/characters')) {
+    } else if (path.startsWith("/api/characters")) {
       response = await handleCharactersRoute(request, env, path);
-    } else if (path.startsWith('/api/materials')) {
+    } else if (path.startsWith("/api/materials")) {
       response = await handleMaterialsRoute(request, env, path);
-    } else if (path.startsWith('/api/users') || path.startsWith('/api/logs') || path.startsWith('/api/config')) {
+    } else if (
+      path.startsWith("/api/users") ||
+      path.startsWith("/api/logs") ||
+      path.startsWith("/api/config")
+    ) {
       response = await handleUsersRoute(request, env, path);
-    } else if (path === '/api/health') {
-      response = jsonResponse({ status: 'ok', timestamp: new Date().toISOString() });
+    } else if (path === "/api/health") {
+      response = jsonResponse({
+        status: "ok",
+        timestamp: new Date().toISOString(),
+      });
     } else {
-      response = errorResponse('API 路由不存在', 404);
+      response = errorResponse("API 路由不存在", 404);
     }
   } catch (err) {
     console.error('Pages Function error:', err);

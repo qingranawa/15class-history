@@ -63,7 +63,7 @@
 .account-form > p { margin-top: 1rem; }
 .account-notice { color: var(--primary); font-weight: 600; }
 .account-notice[role="alert"] { color: var(--destructive); }
-.account-page { max-width: 1050px; margin-inline: auto; overflow-wrap: anywhere; }
+.account-page { max-width: 1050px; min-width: 0; margin-inline: auto; overflow-wrap: anywhere; }
 .account-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
 .account-kicker { color: var(--primary); font-size: .8rem; letter-spacing: .12em; margin-bottom: .35rem; }
 .account-identity {
@@ -76,7 +76,7 @@
 .account-guard { max-width: 38rem; padding: 1.25rem; margin: 1rem auto; }
 .account-biography { margin: 0 0 1.25rem; }
 .account-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 16px; align-items: start; }
-.account-panel { padding: clamp(1rem, 3vw, 1.75rem); }
+.account-panel { min-width: 0; padding: clamp(1rem, 3vw, 1.75rem); }
 .account-panel > header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; margin-bottom: 1.25rem; }
 .account-panel > header h2 { color: var(--primary); font: 700 1.45rem var(--font-display); }
 .account-panel > header .account-decision { margin-inline-start: auto; }
@@ -89,6 +89,13 @@
 .account-decision { color: var(--foreground); background: var(--muted); border-radius: 20px; padding: .2rem .65rem; font-size: .8rem; }
 .account-decision[data-decision="accepted"] { color: var(--primary); }
 .account-decision[data-decision="rejected"] { color: var(--destructive); }
+.account-roster-status { display: grid; gap: .75rem; }
+.account-roster-status > strong { color: var(--primary); }
+.account-roster-status dl { display: grid; gap: .55rem; margin: 0; }
+.account-roster-status dl > div { display: grid; grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr); gap: .5rem; }
+.account-roster-status dt { color: var(--muted-foreground); }
+.account-roster-status dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.account-form fieldset button { max-width: 100%; }
 @media (max-width: 760px) {
   .account-grid { grid-template-columns: minmax(0, 1fr); }
 }

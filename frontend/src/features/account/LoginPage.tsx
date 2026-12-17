@@ -9,7 +9,8 @@ import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 
 const tabs = [
-  ["login", "登录"], ["register", "注册"], ["activation", "班级身份激活"],
+  ["login", "登录"],
+  ["register", "注册"],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 type Notice = { text: string; error?: boolean };
@@ -64,14 +65,7 @@ export function LoginPage() {
     const data = new FormData(form);
     const username = read(data, "username").trim();
     const password = read(data, "password");
-    const examNo = read(data, "examNo").trim();
-    const legalName = read(data, "legalName").trim();
-    const activationCredential = read(data, "activationCredential");
-    // Keep credentials only for this request; do not carry them into another tab.
     data.delete("password");
-    data.delete("examNo");
-    data.delete("legalName");
-    data.delete("activationCredential");
     form.reset();
     setPending(true);
     setNotice(null);
@@ -91,17 +85,13 @@ export function LoginPage() {
       }
       // Registration/activation validation is needed only for a submitted
       // form. Do not load either the write client or the query cache here.
-      const { registerAccount, activateAccount } = await import("./account-registration");
+      const { registerAccount } = await import("./account-registration");
       if (controller.signal.aborted) return;
-      if (tab === "register") {
-        await registerAccount(username, password, controller.signal);
-      } else {
-        await activateAccount({ username, password, examNo, legalName, activationCredential }, controller.signal);
-      }
+      await registerAccount(username, password, controller.signal);
       if (controller.signal.aborted) return;
       setPrefill(username);
       setTab("login");
-      setNotice({ text: tab === "register" ? "注册成功，请登录。" : "身份激活成功，请登录。" });
+      setNotice({ text: "注册成功，请登录。" });
     } catch (error) {
       if (!controller.signal.aborted) {
         setNotice({ text: accountError(error, tab), error: true });
@@ -116,10 +106,16 @@ export function LoginPage() {
   return (
     <section className="login-page" aria-labelledby={`${id}-title`}>
       <div className="login-card">
-        <a className="login-back" href={home}>← 返回班史</a>
-        <h1 id={`${id}-title`}><span aria-hidden="true">🔑 </span>账户登录</h1>
+        <a className="login-back" href={home}>
+          ← 返回班史
+        </a>
+        <h1 id={`${id}-title`}>
+          <span aria-hidden="true">🔑 </span>账户登录
+        </h1>
         <p className="account-secondary">登录后可以提交班级史事素材。</p>
-        {snapshot.status === "restoring" ? <LoadingState label="正在确认登录状态" /> : (
+        {snapshot.status === "restoring" ? (
+          <LoadingState label="正在确认登录状态" />
+        ) : (
           <>
             {snapshot.status === "authenticated" && (
               <p className="login-existing">
@@ -130,11 +126,19 @@ export function LoginPage() {
             <div className="login-tabs" role="tablist" aria-label="账户操作">
               {tabs.map(([name, label], index) => (
                 <button
-                  type="button" role="tab" key={name} id={`${id}-${name}-tab`}
-                  aria-selected={tab === name} aria-controls={`${id}-${name}-panel`}
-                  tabIndex={tab === name ? 0 : -1} aria-disabled={pending}
-                  ref={(node) => { tabRefs.current[index] = node; }}
-                  onClick={() => choose(name)} onKeyDown={(event) => switchByKey(event, index)}
+                  type="button"
+                  role="tab"
+                  key={name}
+                  id={`${id}-${name}-tab`}
+                  aria-selected={tab === name}
+                  aria-controls={`${id}-${name}-panel`}
+                  tabIndex={tab === name ? 0 : -1}
+                  aria-disabled={pending}
+                  ref={(node) => {
+                    tabRefs.current[index] = node;
+                  }}
+                  onClick={() => choose(name)}
+                  onKeyDown={(event) => switchByKey(event, index)}
                 >
                   {label}
                 </button>
@@ -142,53 +146,76 @@ export function LoginPage() {
             </div>
             {tabs.map(([name]) => (
               <div
-                key={name} id={`${id}-${name}-panel`} hidden={tab !== name} role="tabpanel"
-                aria-labelledby={`${id}-${name}-tab`} ref={tab === name ? panel : undefined}
+                key={name}
+                id={`${id}-${name}-panel`}
+                hidden={tab !== name}
+                role="tabpanel"
+                aria-labelledby={`${id}-${name}-tab`}
+                ref={tab === name ? panel : undefined}
               >
                 {tab === name && (
-                  <form className="account-form" method="post" onSubmit={(event) => { void submit(event); }}>
+                  <form
+                    className="account-form"
+                    method="post"
+                    onSubmit={(event) => {
+                      void submit(event);
+                    }}
+                  >
                     <fieldset disabled={pending}>
-                      {tab === "activation" && (
-                        <>
-                          <label>考号
-                            <input name="examNo" inputMode="numeric" autoComplete="off" required
-                              pattern="04242515(0[1-9]|[1-5][0-9]|60)" />
-                          </label>
-                          <label>名册登记姓名
-                            <input name="legalName" autoComplete="off" maxLength={80} required />
-                          </label>
-                          <label>一次性激活凭据
-                            <input name="activationCredential" type="password" autoComplete="off"
-                              minLength={24} maxLength={200} required />
-                          </label>
-                        </>
-                      )}
-                      <label>{tab === "activation" ? "账户名（英文或拼音）" : "用户名"}
+                      <label>
+                        用户名
                         <input
-                          name="username" type="text" autoComplete="username" autoCapitalize="none"
-                          spellCheck={false} minLength={tab === "login" ? undefined : 2} maxLength={50}
-                          defaultValue={tab === "login" ? prefill : ""} ref={tab === "login" ? loginUser : undefined}
+                          name="username"
+                          type="text"
+                          autoComplete="username"
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          minLength={tab === "login" ? undefined : 2}
+                          maxLength={50}
+                          defaultValue={tab === "login" ? prefill : ""}
+                          ref={tab === "login" ? loginUser : undefined}
                           required
                         />
                       </label>
-                      <label>{tab === "activation" ? "账户密码（至少 8 位）" : "密码"}
+                      <label>
+                        密码
                         <input
-                          name="password" type="password"
-                          autoComplete={tab === "login" ? "current-password" : "new-password"}
-                          minLength={tab === "register" ? 6 : tab === "activation" ? 8 : undefined} required
+                          name="password"
+                          type="password"
+                          autoComplete={
+                            tab === "login"
+                              ? "current-password"
+                              : "new-password"
+                          }
+                          minLength={tab === "register" ? 6 : undefined}
+                          required
                         />
                       </label>
-                      <button type="submit" data-slot="button" className={`${buttonBaseClasses} ${buttonPrimaryClasses} ${buttonLargeClasses}`}>
-                        {pending ? "处理中…" : tab === "login" ? "登录并返回班史"
-                          : tab === "register" ? "注册账户" : "验证并激活班级身份"}
+                      <button
+                        type="submit"
+                        data-slot="button"
+                        className={`${buttonBaseClasses} ${buttonPrimaryClasses} ${buttonLargeClasses}`}
+                      >
+                        {pending
+                          ? "处理中…"
+                          : tab === "login"
+                            ? "登录并返回班史"
+                            : "注册账户"}
                       </button>
                     </fieldset>
                     <p className="account-secondary">
-                      {tab === "login" ? "普通用户可登录查看并投稿。编纂委员请从管理后台进入管理面板。"
-                        : tab === "register" ? "用户名不能包含中文，密码至少 6 位。"
-                          : "激活凭据由编纂委员会单独发放，考号与姓名须与名册完全一致。"}
+                      {tab === "login"
+                        ? "登录后可在账户页管理班级身份和投稿记录；编纂委员可进入管理工作台。"
+                        : "用户名不能包含中文，密码至少 6 位。注册后登录账户，再按名册资料激活班级身份。"}
                     </p>
-                    {notice && <p className="account-notice" role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+                    {notice && (
+                      <p
+                        className="account-notice"
+                        role={notice.error ? "alert" : "status"}
+                      >
+                        {notice.text}
+                      </p>
+                    )}
                   </form>
                 )}
               </div>

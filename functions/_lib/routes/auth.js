@@ -151,6 +151,90 @@ export async function handleMe(request, env) {
   });
 }
 
+/** GET /api/auth/roster/identity —— 只返回当前登录者本人的已验证名册信息。 */
+export async function handleGetRosterIdentity(request, env) {
+  const auth = await withAuth(request, env);
+  if (auth.error) return errorResponse(auth.error, auth.status);
+  const row = auth.user.roster_exam_no
+    ? await env.DB.prepare(`SELECT exam_no, legal_name FROM class_roster
+        WHERE exam_no=? AND bound_at IS NOT NULL AND revoked_at IS NULL`)
+      .bind(auth.user.roster_exam_no).first()
+    : null;
+  return jsonResponse({
+    rosterVerified: Boolean(row),
+    rosterIdentity: row ? { examNo: row.exam_no, legalName: row.legal_name } : null,
+  }, 200, { "Cache-Control": "private, no-store" });
+}
+
+/** POST /api/auth/roster/activate —— 为当前账户绑定已签发的一次性名册身份。 */
+export async function handleActivateRosterIdentity(request, env) {
+  const auth = await withAuth(request, env);
+  if (auth.error) return errorResponse(auth.error, auth.status);
+
+  const body = await parseBody(request);
+  const genericError = () => errorResponse("无法完成身份激活，请核对资料或联系管理员", 400);
+  if (!body || Object.keys(body).some((key) =>
+      !["examNo", "legalName", "activationCredential"].includes(key)) ||
+      typeof body.examNo !== "string" || typeof body.legalName !== "string" ||
+      typeof body.activationCredential !== "string") return genericError();
+
+  const examNo = body.examNo.trim();
+  const legalName = body.legalName.trim();
+  const credential = body.activationCredential;
+  if (!/^04242515(?:0[1-9]|[1-5][0-9]|60)$/.test(examNo) ||
+      legalName.length < 1 || legalName.length > 80 ||
+      credential.length < 24 || credential.length > 200) return genericError();
+
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(credential));
+  const tokenHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const operationId = crypto.randomUUID();
+  try {
+    const results = await env.DB.batch([
+      env.DB.prepare(`UPDATE roster_state SET revision=revision+1, last_mutation_token=?
+        WHERE id=1 AND EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND activation_attempts<5
+          AND bound_at IS NULL AND revoked_at IS NULL
+          AND (activation_expires_at IS NULL OR activation_expires_at>datetime('now')))`).bind(operationId, examNo),
+      env.DB.prepare(`UPDATE users SET roster_exam_no=?,
+          access_level=CASE WHEN COALESCE(access_level,0)<1 THEN 1 ELSE access_level END,
+          revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+        WHERE id=? AND is_active=1 AND roster_exam_no IS NULL AND EXISTS (
+          SELECT 1 FROM class_roster r JOIN roster_state s ON s.id=1
+          WHERE r.exam_no=? AND r.legal_name=? AND r.activation_token_hash=? AND r.activation_attempts<5
+            AND r.bound_at IS NULL AND r.revoked_at IS NULL
+            AND (r.activation_expires_at IS NULL OR r.activation_expires_at>datetime('now'))
+            AND s.last_mutation_token=?)`)
+        .bind(examNo, operationId, auth.user.id, examNo, legalName, tokenHash, operationId),
+      env.DB.prepare(`UPDATE class_roster SET activation_token_hash=NULL, activation_expires_at=NULL,
+          bound_at=datetime('now'), revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+        WHERE exam_no=? AND activation_token_hash=? AND activation_attempts<5
+          AND bound_at IS NULL AND revoked_at IS NULL
+          AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no=? AND last_mutation_token=?)
+          AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`)
+        .bind(operationId, examNo, tokenHash, auth.user.id, examNo, operationId, operationId),
+      env.DB.prepare(`UPDATE class_roster SET activation_attempts=MIN(activation_attempts+1,5),
+          revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+        WHERE exam_no=? AND bound_at IS NULL AND revoked_at IS NULL AND activation_attempts<5
+          AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`)
+        .bind(operationId, examNo, operationId),
+      env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+        SELECT ?, 'roster_activation', 'roster', NULL, '班级身份激活'
+        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no=? AND last_mutation_token=?)`)
+        .bind(auth.user.id, auth.user.id, examNo, operationId),
+    ]);
+    const bound = Number(results?.[1]?.meta?.changes || 0) === 1 &&
+      Number(results?.[2]?.meta?.changes || 0) === 1;
+    if (!bound) return genericError();
+
+    return jsonResponse({
+      message: "身份激活成功",
+      rosterVerified: true,
+      rosterIdentity: { examNo, legalName },
+    }, 200, { "Cache-Control": "private, no-store" });
+  } catch {
+    return genericError();
+  }
+}
+
 /** POST /api/auth/activate —— 使用名册中的一次性凭据绑定班级身份。 */
 export async function handleActivate(request, env) {
   const body = await parseBody(request);

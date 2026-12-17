@@ -11,16 +11,28 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
     const env = { DB: { prepare() { throw new Error('unauthenticated request accessed database'); } }, JWT_SECRET: 'test-only' };
     const request = new Request('https://test.invalid/api/test', { method: 'PUT' });
     const operations = [
-      () => records.handleCreateRecord(request, env), () => records.handleUpdateRecord(request, env, 1),
-      () => records.handleDeleteRecord(request, env, 1), () => records.handleSubmitReview(request, env, 1),
-      () => records.handleReview(request, env, 1), () => materials.handleListMaterials(request, env),
-      () => materials.handleCreateMaterial(request, env), () => materials.handleUpdateMaterial(request, env, 1),
-      () => materials.handleUpdateMaterialDecision(request, env, 1), () => materials.handleDeleteMaterial(request, env, 1),
-      () => characters.handleCreateCharacter(request, env), () => characters.handleUpdateCharacter(request, env, 1),
-      () => characters.handleDeleteCharacter(request, env, 1), () => users.handleListUsers(request, env),
-      () => users.handleUpdateUserRole(request, env, 1), () => users.handleDeleteUser(request, env, 1),
-      () => users.handleListLogs(request, env), () => users.handleGetConfig(request, env),
-      () => auth.handleChangePassword(request, env), () => auth.handleMe(request, env)
+      () => records.handleCreateRecord(request, env),
+      () => records.handleUpdateRecord(request, env, 1),
+      () => records.handleDeleteRecord(request, env, 1),
+      () => records.handleSubmitReview(request, env, 1),
+      () => records.handleReview(request, env, 1),
+      () => materials.handleListMaterials(request, env),
+      () => materials.handleCreateMaterial(request, env),
+      () => materials.handleUpdateMaterial(request, env, 1),
+      () => materials.handleUpdateMaterialDecision(request, env, 1),
+      () => materials.handleDeleteMaterial(request, env, 1),
+      () => characters.handleCreateCharacter(request, env),
+      () => characters.handleUpdateCharacter(request, env, 1),
+      () => characters.handleDeleteCharacter(request, env, 1),
+      () => users.handleListUsers(request, env),
+      () => users.handleUpdateUserRole(request, env, 1),
+      () => users.handleDeleteUser(request, env, 1),
+      () => users.handleListLogs(request, env),
+      () => users.handleGetConfig(request, env),
+      () => auth.handleChangePassword(request, env),
+      () => auth.handleMe(request, env),
+      () => auth.handleActivateRosterIdentity(request, env),
+      () => auth.handleGetRosterIdentity(request, env),
     ];
     for (const op of operations) assert.equal((await op()).status, 401);
   });
@@ -54,44 +66,88 @@ for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {
 
 for (const root of ['../worker/src/', '../functions/_lib/']) {
   test(`${root} enforces the Lv.0–5 access matrix independently from management roles`, async () => {
-    const { canReadLevel } = await import(root + 'middleware.js');
+    const { canReadLevel, getAccessLevel } = await import(
+      root + "middleware.js"
+    );
     for (let viewer = 0; viewer <= 5; viewer++) {
       for (let required = 0; required <= 5; required++) {
         assert.equal(canReadLevel({ access_level: viewer, role: 'user' }, required), viewer >= required,
           `viewer Lv.${viewer}, content Lv.${required}`);
       }
     }
-    assert.equal(canReadLevel({ access_level: 0, role: 'Chairperson' }, 1), false,
-      'managerial role alone must not grant content access');
+    for (const role of ["Chairperson", "ExecutiveDeputyChair"]) {
+      assert.equal(
+        getAccessLevel({ access_level: 0, role }),
+        5,
+        `${role} receives committee content access without changing the stored member level`,
+      );
+      assert.equal(
+        canReadLevel({ access_level: 0, role }, 5),
+        true,
+        `${role} can inspect level 5 content for committee management`,
+      );
+    }
+    assert.equal(
+      canReadLevel({ access_level: 0, role: "SupervisorGeneral" }, 1),
+      false,
+      "non-supreme committee roles retain their member content level",
+    );
     assert.equal(canReadLevel({ access_level: 5, role: 'user' }, 5), true,
       'content access does not grant management authority');
     assert.equal(canReadLevel({ access_level: 6 }, 1), false);
   });
 
-  test(`${root} filters record lists by current access level, regardless of role`, async () => {
-    const { handleListRecords } = await import(root + 'routes/records.js');
-    const { signJWT } = await import(root + 'utils.js');
-    const JWT_SECRET = 'test-only';
-    const token = await signJWT({ userId: 1 }, JWT_SECRET);
-    for (const accessLevel of [0, 1, 3, 5]) {
-      let listQuery;
-      const env = { JWT_SECRET, DB: { batch(statements) { return Promise.all(statements.map(statement => statement.run())); }, prepare(sql) {
-        return { bind(...args) { return {
-          async first() {
-            if (sql.includes('revoked_session_tokens')) return null;
-            return { id: 1, username: 'test', role: 'Chairperson', access_level: accessLevel };
-          },
-          async all() { listQuery = { sql, args }; return { results: [] }; },
-        }; } };
-      } } };
-      const request = new Request('https://test.invalid/api/records', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      assert.equal((await handleListRecords(request, env)).status, 200);
-      assert.match(listQuery.sql, /r\.access_level <= \?/);
-      assert.equal(listQuery.args[0], accessLevel);
-    }
-  });
+test(`${root} filters record lists by effective committee permissions`, async () => {
+  const { handleListRecords } = await import(root + "routes/records.js");
+  const { signJWT } = await import(root + "utils.js");
+  const JWT_SECRET = "test-only";
+  const token = await signJWT({ userId: 1 }, JWT_SECRET);
+  for (const [role, accessLevel, expectedLevel] of [
+    ["user", 0, 0],
+    ["user", 1, 1],
+    ["user", 3, 3],
+    ["user", 5, 5],
+    ["ExecutiveDeputyChair", 0, 5],
+    ["Chairperson", 0, 5],
+  ]) {
+    let listQuery;
+    const env = {
+      JWT_SECRET,
+      DB: {
+        batch(statements) {
+          return Promise.all(statements.map((statement) => statement.run()));
+        },
+        prepare(sql) {
+          return {
+            bind(...args) {
+              return {
+                async first() {
+                  if (sql.includes("revoked_session_tokens")) return null;
+                  return {
+                    id: 1,
+                    username: "test",
+                    role,
+                    access_level: accessLevel,
+                  };
+                },
+                async all() {
+                  listQuery = { sql, args };
+                  return { results: [] };
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+    const request = new Request("https://test.invalid/api/records", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal((await handleListRecords(request, env)).status, 200);
+    assert.match(listQuery.sql, /r\.access_level <= \?/);
+    assert.equal(listQuery.args[0], expectedLevel);
+  }
+});
 }
 
 for (const root of ['../worker/src/routes/', '../functions/_lib/routes/']) {

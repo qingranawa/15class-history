@@ -3,6 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ApiError } from "@/api/client";
+import {
+  COMMITTEE_ROLE_LEVELS,
+  isHighestCommitteeRole,
+} from "@/session/committee-roles";
 import { EditorQueryState, queryData, roleAtLeast, useEditor, useEditorQuery, writeError } from "@/features/editorial/lifecycle";
 
 const roles = ["user", "MaterialCollector", "DraftWriter", "Reviewer", "SupervisorGeneral", "DeputySupervisor", "Chairperson", "ExecutiveDeputyChair"] as const;
@@ -33,9 +37,7 @@ const config = z.object({
   defaultGrade: z.enum(LEGACY_GRADES), configRevision: count,
 });
 class VerifiedCreationMismatch extends Error {}
-const level = (role: string) => role === "Chairperson" || role === "ExecutiveDeputyChair" ? 5
-  : role === "SupervisorGeneral" || role === "DeputySupervisor" ? 4
-    : role === "Reviewer" ? 3 : role === "DraftWriter" ? 2 : role === "MaterialCollector" ? 1 : 0;
+const level = (role: string) => COMMITTEE_ROLE_LEVELS[role] ?? 0;
 
 function useAction() {
   const lock = useRef(false);
@@ -69,7 +71,7 @@ function UserWorkspace() {
   const action = useAction();
   const [edit, setEdit] = useState<{ id: number; revision: number } | null>(null);
   const [showAdd, setShowAdd] = useState(false);
-  const director = identity.role === "Chairperson" || identity.role === "ExecutiveDeputyChair";
+  const director = isHighestCommitteeRole(identity.role);
   const creationRoles = director ? roles.filter((role) => role !== "Chairperson") : roles.slice(0, 4);
   const editingRoles = roles.filter((role) => level(role) < level(identity.role));
   function canManage(user: z.infer<typeof users>[number]) {
@@ -221,8 +223,10 @@ function ConfigWorkspace() {
 
 export function SystemWorkspace({ mode }: { mode: "users" | "logs" | "config" }) {
   const { identity } = useEditor();
-  const allowed = mode === "users" ? roleAtLeast(identity.role, "SupervisorGeneral")
-    : identity.role === "Chairperson" || identity.role === "ExecutiveDeputyChair";
+  const allowed =
+    mode === "users"
+      ? roleAtLeast(identity.role, "SupervisorGeneral")
+      : isHighestCommitteeRole(identity.role);
   if (!allowed) return <p role="alert">当前角色无权访问此面板。</p>;
   return mode === "users" ? <UserWorkspace /> : mode === "logs" ? <LogsWorkspace /> : <ConfigWorkspace />;
 }

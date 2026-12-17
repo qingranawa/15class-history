@@ -11,6 +11,34 @@ async function seed(page: Page, signedIn = false) {
   }, { site: signedIn ? siteToken : "", admin: adminToken });
 }
 
+test("/account is canonical and legacy account URLs redirect while preserving query and fragment", async ({
+  page,
+}) => {
+  for (const path of [
+    "/account",
+    "/account.html?source=old#profile",
+    "/history/account.html?source=history#profile",
+  ]) {
+    await page.goto(baseURL + path);
+    await expect(page.getByRole("heading", { name: "账户" })).toBeVisible();
+    const url = new URL(page.url());
+    expect(url.pathname).toBe("/account");
+    if (path.includes("account.html")) {
+      expect(url.searchParams.get("source")).toBe(
+        path.startsWith("/account.html") ? "old" : "history",
+      );
+      expect(url.hash).toBe("#profile");
+    }
+    expect(
+      await page
+        .locator("a[href]")
+        .evaluateAll((links) =>
+          links.map((link) => (link as HTMLAnchorElement).getAttribute("href")),
+        ),
+    ).not.toContain("/account.html");
+  }
+});
+
 test("legacy login registration uses only public username/password and clears password", async ({ page }) => {
   await seed(page, true);
   const calls: unknown[] = [];
@@ -44,46 +72,195 @@ test("legacy login registration uses only public username/password and clears pa
     .toEqual({ site: siteToken, admin: adminToken });
 });
 
-test("class activation posts exactly the roster contract and does not sign in automatically", async ({ page }) => {
-  await seed(page);
+test("class activation is managed from Account, validates exact roster identity, and survives refresh", async ({
+  page,
+}) => {
+  await seed(page, true);
   const synthetic = {
-    examNo: "0424251560", legalName: "合成验收人物", activationCredential: "synthetic-activation-only-never-use",
-    username: "synthetic_roster", password: "Synthetic-class-pass",
+    examNo: "0424251560",
+    legalName: "合成验收人物",
+    activationCredential: "synthetic-activation-only-never-use",
   };
   const calls: unknown[] = [];
+  let activated = false;
   await page.route("**/api/**", async (route) => {
     const request = route.request();
-    if (new URL(request.url()).pathname !== "/api/auth/activate") return route.abort();
-    calls.push({ method: request.method(), authorization: request.headers().authorization ?? null, body: request.postDataJSON() });
-    return route.fulfill({ status: 201, json: {
-      message: "身份激活成功", user: { id: 73, username: synthetic.username, accessLevel: 1 },
-    } });
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          id: 73,
+          username: "synthetic_member",
+          role: "user",
+          accessLevel: activated ? 1 : 0,
+          rosterVerified: activated,
+        },
+      });
+    if (path === "/api/auth/roster/identity")
+      return route.fulfill({
+        json: {
+          rosterVerified: activated,
+          rosterIdentity: activated
+            ? { examNo: synthetic.examNo, legalName: synthetic.legalName }
+            : null,
+        },
+      });
+    if (path === "/api/materials") return route.fulfill({ json: [] });
+    if (path !== "/api/auth/roster/activate") return route.abort();
+    const body = request.postDataJSON() as typeof synthetic;
+    calls.push({
+      method: request.method(),
+      authorization: request.headers().authorization ?? null,
+      body,
+    });
+    if (
+      body.legalName !== synthetic.legalName ||
+      body.examNo !== synthetic.examNo ||
+      body.activationCredential !== synthetic.activationCredential
+    ) {
+      return route.fulfill({
+        status: 400,
+        json: { error: "cannot identify roster" },
+      });
+    }
+    activated = true;
+    return route.fulfill({
+      json: {
+        message: "身份激活成功",
+        rosterVerified: true,
+        rosterIdentity: {
+          examNo: synthetic.examNo,
+          legalName: synthetic.legalName,
+        },
+      },
+    });
   });
-  await page.goto(baseURL + "/history/login.html");
-  await page.getByRole("tab", { name: "班级身份激活" }).click();
-  if (process.env.REACT_TEST_DEV_SERVER !== "1") {
-    const assets = await page.evaluate(() =>
-      performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname),
-    );
-    expect(assets.some((asset) => /^\/assets\/(?:account-registration|client|session-manager|QueryClientProvider)-/.test(asset))).toBe(false);
-  }
+  await page.goto(baseURL + "/account");
+  await expect(page.getByText("班级身份：未激活")).toBeVisible();
   await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
-  await page.getByLabel("名册登记姓名").fill(synthetic.legalName);
+  await page.getByLabel("姓名", { exact: true }).fill("不匹配的姓名");
   await page.getByLabel("一次性激活凭据").fill(synthetic.activationCredential);
-  await page.getByLabel("账户名（英文或拼音）").fill(synthetic.username);
-  await page.getByLabel("账户密码（至少 8 位）").fill(synthetic.password);
-  await page.getByRole("button", { name: "验证并激活班级身份" }).click();
-  await expect(page.getByText("身份激活成功，请登录。")).toBeVisible();
-  await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(synthetic.username);
-  await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
-  expect(calls).toEqual([{ method: "POST", authorization: null, body: synthetic }]);
+  await page.getByRole("button", { name: "激活班级身份" }).click();
+  await expect(page.getByRole("alert")).toContainText("无法完成身份激活");
+  await expect(page.getByText("班级身份：未激活")).toBeVisible();
+  await page.getByLabel("姓名", { exact: true }).fill(synthetic.legalName);
+  await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
+  await page.getByLabel("一次性激活凭据").fill(synthetic.activationCredential);
+  await page.getByRole("button", { name: "激活班级身份" }).click();
+  await expect(page.getByText("班级身份：已激活")).toBeVisible();
+  await expect(page.getByText(synthetic.legalName)).toBeVisible();
+  await expect(page.getByText(synthetic.examNo)).toBeVisible();
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toMatchObject({
+    method: "POST",
+    authorization: "Bearer " + siteToken,
+    body: {
+      examNo: synthetic.examNo,
+      legalName: "不匹配的姓名",
+      activationCredential: synthetic.activationCredential,
+    },
+  });
+  expect(calls[1]).toMatchObject({
+    method: "POST",
+    authorization: "Bearer " + siteToken,
+    body: synthetic,
+  });
+  await page.reload();
+  await expect(page.getByText("班级身份：已激活")).toBeVisible();
+  await expect(page.getByText(synthetic.legalName)).toBeVisible();
   const storage = await page.evaluate(() => ({
-    site: localStorage.getItem("site_token"), admin: localStorage.getItem("admin_token"),
+    site: localStorage.getItem("site_token"),
+    admin: localStorage.getItem("admin_token"),
     values: Object.values(localStorage).join(" "),
   }));
-  expect(storage.site).toBeNull();
+  expect(storage.site).toBe(siteToken);
   expect(storage.admin).toBe(adminToken);
-  for (const value of Object.values(synthetic)) expect(storage.values).not.toContain(value);
+  for (const value of Object.values(synthetic))
+    expect(storage.values).not.toContain(value);
+});
+
+test("ExecutiveDeputyChair is shown as committee highest permission at class level 0", async ({
+  page,
+}) => {
+  await seed(page, true);
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          id: 81,
+          username: "synthetic_executive",
+          role: "ExecutiveDeputyChair",
+          accessLevel: 0,
+          rosterVerified: false,
+        },
+      });
+    if (path === "/api/config")
+      return route.fulfill({
+        json: {
+          users: 1,
+          records: 4,
+          materials: 0,
+          roles: ["Chairperson", "ExecutiveDeputyChair"],
+          defaultGrade: "八上",
+          configRevision: 0,
+        },
+      });
+    if (request.method() === "GET") return route.fulfill({ json: [] });
+    return route.fulfill({
+      status: 403,
+      json: { error: "synthetic read only" },
+    });
+  });
+  await page.goto(baseURL + "/account");
+  await expect(page.getByText("常务副主任委员 · 委员会最高权限")).toBeVisible();
+  await expect(
+    page.getByText("服务端角色：ExecutiveDeputyChair · 权限：委员会最高权限"),
+  ).toBeVisible();
+  await page.goto(baseURL + "/admin.html?tab=config");
+  await expect(page.getByLabel("首页默认学期")).toBeVisible();
+});
+
+test("Account controls and shell navigation fit 320px and 390px viewports", async ({
+  page,
+}) => {
+  await seed(page, true);
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          id: 82,
+          username: "synthetic_mobile",
+          role: "user",
+          accessLevel: 0,
+          rosterVerified: false,
+        },
+      });
+    if (path === "/api/materials") return route.fulfill({ json: [] });
+    return route.abort();
+  });
+  await page.goto(baseURL + "/account");
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(
+      page.getByRole("button", { name: "激活班级身份" }),
+    ).toBeVisible();
+    const dimensions = await page.evaluate(() => ({
+      width: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(
+      dimensions.scrollWidth,
+      `account overflow at ${width}px`,
+    ).toBeLessThanOrEqual(dimensions.width);
+    const button = await page
+      .getByRole("button", { name: "激活班级身份" })
+      .boundingBox();
+    expect(button?.x ?? 0).toBeGreaterThanOrEqual(0);
+    expect((button?.x ?? 0) + (button?.width ?? 0)).toBeLessThanOrEqual(width);
+  }
 });
 
 test("password change uses the site credential; wrong current password keeps a valid session", async ({ page }) => {
@@ -108,8 +285,11 @@ test("password change uses the site credential; wrong current password keeps a v
     }
   });
   await page.goto(baseURL + "/history/account.html");
+  await expect(page).toHaveURL(baseURL + "/account");
   const passwordForm = page.getByRole("region", { name: "修改密码" });
-  await expect(page.getByRole("link", { name: "编辑本人列传" })).toHaveAttribute("href", "/history/editorial.html?tab=biography&own=1");
+  await expect(
+    page.getByRole("link", { name: "编辑本人列传" }),
+  ).toHaveAttribute("href", "/editorial.html?tab=biography&own=1");
   async function attempt(currentPassword: string) {
     await passwordForm.getByLabel("当前密码", { exact: true }).fill(currentPassword);
     await passwordForm.getByLabel("新密码", { exact: true }).fill("Synthetic-password-new");

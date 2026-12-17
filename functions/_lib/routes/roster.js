@@ -1,5 +1,10 @@
 import { errorResponse, jsonResponse, parseBody } from "../utils.js";
-import { withAuth, requireRole, requireAccessLevel } from "../middleware.js";
+import {
+  withAuth,
+  requireRole,
+  requireAccessLevel,
+  getAccessLevel,
+} from "../middleware.js";
 import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
 
 const examPattern = /^04242515(?:0[1-9]|[1-5][0-9]|60)$/;
@@ -178,15 +183,29 @@ async function bindCharacter(request, env, user, examNo) {
       'NOT EXISTS (SELECT 1 FROM biographies WHERE owner_user_id=?)';
     const args = row.biography_id ? [row.biography_id, row.biography_revision] : [row.owner_id];
     const candidateCondition = body.characterId === null ? '' : 'AND EXISTS (SELECT 1 FROM characters WHERE id=? AND name=class_roster.legal_name)';
-    const statements = [env.DB.prepare(`UPDATE class_roster SET revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+    const statements = [
+      env.DB.prepare(
+        `UPDATE class_roster SET revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
       WHERE exam_no=? AND revision=? AND bound_at IS NOT NULL AND revoked_at IS NULL
         AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no=class_roster.exam_no AND is_active=1)
-        AND EXISTS (SELECT 1 FROM users WHERE id=? AND is_active=1 AND access_level=5
-          AND role IN ('SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair'))
-        AND ${bioCondition} ${candidateCondition}`).bind(token, examNo, expected.value, row.owner_id, user.id, ...args,
-        ...(body.characterId === null ? [] : [body.characterId])),
-    env.DB.prepare(`DELETE FROM roster_character_bindings WHERE exam_no=? AND EXISTS
-      (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`).bind(examNo, examNo, token)];
+        AND EXISTS (SELECT 1 FROM users WHERE id=? AND is_active=1
+          AND role IN ('SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair')
+          AND (access_level=5 OR role IN ('Chairperson','ExecutiveDeputyChair')))
+        AND ${bioCondition} ${candidateCondition}`,
+      ).bind(
+        token,
+        examNo,
+        expected.value,
+        row.owner_id,
+        user.id,
+        ...args,
+        ...(body.characterId === null ? [] : [body.characterId]),
+      ),
+      env.DB.prepare(
+        `DELETE FROM roster_character_bindings WHERE exam_no=? AND EXISTS
+      (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`,
+      ).bind(examNo, examNo, token),
+    ];
     if (body.characterId !== null) statements.push(env.DB.prepare(`INSERT INTO roster_character_bindings (exam_no,character_id,verified_by)
       SELECT ?,?,? WHERE EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND last_mutation_token=?)`)
       .bind(examNo, body.characterId, user.id, examNo, token));
@@ -224,13 +243,16 @@ export async function handleRosterRoute(request, env, path) {
 
   if (request.method === "GET" && path === "/api/roster/meta") return rosterJson(await rosterMeta(env));
   if (request.method === "GET" && path === "/api/roster") {
-    const { results } = await env.DB.prepare(`SELECT r.exam_no, r.legal_name, r.activation_attempts,
+    const { results } = await env.DB.prepare(
+      `SELECT r.exam_no, r.legal_name, r.activation_attempts,
       r.bound_at, r.revoked_at, r.revision, u.username, c.character_id, b.id AS biography_id,
       b.character_id AS biography_character_id, b.revision AS biography_revision FROM class_roster r
       LEFT JOIN users u ON u.roster_exam_no = r.exam_no
       LEFT JOIN roster_character_bindings c ON c.exam_no=r.exam_no
-      LEFT JOIN biographies b ON b.owner_user_id=u.id AND b.access_level<=? ORDER BY r.exam_no`)
-      .bind(Number.isInteger(auth.user.access_level) ? auth.user.access_level : 0).all();
+      LEFT JOIN biographies b ON b.owner_user_id=u.id AND b.access_level<=? ORDER BY r.exam_no`,
+    )
+      .bind(getAccessLevel(auth.user))
+      .all();
     return rosterJson(results);
   }
   if (request.method === "POST" && path === "/api/roster") return importRoster(request, env, auth.user);

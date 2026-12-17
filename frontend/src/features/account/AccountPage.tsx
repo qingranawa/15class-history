@@ -1,7 +1,9 @@
-import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { permissionLabel } from "@/session/committee-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
 import { accountError } from "./account-errors";
@@ -22,6 +24,18 @@ const decisionLabels = new Map([
   ["pending", "待处理"], ["accepted", "已采纳"], ["rejected", "未采纳"],
 ]);
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric" });
+const examNoPattern = /^04242515(?:0[1-9]|[1-5][0-9]|60)$/;
+const activationResponse = z.object({
+  message: z.string(),
+  rosterVerified: z.literal(true),
+  rosterIdentity: z.object({ examNo: z.string(), legalName: z.string() }),
+});
+const rosterIdentityResponse = z.object({
+  rosterVerified: z.boolean(),
+  rosterIdentity: z
+    .object({ examNo: z.string(), legalName: z.string() })
+    .nullable(),
+});
 
 function dateLabel(value: string | null | undefined) {
   if (!value) return "时间未知";
@@ -136,25 +150,232 @@ function PasswordForm() {
     }
   }
   return (
-    <Panel heading="修改密码" number="01" description="使用当前密码确认身份，再设置新的登录密码。">
-      <form className="account-form" method="post" onSubmit={(event) => { void submit(event); }}>
+    <Panel
+      heading="修改密码"
+      number="03"
+      description="使用当前密码确认身份，再设置新的登录密码。"
+    >
+      <form
+        className="account-form"
+        method="post"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
         <fieldset disabled={pending || !request}>
-          <label>当前密码<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-          <label>新密码<input name="newPassword" type="password" autoComplete="new-password" minLength={6} required /></label>
-          <label>确认新密码<input name="confirmation" type="password" autoComplete="new-password" minLength={6} required /></label>
-          <Button type="submit" size="lg">{pending ? "正在保存…" : "保存新密码"}</Button>
+          <label>
+            当前密码
+            <input
+              name="currentPassword"
+              type="password"
+              autoComplete="current-password"
+              required
+            />
+          </label>
+          <label>
+            新密码
+            <input
+              name="newPassword"
+              type="password"
+              autoComplete="new-password"
+              minLength={6}
+              required
+            />
+          </label>
+          <label>
+            确认新密码
+            <input
+              name="confirmation"
+              type="password"
+              autoComplete="new-password"
+              minLength={6}
+              required
+            />
+          </label>
+          <Button type="submit" size="lg">
+            {pending ? "正在保存…" : "保存新密码"}
+          </Button>
         </fieldset>
-        {notice && <p className="account-notice" role={notice.error ? "alert" : "status"}>{notice.text}</p>}
+        {notice && (
+          <p
+            className="account-notice"
+            role={notice.error ? "alert" : "status"}
+          >
+            {notice.text}
+          </p>
+        )}
       </form>
+    </Panel>
+  );
+}
+
+function ClassIdentityPanel() {
+  const { snapshot, request, refreshIdentity } = useSession();
+  const operation = useLocalRequest();
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<{
+    text: string;
+    error?: boolean;
+  } | null>(null);
+  const identity = snapshot.identity;
+  const rosterQuery = useQuery({
+    queryKey: ["account", "roster-identity", identity?.id, snapshot.epoch],
+    enabled: !!identity?.rosterVerified && !!request,
+    queryFn: ({ signal }) => {
+      if (!request) throw new Error("账户会话不可用");
+      return request("/api/auth/roster/identity", rosterIdentityResponse, {
+        signal,
+      });
+    },
+  });
+
+  async function activate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!request || snapshot.identity?.rosterVerified) return;
+    const form = event.currentTarget;
+    const controller = operation.begin();
+    if (!controller) return;
+    const data = new FormData(form);
+    const examNo = String(data.get("examNo") ?? "").trim();
+    const legalName = String(data.get("legalName") ?? "").trim();
+    const activationCredential = String(data.get("activationCredential") ?? "");
+    data.delete("examNo");
+    data.delete("legalName");
+    data.delete("activationCredential");
+    form.reset();
+    setPending(true);
+    setNotice(null);
+    try {
+      if (
+        !examNoPattern.test(examNo) ||
+        !legalName ||
+        legalName.length > 80 ||
+        activationCredential.length < 24 ||
+        activationCredential.length > 200
+      ) {
+        setNotice({
+          text: "请核对完整考号、姓名和一次性激活凭据。",
+          error: true,
+        });
+        return;
+      }
+      await request("/api/auth/roster/activate", activationResponse, {
+        method: "POST",
+        signal: controller.signal,
+        body: JSON.stringify({ examNo, legalName, activationCredential }),
+      });
+      if (!controller.signal.aborted) await refreshIdentity();
+    } catch (error) {
+      if (!controller.signal.aborted)
+        setNotice({ text: accountError(error, "activation"), error: true });
+    } finally {
+      operation.end(controller);
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+
+  return (
+    <Panel
+      heading="班级身份"
+      number="02"
+      description="绑定本人名册资料；状态由服务器核验并保存。"
+    >
+      {identity?.rosterVerified ? (
+        <div className="account-roster-status" aria-label="本人班级身份">
+          <strong>班级身份：已激活</strong>
+          {rosterQuery.isLoading ? (
+            <LoadingState label="正在读取本人名册信息" />
+          ) : rosterQuery.data?.rosterIdentity ? (
+            <dl>
+              <div>
+                <dt>姓名</dt>
+                <dd>{rosterQuery.data.rosterIdentity.legalName}</dd>
+              </div>
+              <div>
+                <dt>考号</dt>
+                <dd>{rosterQuery.data.rosterIdentity.examNo}</dd>
+              </div>
+            </dl>
+          ) : rosterQuery.isError ? (
+            <ErrorState
+              title="身份信息暂时无法读取"
+              onRetry={() => {
+                void rosterQuery.refetch();
+              }}
+            />
+          ) : (
+            <p className="account-secondary">
+              身份信息暂时无法读取，请重新登录后查看。
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          <p className="account-roster-status">班级身份：未激活</p>
+          <form
+            className="account-form"
+            method="post"
+            onSubmit={(event) => {
+              void activate(event);
+            }}
+          >
+            <fieldset disabled={pending || !request}>
+              <label>
+                姓名
+                <input
+                  name="legalName"
+                  autoComplete="off"
+                  maxLength={80}
+                  required
+                />
+              </label>
+              <label>
+                考号
+                <input
+                  name="examNo"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  pattern="04242515(0[1-9]|[1-5][0-9]|60)"
+                  maxLength={10}
+                  required
+                />
+              </label>
+              <label>
+                一次性激活凭据
+                <input
+                  name="activationCredential"
+                  type="password"
+                  autoComplete="off"
+                  minLength={24}
+                  maxLength={200}
+                  required
+                />
+              </label>
+              <p className="account-secondary">
+                凭据由编纂委员会签发；姓名、考号须与名册完全一致。
+              </p>
+              <Button type="submit" size="lg">
+                {pending ? "正在核验…" : "激活班级身份"}
+              </Button>
+            </fieldset>
+            {notice && (
+              <p
+                className="account-notice"
+                role={notice.error ? "alert" : "status"}
+              >
+                {notice.text}
+              </p>
+            )}
+          </form>
+        </>
+      )}
     </Panel>
   );
 }
 
 export function AccountPage() {
   const { snapshot } = useSession();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
   useEffect(() => { document.title = "账户 · 15班史记"; }, []);
-  const prefix = pathname.startsWith("/history/") ? "/history/" : "/";
   if (snapshot.status === "restoring") return <LoadingState label="正在验证账户状态…" />;
   const identity = snapshot.identity;
   if (!identity) {
@@ -162,29 +383,54 @@ export function AccountPage() {
     return (
       <section className="account-guard" aria-labelledby="account-title">
         <h1 id="account-title">账户</h1>
-        <p>账户页需要登录。<a className="text-link" href={`${prefix}login.html?redirect=${encodeURIComponent(current)}`}>登录账户</a></p>
+        <p>
+          账户页需要登录。
+          <a
+            className="text-link"
+            href={`/login.html?redirect=${encodeURIComponent(current)}`}
+          >
+            登录账户
+          </a>
+        </p>
       </section>
     );
   }
   return (
-    <section className="account-page" aria-labelledby="account-title" key={`${identity.id}:${snapshot.epoch}`}>
+    <section
+      className="account-page"
+      aria-labelledby="account-title"
+      key={`${identity.id}:${snapshot.epoch}`}
+    >
       <header className="account-header">
         <div>
           <p className="account-kicker">个人档案</p>
           <h1 id="account-title">账户</h1>
-          <p className="account-secondary">管理你的登录信息，查看提交给班史编纂委员会的内容建议。</p>
+          <p className="account-secondary">
+            管理你的登录信息，查看提交给班史编纂委员会的内容建议。
+          </p>
         </div>
-        <div className="account-identity" role="group" aria-label="当前账户信息">
-          <span>当前用户</span><strong>{identity.username}</strong>
-          <small>{roleLabels.get(identity.role) ?? identity.role} · Lv.{identity.accessLevel}</small>
+        <div
+          className="account-identity"
+          role="group"
+          aria-label="当前账户信息"
+        >
+          <span>当前用户</span>
+          <strong>{identity.username}</strong>
+          <small>
+            {roleLabels.get(identity.role) ?? identity.role} ·{" "}
+            {permissionLabel(identity.role, identity.accessLevel)}
+          </small>
         </div>
       </header>
       {identity.rosterVerified && (
         <aside className="account-biography" aria-label="本人列传">
-          <a className="text-link" href={`${prefix}editorial.html?tab=biography&own=1`}>编辑本人列传</a>
+          <a className="text-link" href="/editorial.html?tab=biography&own=1">
+            编辑本人列传
+          </a>
         </aside>
       )}
       <div className="account-grid">
+        <ClassIdentityPanel />
         <PasswordForm />
         <OwnSubmissions />
       </div>

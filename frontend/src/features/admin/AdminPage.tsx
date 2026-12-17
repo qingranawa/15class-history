@@ -15,6 +15,10 @@ import {
 } from "@/features/editorial/lifecycle";
 import { appBrowserCredentials } from "@/session/browser-credentials";
 import { isStaffRole } from "@/session/staff-roles";
+import {
+  effectiveContentAccessLevel,
+  isHighestCommitteeRole,
+} from "@/session/committee-roles";
 import { useSession } from "@/session/session-context";
 import "@/features/editorial/editorial.css";
 import "./admin.css";
@@ -149,7 +153,9 @@ function Dashboard({ link }: { link: (tab: AdminEditableView, action?: string) =
   const query = useEditorQuery(["dashboard"], "/api/records", counts);
   const rows = queryData(query);
   if (!rows) return <EditorQueryState query={query} label="工作台概览" />;
-  const visible = rows.filter((row) => row.access_level <= identity.accessLevel);
+  const visible = rows.filter(
+    (row) => row.access_level <= effectiveContentAccessLevel(identity),
+  );
   return (
     <section className="editorial-panel">
       <h1>工作台</h1>
@@ -183,14 +189,19 @@ function AdminWorkspace() {
   const [opened, setOpened] = useState(false);
   const [system, setSystem] = useState<"config" | "logs">("config");
   const [loggingOut, setLoggingOut] = useState(false);
-  const directors = identity.role === "Chairperson" || identity.role === "ExecutiveDeputyChair";
+  const directors = isHighestCommitteeRole(identity.role);
   const permitted = groups.map(([label, links]) => ({
     label, links: links.filter(([, , , role]) => role === "directors" ? directors : roleAtLeast(identity.role, role)),
   }));
   const requested = search.tab === "published" ? "records" : search.tab === "logs" || search.tab === "config" ? "system" : search.tab;
   const active = permitted.flatMap((group) => group.links).find(([key]) => key === requested)?.[0] ?? "dashboard";
   const review = useEditorQuery(["review-count"], "/api/records?status=pending_review", counts, roleAtLeast(identity.role, "Reviewer"));
-  const pending = queryData(review)?.filter((row) => row.status === "pending_review" && row.access_level <= identity.accessLevel).length ?? 0;
+  const pending =
+    queryData(review)?.filter(
+      (row) =>
+        row.status === "pending_review" &&
+        row.access_level <= effectiveContentAccessLevel(identity),
+    ).length ?? 0;
   function nav(tab: AdminEditableView, action?: string) {
     const params = new URLSearchParams({ tab });
     if (action) params.set("action", action);

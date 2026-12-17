@@ -6,15 +6,9 @@ import { ApiError, type ApiClient } from "@/api/client";
 import { useSession } from "@/session/session-context";
 import type { SessionIdentity } from "@/session/session-manager";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { roleAtLeast } from "@/session/committee-roles";
 
-const levels = new Map(Object.entries({
-  user: 0, MaterialCollector: 1, DraftWriter: 2, Reviewer: 3,
-  SupervisorGeneral: 4, DeputySupervisor: 4, Chairperson: 5, ExecutiveDeputyChair: 5,
-}));
-type MinimumRole = "MaterialCollector" | "DraftWriter" | "Reviewer" | "SupervisorGeneral";
-export function roleAtLeast(role: string, minimum: MinimumRole) {
-  return (levels.get(role) ?? -1) >= (levels.get(minimum) ?? Infinity);
-}
+export { roleAtLeast };
 
 type Write = (
   path: string, method: "POST" | "PUT" | "DELETE", payload: object | undefined, revision?: number,

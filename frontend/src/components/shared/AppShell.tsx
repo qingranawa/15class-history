@@ -6,6 +6,7 @@ import { useSession } from "@/session/session-context";
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { SessionNotice } from "./SessionNotice";
 import { isStaffRole } from "@/session/staff-roles";
+import { permissionLabel } from "@/session/committee-roles";
 
 type AppShellProps = {
   pathname: string;
@@ -24,7 +25,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
   const isHome = pathname === "/";
   const legacyPath = pathname.replace(/^\/history\//, "").replace(/^\//, "");
   const activeLegacyPage = getLegacyPage(legacyPath);
-  const accountPath = pathname.startsWith("/history/") ? "/history/account.html" : "/account.html";
+  const accountPath = "/account";
   const isLogin =
     activeLegacyPage?.title === getLegacyPage("login.html")?.title;
 
@@ -79,8 +80,9 @@ export function AppShell({ pathname, children }: AppShellProps) {
             </ul>
           </nav>
 
-          {snapshot.status === "restoring" && snapshot.fault ? <SessionNotice /> :
-          snapshot.status === "restoring" ? (
+          {snapshot.status === "restoring" && snapshot.fault ? (
+            <SessionNotice />
+          ) : snapshot.status === "restoring" ? (
             <span
               className="site-session-status"
               role="status"
@@ -95,22 +97,30 @@ export function AppShell({ pathname, children }: AppShellProps) {
                   当前账户：{snapshot.identity.username}
                 </span>
                 <span className="site-account-status__permission">
-                  服务端角色：{snapshot.identity.role} · 权限级别：
-                  {snapshot.identity.accessLevel}
+                  服务端角色：{snapshot.identity.role} · 权限：
+                  {permissionLabel(
+                    snapshot.identity.role,
+                    snapshot.identity.accessLevel,
+                  )}
                 </span>
               </div>
               <a
-                className="site-account-status__entry" href={accountPath}
-                aria-current={legacyPath === "account.html" ? "page" : undefined}
+                className="site-account-status__entry"
+                href={accountPath}
+                aria-current={pathname === "/account" ? "page" : undefined}
               >
                 账户
               </a>
               {isHome && isStaffRole(snapshot.identity.role) && (
-                <a className="site-account-status__entry" href="/admin.html">管理</a>
+                <a className="site-account-status__entry" href="/admin.html">
+                  管理
+                </a>
               )}
               <button
                 className="site-account-status__button"
-                onClick={() => { if (canSignOutWithUnsavedWork()) void signOut(); }}
+                onClick={() => {
+                  if (canSignOutWithUnsavedWork()) void signOut();
+                }}
                 type="button"
               >
                 退出登录
@@ -119,7 +129,11 @@ export function AppShell({ pathname, children }: AppShellProps) {
           ) : (
             <>
               <SessionNotice />
-              <a className="site-login-link" href="/login.html" aria-current={isLogin ? "page" : undefined}>
+              <a
+                className="site-login-link"
+                href="/login.html"
+                aria-current={isLogin ? "page" : undefined}
+              >
                 登录
               </a>
             </>

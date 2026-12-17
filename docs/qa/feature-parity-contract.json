@@ -93,7 +93,22 @@
       "reactEvidence": [
         "frontend/tests/formal-account.spec.ts",
         "frontend/tests/session-recovery.spec.ts",
-        "frontend/tests/formal-admin-functions.spec.ts"
+        "frontend/tests/formal-admin-functions.spec.ts",
+        "tests/api-backend-integration.test.mjs"
+      ]
+    },
+    {
+      "id": "account-class-identity-activation",
+      "legacyEntry": "history/login.html",
+      "legacyEvidence": [
+        "tests/login-regression.cjs",
+        "tests/api-backend-integration.test.mjs"
+      ],
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": [
+        "frontend/tests/formal-account.spec.ts",
+        "tests/api-backend-integration.test.mjs"
       ]
     },
     {
@@ -107,7 +122,8 @@
       "reactStatus": "implemented",
       "reactEvidence": [
         "frontend/tests/formal-account.spec.ts",
-        "frontend/tests/formal-admin-functions.spec.ts"
+        "frontend/tests/formal-admin-functions.spec.ts",
+        "tests/api-backend-integration.test.mjs"
       ]
     },
     {

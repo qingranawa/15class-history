@@ -83,7 +83,7 @@ test("shell restores, switches and signs out synthetic identities", async ({
 
   await expect(page.getByText("当前账户：synthetic-editor-a")).toBeVisible();
   await expect(
-    page.getByText("服务端角色：DraftWriter · 权限级别：2"),
+    page.getByText("服务端角色：DraftWriter · 权限：班级访问等级 Lv.2"),
   ).toBeVisible();
 
   await page.evaluate(() => {
@@ -108,7 +108,7 @@ test("shell restores, switches and signs out synthetic identities", async ({
   releases.get("synthetic-token-b")?.();
   await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
   await expect(
-    page.getByText("服务端角色：Reviewer · 权限级别：3"),
+    page.getByText("服务端角色：Reviewer · 权限：班级访问等级 Lv.3"),
   ).toBeVisible();
 
   for (const viewport of [

@@ -40,9 +40,18 @@ const subscribeToCredentials = (listener: () => void) =>
 export interface SessionContextValue {
   snapshot: SessionSnapshot;
   request: ApiClient["request"] | null;
-  signInSite(username: string, password: string, signal: AbortSignal): Promise<void>;
-  signInAdmin(username: string, password: string, signal: AbortSignal): Promise<void>;
+  signInSite(
+    username: string,
+    password: string,
+    signal: AbortSignal,
+  ): Promise<void>;
+  signInAdmin(
+    username: string,
+    password: string,
+    signal: AbortSignal,
+  ): Promise<void>;
   signOut(): Promise<boolean>;
+  refreshIdentity(): Promise<void>;
   retryRestore(): void;
 }
 
@@ -120,6 +129,12 @@ export function SessionProvider({
     [activeManager, snapshot],
   );
 
+  const refreshIdentity = useCallback(async () => {
+    if (activeManager && snapshot.status === "authenticated") {
+      await activeManager.refreshIdentity(snapshot);
+    }
+  }, [activeManager, snapshot]);
+
   const request = useMemo<ApiClient["request"] | null>(
     () => activeManager && snapshot.status === "authenticated"
       ? (path, schema, init) => activeManager.request(snapshot, path, schema, init)
@@ -129,16 +144,29 @@ export function SessionProvider({
 
   const value = useMemo<SessionContextValue>(
     () => ({
-      snapshot: !activeManager && failedAttempt === attempt
-        ? { ...snapshot, fault: "module" }
-        : snapshot,
+      snapshot:
+        !activeManager && failedAttempt === attempt
+          ? { ...snapshot, fault: "module" }
+          : snapshot,
       request,
       signInSite,
       signInAdmin,
       signOut,
+      refreshIdentity,
       retryRestore,
     }),
-    [activeManager, attempt, failedAttempt, request, retryRestore, snapshot, signInSite, signInAdmin, signOut],
+    [
+      activeManager,
+      attempt,
+      failedAttempt,
+      request,
+      refreshIdentity,
+      retryRestore,
+      snapshot,
+      signInSite,
+      signInAdmin,
+      signOut,
+    ],
   );
 
   return (

@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { editorialEntryMode, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { appBrowserCredentials } from "@/session/browser-credentials";
+import { permissionLabel } from "@/session/committee-roles";
 import { useSession } from "@/session/session-context";
 import { EditorProvider, roleAtLeast, useEditor } from "./lifecycle";
 import "./editorial.css";
@@ -107,31 +108,59 @@ function Workbench({ own, search, prefix }: { own: boolean; search: LegacySearch
   return (
     <div className="editorial-shell">
       <header className="editorial-header">
-        <a className="text-link" href={`${prefix}${own ? "account.html" : "admin.html"}`}>
+        <a
+          className="text-link"
+          href={own ? "/account" : `${prefix}admin.html`}
+        >
           ← {own ? "返回账户" : "返回管理工作台"}
         </a>
         <h1>{own ? "本人列传" : "编纂工作台"}</h1>
-        <p>{identity.username} · {own ? "班级身份" : identity.role} · Lv.{identity.accessLevel}</p>
+        <p>
+          {identity.username} · {own ? "班级身份" : identity.role} ·{" "}
+          {own
+            ? `班级访问等级 Lv.${identity.accessLevel}`
+            : permissionLabel(identity.role, identity.accessLevel)}
+        </p>
       </header>
       {!own && (
         <nav className="editorial-tabs" aria-label="编纂栏目">
           {available.map(([value, title]) => (
-            <a key={value} href={tabLink(value)} aria-current={value === tab ? "page" : undefined}>{title}</a>
+            <a
+              key={value}
+              href={tabLink(value)}
+              aria-current={value === tab ? "page" : undefined}
+            >
+              {title}
+            </a>
           ))}
         </nav>
       )}
-      {!own && typeof search.tab === "string" && managementTabs.has(search.tab) ? (
+      {!own &&
+      typeof search.tab === "string" &&
+      managementTabs.has(search.tab) ? (
         <section className="editorial-panel">
           <h2>管理工作台入口</h2>
           <p>名册与访问等级属于管理工作台，不在编纂内容入口处理。</p>
-          <a className="text-link" href={`${prefix}admin.html?tab=${search.tab}`}>前往管理工作台</a>
+          <a
+            className="text-link"
+            href={`${prefix}admin.html?tab=${search.tab}`}
+          >
+            前往管理工作台
+          </a>
         </section>
       ) : tab ? (
         <Suspense fallback={<LoadingState label="正在加载编纂栏目" />}>
-          <LifecyclePanel key={tab} tab={tab} own={own} search={search} updateYear={updateYear} />
+          <LifecyclePanel
+            key={tab}
+            tab={tab}
+            own={own}
+            search={search}
+            updateYear={updateYear}
+          />
         </Suspense>
-      )
-        : <EmptyState title="没有权限打开此工作区。" />}
+      ) : (
+        <EmptyState title="没有权限打开此工作区。" />
+      )}
     </div>
   );
 }

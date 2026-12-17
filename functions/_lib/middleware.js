@@ -140,13 +140,20 @@ export async function createAuditLog(db, userId, action, targetType = null, targ
 
 /** 读取等级字段时限定在有效域；异常值按公开级别处理，避免越界授权。 */
 export function getAccessLevel(user) {
-  return Number.isInteger(user?.access_level) && user.access_level >= 0 && user.access_level <= 5
-    ? user.access_level : 0;
+  // Committee leadership is an independent authorization dimension. Leaders
+  // can access all member content for management without changing the stored
+  // class access level or requiring a roster binding.
+  if (hasMinRole(user?.role, "Chairperson")) return 5;
+  return Number.isInteger(user?.access_level) &&
+    user.access_level >= 0 &&
+    user.access_level <= 5
+    ? user.access_level
+    : 0;
 }
 
 /** 内容访问等级与管理角色分离；等级 0 为公开，等级 1–5 向下继承。 */
 export function canReadLevel(user, requiredLevel = 0) {
-  const level = user?.access_level === undefined ? 0 : user.access_level;
+  const level = getAccessLevel(user);
   return Number.isInteger(level) && level >= 0 && level <= 5 &&
     Number.isInteger(requiredLevel) && requiredLevel >= 0 && requiredLevel <= 5 && level >= requiredLevel;
 }

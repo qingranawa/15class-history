@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
+import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import {
   accessLevel, EditorQueryState, integerId, personChoices, queryData, revision,
   roleAtLeast, shortText, sourceChoices, useEditor, useEditorQuery, writeError,
@@ -64,7 +65,9 @@ function useOperation() {
 
 function Roster() {
   const { identity, read, write } = useEditor();
-  const canBind = identity.accessLevel === 5;
+  const canBind =
+    roleAtLeast(identity.role, "SupervisorGeneral") &&
+    effectiveContentAccessLevel(identity) >= 5;
   const rowsQuery = useEditorQuery(["roster"], "/api/roster", rosterSchema);
   const metaQuery = useEditorQuery(["roster-meta"], "/api/roster/meta", metaSchema);
   const peopleQuery = useEditorQuery(["roster-characters"], "/api/characters", personChoices, canBind);
@@ -185,79 +188,177 @@ function Access() {
   const op = useOperation();
   if (!users) return <EditorQueryState query={usersQuery} label="账号权限" />;
   if (!records) return <EditorQueryState query={recordsQuery} label="史事等级" />;
-  const visible = records.filter((row) => row.access_level <= identity.accessLevel);
+  const maxAccessLevel = effectiveContentAccessLevel(identity);
+  const visible = records.filter((row) => row.access_level <= maxAccessLevel);
   return (
     <section className="editorial-panel">
       <h2>访问等级</h2>
       <p>访问等级与管理角色分开校验，Lv.1 需完成名册身份认证。</p>
       <p role="status">{op.notice}</p>
-      <button type="button" onClick={() => { void op.reload(async () =>
-        (await Promise.all([usersQuery.refetch(), recordsQuery.refetch()])).every((result) => result.isSuccess)); }}>重新读取权限</button>
+      <button
+        type="button"
+        onClick={() => {
+          void op.reload(async () =>
+            (
+              await Promise.all([usersQuery.refetch(), recordsQuery.refetch()])
+            ).every((result) => result.isSuccess),
+          );
+        }}
+      >
+        重新读取权限
+      </button>
       <ul className="editorial-list">
         {users.map((user) => {
-          const choices = levels.filter((level) => (level !== 1 || !!user.roster_exam_no) &&
-            (user.id !== identity.id || level <= user.access_level));
+          const choices = levels.filter(
+            (level) =>
+              (level !== 1 || !!user.roster_exam_no) &&
+              (user.id !== identity.id || level <= user.access_level),
+          );
           return (
             <li key={user.id} className="editorial-card">
-              <h3>{user.username} · {user.role}</h3>
-              <p>Lv.{user.access_level} · {user.roster_exam_no ? "已认证" : "未认证"}</p>
-              <form key={user.revision} className="editorial-form" onSubmit={(event) => {
-                const value = Number(form(event).get("level"));
-                if (!choices.includes(value) || value === user.access_level || !window.confirm("确认调整此账户的访问等级？")) return;
-                void op.run(async () => {
-                  await write("/api/users/" + user.id + "/access-level", "PUT", { accessLevel: value }, user.revision);
-                  return "账号访问等级已更新。";
-                });
-              }}>
-                <label>调整到<select name="level" defaultValue={user.access_level}>
-                  {choices.map((level) => <option key={level} value={level}>Lv.{level}</option>)}
-                </select></label>
-                <button type="submit" disabled={op.disabled}>保存等级</button>
+              <h3>
+                {user.username} · {user.role}
+              </h3>
+              <p>
+                Lv.{user.access_level} ·{" "}
+                {user.roster_exam_no ? "已认证" : "未认证"}
+              </p>
+              <form
+                key={user.revision}
+                className="editorial-form"
+                onSubmit={(event) => {
+                  const value = Number(form(event).get("level"));
+                  if (
+                    !choices.includes(value) ||
+                    value === user.access_level ||
+                    !window.confirm("确认调整此账户的访问等级？")
+                  )
+                    return;
+                  void op.run(async () => {
+                    await write(
+                      "/api/users/" + user.id + "/access-level",
+                      "PUT",
+                      { accessLevel: value },
+                      user.revision,
+                    );
+                    return "账号访问等级已更新。";
+                  });
+                }}
+              >
+                <label>
+                  调整到
+                  <select name="level" defaultValue={user.access_level}>
+                    {choices.map((level) => (
+                      <option key={level} value={level}>
+                        Lv.{level}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" disabled={op.disabled}>
+                  保存等级
+                </button>
               </form>
             </li>
           );
         })}
       </ul>
       <h2>批量调整史事等级</h2>
-      <label>等级筛选<select value={filter} onChange={(event) => {
-        setSelected([]); setFilter(event.currentTarget.value);
-      }}>
-        <option value="all">全部可访问</option>
-        {levels.map((level) => <option key={level} value={level}>Lv.{level}</option>)}
-      </select></label>
-      <button type="button" onClick={() => setSelected(visible.map(({ id }) => id))}>全选当前结果</button>
-      <form className="editorial-form" onSubmit={(event) => {
-        const value = Number(form(event).get("level"));
-        const recordIds = visible.filter(({ id }) => selected.includes(id)).map(({ id }) => id);
-        if (!recordIds.length || recordIds.length > 250 || !levels.includes(value) || value > identity.accessLevel ||
-            !window.confirm("确认批量调整所选史事等级？")) return;
-        void op.run(async () => {
-          // This legacy bulk route does not implement revisions/idempotency.
-          // One explicit submit, then a read-back; never replay automatically.
-          await read("/api/records/access-level", z.object({ updated: revision }), {
-            method: "PUT", body: JSON.stringify({ recordIds, accessLevel: value }),
+      <label>
+        等级筛选
+        <select
+          value={filter}
+          onChange={(event) => {
+            setSelected([]);
+            setFilter(event.currentTarget.value);
+          }}
+        >
+          <option value="all">全部可访问</option>
+          {levels.map((level) => (
+            <option key={level} value={level}>
+              Lv.{level}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        onClick={() => setSelected(visible.map(({ id }) => id))}
+      >
+        全选当前结果
+      </button>
+      <form
+        className="editorial-form"
+        onSubmit={(event) => {
+          const value = Number(form(event).get("level"));
+          const recordIds = visible
+            .filter(({ id }) => selected.includes(id))
+            .map(({ id }) => id);
+          if (
+            !recordIds.length ||
+            recordIds.length > 250 ||
+            !levels.includes(value) ||
+            value > maxAccessLevel ||
+            !window.confirm("确认批量调整所选史事等级？")
+          )
+            return;
+          void op.run(async () => {
+            // This legacy bulk route does not implement revisions/idempotency.
+            // One explicit submit, then a read-back; never replay automatically.
+            await read(
+              "/api/records/access-level",
+              z.object({ updated: revision }),
+              {
+                method: "PUT",
+                body: JSON.stringify({ recordIds, accessLevel: value }),
+              },
+            );
+            const refreshed = await read("/api/records", sourceChoices);
+            const levelsNow = new Map(
+              refreshed.map(({ id, access_level }) => [id, access_level]),
+            );
+            if (recordIds.some((id) => levelsNow.get(id) !== value)) {
+              throw new Error("无法核实批量操作，请重新读取权限");
+            }
+            setSelected([]);
+            clearDirty();
+            await recordsQuery.refetch();
+            return "已重新读取，所选史事等级已更新。";
           });
-          const refreshed = await read("/api/records", sourceChoices);
-          const levelsNow = new Map(refreshed.map(({ id, access_level }) => [id, access_level]));
-          if (recordIds.some((id) => levelsNow.get(id) !== value)) {
-            throw new Error("无法核实批量操作，请重新读取权限");
-          }
-          setSelected([]);
-          clearDirty();
-          await recordsQuery.refetch();
-          return "已重新读取，所选史事等级已更新。";
-        });
-      }}>
-        {visible.map((row) => <label key={row.id} className="editorial-check">
-          <input type="checkbox" checked={selected.includes(row.id)} onChange={(event) => {
-            const checked = event.currentTarget.checked;
-            setSelected((current) => checked ? [...current, row.id] : current.filter((id) => id !== row.id));
-          }} /> {row.title} · Lv.{row.access_level}
-        </label>)}
-        <label>调整到<select name="level">
-          {levels.filter((level) => level <= identity.accessLevel).map((level) => <option value={level} key={level}>Lv.{level}</option>)}
-        </select></label>
-        <button type="submit" disabled={op.disabled || !selected.length}>调整所选史事等级</button>
+        }}
+      >
+        {visible.map((row) => (
+          <label key={row.id} className="editorial-check">
+            <input
+              type="checkbox"
+              checked={selected.includes(row.id)}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setSelected((current) =>
+                  checked
+                    ? [...current, row.id]
+                    : current.filter((id) => id !== row.id),
+                );
+              }}
+            />{" "}
+            {row.title} · Lv.{row.access_level}
+          </label>
+        ))}
+        <label>
+          调整到
+          <select name="level">
+            {levels
+              .filter((level) => level <= maxAccessLevel)
+              .map((level) => (
+                <option value={level} key={level}>
+                  Lv.{level}
+                </option>
+              ))}
+          </select>
+        </label>
+        <button type="submit" disabled={op.disabled || !selected.length}>
+          调整所选史事等级
+        </button>
       </form>
     </section>
   );
