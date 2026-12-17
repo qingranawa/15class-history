@@ -610,40 +610,97 @@ for (const root of roots) {
     };
     const call = (method, path, userId, body, options) => appCall(implementation, env, method, path, userId, body, options);
     try {
-      for (const userId of [1, 2]) {
-        const listResponse = await call('GET', '/records', userId);
+      for (const userId of [2]) {
+        const listResponse = await call("GET", "/records", userId);
         assert.equal(listResponse.status, 200);
-        assert.equal(listResponse.headers.get('Cache-Control'), 'private, no-store');
+        assert.equal(
+          listResponse.headers.get("Cache-Control"),
+          "private, no-store",
+        );
         const list = await listResponse.json();
-        assert.deepEqual(list.map(row => row.id), [10], `Lv.0 user ${userId} sees only the public record`);
-        assert.equal(JSON.stringify(list).includes('SYNTHETIC-RESTRICTED'), false);
-        assert.equal((await call('GET', '/records/11', userId)).status, 404,
-          'management role alone cannot open a restricted record');
-        const versions = await (await call('GET', '/records/10/versions', userId)).json();
-        assert.deepEqual(versions.map(version => version.name), ['原文']);
-        assert.equal(JSON.stringify(versions).includes('SYNTHETIC-RESTRICTED'), false);
-        assert.deepEqual(await (await call('GET', '/records/10/relations', userId)).json(), [],
-          'a relation is hidden when its other endpoint is restricted');
-        assert.equal((await call('GET', '/records/11/relations', userId)).status, 404);
+        assert.deepEqual(
+          list.map((row) => row.id),
+          [10],
+          `Lv.0 user ${userId} sees only the public record`,
+        );
+        assert.equal(
+          JSON.stringify(list).includes("SYNTHETIC-RESTRICTED"),
+          false,
+        );
+        assert.equal(
+          (await call("GET", "/records/11", userId)).status,
+          404,
+          "management role alone cannot open a restricted record",
+        );
+        const versions = await (
+          await call("GET", "/records/10/versions", userId)
+        ).json();
+        assert.deepEqual(
+          versions.map((version) => version.name),
+          ["原文"],
+        );
+        assert.equal(
+          JSON.stringify(versions).includes("SYNTHETIC-RESTRICTED"),
+          false,
+        );
+        assert.deepEqual(
+          await (await call("GET", "/records/10/relations", userId)).json(),
+          [],
+          "a relation is hidden when its other endpoint is restricted",
+        );
+        assert.equal(
+          (await call("GET", "/records/11/relations", userId)).status,
+          404,
+        );
 
-        const timeline = await (await call('GET', '/timeline', userId)).json();
-        assert.deepEqual(timeline.map(row => row.source_id), [10]);
-        assert.equal(JSON.stringify(timeline).includes('SYNTHETIC-RESTRICTED'), false);
+        const timeline = await (await call("GET", "/timeline", userId)).json();
+        assert.deepEqual(
+          timeline.map((row) => row.source_id),
+          [10],
+        );
+        assert.equal(
+          JSON.stringify(timeline).includes("SYNTHETIC-RESTRICTED"),
+          false,
+        );
 
-        const topics = await (await call('GET', '/topics', userId)).json();
-        assert.deepEqual(topics.map(topic => topic.id), [20]);
-        assert.deepEqual(topics[0].records.map(record => record.id), [10],
-          'topic membership omits restricted records even if the stored association is stale');
+        const topics = await (await call("GET", "/topics", userId)).json();
+        assert.deepEqual(
+          topics.map((topic) => topic.id),
+          [20],
+        );
+        assert.deepEqual(
+          topics[0].records.map((record) => record.id),
+          [10],
+          "topic membership omits restricted records even if the stored association is stale",
+        );
 
-        const commemorations = await (await call('GET', '/commemorations?date=2026-04-02', userId)).json();
-        assert.deepEqual(commemorations.map(item => item.id), [1, 30], 'built-in committee anniversary and synthetic public anniversary are visible');
-        const syntheticCommemoration = commemorations.find(item => item.id === 30);
+        const commemorations = await (
+          await call("GET", "/commemorations?date=2026-04-02", userId)
+        ).json();
+        assert.deepEqual(
+          commemorations.map((item) => item.id),
+          [1, 30],
+          "built-in committee anniversary and synthetic public anniversary are visible",
+        );
+        const syntheticCommemoration = commemorations.find(
+          (item) => item.id === 30,
+        );
         assert.deepEqual(syntheticCommemoration.related_record_ids, [10]);
         assert.deepEqual(syntheticCommemoration.related_topic_ids, [20]);
       }
 
+      const chairList = await (await call("GET", "/records", 1)).json();
+      assert.deepEqual(
+        chairList.map((row) => row.id).sort((a, b) => a - b),
+        [10, 11],
+        "Chairperson can inspect level 2 records with stored class level 0",
+      );
       const managerStats = await (await call('GET', '/config', 1)).json();
-      assert.equal(managerStats.records, 1, 'role-based statistics are still limited to the actor’s content level');
+      assert.equal(
+        managerStats.records,
+        2,
+        "committee leadership statistics include all internal content levels",
+      );
       const lv1 = await (await call('GET', '/records', 4)).json();
       assert.deepEqual(lv1.map(record => record.id), [10], 'Lv.1 cannot inherit access to Lv.2 records');
       const lv2 = await (await call('GET', '/records', 3)).json();
@@ -655,12 +712,27 @@ for (const root of roots) {
         'nonzero record levels remain disabled with the binding absent');
       assert.equal((await call('PUT', '/records/10', 6, { accessLevel: 2 })).status, 409);
       assert.equal((await call('PUT', '/records/access-level', 6, { recordIds: [10], accessLevel: 2 })).status, 409);
-      assert.equal((await call('POST', '/records/10/relations', 1,
-        { targetRecordId: 11, relationType: 'synthetic-hidden-link' })).status, 404,
-      'role alone cannot create a relation to an inaccessible record');
-      assert.equal((await call('POST', '/topics', 1,
-        { title: 'SYNTHETIC-INVALID-TOPIC', recordIds: [10, 11], status: 'published' })).status, 400,
-      'topic writes reject inaccessible record references');
+      assert.equal(
+        (
+          await call("POST", "/records/10/relations", 2, {
+            targetRecordId: 11,
+            relationType: "synthetic-hidden-link",
+          })
+        ).status,
+        403,
+        "ordinary accounts cannot manage restricted relations",
+      );
+      assert.equal(
+        (
+          await call("POST", "/topics", 2, {
+            title: "SYNTHETIC-INVALID-TOPIC",
+            recordIds: [10, 11],
+            status: "published",
+          })
+        ).status,
+        403,
+        "ordinary accounts cannot manage restricted topics",
+      );
       env.ALLOW_RESTRICTED_RECORD_ACCESS = 'TRUE';
       assert.equal((await call('POST', '/records', 6, restrictedRecord)).status, 409,
         'the opt-in must be the exact lowercase string true');
@@ -684,9 +756,17 @@ for (const root of roots) {
       const bulkTarget = await bulkTargetResponse.json();
       const bulkResponse = await call('PUT', '/records/access-level', 1, { recordIds: [bulkTarget.id], accessLevel: 2 });
       assert.equal(bulkResponse.status, 200);
-      assert.equal((await call('GET', '/records/10', 1)).status, 404,
-        'a high management role at Lv.0 cannot read after it raises a record level');
+      assert.equal(
+        (await call("GET", "/records/10", 1)).status,
+        200,
+        "Chairperson retains record access after increasing its class level",
+      );
       assert.equal((await call('GET', '/records/10', 4)).status, 404);
+      assert.equal(
+        (await call("GET", "/records/10", 5)).status,
+        404,
+        "SupervisorGeneral at stored Lv.0 remains limited by the member content level",
+      );
       assert.equal((await call('GET', '/records/10', 3)).status, 200);
       assert.equal((await call('GET', '/records/10', 6)).status, 200,
         'management permission does not substitute for the required access level');
@@ -695,6 +775,225 @@ for (const root of roots) {
       'a child reading version cannot be more public than its parent');
       assert.equal(adapter.database.prepare("SELECT COUNT(*) AS count FROM audit_logs WHERE action='change_access_level'").get().count, 2,
         'single and bulk level changes create audit rows');
+    } finally {
+      adapter.close();
+    }
+  });
+
+  test(`${root.name} grants ExecutiveDeputyChair server permissions before and after class identity activation`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = {
+      DB: adapter,
+      JWT_SECRET,
+      ROSTER_CREDENTIAL_SECRET:
+        "synthetic-only-roster-credential-secret-32-bytes-minimum",
+    };
+    const tokenModule = await import("../worker/src/utils.js");
+    adapter.database
+      .prepare(
+        "UPDATE users SET role='ExecutiveDeputyChair', access_level=0 WHERE id=2",
+      )
+      .run();
+    adapter.database
+      .prepare(
+        `INSERT INTO records
+      (id,title,grade,content,honorific,notes,date,type,status,access_level,author_id)
+      VALUES (12,'SYNTHETIC-EXECUTIVE-PRIVATE','八上','SYNTHETIC-PRIVATE-BODY','','','2026-04-02','zhengshi','approved',5,5)`,
+      )
+      .run();
+    adapter.database
+      .prepare(
+        `INSERT INTO committee_history (id,title,body,access_level,status,author_id)
+         VALUES (80,'SYNTHETIC-EXECUTIVE-COMMITTEE-PRIVATE','private',5,'draft',5)`,
+      )
+      .run();
+    adapter.database
+      .prepare(
+        `INSERT INTO topics (id,title,summary,access_level,status,created_by)
+         VALUES (80,'SYNTHETIC-EXECUTIVE-TOPIC-PRIVATE','private',5,'draft',5)`,
+      )
+      .run();
+    adapter.database
+      .prepare(
+        `INSERT INTO class_roster (exam_no,legal_name,bound_at)
+         VALUES ('0424251555','Synthetic Private Biography',datetime('now'))`,
+      )
+      .run();
+    adapter.database
+      .prepare("UPDATE users SET roster_exam_no='0424251555' WHERE id=5")
+      .run();
+    adapter.database
+      .prepare(
+        `INSERT INTO biographies (owner_user_id,title,body,access_level)
+         VALUES (5,'SYNTHETIC-EXECUTIVE-BIOGRAPHY-PRIVATE','private',5)`,
+      )
+      .run();
+    const tokens = {};
+    for (const id of [2, 3, 5])
+      tokens[id] = await tokenModule.signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (method, path, userId, body, options) =>
+      appCall(implementation, env, method, path, userId, body, options);
+    try {
+      assert.equal(
+        (await call("GET", "/users", 2)).status,
+        200,
+        "management API works without roster verification",
+      );
+      const config = await call("GET", "/config", 2);
+      assert.equal(
+        config.status,
+        200,
+        "highest-only configuration API works without roster verification",
+      );
+      assert.equal(
+        (await config.json()).records,
+        3,
+        "private records are visible to committee leadership",
+      );
+      const records = await (
+        await call("GET", "/records?status=approved", 2)
+      ).json();
+      assert.ok(
+        records.some((row) => row.id === 12),
+        "level 5 record is visible at stored class access level 0",
+      );
+      const committeeHistory = await (
+        await call("GET", "/committee-history", 2)
+      ).json();
+      assert.ok(
+        committeeHistory.some((row) => row.id === 80),
+        "committee leadership can read level 5 unpublished committee history",
+      );
+      const topics = await (await call("GET", "/topics", 2)).json();
+      assert.ok(
+        topics.some((row) => row.id === 80),
+        "committee leadership can read level 5 unpublished topics",
+      );
+      const roster = await (await call("GET", "/roster", 2)).json();
+      assert.ok(
+        roster.some((row) => row.exam_no === "0424251555" && row.biography_id),
+        "committee leadership can inspect level 5 biographies in roster reads",
+      );
+      assert.equal(
+        (await call("PUT", "/config", 2, { defaultGrade: "七下" })).status,
+        200,
+        "committee configuration can be changed server-side",
+      );
+      assert.equal(
+        (await call("GET", "/config", 3)).status,
+        403,
+        "ordinary accounts cannot access admin APIs",
+      );
+      assert.equal(
+        (await call("PUT", "/config", 3, { defaultGrade: "九上" })).status,
+        403,
+        "forged frontend state cannot authorize a management write",
+      );
+      assert.equal(
+        (
+          await call("POST", "/roster", 3, {
+            entries: [
+              { examNo: "0424251556", legalName: "Synthetic Executive" },
+            ],
+          })
+        ).status,
+        403,
+        "ordinary accounts cannot mint activation credentials",
+      );
+
+      const issued = await call("POST", "/roster", 5, {
+        entries: [{ examNo: "0424251556", legalName: "Synthetic Executive" }],
+      });
+      assert.equal(issued.status, 200);
+      const credential = (await issued.json()).issued[0].activationCredential;
+      const wrongName = await call("POST", "/auth/roster/activate", 2, {
+        examNo: "0424251556",
+        legalName: "Synthetic Mismatch",
+        activationCredential: credential,
+      });
+      assert.equal(wrongName.status, 400);
+      assert.equal(
+        adapter.database
+          .prepare("SELECT roster_exam_no FROM users WHERE id=2")
+          .get().roster_exam_no,
+        null,
+        "a mismatched identity leaves the account unbound",
+      );
+      const activate = await call("POST", "/auth/roster/activate", 2, {
+        examNo: "0424251556",
+        legalName: "Synthetic Executive",
+        activationCredential: credential,
+      });
+      assert.equal(activate.status, 200);
+      assert.equal(activate.headers.get("Cache-Control"), "private, no-store");
+      assert.deepEqual((await activate.json()).rosterIdentity, {
+        examNo: "0424251556",
+        legalName: "Synthetic Executive",
+      });
+      const bound = adapter.database
+        .prepare(
+          "SELECT role,access_level,roster_exam_no FROM users WHERE id=2",
+        )
+        .get();
+      assert.deepEqual(
+        { ...bound },
+        {
+          role: "ExecutiveDeputyChair",
+          access_level: 1,
+          roster_exam_no: "0424251556",
+        },
+      );
+      const identity = await (await call("GET", "/auth/me", 2)).json();
+      assert.equal(identity.rosterVerified, true);
+      assert.deepEqual(
+        Object.keys(identity).sort(),
+        ["accessLevel", "id", "role", "rosterVerified", "username"],
+        "the existing /auth/me contract remains unchanged",
+      );
+      const rosterIdentityResponse = await call(
+        "GET",
+        "/auth/roster/identity",
+        2,
+      );
+      assert.equal(
+        rosterIdentityResponse.headers.get("Cache-Control"),
+        "private, no-store",
+      );
+      const rosterIdentity = await rosterIdentityResponse.json();
+      assert.deepEqual(rosterIdentity, {
+        rosterVerified: true,
+        rosterIdentity: {
+          examNo: "0424251556",
+          legalName: "Synthetic Executive",
+        },
+      });
+      assert.equal(
+        (await call("GET", "/users", 2)).status,
+        200,
+        "management remains available after identity activation",
+      );
+      assert.equal(
+        (await call("GET", "/config", 2)).status,
+        200,
+        "highest-only routes remain available after activation",
+      );
+      assert.equal(
+        (
+          await call("POST", "/auth/roster/activate", 2, {
+            examNo: "0424251556",
+            legalName: "Synthetic Executive",
+            activationCredential: credential,
+          })
+        ).status,
+        400,
+        "bound identity cannot be activated again",
+      );
     } finally {
       adapter.close();
     }

@@ -137,14 +137,21 @@ export class SessionManager {
   }
 
   private restoreFailed(error: unknown): SessionSnapshot {
-    if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 401 || error.status === 403)
+    ) {
       const token = this.credentialToken;
       if (token) this.credentials.clearAccessToken(token);
       return this.invalidate(error.status === 401 ? "expired" : "scope");
     }
     // Neither transport failure nor an invalid server response proves logout.
     // Drop all access and cached responses, retain the credential for retry.
-    return this.rotateSession(null, "restoring", error instanceof ApiNetworkError ? "network" : "service");
+    return this.rotateSession(
+      null,
+      "restoring",
+      error instanceof ApiNetworkError ? "network" : "service",
+    );
   }
 
   async request<T>(
@@ -179,11 +186,19 @@ export class SessionManager {
     } catch (error) {
       if (this.isCurrent(snapshot) && error instanceof ApiError) {
         this.getPinnedAccessToken();
-        if (error.status === 401 && path === "/api/auth/password" && init.method === "PUT") {
+        if (
+          error.status === 401 &&
+          path === "/api/auth/password" &&
+          init.method === "PUT"
+        ) {
           // A wrong current password is also a 401. Confirm the session on
           // its usual identity route before applying the invalidation rule.
-          const identity = await this.request(snapshot, "/api/auth/me", sessionIdentitySchema, init.signal
-            ? { signal: init.signal } : {});
+          const identity = await this.request(
+            snapshot,
+            "/api/auth/me",
+            sessionIdentitySchema,
+            init.signal ? { signal: init.signal } : {},
+          );
           if (this.isCurrent(snapshot)) this.setIdentity(identity);
           throw error;
         }
@@ -212,11 +227,18 @@ export class SessionManager {
     }
   }
 
-  private async revalidateAfterRefusal(snapshot: SessionSnapshot, signal: AbortSignal) {
+  private async revalidateAfterRefusal(
+    snapshot: SessionSnapshot,
+    signal: AbortSignal,
+  ) {
     // A resource may legitimately return 403 without changing who is signed
     // in. Keep the same epoch only if a fresh server identity still matches.
     try {
-      const identity = await this.apiClient.request("/api/auth/me", sessionIdentitySchema, { signal });
+      const identity = await this.apiClient.request(
+        "/api/auth/me",
+        sessionIdentitySchema,
+        { signal },
+      );
       if (!this.isCurrent(snapshot)) return;
       this.getPinnedAccessToken();
       if (this.credentials.isAdminScope?.() && !isStaffRole(identity.role)) {
@@ -232,36 +254,69 @@ export class SessionManager {
     }
   }
 
-  signInSite(username: string, password: string, signal: AbortSignal): Promise<void> {
+  signInSite(
+    username: string,
+    password: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     return this.signIn("site", username, password, signal);
   }
 
-  signInAdmin(username: string, password: string, signal: AbortSignal): Promise<void> {
+  signInAdmin(
+    username: string,
+    password: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     return this.signIn("admin", username, password, signal);
   }
 
-  private async signIn(scope: "site" | "admin", username: string, password: string, signal: AbortSignal): Promise<void> {
+  private async signIn(
+    scope: "site" | "admin",
+    username: string,
+    password: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     const credentials = this.credentials;
-    const correctScope = () => scope === "admin" ? credentials.isAdminScope?.() : credentials.isSiteScope?.();
-    const replace = scope === "admin" ? credentials.replaceAdminToken : credentials.replaceSiteToken;
-    if (!correctScope() || !replace) throw new Error("当前页面不接受此账户入口");
+    const correctScope = () =>
+      scope === "admin"
+        ? credentials.isAdminScope?.()
+        : credentials.isSiteScope?.();
+    const replace =
+      scope === "admin"
+        ? credentials.replaceAdminToken
+        : credentials.replaceSiteToken;
+    if (!correctScope() || !replace)
+      throw new Error("当前页面不接受此账户入口");
     const previousToken = this.credentials.getAccessToken();
     const previousEpoch = this.credentials.scopeEpoch;
     const previousSnapshot = this.currentSnapshot;
-    const stillCurrent = () => !signal.aborted && correctScope() &&
-      this.credentials.scopeEpoch === previousEpoch && this.isCurrent(previousSnapshot) &&
+    const stillCurrent = () =>
+      !signal.aborted &&
+      correctScope() &&
+      this.credentials.scopeEpoch === previousEpoch &&
+      this.isCurrent(previousSnapshot) &&
       this.credentials.getAccessToken() === previousToken;
 
-    const { token, user } = await this.createClient(() => null).request("/api/auth/login", loginResult, {
-      method: "POST",
-      body: JSON.stringify({ username, password }),
-      signal,
-    });
+    const { token, user } = await this.createClient(() => null).request(
+      "/api/auth/login",
+      loginResult,
+      {
+        method: "POST",
+        body: JSON.stringify({ username, password }),
+        signal,
+      },
+    );
     if (!stillCurrent()) throw abortError();
-    const identity = await this.createClient(() => token).request("/api/auth/me", sessionIdentitySchema, { signal });
-    if (identity.id !== user.id || identity.username !== username) throw new Error("登录身份核对失败");
+    const identity = await this.createClient(() => token).request(
+      "/api/auth/me",
+      sessionIdentitySchema,
+      { signal },
+    );
+    if (identity.id !== user.id || identity.username !== username)
+      throw new Error("登录身份核对失败");
     if (!stillCurrent()) throw abortError();
-    if (scope === "admin" && !isStaffRole(identity.role)) throw new ApiError(403, "管理系统仅限编纂委员访问");
+    if (scope === "admin" && !isStaffRole(identity.role))
+      throw new ApiError(403, "管理系统仅限编纂委员访问");
     if (!replace.call(credentials, previousToken, token)) {
       throw new Error("浏览器无法保存登录状态");
     }
@@ -290,8 +345,22 @@ export class SessionManager {
       }
       return this.setIdentity(identity);
     } catch (error) {
-      return this.isCurrent(anonymous) ? this.restoreFailed(error) : this.currentSnapshot;
+      return this.isCurrent(anonymous)
+        ? this.restoreFailed(error)
+        : this.currentSnapshot;
     }
+  }
+
+  async refreshIdentity(
+    snapshot = this.currentSnapshot,
+  ): Promise<SessionIdentity> {
+    const identity = await this.request(
+      snapshot,
+      "/api/auth/me",
+      sessionIdentitySchema,
+    );
+    if (this.isCurrent(snapshot)) this.setIdentity(identity);
+    return identity;
   }
 
   async signOut(snapshot = this.currentSnapshot): Promise<boolean> {
@@ -333,8 +402,12 @@ export class SessionManager {
       const epoch = this.credentials.scopeEpoch ?? 0;
       const scopeChanged = epoch !== this.observedScopeEpoch;
       this.observedScopeEpoch = epoch;
-      if (!reason || reason === "resume" || scopeChanged ||
-          this.credentials.getAccessToken() !== this.credentialToken) {
+      if (
+        !reason ||
+        reason === "resume" ||
+        scopeChanged ||
+        this.credentials.getAccessToken() !== this.credentialToken
+      ) {
         void this.restoreSession();
       }
     });
@@ -347,7 +420,8 @@ export class SessionManager {
       if (
         this.currentSnapshot.status !== "anonymous" ||
         this.currentSnapshot.epoch < (this.credentials.scopeEpoch ?? 0)
-      ) this.invalidate();
+      )
+        this.invalidate();
     } else if (!this.initialRestoreStarted || token !== this.credentialToken) {
       this.initialRestoreStarted = true;
       void this.restoreSession();

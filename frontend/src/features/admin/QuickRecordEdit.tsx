@@ -4,6 +4,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
 import { appBrowserCredentials } from "@/session/browser-credentials";
+import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import {
   accessLevel, EditorProvider, EditorialInputError, EditorQueryState, integerId, personChoices,
   queryData, revision, roleAtLeast, shortText, useEditor, useEditorQuery,
@@ -26,7 +27,12 @@ function RecordForm({ id, close }: { id: number; close: () => void }) {
   const { identity, write } = useEditor();
   const rowQuery = useEditorQuery(["quick-record", id], "/api/records/" + id, recordShape);
   const row = queryData(rowQuery);
-  const allowed = !!row && row.id === id && row.status === "approved" && row.access_level <= identity.accessLevel;
+  const contentLevel = effectiveContentAccessLevel(identity);
+  const allowed =
+    !!row &&
+    row.id === id &&
+    row.status === "approved" &&
+    row.access_level <= contentLevel;
   const versions = useEditorQuery(["quick-versions", id], "/api/records/" + id + "/versions", versionsShape, allowed);
   const peopleQuery = useEditorQuery(["quick-people"], "/api/characters", personChoices, allowed);
   const rows = queryData(versions);
@@ -37,8 +43,14 @@ function RecordForm({ id, close }: { id: number; close: () => void }) {
   if (!allowed) return <p role="alert">史事不再可编辑。</p>;
   if (!rows) return <EditorQueryState query={versions} label="原文" />;
   if (!people) return <EditorQueryState query={peopleQuery} label="人物" />;
-  const original = rows.filter((version) => version.is_original && version.record_id === id &&
-    version.status === "published" && version.access_level >= row.access_level && version.access_level <= identity.accessLevel);
+  const original = rows.filter(
+    (version) =>
+      version.is_original &&
+      version.record_id === id &&
+      version.status === "published" &&
+      version.access_level >= row.access_level &&
+      version.access_level <= contentLevel,
+  );
   const source = original.length === 1 ? original[0] : undefined;
   if (!source) return <p role="alert">无法确认可编辑的已发布原文。</p>;
   const raw = row.related_character_ids;

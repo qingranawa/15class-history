@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import { roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
 
 const id = z.number().int().positive();
@@ -112,19 +113,59 @@ function RecordForm({ record, original, finish }: { record?: RecordRow; original
   return (
     <form className="editorial-form" onSubmit={submit}>
       <fieldset disabled={save.blocked}>
-        <label>标题<input name="title" required defaultValue={record?.title ?? ""} /></label>
-        <label>学期<select name="grade" defaultValue={record?.grade ?? "七下"}>
-          {LEGACY_GRADES.map((grade) => <option key={grade}>{grade}</option>)}
-        </select></label>
-        <label>类型<select name="type" defaultValue={record?.type ?? "zhengshi"}>
-          {Object.entries(typeNames).map(([key, value]) => <option value={key} key={key}>{value}</option>)}
-        </select></label>
-        <label>日期<input name="date" type="date" defaultValue={date} /></label>
-        <label>原文正文<textarea name="body" required defaultValue={original?.body ?? ""} /></label>
-        <label>史评<textarea name="commentary" defaultValue={original?.commentary ?? ""} /></label>
-        <label>注释<textarea name="notes" defaultValue={original?.notes ?? ""} /></label>
-        {canSetLevel && <Levels max={identity.accessLevel} value={record?.access_level ?? 0} />}
-        {!record && <label><input type="checkbox" name="submitReview" />创建后直接提交审核</label>}
+        <label>
+          标题
+          <input name="title" required defaultValue={record?.title ?? ""} />
+        </label>
+        <label>
+          学期
+          <select name="grade" defaultValue={record?.grade ?? "七下"}>
+            {LEGACY_GRADES.map((grade) => (
+              <option key={grade}>{grade}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          类型
+          <select name="type" defaultValue={record?.type ?? "zhengshi"}>
+            {Object.entries(typeNames).map(([key, value]) => (
+              <option value={key} key={key}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          日期
+          <input name="date" type="date" defaultValue={date} />
+        </label>
+        <label>
+          原文正文
+          <textarea name="body" required defaultValue={original?.body ?? ""} />
+        </label>
+        <label>
+          史评
+          <textarea
+            name="commentary"
+            defaultValue={original?.commentary ?? ""}
+          />
+        </label>
+        <label>
+          注释
+          <textarea name="notes" defaultValue={original?.notes ?? ""} />
+        </label>
+        {canSetLevel && (
+          <Levels
+            max={effectiveContentAccessLevel(identity)}
+            value={record?.access_level ?? 0}
+          />
+        )}
+        {!record && (
+          <label>
+            <input type="checkbox" name="submitReview" />
+            创建后直接提交审核
+          </label>
+        )}
         <button type="submit">{record ? "保存史事原文" : "创建稿件"}</button>
       </fieldset>
       {save.note}
@@ -150,15 +191,49 @@ function VersionForm({ row, parent, finish }: { row?: Version; parent: RecordRow
   return (
     <form className="editorial-form" onSubmit={submit}>
       <fieldset disabled={save.blocked}>
-        <label>版本名称<input name="name" required maxLength={100} defaultValue={row?.name ?? ""} /></label>
-        <label>正文<textarea name="body" defaultValue={row?.body ?? ""} /></label>
-        <label>史评<textarea name="commentary" defaultValue={row?.commentary ?? ""} /></label>
-        <label>注释<textarea name="notes" defaultValue={row?.notes ?? ""} /></label>
-        <label>显示顺序<input name="sortOrder" type="number" required defaultValue={row?.sort_order ?? 1} /></label>
-        <Levels min={parent.access_level} max={identity.accessLevel} value={row?.access_level ?? parent.access_level} />
-        <label>状态<select name="status" defaultValue={row?.status ?? "draft"}>
-          <option value="draft">草稿</option><option value="published">发布</option><option value="withdrawn">撤回</option>
-        </select></label>
+        <label>
+          版本名称
+          <input
+            name="name"
+            required
+            maxLength={100}
+            defaultValue={row?.name ?? ""}
+          />
+        </label>
+        <label>
+          正文
+          <textarea name="body" defaultValue={row?.body ?? ""} />
+        </label>
+        <label>
+          史评
+          <textarea name="commentary" defaultValue={row?.commentary ?? ""} />
+        </label>
+        <label>
+          注释
+          <textarea name="notes" defaultValue={row?.notes ?? ""} />
+        </label>
+        <label>
+          显示顺序
+          <input
+            name="sortOrder"
+            type="number"
+            required
+            defaultValue={row?.sort_order ?? 1}
+          />
+        </label>
+        <Levels
+          min={parent.access_level}
+          max={effectiveContentAccessLevel(identity)}
+          value={row?.access_level ?? parent.access_level}
+        />
+        <label>
+          状态
+          <select name="status" defaultValue={row?.status ?? "draft"}>
+            <option value="draft">草稿</option>
+            <option value="published">发布</option>
+            <option value="withdrawn">撤回</option>
+          </select>
+        </label>
         <button type="submit">{row ? "保存阅读版本" : "添加阅读版本"}</button>
       </fieldset>
       {save.note}
@@ -243,8 +318,15 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
   const { identity, write, confirmDiscard } = useEditor();
   const [target, setTarget] = useState<EditorTarget | null>(null);
   const query = useEditorQuery(["record-lifecycle-versions", row.id], `/api/records/${row.id}/versions`, versionsSchema);
-  const versions = query.isSuccess && !query.isFetching ? query.data.filter((version) =>
-    version.record_id === row.id && version.access_level >= row.access_level && version.access_level <= identity.accessLevel) : undefined;
+  const versions =
+    query.isSuccess && !query.isFetching
+      ? query.data.filter(
+          (version) =>
+            version.record_id === row.id &&
+            version.access_level >= row.access_level &&
+            version.access_level <= effectiveContentAccessLevel(identity),
+        )
+      : undefined;
   const original = versions?.find((version) => version.is_original);
   const defaultRevision = versions?.find((version) => version.is_default)?.default_revision ?? undefined;
   const mine = row.author_id === identity.id;
@@ -351,12 +433,23 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   const allowed = roleAtLeast(identity.role, mode === "all" ? "SupervisorGeneral" : mode === "drafts" ? "DraftWriter" : "Reviewer");
   const status = mode === "review" ? "pending_review" : mode === "published" ? "approved" : filter;
   const query = useEditorQuery(["record-lifecycle", mode, status], `/api/records${status ? `?status=${status}` : ""}`, recordsSchema, allowed);
-  const rows = query.isSuccess && !query.isFetching ? query.data.filter((row) =>
-    row.access_level <= identity.accessLevel &&
-    (status ? row.status === status : mode === "all"
-      ? ["draft", "rejected", "pending_review", "approved"].includes(row.status)
-      : row.status === "draft" || row.status === "rejected") &&
-    (mode !== "drafts" || identity.role !== "DraftWriter" || row.author_id === identity.id)) : undefined;
+  const rows =
+    query.isSuccess && !query.isFetching
+      ? query.data.filter(
+          (row) =>
+            row.access_level <= effectiveContentAccessLevel(identity) &&
+            (status
+              ? row.status === status
+              : mode === "all"
+                ? ["draft", "rejected", "pending_review", "approved"].includes(
+                    row.status,
+                  )
+                : row.status === "draft" || row.status === "rejected") &&
+            (mode !== "drafts" ||
+              identity.role !== "DraftWriter" ||
+              row.author_id === identity.id),
+        )
+      : undefined;
   const refresh = () => query.refetch({ throwOnError: true });
   if (!allowed) return <p role="status">当前账户不能进入此工作区。</p>;
   // Filtering or retrying replaces a selected record, but leaves the separate new draft mounted.

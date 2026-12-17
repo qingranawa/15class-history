@@ -9,6 +9,7 @@ import {
 } from "@/features/editorial/lifecycle";
 import { formValue, SafeForm } from "@/features/editorial/SectionForms";
 import { useSession } from "@/session/session-context";
+import { effectiveContentAccessLevel } from "@/session/committee-roles";
 
 const characters = z.array(z.object({
   id: integerId, revision, name: z.string().min(1), nicknames: z.array(z.string()),
@@ -21,7 +22,7 @@ function firstAge(row: Character | undefined) { return row?.firstAge ?? row?.fir
 
 function PersonEditor({ row, onSaved, reload }: { row?: Character; onSaved: () => void; reload: () => void }) {
   const { identity, write } = useEditor();
-  const rename = !row || identity.accessLevel >= 5;
+  const rename = !row || effectiveContentAccessLevel(identity) >= 5;
   return (
     <SafeForm key={row ? `${row.id}:${row.revision}` : "new-person"} label={row ? "保存人物" : "添加人物"}
       after={onSaved} reload={reload} save={async (data) => {
@@ -75,41 +76,117 @@ export function CharactersWorkspace() {
     <section className="editorial-panel">
       <h1>相关人物</h1>
       <p>查看和维护班史人物档案。</p>
-      <div className="editorial-actions"><Button type="button" onClick={() => setEditor({ mode: "new" })}>添加人物</Button></div>
+      <div className="editorial-actions">
+        <Button type="button" onClick={() => setEditor({ mode: "new" })}>
+          添加人物
+        </Button>
+      </div>
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
-      {!rows ? <EditorQueryState query={query} label="人物档案" /> : rows.length ? (
+      {!rows ? (
+        <EditorQueryState query={query} label="人物档案" />
+      ) : rows.length ? (
         <ul className="editorial-list">
           {rows.map((row) => (
             <li className="editorial-card" key={row.id}>
-              <h2>{row.name}</h2><p>{row.nicknames.join(" · ")} · {row.gender || "不详"} · {firstAge(row) || "不详"}</p>
+              <h2>{row.name}</h2>
+              <p>
+                {row.nicknames.join(" · ")} · {row.gender || "不详"} ·{" "}
+                {firstAge(row) || "不详"}
+              </p>
               <div className="editorial-actions">
-                <Button type="button" variant="outline" onClick={() => setEditor({ mode: "view", id: row.id })}>查看</Button>
-                <Button type="button" variant="outline" onClick={() => setEditor({ mode: "edit", id: row.id })}>编辑</Button>
-                <Button type="button" variant="outline" disabled={identity.accessLevel < 5 || pending}
-                  title={identity.accessLevel < 5 ? "删除人物需要 Lv.5" : undefined}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditor({ mode: "view", id: row.id })}
+                >
+                  查看
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setEditor({ mode: "edit", id: row.id })}
+                >
+                  编辑
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={
+                    effectiveContentAccessLevel(identity) < 5 || pending
+                  }
+                  title={
+                    effectiveContentAccessLevel(identity) < 5
+                      ? "删除人物需要 Lv.5 或委员会最高权限"
+                      : undefined
+                  }
                   onClick={() => {
-                    if (!window.confirm("确认删除此人物？仍有关联的人物不会被删除。")) return;
+                    if (
+                      !window.confirm(
+                        "确认删除此人物？仍有关联的人物不会被删除。",
+                      )
+                    )
+                      return;
                     setPending(true);
-                    void write(`/api/characters/${row.id}`, "DELETE", undefined, row.revision)
-                      .then(() => setNotice({ error: false, text: "已删除人物。" }),
-                        (error: unknown) => setNotice({ error: true, text: writeError(error) }))
+                    void write(
+                      `/api/characters/${row.id}`,
+                      "DELETE",
+                      undefined,
+                      row.revision,
+                    )
+                      .then(
+                        () => setNotice({ error: false, text: "已删除人物。" }),
+                        (error: unknown) =>
+                          setNotice({ error: true, text: writeError(error) }),
+                      )
                       .finally(() => setPending(false));
-                  }}>删除</Button>
+                  }}
+                >
+                  删除
+                </Button>
               </div>
             </li>
           ))}
         </ul>
-      ) : <EmptyState title="暂无人物档案" />}
+      ) : (
+        <EmptyState title="暂无人物档案" />
+      )}
       {editor && (
-        <Dialog open title={editor.mode === "new" ? "添加人物" : editor.mode === "view" ? "查看人物" : "编辑人物"}
-          onOpenChange={(open) => { if (!open) setEditor(null); }}>
+        <Dialog
+          open
+          title={
+            editor.mode === "new"
+              ? "添加人物"
+              : editor.mode === "view"
+                ? "查看人物"
+                : "编辑人物"
+          }
+          onOpenChange={(open) => {
+            if (!open) setEditor(null);
+          }}
+        >
           <div className="editorial-shell editorial-dialog-body">
-            {editor.mode === "new" ? <PersonEditor onSaved={() => setEditor(null)} reload={() => setReset(reset + 1)} key={reset} />
-              : !rows ? <EditorQueryState query={query} label="人物档案" />
-                : !editable ? <EmptyState title="人物暂不可访问" />
-                  : editor.mode === "view" ? <CharacterDetail row={editable} />
-                    : <PersonEditor onSaved={() => setEditor(null)} row={editable}
-                      reload={() => { void query.refetch().then(() => setReset((next) => next + 1)); }} key={reset} />}
+            {editor.mode === "new" ? (
+              <PersonEditor
+                onSaved={() => setEditor(null)}
+                reload={() => setReset(reset + 1)}
+                key={reset}
+              />
+            ) : !rows ? (
+              <EditorQueryState query={query} label="人物档案" />
+            ) : !editable ? (
+              <EmptyState title="人物暂不可访问" />
+            ) : editor.mode === "view" ? (
+              <CharacterDetail row={editable} />
+            ) : (
+              <PersonEditor
+                onSaved={() => setEditor(null)}
+                row={editable}
+                reload={() => {
+                  void query.refetch().then(() => setReset((next) => next + 1));
+                }}
+                key={reset}
+              />
+            )}
           </div>
         </Dialog>
       )}

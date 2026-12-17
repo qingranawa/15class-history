@@ -8,29 +8,28 @@ triggered_by_plan: null
 
 ## Pattern Overview
 
-Serverless 单服务 + 静态前端。Cloudflare Worker 承载 REST API，Cloudflare Pages 托管原生 HTML/CSS/JS 页面。无构建工具、无框架——主站、说明页、登录页和投稿页通过独立 HTML 路由提供，主站前端通过 `<script>` 标签按加载顺序协作，后端路由按 URL 前缀分发。架构以简单性和零冷启动为优先级。
+Serverless 单服务 + React 单页前端。Cloudflare Pages 从 `frontend/` 构建并托管 React/Vite 产物，Pages Functions 提供同源 REST API；`worker/src/` 保持 API 行为镜像并由隔离 D1 集成测试对照。`history/` 是历史回滚与兼容测试材料，不参与正式前端构建。
 
 ## System Context
 
 - **Browser** — 用户通过浏览器访问前端页面，JS 调用 API
-- **Cloudflare Pages** — 托管静态资源 (history/)
-- **Cloudflare Workers** — 运行 API 逻辑 (worker/src/)
+- **Cloudflare Pages** — 托管 `frontend/dist` 中的 React 资源，并运行 `functions/` API
+- **Cloudflare Workers** — `worker/src/` 维护同契约的 API 实现
 - **Cloudflare D1 (SQLite)** — 持久化数据库，通过 Worker binding 访问
 - **GitHub (qingranawa/15class-history)** — 源码仓库，Pages 通过 git push 自动部署
 
 ## Layering
 
-### Frontend (`history/`) — 静态展示 + 管理面板
-- 入口: `history/index.html`（班史）、`history/contribute.html`（投稿说明）、`history/joinus.html`（加入我们）、`history/guide.html`（新手指南）、`history/disclaimer.html`（免责协议）、`history/login.html`（登录）、`history/account.html`（账户）、`history/submit.html`（投稿） / `history/admin.html`（编纂委员）
-- 数据: `history/data.js` (静态回退) → `history/auth.js` (登录 + API 数据) → `history/js/core/main.js` (应用启动)
-- UI: `history/js/ui/render.js`（渲染）、`history/js/ui/modal.js`（弹窗）
-- 功能: `history/js/features/stats.js`（统计）、`history/js/features/graph.js`（关系图）、`history/js/features/comments.js`（评论）
-- 管理: `history/js/admin.js`（全部后台逻辑）
-- 样式: `history/css/base/` → `history/css/layout/` → `history/css/components/` → `history/css/effects/`
+### Frontend (`frontend/`) — React 页面与业务组件
+- 挂载与路由：`frontend/src/main.tsx`、`frontend/src/app/router.ts`、`frontend/src/routes/`
+- 业务域：`frontend/src/features/records/`、`account/`、`editorial/`、`admin/`、`information/`
+- 同源 API、React Query 与会话：`frontend/src/api/`、`frontend/src/session/`
+- 视觉 Token、基础组件和业务域样式：`frontend/src/styles/`、`frontend/src/components/`、各 feature CSS
+- canonical 账户路由：`/account`；旧路径由 Pages `_redirects` 308 兼容跳转
 
 ### API Worker (`worker/src/`) — RESTful 后端
 - 入口: `index.js` — URL 路径路由分发
-- 认证: `worker/src/routes/auth.js` (login/register/me)
+- 认证: `worker/src/routes/auth.js`（登录、注册、本人信息、密码、名册身份查询与绑定）
 - 核心域: `worker/src/routes/records.js`（史事）、`worker/src/routes/characters.js`（人物）、`worker/src/routes/materials.js`（素材）
 - 管理: `worker/src/routes/users.js`（用户、日志、配置）
 - 基础设施: `worker/src/utils.js`（JWT/PBKDF2/CORS）、`worker/src/middleware.js`（认证、权限、审计）
@@ -38,39 +37,15 @@ Serverless 单服务 + 静态前端。Cloudflare Worker 承载 REST API，Cloudf
 ### Database (`worker/schema.sql`) — D1 (SQLite)
 - `users` / `records` / `characters` / `materials` / `audit_logs` / `system_config`
 
-调用方向: Frontend → API Worker → D1。前端不直接访问 D1，Worker 不主动推数据到前端。
+调用方向: React → Pages Functions 或 Worker API → D1。前端不直接访问 D1，服务端按请求身份和服务端角色权限授权。
 
 ## Scenario Sequences
 
 ### 登录与数据加载
-```mermaid
-sequenceDiagram
-  participant Login as login.html
-  participant Browser
-  participant Pages
-  participant Worker
-  participant D1
 
-  Login->>Pages: GET login.html
-  Login->>Worker: POST /api/auth/login
-  Worker->>D1: SELECT users WHERE username=?
-  Worker-->>Login: JWT + user
-  Browser->>Pages: GET index.html
-  Pages-->>Browser: HTML + data.js + auth.js
-  Browser->>Browser: DOMContentLoaded → 访客直接初始化
-  alt 已存储 token
-    Browser->>Worker: GET /api/auth/me (Bearer token)
-    Worker->>D1: SELECT users WHERE id=?
-    D1-->>Worker: user row
-    Worker-->>Browser: { id, username, role }
-    Browser->>Worker: 并行 GET /api/records?status=approved + /api/characters
-    Worker->>D1: SELECT records / characters
-    D1-->>Worker: rows
-    Worker-->>Browser: JSON 数据 → 覆盖 data.js 全局变量
-  else API 失败
-    Browser->>Browser: 回退到 data.js 静态数据
-  end
-```
+浏览器加载 React SPA，TanStack Router 选择页面组件。账户登录通过 `/api/auth/login`
+取得会话令牌；会话恢复时 `/api/auth/me` 校验令牌并返回当前用户、角色、班级访问等级和
+`rosterVerified`。业务数据由 React Query 通过同源 API 客户端读取，按会话身份隔离缓存。
 
 ### 稿件审核流程
 ```mermaid
@@ -119,6 +94,19 @@ stateDiagram-v2
 ```
 
 账户页通过 `GET /api/materials?mine=1` 由服务端按当前用户过滤投稿。MaterialCollector 及以上角色通过 `PUT /api/materials/:id/decision` 更新采纳结果。
+
+### 班级身份绑定与委员会角色权限
+
+已登录用户在 `/account` 通过姓名、完整考号和委员会签发的一次性凭据绑定现有账户。
+`POST /api/auth/roster/activate` 精确核对名册资料、限制错误次数并原子消费凭据；
+`GET /api/auth/roster/identity` 只返回当前用户自己的姓名与考号。`/api/auth/me` 响应
+与 MCP scope 保持不变。已绑定状态在刷新和重新登录后由 D1 恢复；撤销、重复绑定和重新
+签发继续遵守名册服务端规则。
+
+`users.role` 和 `users.access_level` 是独立维度。`Chairperson` 与
+`ExecutiveDeputyChair` 是 `ROLE_LEVELS=5` 的最高委员会角色；管理 API、受限内容管理和
+最高权限路由按服务端角色授权。委员会角色不要求先绑定班级身份，名册绑定也不改写角色；
+`access_level` 仍表示班级内容等级。
 
 ### Material Status
 ```mermaid

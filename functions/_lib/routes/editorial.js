@@ -1,5 +1,11 @@
 import { errorResponse, jsonResponse, parseBody } from "../utils.js";
-import { withAuth, requireRole, requireAccessLevel, createAuditLog } from "../middleware.js";
+import {
+  withAuth,
+  requireRole,
+  requireAccessLevel,
+  createAuditLog,
+  getAccessLevel,
+} from "../middleware.js";
 
 const MANAGE_ROLE = "DraftWriter";
 function hasManageRole(user) {
@@ -7,8 +13,7 @@ function hasManageRole(user) {
 }
 
 function levelOf(user) {
-  return Number.isInteger(user?.access_level) && user.access_level >= 0 && user.access_level <= 5
-    ? user.access_level : 0;
+  return getAccessLevel(user);
 }
 
 function parseIdList(value, max = 500) {

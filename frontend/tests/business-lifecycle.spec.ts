@@ -58,7 +58,7 @@ test("site credential login preserves old return URL and does not change staff c
   await page.getByLabel("用户名").fill(site.username);
   await page.getByLabel("密码", { exact: true }).fill("synthetic-password/not-real");
   await page.getByRole("button", { name: "登录并返回班史" }).click();
-  await expect(page).toHaveURL(origin + "/history/account.html?source=synthetic");
+  await expect(page).toHaveURL(origin + "/account?source=synthetic");
   await expect(page.getByRole("group", { name: "当前账户信息" })).toContainText(site.username);
   await expect(page.getByRole("heading", { name: "我的投稿" })).toBeVisible();
   expect(seen.find(({ path }) => path === "/api/auth/login")?.bearer).toBe("");

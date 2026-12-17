@@ -91,12 +91,36 @@ export function SubmitPage() {
   return (
     <section className="editorial-panel">
       <h1>📝 我要投稿</h1>
-      <form method="post" className="editorial-form" onSubmit={(event) => { void submit(event); }}>
-        <label>投稿标题<input name="title" placeholder="投稿标题（必填）" required readOnly={op.pending} /></label>
-        <label>投稿内容<textarea name="content" placeholder="描述你观察到或经历的值得记录的事情" required readOnly={op.pending} /></label>
-        <button type="submit" disabled={op.pending || op.conflict}>{op.pending ? "正在提交…" : "提交投稿"}</button>
+      <form
+        method="post"
+        className="editorial-form"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
+        <label>
+          投稿标题
+          <input
+            name="title"
+            placeholder="投稿标题（必填）"
+            required
+            readOnly={op.pending}
+          />
+        </label>
+        <label>
+          投稿内容
+          <textarea
+            name="content"
+            placeholder="描述你观察到或经历的值得记录的事情"
+            required
+            readOnly={op.pending}
+          />
+        </label>
+        <button type="submit" disabled={op.pending || op.conflict}>
+          {op.pending ? "正在提交…" : "提交投稿"}
+        </button>
         <Feedback notice={op.notice} />
-        {op.conflict && <a href="/account.html">到账户核对投稿记录</a>}
+        {op.conflict && <a href="/account">到账户核对投稿记录</a>}
       </form>
     </section>
   );

@@ -46,6 +46,20 @@ function validateLegacyEntry({
 }) {
   const { legacyPath } = params;
 
+  if (legacyPath === "account.html") {
+    if (
+      location.pathname !== "/account.html" &&
+      location.pathname !== "/history/account.html"
+    )
+      throw notFound();
+    // The target is fixed, so preserving query and fragment cannot redirect
+    // outside the application.
+    throw redirect({
+      href: `/account${window.location.search}${window.location.hash}`,
+      replace: true,
+    });
+  }
+
   if (legacyPath === "index.html") {
     throw redirect({
       to: "/",
@@ -61,7 +75,10 @@ function validateLegacyEntry({
     if (!isLegacyPagePath(location.pathname, legacyPath)) throw notFound();
   }
 
-  if (legacyPath === "editorial.html" && !editorialEntryMode(location.pathname, location.searchStr)) {
+  if (
+    legacyPath === "editorial.html" &&
+    !editorialEntryMode(location.pathname, location.searchStr)
+  ) {
     throw redirect({
       to: "/",
       search: () => ({}),

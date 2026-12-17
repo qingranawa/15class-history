@@ -2,6 +2,7 @@ import { createRouter } from "@tanstack/react-router";
 import { appBrowserCredentials } from "../session/browser-credentials";
 import { rootRoute } from "../routes/__root";
 import { indexRoute } from "../routes/index";
+import { accountRoute } from "../routes/account";
 import {
   historyLegacyEntryRoute,
   legacyEntryRoute,
@@ -9,6 +10,7 @@ import {
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  accountRoute,
   legacyEntryRoute,
   historyLegacyEntryRoute,
 ]);

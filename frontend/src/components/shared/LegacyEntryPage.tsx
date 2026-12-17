@@ -8,7 +8,6 @@ const AdminPage = lazyQuerySurface(() => import("@/features/admin/AdminPage").th
 const InformationPage = lazy(() => import("@/features/information/InformationPage").then(({ InformationPage }) => ({ default: InformationPage })));
 const SubmitRoute = lazyQuerySurface(() => import("@/features/editorial/EditorialEntry").then(({ SubmitRoute }) => SubmitRoute));
 const EditorialEntry = lazyQuerySurface(() => import("@/features/editorial/EditorialEntry").then(({ EditorialEntry }) => EditorialEntry));
-const AccountPage = lazyQuerySurface(() => import("@/features/account/AccountPage").then(({ AccountPage }) => AccountPage));
 
 export function LegacyEntryPage() {
   const { legacyPath } = useParams({ strict: false }) as { legacyPath: string };
@@ -31,14 +30,6 @@ export function LegacyEntryPage() {
           返回班史首页
         </Link>
       </section>
-    );
-  }
-
-  if (legacyPath === "account.html") {
-    return (
-      <Suspense fallback={<LoadingState label="正在加载账户页面" />}>
-        <AccountPage />
-      </Suspense>
     );
   }
 

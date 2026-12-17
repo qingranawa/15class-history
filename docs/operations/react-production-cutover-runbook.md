@@ -77,7 +77,7 @@ status: "executed-production-live"
 1. `https://history.qing-ran.cn/`、`https://history.qingran.vip/`、`https://15class-history.pages.dev/` HTTP 200，返回 React `index.html`（含 `/assets/index-*.js`，无 `js/core/main.js`）。
 2. 对本地 `frontend/dist` 与新生产部署逐文件比对 SHA-256（73/73）；`index.html` 允许剥离 Cloudflare Analytics 注入后比较；记录任何差异。
 3. 运行非破坏只读的 `frontend/scripts/preview-smoke.mjs`（环境变量 `REACT_PREVIEW_URL=https://history.qingran.vip`；三引擎 × 320/390/768/1440；确认真实生产 D1 的公开记录可读、筛选/阅读/旧入口/登录页正常，0 页面异常、无同源资产/关键 API 非预期失败；如脚本期望“至少一条公开记录”或“正史”在特殊时点不成立，先与维护人确认后调整，不隐藏真实失败）。
-4. 历史链接：`/history/index.html?view=grade&grade=八上` → `/` 且保留参数；`/login.html`、`/account.html`、`/admin.html` 可直接刷新；未登录访问受保护接口为 401；普通用户/管理员权限由现有后端保持。
+4. 历史链接：`/history/index.html?view=grade&grade=八上` → `/` 且保留参数；`/login.html`、`/account`、`/admin.html` 可直接刷新；`/account.html` 与 `/history/account.html` 必须 308 到 `/account` 并保留查询参数；未登录访问受保护接口为 401。最高委员会角色的权限由服务端角色映射判定，独立于班级身份状态和内容等级字段。
 5. API 只读：`/api/config/public`、`/api/records?type=zhengshi&status=approved`、`/api/characters`、`/api/commemorations/today` 返回预期结构；`/api/auth/me` 匿名 401。MCP 只读/权限回归使用维护人提供的线上 MCP 端点按合同执行（本次无该端点，不伪造）。
 6. 确认错误率/请求日志无系统性 5xx；记录生产 deployment 与域名响应头。
 

@@ -1,6 +1,11 @@
 // ===================== 用户管理路由 =====================
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
-import { withAuth, requireRole, canManageUser } from "../middleware.js";
+import {
+  withAuth,
+  requireRole,
+  canManageUser,
+  getAccessLevel,
+} from "../middleware.js";
 import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
 
 const ADMIN_ROLES = [
@@ -133,8 +138,11 @@ export async function handleListLogs(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  if (auth.user.role !== "Chairperson" && auth.user.role !== "ExecutiveDeputyChair") {
-    return errorResponse("权限不足，仅主任委员和常务副主任委员可查看操作日志", 403);
+  if (requireRole(auth.user, "Chairperson")) {
+    return errorResponse(
+      "权限不足，仅主任委员和常务副主任委员可查看操作日志",
+      403,
+    );
   }
 
   const url = new URL(request.url);
@@ -160,13 +168,17 @@ export async function handleGetConfig(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  if (auth.user.role !== "Chairperson" && auth.user.role !== "ExecutiveDeputyChair") {
+  if (requireRole(auth.user, "Chairperson")) {
     return errorResponse("权限不足", 403);
   }
 
   // 返回系统统计信息
   const userCount = await env.DB.prepare("SELECT COUNT(*) as count FROM users").first();
-  const recordCount = await env.DB.prepare("SELECT COUNT(*) as count FROM records WHERE access_level <= ?").bind(Math.max(0, Math.min(5, Number(auth.user.access_level) || 0))).first();
+  const recordCount = await env.DB.prepare(
+    "SELECT COUNT(*) as count FROM records WHERE access_level <= ?",
+  )
+    .bind(getAccessLevel(auth.user))
+    .first();
   const materialCount = await env.DB.prepare("SELECT COUNT(*) as count FROM materials").first();
   const configRevision = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
     WHERE target_type='config' AND action='update_config'`).first();
@@ -186,7 +198,7 @@ export async function handleUpdateConfig(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  if (auth.user.role !== "Chairperson" && auth.user.role !== "ExecutiveDeputyChair") {
+  if (requireRole(auth.user, "Chairperson")) {
     return errorResponse("权限不足", 403);
   }
 

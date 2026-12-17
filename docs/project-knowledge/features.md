@@ -17,9 +17,9 @@ triggered_by_plan: null
 **References** — architecture.md §Record Status, ADR-003
 
 #### 用户认证
-**Enables** — 用户登录/注册/自动登录、进入账户页和修改自己的密码，获取 JWT token 用于后续 API 鉴权。
-**Actors / Entry Points** — 所有用户 → `history/login.html` → `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`; 已登录用户 → `history/account.html` → `PUT /api/auth/password`
-**Capability Boundary** — 首个注册用户自动成为 Chairperson。中文用户名被拦截。首页不再强制登录，登录页只用于获取投稿和后台所需的会话。账户页改密必须校验当前密码，不返回密码信息。支持 dev 模式跳过验证 (`?dev=true`)。
+**Enables** — 用户登录/注册/自动登录、进入账户页、激活本人班级身份、查看本人身份信息和修改密码，获取 JWT token 用于后续 API 鉴权。
+**Actors / Entry Points** — 所有用户 → React `/login.html` → `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`; 已登录用户 → React `/account` → `GET /api/auth/roster/identity`, `POST /api/auth/roster/activate`, `PUT /api/auth/password`。`/account.html` 仅以 308 兼容跳转至 `/account`。
+**Capability Boundary** — 首个注册用户自动成为 Chairperson。中文用户名被拦截。首页不再强制登录。班级身份在账户页通过现有名册和一次性凭据由服务端核验并持久化；班级身份与委员会职务是独立维度。账户页改密必须校验当前密码，不返回密码信息。支持 dev 模式跳过验证 (`?dev=true`)。
 **References** — architecture.md §Scenario Sequences, ADR-002
 
 #### 稿件管理（创建-编辑-审核-发布）
@@ -30,7 +30,7 @@ triggered_by_plan: null
 
 #### 素材资料管理
 **Enables** — 素材四步内部流转：用户投稿 (submitted) → 执书委员已整理确认 (organized) → 进入编纂 (in_use) → 归档 (archived)；另有独立采纳反馈：待处理 (pending) / 已采纳 (accepted) / 未采纳 (rejected)。执笔委员查看已采用素材辅助写史。
-**Actors / Entry Points** — 所有登录用户 → `POST /api/materials`（投稿）；登录用户 → `GET /api/materials?mine=1`（本人投稿）；MaterialCollector → `PUT /api/materials/:id`（整理状态）和 `PUT /api/materials/:id/decision`（采纳结果）
+**Actors / Entry Points** — 所有登录用户 → `POST /api/materials`（投稿）；登录用户 → React `/account` → `GET /api/materials?mine=1`（本人投稿）；MaterialCollector → `PUT /api/materials/:id`（整理状态）和 `PUT /api/materials/:id/decision`（采纳结果）
 **Capability Boundary** — 素材类型：文字资料(text)、图片资料(image)、档案文件(file)。MaterialCollector 可管理所有素材状态和采纳结果；`mine=1` 由服务端强制按 submitter_id 过滤。
 **References** — architecture.md §Material Status
 
@@ -43,21 +43,21 @@ triggered_by_plan: null
 #### 用户与权限管理
 **Enables** — 管理员管理用户账号、修改角色、查看操作日志和系统配置统计，并设置首页默认年级。
 **Actors / Entry Points** — SupervisorGeneral+ → `GET/PUT/DELETE /api/users`; Chairperson/EDC → `GET /api/logs`, `GET/PUT /api/config`; 访客 → `GET /api/config/public`
-**Capability Boundary** — 7 角色权限层级，含特殊规则：DeputySupervisor 不可操作 SupervisorGeneral 账号，ExecutiveDeputyChair 不可操作 Chairperson 账号。
+**Capability Boundary** — 角色和班级内容访问等级独立。Chairperson 与 ExecutiveDeputyChair 通过服务端角色映射获得全部委员会管理能力和最高班级内容访问能力；等级 0 不会覆盖委员会职务。原有同级或更高角色保护继续生效。
 **References** — architecture.md §Layering
 
 #### 普通用户投稿
 **Enables** — 任何注册用户可提交文字素材投稿，并在账户页查看编委会是否采纳。
-**Actors / Entry Points** — 所有登录用户 → `history/submit.html` → `POST /api/materials`; 已登录用户 → `history/account.html` → `GET /api/materials?mine=1`
+**Actors / Entry Points** — 所有登录用户 → React `/submit.html` → `POST /api/materials`; 已登录用户 → React `/account` → `GET /api/materials?mine=1`
 **Capability Boundary** — 投稿内容需同时填写标题和正文。投稿后进入 `submitted` 内部状态和 `pending` 采纳结果，采纳结果由 MaterialCollector 及以上角色更新。
 **References** — architecture.md §Material Status
 
 ### Platform Capabilities
 
 #### 权限分级系统
-**Enables** — 7 角色层级 (user→MaterialCollector→DraftWriter→Reviewer→SupervisorGeneral/DeputySupervisor→Chairperson/ExecutiveDeputyChair)，每个角色拥有递增权限。
+**Enables** — 角色层级 user→MaterialCollector→DraftWriter→Reviewer→SupervisorGeneral/DeputySupervisor→Chairperson/ExecutiveDeputyChair；最高委员会角色有明确的“委员会最高权限”语义，独立于 users.access_level 班级内容访问等级。
 **Actors / Entry Points** — `middleware.js` → `withAuth()`（JWT 验证）→ `requireRole()`（角色检查）→ 各路由 handler
-**Capability Boundary** — 角色存储在 users 表，通过 JWT payload 传递，每次请求从 DB 重新查询确保实时性。
+**Capability Boundary** — 角色存储在 users 表，每次请求从 DB 重新查询确保实时性。服务端根据 Chairperson 及以上角色计算最高有效权限；前端显示“委员会最高权限”，不把存储的 `Lv.0` 展示成最低权限。
 **References** — architecture.md §Layering, `worker/src/utils.js` ROLE_LEVELS
 
 #### 审计日志
@@ -67,7 +67,7 @@ triggered_by_plan: null
 **References** — `worker/src/routes/users.js` handleListLogs
 
 #### 静态数据回退
-**Enables** — API 不可用时，前端自动回退到 `data.js` 预置静态数据，确保网站基本可浏览。
-**Actors / Entry Points** — 访客 → `history/index.html` → `history/auth.js` → `loadDataFromAPI()` catch 分支
-**Capability Boundary** — 静态数据需要手动同步更新。非 dev 模式下 API 优先，回退仅兜底。
+**Enables** — React 页面基于现有 API 客户端读取公开数据。
+**Actors / Entry Points** — 访客 → React `/` → `frontend/src` 数据 Hooks → `/api/records` 等公开 API
+**Capability Boundary** — React 是正式生产前端；`history/` 不参与 Pages 生产构建。React 根据 API 状态提供数据与错误显示，不运行旧版渲染系统。
 **References** — ADR-003

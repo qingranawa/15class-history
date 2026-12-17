@@ -16,6 +16,9 @@ React 组件和 TanStack Router 驱动。`history/` 中的旧页面仍保留为�
   `frontend/src/app/legacy-routing.ts` 中登记的历史入口。旧首页 URL 会在
   React 路由内规范化到 `/` 并保留允许的查询状态；登录、账户、投稿、管理、
   编纂和说明页入口由 React 页面承接，未知或未授权入口进入站内回退页。
+- 账户页的 canonical 路径是 `/account`。`frontend/public/_redirects` 以
+  308 将 `/account.html` 与 `/history/account.html` 规范到 `/account` 并保留
+  查询参数；React 路由另有固定目标的兼容跳转，供本地开发与非 Pages 静态服务使用。
 - 页面之间通过 TanStack Router 导航；筛选、阅读、弹窗、表单、待保存状态及
   动态列表都由 React props、state、context 和 Hooks 更新。
 
@@ -29,7 +32,7 @@ Toast、会话提示以及加载、空状态和错误状态。组件支持 class
 
 - `records/`：史事首页与筛选、搜索、阅读器、版本/关联/评注、人物档案、关系
   图谱、年表、栏目、统计、随机阅读和分享。
-- `account/`：登录、注册、激活与账户页面。
+- `account/`：登录、注册、账户设置和班级身份绑定；激活只在账户页完成。
 - `editorial/`：投稿素材、史事与栏目编纂、审核和版本生命周期。
 - `admin/`：人物、名册、系统设置与综合管理工作区。
 - `information/`：指南、免责声明、加入方式等内容页。
@@ -42,8 +45,15 @@ Toast、会话提示以及加载、空状态和错误状态。组件支持 class
 业务数据通过 `frontend/src/api/` 的同源 API 客户端、TanStack Query 和响应
 schema 处理。`frontend/src/session/` 管理已验证身份、权限范围、请求取消及
 身份切换后的缓存隔离；组件卸载和身份变化会清理订阅、未完成请求与临时状态。
-API、D1、Pages Functions、Worker、MCP 契约和权限实现属于后端边界，本次 React
-收尾未修改它们。
+班级身份状态始终来自服务端：`/api/auth/me` 保持原有响应契约；账户组件另以
+`GET /api/auth/roster/identity` 读取本人名册资料，并用已登录会话调用
+`POST /api/auth/roster/activate` 消费管理员签发的一次性凭据。名册匹配、次数限制和
+单次绑定由服务端 D1 操作执行；MCP scope 与契约不变。
+
+角色能力与班级内容访问等级分开。Pages Functions 与 Worker 的 `ROLE_LEVELS` 将
+`Chairperson` 和 `ExecutiveDeputyChair` 映射到 5；服务端以角色计算委员会管理时的
+有效内容访问能力，不改写 `users.access_level`。React 的 `committee-roles.ts` 使用
+同一角色映射显示“委员会最高权限”，并驱动最高权限专属入口。
 
 源码不使用 iframe、`innerHTML`、`insertAdjacentHTML` 或 React HTML 字符串渲染。
 Canvas 只用于 `PeopleGraph` 的关系图绘制和 `ShareRecord` 的分享图片；生成、

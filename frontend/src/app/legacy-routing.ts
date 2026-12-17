@@ -47,10 +47,6 @@ export const LEGACY_PAGES = {
     title: "登录与注册",
     section: "账户",
   },
-  "account.html": {
-    title: "账户",
-    section: "账户",
-  },
   "submit.html": {
     title: "提交草稿",
     section: "投稿与编纂",
