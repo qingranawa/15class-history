@@ -90,6 +90,7 @@ code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
 - `.github/workflows/ci.yml`、`react-foundation.yml`、`editorial-cross-engine.yml` 和 quality 系列在接管时把 `actions/setup-node` 固定为 `24.15.0`；而当前已批准的完整业务性能门禁要求测量版本 `v24.24.0`。这是真实冲突：即使 runner 恢复，React 构建也会因 `candidate_invalid` 失败。本次已把各 workflow 的 `node-version` 统一为 `24.24.0`（容器 digest 不动，由 setup-node 安装 24.24.0），并在根 `.node-version` 固定。
 - GitHub API：`actions/permissions` 为 enabled/all；仓库 `actions/runners` 为 **0 个**。
 - 最新正式运行（main `5301a0e`）：React foundation run `49665769083`、CI run `49665769116` 均在数秒内失败且 0 job steps；job annotation 原文为“The job was not started because recent account payments have failed or your spending limit needs to be increased…”。因此这些不是代码失败，也不是通过；属于**外部账单/Runner 阻塞**。
+- PR #27 的已核验正式 head `4f00916`（推送后续文档前）触发 React foundation run `49971953243` 与 CI run `49971953204`，同样在数秒内以 0 job steps / 被跳过的受保护 job 失败；新 job annotation 仍为同一账户付款/额度错误，runner 总数仍为 0。后续仅文档提交不改变已验证代码。
 - 本次没有机械重复触发失败 job；仅修复真实 CI 配置冲突并准备本地可复现证据。推送本分支后新 run 可能因同一账户问题再次无步骤失败，需仓库管理员恢复 Actions 账单/额度或提供隔离自托管 runner。
 
 ## 6. Cloudflare 部署与依赖实况（只读）
@@ -136,18 +137,19 @@ code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
 
 ### 8.1 本次实际执行（代码 HEAD `21b9894`；除注明外）
 
-| 检查                                                     | 结果                                                                                                                                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `frontend`：`npm run build`（Node v24.24.0、Vite 8.4.2） | 通过：TS strict、Vite 产物、扫描/清单校验 73 文件；`candidate_within_limits`、`failures=[]`；总产物 754,530 / 754,688 B，最大动态路径 191,932 / 193,536 B                |
-| `frontend`：`npm run test:unit`                          | **41/41** 通过（API client、session/race、scanner、performance graph、shadcn 组件状态）                                                                                  |
-| `frontend`：Chromium / Firefox / WebKit 全套 Playwright  | 各 **107/107** 通过（共 321 项）：含新增 320/390/640/768/1024/1280/1440 矩阵、长文返回、WebKit 焦点、旧链接、权限/会话/业务生命周期                                      |
-| 根 `npm run test:unit`                                   | **47/47** 通过                                                                                                                                                           |
-| 根 `npm run test:integration`                            | **66/66** 通过（Worker + Pages Functions 隔离 D1 与 MCP scoped 契约）                                                                                                    |
-| 根静态门禁                                               | `check:js`、`check:css`、`check:html`、`format:check`、`check:architecture`、`check:feature-parity`、`check:license` 全部通过                                            |
-| 旧版构建/产物                                            | `build:pages:release`（62 文件、0 条旧记录）、`check:public-artifact` 4/4、`check:bundle-budget` 477,854/2,000,000 B、`check:react-bundle-budget` 727,402/754,688 B 通过 |
-| 旧版 WebKit 768 明暗主题 UI 矩阵                         | 通过；`detailsOpen=true`、summary/panel 可见、button 154×44 可见且 `elementFromPoint` 命中 button；完整 public flow 与 `filter diagnostic` 均通过                        |
-| 独立预览烟测 `frontend/scripts/preview-smoke.mjs`        | 通过：Chromium/Firefox/WebKit × 320/390/768/1440，含真实隔离 API 阅读、关联/版本/人物请求、历史回退与登录页；三引擎 12/12 视口通过                                       |
-| 独立预览身份边界                                         | 游客/普通用户/Chairperson 实际 API 边界通过；预览临时用户清理后剩余 0                                                                                                    |
+| 检查                                                     | 结果                                                                                                                                                                                                                               |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `frontend`：`npm run build`（Node v24.24.0、Vite 8.4.2） | 通过：TS strict、Vite 产物、扫描/清单校验 73 文件；`candidate_within_limits`、`failures=[]`；总产物 754,530 / 754,688 B，最大动态路径 191,932 / 193,536 B                                                                          |
+| `frontend`：`npm run test:unit`                          | **41/41** 通过（API client、session/race、scanner、performance graph、shadcn 组件状态）                                                                                                                                            |
+| `frontend`：Chromium / Firefox / WebKit 全套 Playwright  | 各 **107/107** 通过（共 321 项）：含新增 320/390/640/768/1024/1280/1440 矩阵、长文返回、WebKit 焦点、旧链接、权限/会话/业务生命周期                                                                                                |
+| 根 `npm run test:unit`                                   | **47/47** 通过                                                                                                                                                                                                                     |
+| 根 `npm run test:integration`                            | **66/66** 通过（Worker + Pages Functions 隔离 D1 与 MCP scoped 契约）                                                                                                                                                              |
+| 根静态门禁                                               | `check:js`、`check:css`、`check:html`、`format:check`、`check:architecture`、`check:feature-parity`、`check:license` 全部通过                                                                                                      |
+| 旧版构建/产物                                            | `build:pages:release`（62 文件、0 条旧记录）、`check:public-artifact` 4/4、`check:bundle-budget` 477,854/2,000,000 B、`check:react-bundle-budget` 727,402/754,688 B 通过                                                           |
+| 旧版 WebKit 768 明暗主题 UI 矩阵                         | 通过；`detailsOpen=true`、summary/panel 可见、button 154×44 可见且 `elementFromPoint` 命中 button；完整 public flow 与 `filter diagnostic` 均通过                                                                                  |
+| 旧版 `tests/editorial-workflows.cjs`（系统 Chrome）      | 局部运行到达并输出 `chromium narrow reader and admin access: passed`（含 `iframe[title="编纂管理"]` count=0 断言）；后续 `admin.html` 整页 load 在 8s 默认超时，未计整套通过；未改旧版代码、未重复失败路径，属未关闭的本地验证缺口 |
+| 独立预览烟测 `frontend/scripts/preview-smoke.mjs`        | 通过：Chromium/Firefox/WebKit × 320/390/768/1440，含真实隔离 API 阅读、关联/版本/人物请求、历史回退与登录页；三引擎 12/12 视口通过                                                                                                 |
+| 独立预览身份边界                                         | 游客/普通用户/Chairperson 实际 API 边界通过；预览临时用户清理后剩余 0                                                                                                                                                              |
 
 ### 8.2 历史报告的使用边界
 
