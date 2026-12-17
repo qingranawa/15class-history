@@ -9,7 +9,7 @@ covers_branch: phase6/preview-acceptance
 
 - [接管审计报告（2026-12-17）](../qa/react-migration-takeover-audit.md) — **当前状态入口**：GitHub/PR/CI/Cloudflare/D1/MCP 实况、七阶段真实进度、修复与外部阻塞。
 - [七阶段验收报告（2026-12-17）](../qa/react-migration-stage-acceptance-2026-12-17.md) — 49 项任务计数、逐阶段验收证据、测试结果与需审批事项。
-- [生产切流与回滚手册](../operations/react-production-cutover-runbook.md) — 未执行的获批后方案：生产快照、回滚锚点、步骤、验收与回滚。
+- [生产切流与回滚手册](../operations/react-production-cutover-runbook.md) — **已执行（2026-12-17）**：生产快照、执行结果、生产部署、安全整改、验证与回滚演练记录。
 
 - [react-migration-plan.md](react-migration-plan.md) — 历史迁移规划（`main@886b4ed` 基线），顶部已标注被 2026-12-17 审计取代；不再代表当前状态。
 - [react-foundation.md](react-foundation.md) — 阶段二/三历史建设记录，顶部已标注被接管审计取代。

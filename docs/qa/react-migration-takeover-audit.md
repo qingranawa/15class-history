@@ -2,22 +2,22 @@
 title: "React 迁移接管审计报告"
 date: 2026-12-17
 timezone: Asia/Shanghai
-status: "takeover-audit-current"
+status: "takeover-audit-production-live"
 audited_repository: qingranawa/15class-history
 audited_main: 5301a0ec259b558a847737ff7e130270c051e501
-code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
+code_evidence_head: 279b00278f2f73e9e1753bdcbb0fb9d88970effc
 ---
 
 # 班史 React 迁移接管审计报告（2026-12-17）
 
-> 本报告以 2026-12-17 的 GitHub、Cloudflare、Git 和测试现场为准，不把历史报告中的状态当作当前事实。被验证的代码/测试提交为 `21b989428f9a7c074e4e7c24df6e0d0353a01b02`，其后的文档提交不改变前端源码、后端源码或预览制品。生产环境只做了只读核验；没有合并 main、没有正式部署、没有改动生产 D1、Worker、MCP 或密钥。
+> **更新：** §2–§11 记录 2026-12-17 接管时点的调查、实现与修复；用户随后明确审批“审批通过 继续完成未完成任务 直接上生产”。据此，PR #27 已合并、生产 React 切换、安全配置整改、生产验证与回滚演练已完成；最终状态以 **§12** 与 [阶段验收报告](react-migration-stage-acceptance-2026-12-17.md) 为准。生产合并提交/构建为 `279b00278f2f73e9e1753bdcbb0fb9d88970effc`（前端源码等同已验证的 `21b9894…`）；本报告不含任何密钥值或令牌。接管时下文称“未部署、未改密钥”等是当时事实，不再是当前状态。
 
 ## 1. 结论先行
 
 - **指令中的“PR #19 Open”与真实状态不符。** PR #19 当前为 `CLOSED`，不是 Open，也没有单独合并；其说明明确写着已转至 #24。二至三阶段通过 #24（`MERGED`，merge commit `077eb43…`）进入 main；四至五阶段通过 #26（`MERGED`，merge commit `5301a0ec259b558a847737ff7e130270c051e501`）进入 main。接管开始时 `main` 已包含 React 业务实现，不能再按“只完成了阶段二、四阶段尚未开始”的旧文档施工。
 - **实际工程进度已到第六阶段验收 / 第七阶段准备。** 前五阶段的功能实现均已在 main；本分支 `phase6/preview-acceptance` 从 main 起步，补齐了 WebKit 焦点、栏目长文返回、CI Node 运行时冲突、Windows 本地门禁、响应式与 WebKit 768 覆盖。独立 React 预览已真实部署到 `15class-history-react-preview`（不是生产项目），三引擎四视口烟测与游客/普通用户/管理员接口边界均通过。
-- **正式验收仍有外部与审批阻塞。** 全部 GitHub Actions 因账户付款/额度问题未分配 runner；最低版本真实浏览器、Safari/iOS、真实中端设备、线上 MCP 维护人证据、生产安全配置整改与生产切换均未完成。当前不能声称七阶段全部验收通过或具备正式切换许可。
-- **任务口径（49 项，详见阶段验收报告）：** 已完成 39，进行中 2，被外部依赖阻塞 7，尚未开始 1。
+- **生产切换已完成，外部验证缺口仍在。** 用户明确批准后，PR #27 已合并为 `279b002…`，React 已部署为生产 deployment `0162a167…`；三生产域名均返回 React，安全整改（JWT 轮换、CORS 收紧、移除仓库明文 JWT）与回滚演练已完成。仍受外部阻塞：GitHub Actions 因账户付款/额度 0 runner 未执行、真实最低版本浏览器/Safari/真机、线上 MCP 维护人确认；因此不声称所有七阶段正式签收全满足。
+- **任务口径（49 项，详见阶段验收报告）：** 已完成 43，进行中 0，被外部依赖阻塞 5，尚未开始 1。任务 7.6 旧版资源退役仍未开始。
 
 ## 2. GitHub 实际状态
 
@@ -27,7 +27,7 @@ code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 仓库          | `qingranawa/15class-history`（private，默认分支 main）                                                                                                                                         |
 | 接管起始 main | `5301a0ec259b558a847737ff7e130270c051e501`，提交“Merge pull request #26 from qingranawa/phase5/reader-and-search”                                                                              |
-| 本次工作分支  | `phase6/preview-acceptance` → **PR #27**（Open；阶段六预览验收与收尾，不自动合并）                                                                                                             |
+| 本次工作分支  | `phase6/preview-acceptance` → **PR #27** 已 **MERGED**（2026-12-17T04:15:44Z，merge commit `279b002…`）；后续文档分支 `phase7/production-acceptance`                                           |
 | 旧分支        | `feat/react-foundation`、`feat/react-shell-compat`、`feat/react-api-layer`、`feat/react-session-cache`、`phase4/public-startup`、`phase5/reader-and-search` 在远端仍存在；不得作为无关分支误删 |
 | main 保护     | `GET /repos/.../branches/main` 返回 `protected: false`；保护规则端点返回 403（当前令牌不可用/未启用规则）                                                                                      |
 
@@ -95,7 +95,7 @@ code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
 
 ## 6. Cloudflare 部署与依赖实况（只读）
 
-### 6.1 生产项目（当前仍是旧前端）
+### 6.1 生产项目（接管时点：仍是旧前端；后续已切换，见 §12）
 
 - Pages 项目 `15class-history`（production branch `main`，domains：`15class-history.pages.dev`、`history.qing-ran.cn`、`history.qingran.vip`；`uses_functions: true`）。
 - build 配置仍是 `build_command=""`、`destination_dir="history"`、`root_dir=""`；Git 集成 `deployments_enabled=true`、`preview_deployment_setting=none`。
@@ -201,3 +201,42 @@ $env:REACT_PREVIEW_URL="https://cbb62c3c.15class-history-react-preview.pages.dev
 ```
 
 本报告不含任何密钥值、令牌或生产敏感内容。
+
+## 12. 授权后的生产切换与最终状态（2026-12-17）
+
+用户于 2026-12-17 明确回复“审批通过 继续完成未完成任务 直接上生产”，据此执行以下操作并保留记录：
+
+### 12.1 合并与生产部署
+
+- PR #27（含代码/测试修复、CI 运行时对齐、预览/验收文档与安全配置提交 `4282e92`）合并至 main，merge commit `279b00278f2f73e9e1753bdcbb0fb9d88970effc`（2026-12-17T04:15:44Z）。
+- 在合并 SHA 用官方 Node v24.24.0 重建扫描后的 `frontend/dist`：73 文件，`candidate_within_limits`，总产物 754,530/754,688 B，最大动态路径 191,932/193,536 B，`sourceCommit=279b002…`；从同 SHA 的 `functions/` 编译 Pages Functions 单 Worker 包与 `_routes.json`（仅 `/api/*`）。
+- 通过 Cloudflare Pages Direct Upload 在生产项目 `15class-history` 创建 production 部署 **`0162a167-1d38-43e2-b275-91f53101c3e7`**（short `0162a167`，URL `https://0162a167.15class-history.pages.dev`）；trigger `ad_hoc`、branch `main`、commit `279b002…`、`uses_functions=true`、绑定生产 D1 `DB`；aliases/当前域名：`https://history.qing-ran.cn`、`https://history.qingran.vip`，项目子域 `https://15class-history.pages.dev`。
+- 生产部署创建/回滚后 `canonical_deployment` 与 `latest_deployment` 均为 `0162a167…`，stage success。Git 自动部署已关闭，避免旧 `history/` 构建覆盖 React。
+
+### 12.2 生产验证
+
+- **三个域名均返回 React**：`history.qingran.vip`、`history.qing-ran.cn`、`15class-history.pages.dev` 根路由均为 React `/assets/index-*.js` 且不含旧 `js/core/main.js`；`/history/index.html?view=…` 在新部署上也会进入 React SPA。
+- **制品一致性**：生产非 HTML 资源 **72/72 SHA-256** 与本地扫描制品一致；Pages 子域 `index.html` 只比本地多 Cloudflare Pages Analytics 注入，剔除后逐字节一致；自定义域额外出现 Cloudflare 区域 Bot Management 的内联/外链注入（平台行为，不是仓库产物差异）。
+- **API/CORS**：生产 `/api/config/public`、`/api/records?type=zhengshi&status=approved` 返回 200 JSON；匿名 `/api/auth/me` 返回 401 JSON（用禁用重定向的请求复核）。Pages `OPTIONS /api/auth/login` 返回 `Access-Control-Allow-Origin: https://history.qingran.vip`（规范来源；其他 Origin 不被允许读取）；Worker settings 的 `CORS_ORIGIN` 同为 `https://history.qingran.vip`。
+- **生产真实数据烟测**：规范域 `history.qingran.vip` 上 Chromium 320/390/768/1440 四个视口完整通过（真实记录“开篇记”、真实公开接口、筛选展开/关闭、阅读器打开/关闭、滚动位置、无横向溢出）；生产项目子域 `15class-history.pages.dev` 上 Firefox 390/1440 与 WebKit 390 通过。测试期间本地到部分 Cloudflare 域名存在间歇性连接超时/重试（非应用 API 错误或页面异常），记录见阶段验收报告；同制品的完整 3 引擎 107×3 本地回归与隔离预览 12/12 通过。
+
+### 12.3 安全整改
+
+- **JWT 轮换**：在 Cloudflare API 执行进程内部生成高熵随机值（未回传、未写入日志/仓库），Worker `15class-history-worker` 与 Pages main 项目 production/preview 的 `JWT_SECRET` 均更新为 `secret_text`；旧仓库明文值至此失效。
+- **CORS 收紧**：Worker、Pages main production/preview 的 `CORS_ORIGIN` 均从 `*` 改为 `https://history.qingran.vip`；Pages primary env 的 `JWT_SECRET` 类型改为 `secret_text`。D1 绑定与 compatibility flags 保留未变。
+- **仓库整改**：`worker/wrangler.toml` 删除明文 `JWT_SECRET` 行（改为 Worker secret 管理注释），`CORS_ORIGIN` 固定为规范来源；提交 `4282e92` 已随 PR #27 进入 main。旧值仍在 Git 历史中，已通过轮换失效；**不得恢复旧值**。
+- **Git 自动部署关闭**：合并后观察到 Git 仍排队了一个 production 旧构建 `81e03c2b-…`及若干 idle preview；已将 Pages source config 设置为 `deployments_enabled=false`、`production_deployments_enabled=false`、`preview_deployment_setting=none`，并删除 idle production 旧构建 `81e03c2b-…` 与 `0afbef80-…`，防止旧 `history/` 被自动发布覆盖 React。成功的旧回滚部署 `7bff9696-…` 未被删除。
+- **未启用 main 分支保护**：作为治理建议保留（单维护人 + 暂无 CI 情况下不强行加锁）；本报告不把它写成已完成。Pages 主项目 preview 环境仍绑定生产 D1，因 preview 自动部署已禁用；若未来启用 preview 必须先改为独立预览 D1。
+
+### 12.4 回滚演练（生产实际执行）
+
+1. 调用 Cloudflare Pages rollback 将生产指向旧部署 `7bff9696-fce6-48bd-9ffe-cc10cf1d5406`，成功；随后 `https://history.qing-ran.cn/` 实测返回旧版 `history/` HTML（含 `js/core/main.js`，`react=false`，约 13 KB）。
+2. 再调用 rollback 指向新部署 `0162a167-…`，成功；等待边缘传播后，`history.qing-ran.cn`、`history.qingran.vip`、`15class-history.pages.dev` 均实测返回 React，且 `canonical/latest` 为 `0162a167…`。
+3. 演练期间个别域名/请求出现传播延迟或本地网络超时，随后均恢复；旧部署 `7bff9696-…` 仍存在（`GET` 确认，environment production、stage success），可继续作为紧急回滚锚点。未修改 D1 数据；未删除旧资源。
+
+### 12.5 最终未关闭项
+
+- **外部阻塞**：GitHub Actions 0 runners 且账户付款/额度问题（PR #27 的正式 checks 与合并前后新 run 均无步骤失败；合并依据用户明确批准与本地完整证据）；真实最低版本浏览器/Safari/真机性能；线上 MCP 维护人确认。
+- **尚未开始**：7.6 旧版资源/旧前端退役，需 React 稳定运行且旧回滚不再依赖后另行明确批准；保留 `history/`、旧 release、旧部署 `7bff9696…`、Worker、D1、MCP。
+- **治理建议**：main 分支保护未启用；Pages 主项目 preview 环境 D1 仍指向生产（自动预览已禁用）；旧 JWT 在 Git 历史中已失效但历史不会删除。
+- **最终任务计数（49 项口径）**：已完成 43、进行中 0、外部阻塞 5、尚未开始 1。生产 React 已上线并完成回滚演练，但上述外部验收缺口仍不能被写成通过。
