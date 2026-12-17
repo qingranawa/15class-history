@@ -18,9 +18,11 @@ const topic = {
 async function fixture(page: Page, options: {
   catalogueFailure?: () => boolean;
   denied?: () => "metadata" | "versions" | null;
+  longBody?: boolean;
 } = {}) {
   const calls: string[] = [];
   const unexpected: string[] = [];
+  const longBody = "合成长文段落。".repeat(800);
   await page.route((url) => url.origin === base && url.pathname.startsWith("/api/"), async (route) => {
     const url = new URL(route.request().url());
     calls.push(url.pathname + url.search);
@@ -31,9 +33,18 @@ async function fixture(page: Page, options: {
     const respond = (json: unknown, status = 200) => route.fulfill({ json, status });
     switch (url.pathname) {
       case "/api/config/public": return respond({ defaultGrade: "八上" });
-      case "/api/biographies": return respond([biography, { ...biography, ...hidden, id: 12, title: "合成撤回列传", person_name: "合成撤回作者" }]);
-      case "/api/committee-history": return respond([committee, { ...committee, ...hidden, id: 22, title: "合成撤回委员会条例" }]);
-      case "/api/topics": return respond([topic, { ...topic, ...hidden, id: 32, title: "合成撤回专题" }]);
+      case "/api/biographies": return respond([
+        { ...biography, ...(options.longBody ? { body: longBody } : {}) },
+        { ...biography, ...hidden, id: 12, title: "合成撤回列传", person_name: "合成撤回作者" },
+      ]);
+      case "/api/committee-history": return respond([
+        { ...committee, ...(options.longBody ? { body: longBody } : {}) },
+        { ...committee, ...hidden, id: 22, title: "合成撤回委员会条例" },
+      ]);
+      case "/api/topics": return respond([
+        { ...topic, ...(options.longBody ? { summary: longBody } : {}) },
+        { ...topic, ...hidden, id: 32, title: "合成撤回专题" },
+      ]);
       case "/api/timeline": return respond([
         { id: 51, source_type: "record", source_id: 41, summary: "合成年表史事摘要", event_date: record.date, display_order: 1, access_level: 0 },
         { id: 52, source_type: "committee_history", source_id: 21, summary: "合成年表委员会摘要", event_date: record.date, display_order: 2, access_level: 0 },
@@ -211,4 +222,49 @@ for (const [view, kind, id, title] of [
     await expect(page.getByRole("link").filter({ hasText: title })).toBeFocused();
     expect(unexpected).toEqual([]);
   });
+}
+
+for (const entry of [
+  { view: "biographies", kind: "biography", id: 11, title: biography.title, selector: ".archive-relations" },
+  { view: "committee", kind: "committee", id: 21, title: committee.title, selector: ".archive-relations" },
+  { view: "topics", kind: "topic", id: 31, title: topic.title, selector: ".chapter-topic-items" },
+] as const) {
+  for (const closeVia of ["button", "history-back"] as const) {
+    test(`长文栏目内返回关联史事时恢复滚动位置与链接焦点：${entry.view}/${closeVia}`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 700 });
+      const { unexpected } = await fixture(page, { longBody: true });
+      await page.goto(`${base}/?view=${entry.view}&reading=${entry.kind}&readingId=${entry.id}&source=fixture`);
+      const chapter = page.getByRole("dialog", { name: "班史阅读" });
+      await expect(chapter.getByRole("heading", { name: entry.title, exact: true })).toBeVisible();
+      const link = chapter.locator(`${entry.selector} a[data-archive-record-id="41"]`);
+      await expect(link).toBeVisible();
+      await link.scrollIntoViewIfNeeded();
+      const before = await chapter.evaluate((element) => element.scrollTop);
+      expect(before).toBeGreaterThan(80);
+
+      await link.click();
+      const record = page.getByRole("dialog", { name: "史事详情" });
+      await expect(record.getByText("合成已发布阅读正文", { exact: true })).toBeVisible();
+      if (closeVia === "button") {
+        await record.getByRole("button", { name: "返回", exact: true }).click();
+      } else {
+        await page.goBack();
+      }
+
+      const reopened = page.getByRole("dialog", { name: "班史阅读" });
+      await expect(reopened.getByRole("heading", { name: entry.title, exact: true })).toBeVisible();
+      const restoredLink = reopened.locator(`${entry.selector} a[data-archive-record-id="41"]`);
+      await expect(restoredLink).toBeFocused();
+      await expect(restoredLink).toBeInViewport();
+      await expect.poll(() => reopened.evaluate((element) => element.scrollTop)).toBeGreaterThan(before - 2);
+      const after = await reopened.evaluate((element) => element.scrollTop);
+      expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
+      const params = new URL(page.url()).searchParams;
+      expect(params.get("readingRecord")).toBeNull();
+      expect(params.get("reading")).toBe(entry.kind);
+      expect(params.get("readingId")).toBe(String(entry.id));
+      expect(params.get("source")).toBe("fixture");
+      expect(unexpected).toEqual([]);
+    });
+  }
 }

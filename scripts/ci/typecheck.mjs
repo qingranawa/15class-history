@@ -18,6 +18,7 @@ if (!manifest.scripts?.typecheck) {
 }
 const result = spawnSync("npm", ["run", "typecheck", "--prefix", "frontend"], {
   stdio: "inherit",
+  shell: process.platform === "win32",
 });
 if (result.error) throw result.error;
 process.exit(result.status ?? 1);

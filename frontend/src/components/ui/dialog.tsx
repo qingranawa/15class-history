@@ -1,6 +1,9 @@
 import { useLayoutEffect, useId, useRef, type ReactNode } from "react";
 import { Button } from "./button";
+import { takeRecentDialogTrigger } from "./dialog-trigger";
 import "@/styles/dialog.css";
+
+const FOCUSABLE_TRIGGER = "button,a[href],input,select,textarea,summary,[tabindex]:not([tabindex='-1'])";
 
 export type DialogProps = {
   open: boolean;
@@ -20,6 +23,7 @@ export function Dialog({
   children,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
 
@@ -30,8 +34,27 @@ export function Dialog({
     if (!dialog) return;
 
     if (!open) return;
+    const active = document.activeElement;
+    const pointerTrigger = takeRecentDialogTrigger();
+    // Safari/WebKit does not reliably return focus after a programmatic
+    // close during React unmount. Record a real invoking control, but never
+    // steal focus from body for direct-link dialogs or from a newer modal.
+    const activeTrigger = active instanceof HTMLElement && active !== document.body &&
+      !dialog.contains(active) && active.matches(FOCUSABLE_TRIGGER) ? active : null;
+    openerRef.current = activeTrigger ?? pointerTrigger;
     dialog.showModal();
-    return () => dialog.close();
+    return () => {
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (dialog.open) dialog.close();
+      if (!opener) return;
+      queueMicrotask(() => {
+        if (document.querySelector("dialog[open]")) return;
+        const current = document.activeElement;
+        const currentControl = current instanceof HTMLElement && !dialog.contains(current) && current.matches(FOCUSABLE_TRIGGER);
+        if (opener.isConnected && !currentControl) opener.focus({ preventScroll: true });
+      });
+    };
   }, [open]);
 
   return (
