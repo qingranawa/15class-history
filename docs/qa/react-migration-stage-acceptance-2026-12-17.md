@@ -1,0 +1,175 @@
+---
+title: "React 迁移七阶段验收与接管进度报告"
+date: 2026-12-17
+timezone: Asia/Shanghai
+repository: qingranawa/15class-history
+branch: phase6/preview-acceptance
+code_evidence_head: 21b989428f9a7c074e4e7c24df6e0d0353a01b02
+---
+
+# 班史 React 迁移阶段验收报告（2026-12-17）
+
+## 当前汇报
+
+| 项目                   | 状态                                                                                                                                                                                                        |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 当前阶段               | **第六阶段：预览环境验收（部分通过，正式签收未完成）**；第七阶段技术准备完成，等待明确审批                                                                                                                  |
+| 任务口径               | 49 项：**已完成 39**、**进行中 2**、**被外部依赖阻塞 7**、**尚未开始 1**                                                                                                                                    |
+| 未完成任务数           | **10**（进行中 2 + 外部阻塞 7 + 尚未开始 1）                                                                                                                                                                |
+| 当前阻塞               | GitHub Actions 账单/0 Runner；生产安全配置与密钥整改需批准；真实最低版本浏览器/Safari/真机性能；线上 MCP 维护人确认；合并 main/生产切换/回滚演练/旧资源退役需单独批准                                       |
+| 验证代码 HEAD          | `21b989428f9a7c074e4e7c24df6e0d0353a01b02`（本报告/手册为后续文档提交，不改变已构建与已验证的前端源码）                                                                                                     |
+| 初始 main              | `5301a0ec259b558a847737ff7e130270c051e501`（#26 合并提交；#19 当前为 CLOSED）                                                                                                                               |
+| 分支 / PR              | 工作分支 `phase6/preview-acceptance`；推送后创建一个阶段六收尾 PR（不复用也不重开 #19/#24/#25/#26；具体编号与状态见交付回复/PR 页面）                                                                       |
+| Actions / CI           | 接管时可用 runner **0**；最新正式 run `49665769083`/`49665769116` 因账户付款/额度失败且零步骤；已修复 workflow 的 Node 24.24 运行时冲突，待管理员恢复后正式复验                                             |
+| Runner                 | 0 个仓库 runner；未启用/未伪造自托管 runner                                                                                                                                                                 |
+| 自动化结果（最终代码） | React 构建通过（73 文件、754,530/754,688 B）；React 单测 41/41；React E2E Chromium/Firefox/WebKit 各 107/107；根单测 47/47；根集成 66/66；旧版 WebKit 768 light/dark 通过；独立预览三引擎×四视口 12/12 通过 |
+| 下一步                 | 把本报告提交给维护人：①恢复 Actions/确定 runner；②批准安全整改范围；③提供最低真实浏览器/真机与 MCP 维护人证据；④明确批准合并与生产切换后按 runbook 执行                                                     |
+
+## 交付物索引
+
+- [接管审计报告](react-migration-takeover-audit.md)
+- [独立预览部署烟测脚本](../../frontend/scripts/preview-smoke.mjs)
+- [生产切流与回滚手册](../operations/react-production-cutover-runbook.md)
+- 规划基线：[React 迁移规划](../project-knowledge/react-migration-plan.md)（历史正文保留，顶部已标注被本报告取代的状态）
+
+## 49 项任务清单与计数
+
+### 第一阶段：迁移准备 — 5 完成 / 0 未完成
+
+| 编号 | 任务                       | 状态   | 证据                                                                               |
+| ---- | -------------------------- | ------ | ---------------------------------------------------------------------------------- |
+| 1.1  | 确认迁移规划并固定架构选型 | 已完成 | `docs/project-knowledge/react-migration-plan.md`；PR #17 MERGED                    |
+| 1.2  | 旧版功能盘点               | 已完成 | 同规划 §3/§5；旧 `history/` 全量保留                                               |
+| 1.3  | 功能映射表/对等契约        | 已完成 | `docs/qa/feature-parity-contract.json`；`check:feature-parity` 9 capabilities 通过 |
+| 1.4  | 迁移边界与不回写后端约定   | 已完成 | 本次未改 `worker/`、`functions/`、`worker/schema.sql` 或 MCP 契约；旧前端完整保留  |
+| 1.5  | 回滚策略                   | 已完成 | 生产回滚锚点 `7bff9696…` 保持在线旧前端；切流/回滚手册                             |
+
+**阶段交付/验收结论：** 已完成，规划与功能对等契约可作为后续验收基线。
+
+### 第二阶段：React 基础架构 — 7 完成 / 3 阻塞
+
+| 编号 | 任务                                      | 状态               | 证据                                                                                             |
+| ---- | ----------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------ |
+| 2.1  | Vite + React + TypeScript strict          | 已完成             | `frontend/` 独立项目；TS 无错误；Vite 8.4.2 构建通过                                             |
+| 2.2  | 路由系统与兼容入口                        | 已完成             | TanStack Router；`legacy-shell.spec.ts` 11 项；旧 `.html` 入口/历史回退覆盖                      |
+| 2.3  | Query Provider 与统一客户端               | 已完成             | `app/providers.tsx`、`api/query-client.ts`；API/会话单测通过                                     |
+| 2.4  | 基础组件与样式/token                      | 已完成             | Tailwind 4 + shadcn 风格 Button/Dialog/Toast/状态；组件 smoke 通过                               |
+| 2.5  | 独立构建与产物扫描/清单                   | 已完成             | `scan-artifact --prepare/--finalize/--verify`；73 文件；bundle 检查通过                          |
+| 2.6  | 性能预算/完整业务门禁                     | 已完成             | Node 24.24.0 下 `candidate_within_limits`；总 754,530/754,688 B、最大动态 191,932/193,536 B      |
+| 2.7  | 修复 CI 工作流 Node 运行时冲突            | 已完成             | 提交 `10c5f23`；workflow 统一 24.24.0；本地同版本验证                                            |
+| 2.8  | GitHub 托管 CI 正式执行                   | **被外部依赖阻塞** | Actions run 49665769083/49665769116 零步骤；annotation：付款失败/额度；runners=0                 |
+| 2.9  | 最低版本真实浏览器、Safari/iOS 与真机性能 | **被外部依赖阻塞** | 本次 Playwright 三引擎仅证明测试构建；无 Chrome/Edge 111、Firefox 128、Safari 16.4、真实中端设备 |
+| 2.10 | 安全/发布/MCP 责任人签收                  | **被外部依赖阻塞** | 需维护人确认 CORS/JWT、Pages 发布责任与线上 MCP；本次已提供证据但无签署人                        |
+
+**阶段交付/验收结论：** 实施完成，**待专项验收**。不能把本地三引擎通过或零步骤的托管 run 写成阶段验收通过。
+
+### 第三阶段：公共模块迁移 — 6 完成 / 0 未完成
+
+| 编号 | 任务                                 | 状态   | 证据                                                                                  |
+| ---- | ------------------------------------ | ------ | ------------------------------------------------------------------------------------- |
+| 3.1  | 公共布局、导航与入口外壳             | 已完成 | `AppShell`/导航/跳转链接；三引擎 E2E                                                  |
+| 3.2  | 通用组件、主题、弹窗、通知与状态     | 已完成 | Button/Dialog/Toast/state/theme；本次补 WebKit 焦点归还                               |
+| 3.3  | 共享 API client 与 Query             | 已完成 | 同源/身份/Abort/no-store/409/Zod；API 单测                                            |
+| 3.4  | 会话、缓存隔离与异步竞态             | 已完成 | `session-manager` + 41 项 React 单测中的会话/竞态专项；账号切换/迟到响应/退出交错通过 |
+| 3.5  | 旧 URL、view/reading/redirect 等兼容 | 已完成 | `legacy-routing.ts`、`legacy-shell`/栏目深链用例                                      |
+| 3.6  | 三引擎回归基线                       | 已完成 | 107×3 全套通过；本次新增焦点与响应式                                                  |
+
+**阶段交付/验收结论：** 工程验收通过（自动化范围）；正式责任人签收归并到统一阶段门槛记录。
+
+### 第四阶段：业务功能迁移 — 8 完成 / 0 未完成
+
+| 编号 | 任务                                       | 状态   | 证据                                                                                          |
+| ---- | ------------------------------------------ | ------ | --------------------------------------------------------------------------------------------- |
+| 4.1  | 班史首页/正史/外史/戏史/学期/最新/排序布局 | 已完成 | `ArchiveHome` 等；E2E 覆盖 URL/筛选/网格/错误                                                 |
+| 4.2  | 人物与人物档案/图谱/导出                   | 已完成 | `People`/`PeopleGraph`；`public-insights`/组件 stress                                         |
+| 4.3  | 大事记/年表筛选                            | 已完成 | 年表公开源、实际 API 参数、栏目深链                                                           |
+| 4.4  | 专题史/关联阅读                            | 已完成 | `ReadingSections`/`ChapterReader`；长文返回 6 项                                              |
+| 4.5  | 委员会史                                   | 已完成 | 公开/撤回/权限过滤、版本/评论/关联；E2E                                                       |
+| 4.6  | 后台管理（编纂/人物/名册/系统/全状态）     | 已完成 | `editorial-workflows` 业务 E2E、admin-all-records、formal-admin-functions；无 iframe 重复导航 |
+| 4.7  | 认证、角色、访问等级、本人所有权           | 已完成 | 账号 E2E；根集成 66/66；独立预览实际三身份边界                                                |
+| 4.8  | 现有 Workers/Pages Functions API 兼容      | 已完成 | 无后端源码/契约修改；Worker+Functions 隔离 D1 66/66；MCP scoped 凭据流程                      |
+
+**阶段交付/验收结论：** 业务实现与隔离/自动化验收通过；真实生产数据的只读核对/最终签收归入第七阶段审批。
+
+### 第五阶段：UI/UX 优化 — 7 完成 / 0 未完成
+
+| 编号 | 任务                        | 状态   | 证据                                                                                                             |
+| ---- | --------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
+| 5.1  | 统一设计系统/token/状态组件 | 已完成 | Tailwind/theme/global/dialog/toast 样式；组件 smoke                                                              |
+| 5.2  | 移动端适配                  | 已完成 | 320/390/640/768/1024/1280/1440 × 三引擎；公开首页与列传页无横向溢出                                              |
+| 5.3  | 阅读体验/全屏阅读/排版      | 已完成 | 全屏 dialog、阅读版本/注释/评语；对照旧版修复字重/字体、返回焦点                                                 |
+| 5.4  | 页面交互与筛选/导航         | 已完成 | 三引擎筛选/导航/历史回退；旧版 WebKit 768 light/dark 实际点击通过                                                |
+| 5.5  | 加载/错误/空状态            | 已完成 | `states.tsx` + 业务用例：失败保持隐藏/重试/迟到响应；三引擎通过                                                  |
+| 5.6  | 无障碍/键盘/焦点/减少动效   | 已完成 | skip link/键盘/`focus-visible`/dialog 焦点归还；WebKit Safari 默认 Tab 链接差异在测试中显式说明并验证 Enter 路径 |
+| 5.7  | 性能优化（代码/分包/预算）  | 已完成 | 完整业务分包与预算门禁；延迟加载 account/图/分享等；构建 754,530/754,688 B；真实设备另列 2.9/6.5                 |
+
+**阶段交付/验收结论：** 最新版引擎与自动断言范围内 UI/UX 验收通过；真实设备性能不属于本阶段的自动通过范围。
+
+### 第六阶段：预览环境验收 — 4 完成 / 1 进行中 / 2 阻塞
+
+| 编号 | 任务                                   | 状态               | 证据/阻塞                                                                                                              |
+| ---- | -------------------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| 6.1  | 独立预览部署与生产隔离                 | 已完成             | 预览项目 `15class-history-react-preview`，预览 D1 `0f700a1d…`；deployment `cbb62c3c…`，环境 preview，生产项目/配置未动 |
+| 6.2  | 制品来源与逐文件一致性                 | 已完成             | 73/73 文件 SHA-256 与本地扫描产物一致；`index.html`（449 B）与远端逐字节一致；部署 trigger commit `21b9894…`           |
+| 6.3  | 完整功能/浏览器/多视口自动化回归       | 已完成             | 本地 107×3（mock 合成 API）+ 预览真实隔离 API 烟测 3×4=12/12；旧版 WebKit 768 明暗通过                                 |
+| 6.4  | 预览身份/权限与安全边界                | 已完成             | 游客 401/公开 200；普通用户 403 管理接口、不能写史事、仅本人素材；Chairperson 管理读取 200；临时账户撤销并清理         |
+| 6.5  | 最低真实浏览器/Safari/iOS/真机性能验收 | **被外部依赖阻塞** | 无对应真实设备/浏览器（Playwright WebKit 不等同 Apple Safari）；需要调取/确认环境或书面风险接受                        |
+| 6.6  | 线上 MCP 兼容性验收                    | **被外部依赖阻塞** | 仓库内 66 项契约/权限测试通过；线上 MCP adapter 版本与部署不在本仓库；缺维护人证据                                     |
+| 6.7  | 安全配置整改与发布责任人签收           | **进行中**         | 已确认仓库跟踪明文 JWT、CORS `*`、Pages preview JWT plain_text、main 未受保护；整改涉及生产密钥/权限配置，需明确批准   |
+
+**阶段交付/验收结论：** 独立预览技术验收已实际通过其自主可验证部分，但 6.5/6.6/6.7 未关闭，因此第六阶段保持**进行中**，不能标记正式验收通过。
+
+### 第七阶段：正式切换 — 2 完成 / 1 进行中 / 2 阻塞 / 1 尚未开始
+
+| 编号 | 任务                           | 状态                 | 证据/阻塞                                                                                     |
+| ---- | ------------------------------ | -------------------- | --------------------------------------------------------------------------------------------- |
+| 7.1  | 最终审查、发布方案、回滚方案   | 已完成               | 本报告、接管审计、`react-production-cutover-runbook.md`；生产/Worker/D1 只读快照与回滚锚点    |
+| 7.2  | 数据/接口兼容性确认            | 已完成               | 未改 schema/Worker/Pages Functions/API/MCP 契约；66 项集成；旧前端与旧 release 保留并构建通过 |
+| 7.3  | 合并 main 与正式部署的明确批准 | **被审批阻塞**       | 用户规则要求单独批准；本次未合并、未生产部署                                                  |
+| 7.4  | 正式切换与生产验证             | **被审批阻塞**       | 依赖 7.3；按 runbook 执行并保留审批/部署/烟测证据                                             |
+| 7.5  | 回滚能力验证                   | **进行中（仅准备）** | 旧生产部署 `7bff9696…` 当前在线可访问，回滚锚点已核验；生产回滚演练需要明确批准，未执行       |
+| 7.6  | 旧版资源/旧前端退役            | **尚未开始**         | 规则要求稳定运行后另行批准；本次不删 `history/`、旧部署、D1、Worker 或 MCP                    |
+
+**阶段交付/验收结论：** 发布准备完成，**未正式切换**；需 7.3 明确批准后才能执行 7.4/7.5，7.6 永远单独批准。
+
+## 逐阶段验收标准对照（本次可验证范围）
+
+| 验收项                     | 标准                                            | 本次证据                                                                                                                                                           | 结论                                     |
+| -------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| WebKit 768 筛选可见性      | 按钮、面板、点击命中均可见                      | 旧版 `tests/ui-matrix.cjs` WebKit 768 light/dark：`detailsOpen=true`、summary 76.66×44、panel 340×478.72、button 154×44、centerHit=button；完整 public flow passed | 通过                                     |
+| iframe 重复导航            | 管理/编纂不再嵌套 iframe，真实页内操作          | 源码检索 + 旧 `tests/editorial-workflows.cjs`/`ui-matrix.cjs` 明确断言 iframe count=0；React 无 iframe 管理入口                                                    | 通过（代码与旧版断言）                   |
+| 旧组件/时间轴/全屏阅读复用 | React 下具备同等语义与回退                      | 全屏 dialog、版本/关联/注释/时间轴/长文返回；三引擎 107 项；旧端仍可构建                                                                                           | 通过（自动/合成）                        |
+| 异步竞态                   | 身份/权限/退出/账号切换不串缓存、不接受迟到回包 | 41 项 React 单测含 session manager 并发场景；三引擎业务失败/切换 E2E                                                                                               | 通过                                     |
+| 移动端布局/性能            | 320–1440 无溢出；构建预算；真实设备性能         | 三引擎七宽度响应式矩阵；构建总预算；真实中端设备无                                                                                                                 | 布局/预算通过；实机性能待外部（2.9/6.5） |
+| 游客/认证/管理员边界       | 后端拒绝未授权、前端不显示越权数据              | 根集成 66/66；预览实际三身份状态核验；前端 session/UI 用例                                                                                                         | 通过（自动/隔离范围）                    |
+| MCP 兼容                   | 原接口/scoped 凭据/调用契约不破坏               | 66 项含 Worker/Pages Functions scoped create/review/publish/update；无线上 adapter                                                                                 | 仓库契约通过；线上验收待外部             |
+
+## 本次新增/修改文件（按提交）
+
+| 提交              | 文件（相对仓库根）                                                                                                                                                                                                                                                                                                             | 目的                                                                    |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `e63fc27`         | `frontend/src/components/ui/dialog-trigger.ts`（新增）、`frontend/src/components/ui/dialog.tsx`、`frontend/src/main.tsx`、`frontend/src/features/records/ReadingSections.tsx`、`frontend/tests/formal-public-chapters.spec.ts`、`frontend/tests/archive-home.spec.ts`、`frontend/tests/legacy-shell.spec.ts`                   | 栏目长文返回滚动/焦点、WebKit 原生弹窗焦点归还、跨引擎标题/键盘测试适配 |
+| `10c5f23`         | `.gitattributes`（新增）、`.node-version`（新增）、`.github/workflows/{ci,editorial-cross-engine,quality-inspection,quality-manual,quality-release-validation,react-foundation}.yml`、`scripts/ci/typecheck.mjs`                                                                                                               | Node 24.24 对齐、LF 哈希输入、Windows typecheck                         |
+| `4f72171`         | `package.json`、`scripts/ci/license-policy.mjs`                                                                                                                                                                                                                                                                                | Windows 本地质量检查可执行、私有本包许可判定                            |
+| `21b9894`         | `frontend/tests/responsive-matrix.spec.ts`（新增）、`tests/ui-matrix.cjs`                                                                                                                                                                                                                                                      | 320–1440 三引擎矩阵；WebKit 768 边界稳定真实点击                        |
+| 后续文档/测试提交 | `frontend/scripts/preview-smoke.mjs`（新增）、`docs/qa/react-migration-takeover-audit.md`、`docs/qa/react-migration-stage-acceptance-2026-12-17.md`、`docs/operations/react-production-cutover-runbook.md`、`docs/project-knowledge/react-migration-plan.md`、`react-foundation.md`、`react-migration-security-remediation.md` | 审计、验收、切流/回滚、状态校正、预览烟测工具                           |
+
+## 客观验证记录（可复核）
+
+1. **React 构建（最终代码 HEAD `21b9894`，官方 Node v24.24.0）**：`npm run build` 退出 0；产物 73 文件；`sourceCommit=21b989428f9a7c074e4e7c24df6e0d0353a01b02`；`productionApproval=false`；`candidate_within_limits`；`failures=[]`；总产物 754,530/754,688 B；最大动态路径 191,932/193,536 B。
+2. **React 单测**：`41/41`。
+3. **React Playwright**：Chromium `107 passed`、Firefox `107 passed`、WebKit `107 passed`（均对同一构建产物，2026-12-17 本地 Windows + Playwright 1.66 固定浏览器；非最低真实发行版）。
+4. **根质量**：`test:unit` 47/47；`test:integration` 66/66；`check:js/css/html/format/architecture/feature-parity/license` 全部退出 0（license 549 package instances）；旧版 release 62 文件/0 条记录；`check:public-artifact` 4/4；`check:bundle-budget` 477,854/2,000,000 B；`check:react-bundle-budget` 727,402/754,688 B。
+5. **旧版 WebKit 768**：`tests/ui-matrix.cjs` 以 `PLAYWRIGHT_BROWSER=webkit`、`UI_MATRIX_WIDTH=768`、light 与 dark 均通过；输出包含 `public flow passed` 与 `filter diagnostic`。
+6. **独立预览**：部署 `cbb62c3c-…` 在 preview 环境成功；`uses_functions=true`、仅预览 D1；73/73 远端文件 SHA-256 与本地扫描产物一致、HTML 逐字节一致；`preview-smoke.mjs` 三引擎×[320,390,768,1440] 全通过并实际渲染“合成正史甲”；临时普通用户/管理员登录与权限核验通过且清理剩余 0。
+7. **未执行/未通过**：托管 Actions/Runner 实际运行、真实最低版本浏览器、Safari/iOS、真实中端设备、线上 MCP、生产合并/部署/回滚演练均未完成；详见阻塞表，不能标为通过。
+
+## 需要维护人决定/提供的事项
+
+1. **批准并修复 GitHub Actions**：恢复账户额度/付款或提供符合仓库隔离要求的正式 runner；随后运行本分支/最终合并 SHA 的正式 workflow。
+2. **明确批准安全整改范围**：轮换/移除仓库明文 JWT，设置 Worker/Pages 的精确 CORS，改 Pages preview 的 JWT 绑定为 secret，评估 main 保护；这些是生产密钥/权限/关键安全配置，当前不得推定批准。
+3. **提供或书面接受外部验证缺口**：Chrome/Edge 111、Firefox 128、Safari 16.4/iOS Safari 真机实测及中端 Android/iOS 性能；线上 MCP 维护人确认。
+4. **明确批准生产切换**：批准本分支合入 main、批准将已扫描的 React 制品与同源 Pages Functions 部署到生产项目 `15class-history`，并在变更窗口执行生产 smoke/回滚演练。
+5. **旧版退役只在稳定后另行批准**：本次保留 `history/`、旧 release、旧部署、Worker、D1 与 MCP。
+
+本报告没有把任何未运行的托管检查、未提供的真实设备或未获得的审批写成“通过”。

@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test:unit": "node --test --test-reporter=spec scripts/scan-artifact.test.mjs scripts/component-smoke.test.mjs scripts/performance-graph.test.mjs scripts/performance-route-scope.test.mjs scripts/api-client.test.mjs scripts/session-manager.test.mjs scripts/public-home-contract.test.mjs scripts/session-restore-faults.test.mjs",
     "test:e2e": "playwright test",
+    "test:preview": "node scripts/preview-smoke.mjs",
     "check:artifact": "node scripts/scan-artifact.mjs --verify",
     "check:performance-budget": "node scripts/check-complete-business-budget.mjs",
     "check:performance-budget:shell": "node scripts/check-performance-budget.mjs",
