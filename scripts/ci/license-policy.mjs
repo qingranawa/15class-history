@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const allowed = new Set([
   "0BSD",
@@ -28,6 +30,11 @@ const roots = [
 ];
 const reports = {};
 const failures = [];
+const privatePackages = new Set();
+for (const root of roots) {
+  const manifest = JSON.parse(readFileSync(root === "." ? "package.json" : `${root}/package.json`, "utf8"));
+  if (manifest.private === true) privatePackages.add(`${root}:${manifest.name}@${manifest.version}`);
+}
 function expressionAllowed(expression) {
   return expression
     .replace(/[()]/g, "")
@@ -40,7 +47,11 @@ for (const root of roots) {
   const json = execFileSync(
     "npx",
     ["license-checker-rseidelsohn", "--json", "--start", root],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+      shell: process.platform === "win32",
+    },
   );
   const packages = JSON.parse(json);
   reports[root] = packages;
@@ -48,21 +59,19 @@ for (const root of roots) {
     const license = Array.isArray(details.licenses)
       ? details.licenses.join(" AND ")
       : String(details.licenses || "UNKNOWN");
-    const privateWorker =
-      root === "worker" &&
-      name === "15class-history-worker@1.0.0" &&
-      JSON.parse(readFileSync("worker/package.json", "utf8")).private === true;
+    const ownPrivatePackage = privatePackages.has(`${root}:${name}`);
     const developmentTooling = root === "." || root === "worker";
     const toolingLicenseAllowed =
       developmentTooling &&
       expressionAllowed(license.replaceAll("LGPL-3.0-or-later", "MIT"));
-    if (!privateWorker && !expressionAllowed(license) && !toolingLicenseAllowed)
+    if (!ownPrivatePackage && !expressionAllowed(license) && !toolingLicenseAllowed)
       failures.push(`${root}: ${name}: ${license}`);
   }
 }
-mkdirSync("/tmp/quality-reports", { recursive: true });
+const reportDir = join(tmpdir(), "quality-reports");
+mkdirSync(reportDir, { recursive: true });
 writeFileSync(
-  "/tmp/quality-reports/license-report.json",
+  join(reportDir, "license-report.json"),
   `${JSON.stringify(reports, null, 2)}\n`,
 );
 assert.deepEqual(
