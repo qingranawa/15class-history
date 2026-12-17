@@ -1,6 +1,6 @@
 ---
 last_updated: 2026-12-17
-status: open-owner-review-required
+status: sec-01-02-mitigated-sec-03-open
 ---
 
 # React 迁移前置安全整改登记
@@ -11,12 +11,16 @@ status: open-owner-review-required
 
 ## 2026-12-17 接管复核更新
 
-- Worker `15class-history-worker` 当前绑定：`JWT_SECRET=secret_text`、`CORS_ORIGIN=plain_text` 且实际值为通配符 `*`；主 D1 仍为 `15class-history-db`。本次未改 Worker、D1 或 MCP。
-- Pages 主项目 `15class-history`：production 环境为 `JWT_SECRET=secret_text`、`CORS_ORIGIN=plain_text("*")`；preview 环境为 `JWT_SECRET=plain_text`、`CORS_ORIGIN=plain_text("*")`。因此“所有环境 JWT 都是 plain_text”的历史描述已过时，但 preview 环境仍暴露为明文绑定。
-- 仓库 `worker/wrangler.toml` 仍在 `[vars]` 跟踪明文 `JWT_SECRET` 与 `CORS_ORIGIN="*"`（本文件不复制密钥值）。无法由只读元数据确认仓库值是否仍等于生产 secret；若有效或曾经有效，必须由密钥负责人评估轮换。修改生产密钥/CORS/绑定需单独明确批准，本次只登记。
-- Pages 主项目仍为 output directory `history`、空 build command；main@`5301a0e` 的 production deployment `0afbef80…` 处于 queued/idle；最新成功 production deployment 为 `7bff9696…`（来源 `4575b64…`，旧版前端仍在线）。Git 自动发布路径不能证明经过 React 扫描/发布门禁。
-- 新独立预览项目 `15class-history-react-preview` 仅 preview 环境绑定预览 D1 `0f700a1d…` 与 `JWT_SECRET=secret_text`；本次演练使用临时合成账户验证游客/普通用户/Chairperson 边界并已撤销/清理。预览项目不替代生产安全配置决策。
-- **SEC-03（素材状态权限语义）仍待业务负责人确认**；本次未修改 `functions/`、`worker/` 或数据库 schema，不能据迁移验收将其关闭。
+- **已整改（2026-12-17 用户明确批准后）**：Worker `15class-history-worker` 的 `JWT_SECRET` 已轮换为 `secret_text`（新随机值在 Cloudflare API 执行进程内生成，未进入仓库/日志/本文件）；`CORS_ORIGIN` 已由 `*` 收紧为 `https://history.qingran.vip`；`DB` 仍绑定生产 D1 `15class-history-db`。
+- **Pages 主项目 `15class-history`**：production 与 preview 环境的 `JWT_SECRET` 均已轮换并存储为 `secret_text`，`CORS_ORIGIN` 均为 `plain_text("https://history.qingran.vip")`；D1 绑定与 compatibility flags 保持。preview 自动部署已禁用，但 preview 环境 D1 仍指向生产库，若将来启用 preview 必须改为独立隔离 D1。
+- **仓库**：`worker/wrangler.toml` 已删除明文 `JWT_SECRET`（改为 Worker secret 管理注释）、`CORS_ORIGIN` 固定规范来源（commit `4282e92`，随 PR #27 合入 main `279b002…`）。旧值仍存在于 Git 历史，但因生产/预览密钥已轮换而失效；**不得恢复或重新使用旧值**。
+- **Pages 自动部署与旧构建**：合并后仍出现 Git 触发的旧 production 排队构建 `81e03c2b…` 与若干 idle preview；已将 source config 设置为 `deployments_enabled=false`、`production_deployments_enabled=false`、`preview_deployment_setting=none`，并删除 idle 旧 production 构建 `81e03c2b…`、`0afbef80…`，防止旧 `history/` 自动覆盖。旧成功部署 `7bff9696…` 未删除。
+- **生产部署**：用户批准后由已扫描的 `frontend/dist`（73 文件、Node v24.24.0、source commit `279b002…`）与同源 Pages Functions 经 Cloudflare Pages 直传创建 production 部署 `0162a167-1d38-43e2-b275-91f53101c3e7`；三个生产域名均实测返回 React；72/72 非 HTML 资源 SHA-256 一致，HTML 仅平台注入差异。Git 自动部署已关闭，后续须按运行手册显式上传已扫描产物。
+- 新独立预览项目 `15class-history-react-preview` 仅 preview 环境绑定预览 D1 `0f700a1d…` 与 `JWT_SECRET=secret_text`；隔离演练用临时合成账户已撤销/清理。生产回滚演练已实际执行并恢复 React；旧版 `history/`、旧部署 `7bff9696…` 仍保留。
+- **SEC-01（JWT/CORS）**：用户批准并已执行上述轮换/CORS/仓库整改，旧的明文密钥失效，残余治理建议为启用 main 保护（未启用）；不再以原配置作为生产阻断。
+- **SEC-02（Pages 发布门禁）**：生产切换已使用严格扫描过的 React 制品与同源 Functions 直传，Git 自动发布已禁用、旧排队 production 构建已移除；历史配置中 build destination 仍为 `history`，但自动部署关闭后不再触发，后续发布必须走手册中的显式已扫描制品流程。
+- **SEC-03（素材状态权限语义）仍待业务负责人确认（OPEN）**；本次未修改 `functions/`、`worker/src/` 或数据库 schema，不能据迁移验收将其关闭。
+- 仍有外部验收阻塞：GitHub Actions 0 runner/账户额度、真实最低版本浏览器/Safari/真机、线上 MCP 维护人确认；详见接管审计与阶段验收报告。
 
 | ID / 优先级                                        | 独立事项与证据                                                                                                                                                                                                                                                                                                                                           | 影响和责任人确认                                                                                                                                                                               | 处置门槛                                                                                                                                                                                                            |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
