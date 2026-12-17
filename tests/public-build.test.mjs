@@ -9,6 +9,22 @@ import { scanPublicArtifact } from '../scripts/public-artifact.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+test("production Pages command builds the React artifact instead of history/", () => {
+  const rootPackage = JSON.parse(
+    fs.readFileSync(path.join(root, "package.json"), "utf8"),
+  );
+  assert.equal(
+    rootPackage.scripts["build:pages:react"],
+    "npm --prefix frontend ci && npm --prefix frontend run build",
+  );
+  const viteConfig = fs.readFileSync(
+    path.join(root, "frontend/vite.config.ts"),
+    "utf8",
+  );
+  assert.match(viteConfig, /outDir:\s*["']dist["']/);
+  assert.equal(fs.existsSync(path.join(root, "frontend/index.html")), true);
+});
+
 function build(profile, outputRoot) {
   const result = spawnSync(process.execPath, ['scripts/build-pages.mjs', profile], {
     cwd: root,
