@@ -1,4 +1,7 @@
 import type { SessionIdentity } from "./session-manager";
+import { isHighestCommitteeRole } from "./staff-roles";
+
+export { isHighestCommitteeRole } from "./staff-roles";
 
 export const COMMITTEE_ROLE_LEVELS: Readonly<Record<string, number>> =
   Object.freeze({
@@ -18,20 +21,10 @@ export function roleAtLeast(role: string, minimum: string) {
   return current !== undefined && required !== undefined && current >= required;
 }
 
-export function isHighestCommitteeRole(role: string) {
-  return roleAtLeast(role, "Chairperson");
-}
-
 // Committee authorization can grant full content visibility for management
 // without altering the user's separately stored class access level.
 export function effectiveContentAccessLevel(
   identity: Pick<SessionIdentity, "role" | "accessLevel">,
 ) {
   return isHighestCommitteeRole(identity.role) ? 5 : identity.accessLevel;
-}
-
-export function permissionLabel(role: string, accessLevel: number) {
-  return isHighestCommitteeRole(role)
-    ? "委员会最高权限"
-    : `班级访问等级 Lv.${accessLevel}`;
 }

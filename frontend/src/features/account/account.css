@@ -89,12 +89,6 @@
 .account-decision { color: var(--foreground); background: var(--muted); border-radius: 20px; padding: .2rem .65rem; font-size: .8rem; }
 .account-decision[data-decision="accepted"] { color: var(--primary); }
 .account-decision[data-decision="rejected"] { color: var(--destructive); }
-.account-roster-status { display: grid; gap: .75rem; }
-.account-roster-status > strong { color: var(--primary); }
-.account-roster-status dl { display: grid; gap: .55rem; margin: 0; }
-.account-roster-status dl > div { display: grid; grid-template-columns: minmax(3.5rem, auto) minmax(0, 1fr); gap: .5rem; }
-.account-roster-status dt { color: var(--muted-foreground); }
-.account-roster-status dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .account-form fieldset button { max-width: 100%; }
 @media (max-width: 760px) {
   .account-grid { grid-template-columns: minmax(0, 1fr); }

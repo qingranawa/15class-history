@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect } from "react";
 import { editorialEntryMode, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { appBrowserCredentials } from "@/session/browser-credentials";
-import { permissionLabel } from "@/session/committee-roles";
+import { permissionLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { EditorProvider, roleAtLeast, useEditor } from "./lifecycle";
 import "./editorial.css";

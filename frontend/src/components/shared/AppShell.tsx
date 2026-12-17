@@ -5,8 +5,7 @@ import type { LegacySearch } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { SessionNotice } from "./SessionNotice";
-import { isStaffRole } from "@/session/staff-roles";
-import { permissionLabel } from "@/session/committee-roles";
+import { isStaffRole, permissionLabel } from "@/session/staff-roles";
 
 type AppShellProps = {
   pathname: string;

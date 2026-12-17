@@ -116,6 +116,7 @@ export function requireRole(user, ...roles) {
 
 /** 检查是否可管理目标用户（处理特殊权限规则） */
 export function canManageUser(actor, target) {
+  if (hasMinRole(actor?.role, "Chairperson")) return target?.id !== actor.id;
   const actorLevel = ROLE_LEVELS[actor.role] || 0;
   const targetLevel = ROLE_LEVELS[target.role] || 0;
 

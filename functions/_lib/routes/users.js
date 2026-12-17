@@ -51,8 +51,10 @@ export async function handleUpdateUserRole(request, env, userId) {
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
   const target = await env.DB.prepare(
-    "SELECT id, username, role, revision, roster_exam_no FROM users WHERE id = ?"
-  ).bind(userId).first();
+    "SELECT id, username, role, revision, roster_exam_no FROM users WHERE id = ?",
+  )
+    .bind(userId)
+    .first();
   if (!target) return errorResponse("用户不存在", 404);
 
   // 检查管理权限
@@ -66,30 +68,47 @@ export async function handleUpdateUserRole(request, env, userId) {
     return errorResponse("无效的角色", 400);
   }
 
-  // 不能将用户提升到自己的级别或更高
+  // Leaders may assign any committee role; other supervisors stay below their tier.
   if (!canManageUser(auth.user, { role: body.role })) {
     return errorResponse("不能设置高于或等于自己的角色", 403);
   }
-  if (Object.keys(body).some(key => key !== "role")) return errorResponse("角色参数无效", 400);
+  if (Object.keys(body).some((key) => key !== "role"))
+    return errorResponse("角色参数无效", 400);
   const expected = expectedRevision(request);
   if (expected.response) return expected.response;
   return executeIdempotentMutation(request, env, auth.user, async () => {
-    if (expected.value !== Number(target.revision)) return revisionConflict(target.revision);
+    if (expected.value !== Number(target.revision))
+      return revisionConflict(target.revision);
     const key = request.headers.get("Idempotency-Key");
     const results = await env.DB.batch([
-      env.DB.prepare(`UPDATE users SET role=?, revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
-        WHERE id=? AND role=? AND revision=?`).bind(body.role, key, userId, target.role, expected.value),
-      env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+      env.DB.prepare(
+        `UPDATE users SET role=?, revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
+        WHERE id=? AND role=? AND revision=?`,
+      ).bind(body.role, key, userId, target.role, expected.value),
+      env.DB.prepare(
+        `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
         SELECT ?, 'change_role', 'user', ?, '更新账号管理角色'
-        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`)
-        .bind(auth.user.id, userId, userId, expected.value + 1, key),
+        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`,
+      ).bind(auth.user.id, userId, userId, expected.value + 1, key),
     ]);
     if (Number(results[0]?.meta?.changes || 0) !== 1) {
-      const latest = await env.DB.prepare("SELECT revision FROM users WHERE id=?").bind(userId).first();
+      const latest = await env.DB.prepare(
+        "SELECT revision FROM users WHERE id=?",
+      )
+        .bind(userId)
+        .first();
       return revisionConflict(latest?.revision);
     }
-    return jsonResponse({ id: userId, message: "账号角色已更新", role: body.role, revision: expected.value + 1 }, 200,
-      { "Cache-Control": "private, no-store" });
+    return jsonResponse(
+      {
+        id: userId,
+        message: "账号角色已更新",
+        role: body.role,
+        revision: expected.value + 1,
+      },
+      200,
+      { "Cache-Control": "private, no-store" },
+    );
   });
 }
 

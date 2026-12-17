@@ -132,6 +132,51 @@ test("受委授权的副监制不能修改平级或停用已绑定账号", async
   expect(reads).not.toContain("/api/config");
 });
 
+test("委员会最高权限可管理其他最高层账号并创建任意委员会角色", async ({
+  page,
+}) => {
+  const rows = [
+    {
+      id: 9,
+      username: "合成主任",
+      role: "Chairperson",
+      access_level: 0,
+      revision: 3,
+    },
+  ];
+  const { main, writes } = await setup(
+    page,
+    "ExecutiveDeputyChair",
+    0,
+    (route, url, request) => {
+      if (url.pathname === "/api/users") return route.fulfill({ json: rows });
+      if (url.pathname === "/api/users/9/role" && request.method() === "PUT") {
+        rows[0]!.role = "ExecutiveDeputyChair";
+        return route.fulfill({ json: { revision: 4 } });
+      }
+    },
+  );
+  await page.goto("/admin.html?tab=users");
+  const director = main.getByRole("listitem").filter({ hasText: "合成主任" });
+  await expect(director.getByText("主任委员 · 委员会最高权限")).toBeVisible();
+  await director.getByRole("button", { name: "改角色" }).click();
+  await expect(
+    director
+      .getByLabel("新角色")
+      .locator('option[value="ExecutiveDeputyChair"]'),
+  ).toHaveCount(1);
+  await director.getByLabel("新角色").selectOption("ExecutiveDeputyChair");
+  await director.getByRole("button", { name: "保存角色" }).click();
+  await expect(main.getByText("角色已更新。", { exact: true })).toBeVisible();
+  mutation(writes[0], "PUT", "/api/users/9/role", 3, {
+    role: "ExecutiveDeputyChair",
+  });
+  await main.getByRole("button", { name: "创建委员账号" }).click();
+  await expect(
+    main.getByLabel("角色").locator('option[value="Chairperson"]'),
+  ).toHaveCount(1);
+});
+
 test("主任委员保存正式设置并按操作审计列表展示文本", async ({ page }) => {
   let defaultGrade = "八上", configRevision = 9;
   const details = "合成日志 <img src=x>";

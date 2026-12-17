@@ -845,6 +845,34 @@ for (const root of roots) {
         200,
         "management API works without roster verification",
       );
+      assert.equal(
+        (
+          await call("PUT", "/users/3/role", 2, {
+            role: "ExecutiveDeputyChair",
+          })
+        ).status,
+        200,
+        "committee leadership may manage another highest-tier account",
+      );
+      assert.equal(
+        (await call("PUT", "/users/2/role", 2, { role: "user" })).status,
+        403,
+        "committee leadership cannot change its own role",
+      );
+      assert.equal(
+        (
+          await call("PUT", "/users/3/role", 3, {
+            role: "ExecutiveDeputyChair",
+          })
+        ).status,
+        403,
+        "ordinary accounts cannot assign committee roles",
+      );
+      assert.equal(
+        (await call("PUT", "/users/3/role", 2, { role: "user" })).status,
+        200,
+        "committee leadership can restore the managed account role",
+      );
       const config = await call("GET", "/config", 2);
       assert.equal(
         config.status,

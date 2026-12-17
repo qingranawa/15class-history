@@ -351,18 +351,6 @@ export class SessionManager {
     }
   }
 
-  async refreshIdentity(
-    snapshot = this.currentSnapshot,
-  ): Promise<SessionIdentity> {
-    const identity = await this.request(
-      snapshot,
-      "/api/auth/me",
-      sessionIdentitySchema,
-    );
-    if (this.isCurrent(snapshot)) this.setIdentity(identity);
-    return identity;
-  }
-
   async signOut(snapshot = this.currentSnapshot): Promise<boolean> {
     if (!this.isCurrent(snapshot)) return false;
     if ((this.credentials.scopeEpoch ?? 0) !== this.observedScopeEpoch) {
