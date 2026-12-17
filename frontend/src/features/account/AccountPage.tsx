@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
-import { permissionLabel } from "@/session/committee-roles";
+import { permissionLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
 import { accountError } from "./account-errors";
@@ -24,14 +24,10 @@ const decisionLabels = new Map([
   ["pending", "待处理"], ["accepted", "已采纳"], ["rejected", "未采纳"],
 ]);
 const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric" });
-const examNoPattern = /^04242515(?:0[1-9]|[1-5][0-9]|60)$/;
 const activationResponse = z.object({
-  message: z.string(),
   rosterVerified: z.literal(true),
-  rosterIdentity: z.object({ examNo: z.string(), legalName: z.string() }),
 });
 const rosterIdentityResponse = z.object({
-  rosterVerified: z.boolean(),
   rosterIdentity: z
     .object({ examNo: z.string(), legalName: z.string() })
     .nullable(),
@@ -210,7 +206,7 @@ function PasswordForm() {
 }
 
 function ClassIdentityPanel() {
-  const { snapshot, request, refreshIdentity } = useSession();
+  const { snapshot, request, retryRestore } = useSession();
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<{
@@ -220,10 +216,9 @@ function ClassIdentityPanel() {
   const identity = snapshot.identity;
   const rosterQuery = useQuery({
     queryKey: ["account", "roster-identity", identity?.id, snapshot.epoch],
-    enabled: !!identity?.rosterVerified && !!request,
+    enabled: !!identity?.rosterVerified,
     queryFn: ({ signal }) => {
-      if (!request) throw new Error("账户会话不可用");
-      return request("/api/auth/roster/identity", rosterIdentityResponse, {
+      return request!("/api/auth/roster/identity", rosterIdentityResponse, {
         signal,
       });
     },
@@ -246,25 +241,12 @@ function ClassIdentityPanel() {
     setPending(true);
     setNotice(null);
     try {
-      if (
-        !examNoPattern.test(examNo) ||
-        !legalName ||
-        legalName.length > 80 ||
-        activationCredential.length < 24 ||
-        activationCredential.length > 200
-      ) {
-        setNotice({
-          text: "请核对完整考号、姓名和一次性激活凭据。",
-          error: true,
-        });
-        return;
-      }
       await request("/api/auth/roster/activate", activationResponse, {
         method: "POST",
         signal: controller.signal,
         body: JSON.stringify({ examNo, legalName, activationCredential }),
       });
-      if (!controller.signal.aborted) await refreshIdentity();
+      if (!controller.signal.aborted) retryRestore();
     } catch (error) {
       if (!controller.signal.aborted)
         setNotice({ text: accountError(error, "activation"), error: true });
@@ -281,7 +263,7 @@ function ClassIdentityPanel() {
       description="绑定本人名册资料；状态由服务器核验并保存。"
     >
       {identity?.rosterVerified ? (
-        <div className="account-roster-status" aria-label="本人班级身份">
+        <div aria-label="本人班级身份">
           <strong>班级身份：已激活</strong>
           {rosterQuery.isLoading ? (
             <LoadingState label="正在读取本人名册信息" />
@@ -311,7 +293,7 @@ function ClassIdentityPanel() {
         </div>
       ) : (
         <>
-          <p className="account-roster-status">班级身份：未激活</p>
+          <p className="account-secondary">班级身份：未激活</p>
           <form
             className="account-form"
             method="post"

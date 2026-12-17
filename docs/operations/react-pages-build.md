@@ -3,7 +3,9 @@
 Cloudflare Pages project `15class-history` builds the app through the root script
 `npm run build:pages:react`. That script installs the isolated frontend lockfile
 and runs its typecheck, Vite production build, artifact scanner, and complete
-business bundle budget. The only production asset directory is `frontend/dist`.
+business bundle budget. It compacts the internal Vite dependency manifest before
+the scanner and route graph verify the same JSON data. The only production asset
+directory is `frontend/dist`.
 
 The current component tree and route boundaries are documented in
 [`react-frontend-architecture.md`](../project-knowledge/react-frontend-architecture.md).

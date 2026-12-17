@@ -51,7 +51,6 @@ export interface SessionContextValue {
     signal: AbortSignal,
   ): Promise<void>;
   signOut(): Promise<boolean>;
-  refreshIdentity(): Promise<void>;
   retryRestore(): void;
 }
 
@@ -129,12 +128,6 @@ export function SessionProvider({
     [activeManager, snapshot],
   );
 
-  const refreshIdentity = useCallback(async () => {
-    if (activeManager && snapshot.status === "authenticated") {
-      await activeManager.refreshIdentity(snapshot);
-    }
-  }, [activeManager, snapshot]);
-
   const request = useMemo<ApiClient["request"] | null>(
     () => activeManager && snapshot.status === "authenticated"
       ? (path, schema, init) => activeManager.request(snapshot, path, schema, init)
@@ -152,7 +145,6 @@ export function SessionProvider({
       signInSite,
       signInAdmin,
       signOut,
-      refreshIdentity,
       retryRestore,
     }),
     [
@@ -160,7 +152,6 @@ export function SessionProvider({
       attempt,
       failedAttempt,
       request,
-      refreshIdentity,
       retryRestore,
       snapshot,
       signInSite,

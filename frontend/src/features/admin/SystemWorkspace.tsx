@@ -7,6 +7,7 @@ import {
   COMMITTEE_ROLE_LEVELS,
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
+import { permissionLabel } from "@/session/staff-roles";
 import { EditorQueryState, queryData, roleAtLeast, useEditor, useEditorQuery, writeError } from "@/features/editorial/lifecycle";
 
 const roles = ["user", "MaterialCollector", "DraftWriter", "Reviewer", "SupervisorGeneral", "DeputySupervisor", "Chairperson", "ExecutiveDeputyChair"] as const;
@@ -72,12 +73,20 @@ function UserWorkspace() {
   const [edit, setEdit] = useState<{ id: number; revision: number } | null>(null);
   const [showAdd, setShowAdd] = useState(false);
   const director = isHighestCommitteeRole(identity.role);
-  const creationRoles = director ? roles.filter((role) => role !== "Chairperson") : roles.slice(0, 4);
-  const editingRoles = roles.filter((role) => level(role) < level(identity.role));
+  const creationRoles = director ? roles : roles.slice(0, 4);
+  const editingRoles = director
+    ? roles
+    : roles.filter((role) => level(role) < level(identity.role));
   function canManage(user: z.infer<typeof users>[number]) {
-    return user.id !== identity.id && level(user.role) < level(identity.role) &&
-      !(identity.role === "DeputySupervisor" && user.role === "SupervisorGeneral") &&
-      !(identity.role === "ExecutiveDeputyChair" && user.role === "Chairperson");
+    return (
+      user.id !== identity.id &&
+      (director ||
+        (level(user.role) < level(identity.role) &&
+          !(
+            identity.role === "DeputySupervisor" &&
+            user.role === "SupervisorGeneral"
+          )))
+    );
   }
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -104,49 +113,145 @@ function UserWorkspace() {
       <p>账号角色和内容访问等级分别管理。</p>
       {action.notice()}
       <div className="editorial-actions">
-        <button type="button" disabled={action.busy} onClick={() => setShowAdd(!showAdd)}>{showAdd ? "取消创建" : "创建委员账号"}</button>
-        <button type="button" disabled={action.busy} onClick={() => { setEdit(null); void list.refetch().then(() => action.clearStale()); }}>刷新用户</button>
+        <button
+          type="button"
+          disabled={action.busy}
+          onClick={() => setShowAdd(!showAdd)}
+        >
+          {showAdd ? "取消创建" : "创建委员账号"}
+        </button>
+        <button
+          type="button"
+          disabled={action.busy}
+          onClick={() => {
+            setEdit(null);
+            void list.refetch().then(() => action.clearStale());
+          }}
+        >
+          刷新用户
+        </button>
       </div>
       {showAdd && (
         <form className="editorial-form" method="post" onSubmit={create}>
-          <label>用户名<input name="username" required minLength={2} maxLength={50} autoComplete="off" /></label>
-          <label>初始密码<input name="password" type="password" required minLength={6} autoComplete="new-password" /></label>
-          <label>角色<select name="role">{creationRoles.map((role) => <option key={role} value={role}>{labels[role]}</option>)}</select></label>
-          <button type="submit" disabled={action.busy || action.stale}>创建账号</button>
+          <label>
+            用户名
+            <input
+              name="username"
+              required
+              minLength={2}
+              maxLength={50}
+              autoComplete="off"
+            />
+          </label>
+          <label>
+            初始密码
+            <input
+              name="password"
+              type="password"
+              required
+              minLength={6}
+              autoComplete="new-password"
+            />
+          </label>
+          <label>
+            角色
+            <select name="role">
+              {creationRoles.map((role) => (
+                <option key={role} value={role}>
+                  {labels[role]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" disabled={action.busy || action.stale}>
+            创建账号
+          </button>
         </form>
       )}
-      {!rows ? <EditorQueryState query={list} label="用户" /> : (
+      {!rows ? (
+        <EditorQueryState query={list} label="用户" />
+      ) : (
         <ul className="editorial-list">
           {rows.map((row) => (
             <li key={row.id} className="editorial-card">
-              <h3>{row.username}</h3><p>{labels[row.role]} · Lv.{row.access_level}{row.bound ? " · 已绑定班级身份" : ""}</p>
-              {row.created_at && <time dateTime={row.created_at}>{row.created_at}</time>}
+              <h3>{row.username}</h3>
+              <p>
+                {labels[row.role]} ·{" "}
+                {permissionLabel(row.role, row.access_level)}
+                {row.bound ? " · 已绑定班级身份" : ""}
+              </p>
+              {row.created_at && (
+                <time dateTime={row.created_at}>{row.created_at}</time>
+              )}
               {canManage(row) && (
                 <div className="editorial-actions">
-                  <button type="button" disabled={action.busy || action.stale} onClick={() => setEdit({ id: row.id, revision: row.revision })}>改角色</button>
+                  <button
+                    type="button"
+                    disabled={action.busy || action.stale}
+                    onClick={() =>
+                      setEdit({ id: row.id, revision: row.revision })
+                    }
+                  >
+                    改角色
+                  </button>
                   {!row.bound && (
-                    <button type="button" disabled={action.busy || action.stale} onClick={() => {
-                      if (window.confirm("确认停用这个账号？")) void action.run(
-                        () => write("/api/users/" + row.id, "DELETE", undefined, row.revision), "账号已停用。",
-                      );
-                    }}>停用</button>
+                    <button
+                      type="button"
+                      disabled={action.busy || action.stale}
+                      onClick={() => {
+                        if (window.confirm("确认停用这个账号？"))
+                          void action.run(
+                            () =>
+                              write(
+                                "/api/users/" + row.id,
+                                "DELETE",
+                                undefined,
+                                row.revision,
+                              ),
+                            "账号已停用。",
+                          );
+                      }}
+                    >
+                      停用
+                    </button>
                   )}
                 </div>
               )}
               {edit?.id === row.id && canManage(row) && (
-                <form className="editorial-form" method="post" onSubmit={(event) => {
-                  event.preventDefault();
-                  const role = userRole.safeParse(new FormData(event.currentTarget).get("role"));
-                  if (!role.success || !editingRoles.includes(role.data)) return;
-                  void action.run(async () => {
-                    await write("/api/users/" + row.id + "/role", "PUT", { role: role.data }, edit.revision);
-                    setEdit(null);
-                  }, "角色已更新。");
-                }}>
-                  <label>新角色<select name="role" defaultValue={row.role}>
-                    {editingRoles.map((role) => <option key={role} value={role}>{labels[role]}</option>)}
-                  </select></label>
-                  <button type="submit" disabled={action.busy || action.stale}>保存角色</button>
+                <form
+                  className="editorial-form"
+                  method="post"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const role = userRole.safeParse(
+                      new FormData(event.currentTarget).get("role"),
+                    );
+                    if (!role.success || !editingRoles.includes(role.data))
+                      return;
+                    void action.run(async () => {
+                      await write(
+                        "/api/users/" + row.id + "/role",
+                        "PUT",
+                        { role: role.data },
+                        edit.revision,
+                      );
+                      setEdit(null);
+                    }, "角色已更新。");
+                  }}
+                >
+                  <label>
+                    新角色
+                    <select name="role" defaultValue={row.role}>
+                      {editingRoles.map((role) => (
+                        <option key={role} value={role}>
+                          {labels[role]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button type="submit" disabled={action.busy || action.stale}>
+                    保存角色
+                  </button>
                 </form>
               )}
             </li>
