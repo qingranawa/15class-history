@@ -196,8 +196,7 @@ export async function handleActivateRosterIdentity(request, env) {
       env.DB.prepare(
         `UPDATE roster_state SET revision=revision+1, last_mutation_token=?
         WHERE id=1 AND EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND activation_attempts<5
-          AND bound_at IS NULL AND revoked_at IS NULL
-          AND (activation_expires_at IS NULL OR activation_expires_at>datetime('now')))`,
+          AND bound_at IS NULL AND revoked_at IS NULL)`,
       ).bind(operationId, examNo),
       env.DB.prepare(
         `UPDATE users SET roster_exam_no=?,
@@ -207,7 +206,6 @@ export async function handleActivateRosterIdentity(request, env) {
           SELECT 1 FROM class_roster r JOIN roster_state s ON s.id=1
           WHERE r.exam_no=? AND r.legal_name=? AND r.activation_attempts<5
             AND r.bound_at IS NULL AND r.revoked_at IS NULL
-            AND (r.activation_expires_at IS NULL OR r.activation_expires_at>datetime('now'))
             AND s.last_mutation_token=?)`,
       ).bind(examNo, operationId, auth.user.id, examNo, legalName, operationId),
       env.DB.prepare(

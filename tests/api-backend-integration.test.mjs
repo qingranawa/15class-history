@@ -940,6 +940,12 @@ for (const root of roots) {
       });
       assert.equal(issued.status, 200);
       assert.equal((await issued.json()).issued.length, 1);
+      adapter.database
+        .prepare(
+          `UPDATE class_roster
+          SET activation_expires_at=datetime('now','-1 day') WHERE exam_no=?`,
+        )
+        .run("0424251556");
       const obsoleteCredentialPayload = await call(
         "POST",
         "/auth/roster/activate",
@@ -972,7 +978,11 @@ for (const root of roots) {
         examNo: "0424251556",
         legalName: "Synthetic Executive",
       });
-      assert.equal(activate.status, 200);
+      assert.equal(
+        activate.status,
+        200,
+        "exact roster identity remains activatable after the obsolete credential expiry",
+      );
       assert.equal(activate.headers.get("Cache-Control"), "private, no-store");
       assert.deepEqual((await activate.json()).rosterIdentity, {
         examNo: "0424251556",
