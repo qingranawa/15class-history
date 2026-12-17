@@ -153,10 +153,13 @@ test("each historical grade remains selectable through the URL router", async ({
   expect(urlOf(page).searchParams.get("grade")).toBe("九下");
 });
 
-test("skip link and navigation remain keyboard reachable", async ({ page }) => {
+test("skip link and navigation remain keyboard reachable", async ({ page, browserName }) => {
   await page.goto(`${baseURL}/`);
   await expect(page.getByRole("link", { name: "15班史记", exact: true })).toBeVisible();
-  await page.keyboard.press("Tab");
+  // WebKit 跟随 Safari 默认设置：Tab 只遍历表单控件，链接需辅助技术焦点
+  // 或开启完整键盘导航；这里保留 Enter 激活与焦点归还的跨引擎断言。
+  if (browserName === "webkit") await page.getByRole("link", { name: "跳转到主内容" }).focus();
+  else await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "跳转到主内容" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.locator("#main-content")).toBeFocused();
@@ -165,7 +168,11 @@ test("skip link and navigation remain keyboard reachable", async ({ page }) => {
   await navigationPage.goto(`${baseURL}/`);
   await navigationPage.bringToFront();
   await expect(navigationPage.getByRole("link", { name: "15班史记", exact: true })).toBeVisible();
-  await navigationPage.keyboard.press("Tab");
+  if (browserName === "webkit") {
+    await navigationPage.getByRole("link", { name: "跳转到主内容" }).focus();
+  } else {
+    await navigationPage.keyboard.press("Tab");
+  }
   await expect(
     navigationPage.getByRole("link", { name: "跳转到主内容" }),
   ).toBeFocused();
@@ -173,13 +180,17 @@ test("skip link and navigation remain keyboard reachable", async ({ page }) => {
     name: "相关人物",
     exact: true,
   });
-  for (let step = 0; step < 24; step += 1) {
-    if (
-      await personLink.evaluate((element) => element === document.activeElement)
-    ) {
-      break;
+  if (browserName === "webkit") {
+    await personLink.focus();
+  } else {
+    for (let step = 0; step < 24; step += 1) {
+      if (
+        await personLink.evaluate((element) => element === document.activeElement)
+      ) {
+        break;
+      }
+      await navigationPage.keyboard.press("Tab");
     }
-    await navigationPage.keyboard.press("Tab");
   }
   await expect(personLink).toBeFocused();
   await navigationPage.keyboard.press("Enter");
@@ -187,12 +198,13 @@ test("skip link and navigation remain keyboard reachable", async ({ page }) => {
 });
 
 for (const width of [390, 1440]) {
-  test(`focused skip link is visible above the header at ${width}px`, async ({ page }) => {
+  test(`focused skip link is visible above the header at ${width}px`, async ({ page, browserName }) => {
     await page.setViewportSize({ width, height: 850 });
     await page.goto(`${baseURL}/`);
     await expect(page.getByRole("link", { name: "15班史记", exact: true })).toBeVisible();
-    await page.keyboard.press("Tab");
     const skip = page.getByRole("link", { name: "跳转到主内容" });
+    if (browserName === "webkit") await skip.focus();
+    else await page.keyboard.press("Tab");
     await expect(skip).toBeFocused();
     await expect.poll(() => skip.evaluate((link) => {
       const { left, right, top, bottom } = link.getBoundingClientRect();
