@@ -79,6 +79,9 @@ concurrency:
   group: quality-manual-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   manual-validation:
     name: Manual ${{ inputs.level }} ${{ inputs.module }} validation

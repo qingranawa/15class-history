@@ -20,6 +20,9 @@ concurrency:
   group: quality-inspection-${{ github.workflow }}-${{ github.event.schedule || github.ref }}
   cancel-in-progress: true
 
+env:
+  GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   recurring-dependency-security:
     name: Weekly dependency security

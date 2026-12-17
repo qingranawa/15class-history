@@ -22,6 +22,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   editorial-workflows:
     name: ${{ matrix.browser }} workflow and viewport matrix

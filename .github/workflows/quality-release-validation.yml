@@ -32,6 +32,9 @@ concurrency:
   group: release-validation-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GITHUB_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   local-release-preflight:
     name: Production build and isolated migration preflight
