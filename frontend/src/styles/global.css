@@ -107,6 +107,25 @@ a {
   min-width: 0;
 }
 
+.site-account-status .site-session-notice {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+.site-account-status[data-layout="fault"] {
+  justify-self: stretch;
+}
+
+.site-session-notice__message {
+  flex: 1;
+  min-width: 0;
+}
+
 .site-navigation__list {
   display: flex;
   align-items: center;
@@ -128,7 +147,6 @@ a {
 
 .site-login-link {
   display: inline-flex;
-  justify-self: end;
   align-items: center;
   justify-content: center;
   min-width: 110px;
@@ -351,16 +369,10 @@ a {
     gap: 16px;
   }
 
-  .site-session-status {
-    grid-column: 2;
-    grid-row: 1;
-    max-width: 12rem;
-    font-size: 0.8125rem;
-  }
 }
 
 @media (max-width: 68rem) {
-  .site-account-status {
+  .site-account-status.is-expanded {
     grid-column: 1 / -1;
     justify-self: stretch;
     gap: 8px;
@@ -401,8 +413,16 @@ a {
     column-gap: 12px;
   }
 
-  .site-navigation:not(:has(+ .site-account-status)) {
+  .site-navigation:not(:has(+ .site-account-status[data-layout="authenticated"])) {
     grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .site-navigation:has(+ .site-account-status[data-layout="fault"]) {
+    grid-row: 3;
+  }
+
+  .site-account-status[data-layout="fault"] {
     grid-row: 2;
   }
 
@@ -412,8 +432,6 @@ a {
   }
 
   .site-login-link {
-    grid-column: 2;
-    grid-row: 1;
     border-radius: 9px;
   }
 

@@ -299,3 +299,174 @@ test("pending admin revoke cannot block or sign out the site account", async ({ 
     release.resolve();
   }
 });
+
+test("site header keeps three layout children across every session state", async ({ browser }) => {
+  const viewportWidths = [
+    320, 390,
+    699, 700, 701, 702,
+    767, 768, 769,
+    799, 800, 801,
+    1087, 1088, 1089,
+    1280, 1440, 1616,
+  ];
+  const longIdentity = {
+    id: 73,
+    username: "synthetic-reviewer-with-a-deliberately-long-account-name-".repeat(2),
+    role: "Reviewer",
+    accessLevel: 3,
+    rosterVerified: false,
+  };
+  const states = [
+    { name: "no credentials", token: null, response: "anonymous", colorScheme: "light" as const },
+    { name: "expired credentials", token: "expired-token", response: "expired", colorScheme: "dark" as const },
+    { name: "wrong scope", token: "scope-token", response: "scope", colorScheme: "light" as const },
+    { name: "network failure", token: "network-token", response: "network", colorScheme: "dark" as const },
+    { name: "service failure", token: "service-token", response: "service", colorScheme: "light" as const },
+    { name: "session restoring", token: "restoring-token", response: "restoring", colorScheme: "dark" as const },
+    { name: "signed in", token: "signed-in-token", response: "signed-in", colorScheme: "light" as const },
+    { name: "signed in with dark theme", token: "signed-in-token", response: "signed-in", colorScheme: "dark" as const },
+  ];
+
+  for (const state of states) {
+    const context = await browser.newContext({
+      viewport: { width: 1616, height: 980 },
+      colorScheme: state.colorScheme,
+    });
+    const page = await context.newPage();
+    await page.addInitScript((token) => {
+      if (token) window.localStorage.setItem("site_token", token);
+    }, state.token);
+
+    let requestCount = 0;
+    let releaseRestore: (() => void) | undefined;
+    let signalRestoreStarted: (() => void) | undefined;
+    const restoreGate = new Promise<void>((resolve) => {
+      releaseRestore = resolve;
+    });
+    const restoreStarted = new Promise<void>((resolve) => {
+      signalRestoreStarted = resolve;
+    });
+    await page.route("**/api/auth/me", async (route) => {
+      requestCount += 1;
+      if (state.response === "restoring" && requestCount === 1) {
+        signalRestoreStarted?.();
+        await restoreGate;
+        await route.fulfill({ status: 200, json: longIdentity });
+        return;
+      }
+      if ((state.response === "network" || state.response === "service") && requestCount === 1) {
+        if (state.response === "network") {
+          await route.abort("failed");
+        } else {
+          await route.fulfill({ status: 503, json: { error: "synthetic service failure" } });
+        }
+        return;
+      }
+      if (state.response === "expired" || state.response === "scope") {
+        await route.fulfill({
+          status: state.response === "expired" ? 401 : 403,
+          json: { error: "synthetic authentication failure" },
+        });
+        return;
+      }
+      await route.fulfill({ status: 200, json: longIdentity });
+    });
+
+    try {
+      await page.emulateMedia({ colorScheme: state.colorScheme });
+      await page.goto(baseURL);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", state.colorScheme);
+      if (state.response === "restoring") {
+        await restoreStarted;
+        await expect(page.getByText("正在确认登录状态", { exact: true })).toBeVisible();
+      } else if (state.response === "expired") {
+        await expect(page.getByText("登录凭据已失效，请重新登录。", { exact: true })).toBeVisible();
+      } else if (state.response === "scope") {
+        await expect(page.getByText("此凭据不适用于当前入口，请使用对应账户重新登录。", { exact: true })).toBeVisible();
+      } else if (state.response === "network") {
+        await expect(page.getByText("网络问题导致登录状态未能确认。已暂停读取账户资料。", { exact: true })).toBeVisible();
+      } else if (state.response === "service") {
+        await expect(page.getByText("服务暂时未能确认登录状态。已暂停读取账户资料。", { exact: true })).toBeVisible();
+      } else if (state.response === "signed-in") {
+        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+      } else {
+        await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
+        expect(requestCount, "an anonymous page must not restore a missing token").toBe(0);
+      }
+
+      if (state.response !== "restoring") {
+        await expect(page.locator(".site-header__account-area")).toBeVisible();
+      }
+      if (["expired", "scope", "network", "service"].includes(state.response)) {
+        await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
+      }
+
+      for (const width of viewportWidths) {
+        await page.setViewportSize({ width, height: 980 });
+        const layout = await page.evaluate(() => {
+          const header = document.querySelector(".site-header");
+          const inner = document.querySelector(".site-header__inner");
+          const brand = document.querySelector(".site-brand");
+          const navigation = document.querySelector(".site-navigation");
+          const accountArea = document.querySelector(".site-header__account-area");
+          const boxes = [brand, navigation, accountArea].map((element) => {
+            const rect = element?.getBoundingClientRect();
+            return rect ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } : null;
+          });
+          const overlaps = boxes.some((first, index) =>
+            first !== null && boxes.slice(index + 1).some((second) =>
+              second !== null && first.left < second.right && second.left < first.right &&
+              first.top < second.bottom && second.top < first.bottom,
+            ),
+          );
+          const directChildCount = inner?.children.length ?? 0;
+          const bounds = [brand, navigation, accountArea].map((element) => element?.getBoundingClientRect());
+          const headerRect = header?.getBoundingClientRect();
+          const innerRect = inner?.getBoundingClientRect();
+          const accountRect = accountArea?.getBoundingClientRect();
+          return {
+            width: document.documentElement.clientWidth,
+            scrollWidth: document.documentElement.scrollWidth,
+            headerHeight: header?.getBoundingClientRect().height ?? 0,
+            directChildCount,
+            hasThreeLayoutRegions: bounds.every(Boolean),
+            accountWithinHeader: Boolean(headerRect && innerRect && accountRect &&
+              accountRect.left >= innerRect.left && accountRect.right <= innerRect.right &&
+              accountRect.top >= headerRect.top && accountRect.bottom <= headerRect.bottom),
+            topLevelOverlap: overlaps,
+            desktopRegionsShareRow: bounds.every(Boolean) &&
+              Math.max(...bounds.map((rect) => rect!.top)) < Math.min(...bounds.map((rect) => rect!.bottom)),
+          };
+        });
+        expect(layout.directChildCount, `${state.name} at ${width}px`).toBe(3);
+        expect(layout.hasThreeLayoutRegions, `${state.name} at ${width}px`).toBe(true);
+        expect(layout.accountWithinHeader, `${state.name} account region at ${width}px`).toBe(true);
+        expect(layout.topLevelOverlap, `${state.name} overlap at ${width}px`).toBe(false);
+        expect(layout.scrollWidth, `${state.name} horizontal overflow at ${width}px`).toBeLessThanOrEqual(layout.width);
+        if (width >= 1089) {
+          expect(layout.headerHeight, `${state.name} desktop header height at ${width}px`).toBeLessThanOrEqual(84);
+          expect(layout.desktopRegionsShareRow, `${state.name} desktop header row at ${width}px`).toBe(true);
+          if (["anonymous", "expired", "scope", "network", "service"].includes(state.response)) {
+            const login = await page.getByRole("link", { name: "登录", exact: true }).boundingBox();
+            const brand = await page.locator(".site-brand").boundingBox();
+            const navigation = await page.locator(".site-navigation").boundingBox();
+            expect(login && brand && navigation &&
+              Math.max(login.y, brand.y, navigation.y) < Math.min(login.y + login.height, brand.y + brand.height, navigation.y + navigation.height),
+            `${state.name} desktop login shares the brand/navigation row at ${width}px`).toBe(true);
+          }
+        }
+      }
+
+      if (state.response === "network" || state.response === "service") {
+        await page.getByRole("button", { name: "重试确认登录" }).click();
+        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+      } else if (state.response === "restoring") {
+        releaseRestore?.();
+        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+      }
+    } finally {
+      releaseRestore?.();
+      await context.close();
+    }
+  }
+});
