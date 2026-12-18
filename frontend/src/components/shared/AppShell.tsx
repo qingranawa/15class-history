@@ -27,6 +27,13 @@ export function AppShell({ pathname, children }: AppShellProps) {
   const accountPath = "/account";
   const isLogin =
     activeLegacyPage?.title === getLegacyPage("login.html")?.title;
+  const accountLayout = snapshot.identity
+    ? "authenticated"
+    : snapshot.fault
+      ? "fault"
+      : snapshot.status === "restoring"
+        ? "restoring"
+        : "anonymous";
 
   if (isLegacyPagePath(pathname, "admin.html")) {
     return (
@@ -79,55 +86,60 @@ export function AppShell({ pathname, children }: AppShellProps) {
             </ul>
           </nav>
 
-          {snapshot.status === "restoring" && snapshot.fault ? (
+          <div
+            className={`site-header__account-area site-account-status${
+              accountLayout === "authenticated" || accountLayout === "fault"
+                ? " is-expanded"
+                : ""
+            }`}
+            data-layout={accountLayout}
+          >
             <SessionNotice />
-          ) : snapshot.status === "restoring" ? (
-            <span
-              className="site-session-status"
-              role="status"
-              aria-live="polite"
-            >
-              正在确认登录状态
-            </span>
-          ) : snapshot.identity ? (
-            <div className="site-account-status">
-              <div className="site-account-status__identity">
-                <span className="site-account-status__name">
-                  当前账户：{snapshot.identity.username}
-                </span>
-                <span className="site-account-status__permission">
-                  服务端角色：{snapshot.identity.role} · 权限：
-                  {permissionLabel(
-                    snapshot.identity.role,
-                    snapshot.identity.accessLevel,
-                  )}
-                </span>
-              </div>
-              <a
-                className="site-account-status__entry"
-                href={accountPath}
-                aria-current={pathname === "/account" ? "page" : undefined}
-              >
-                账户
-              </a>
-              {isHome && isStaffRole(snapshot.identity.role) && (
-                <a className="site-account-status__entry" href="/admin.html">
-                  管理
+            {snapshot.identity ? (
+              <>
+                <div className="site-account-status__identity">
+                  <span className="site-account-status__name">
+                    当前账户：{snapshot.identity.username}
+                  </span>
+                  <span className="site-account-status__permission">
+                    服务端角色：{snapshot.identity.role} · 权限：
+                    {permissionLabel(
+                      snapshot.identity.role,
+                      snapshot.identity.accessLevel,
+                    )}
+                  </span>
+                </div>
+                <a
+                  className="site-account-status__entry"
+                  href={accountPath}
+                  aria-current={pathname === "/account" ? "page" : undefined}
+                >
+                  账户
                 </a>
-              )}
-              <button
-                className="site-account-status__button"
-                onClick={() => {
-                  if (canSignOutWithUnsavedWork()) void signOut();
-                }}
-                type="button"
+                {isHome && isStaffRole(snapshot.identity.role) && (
+                  <a className="site-account-status__entry" href="/admin.html">
+                    管理
+                  </a>
+                )}
+                <button
+                  className="site-account-status__button"
+                  onClick={() => {
+                    if (canSignOutWithUnsavedWork()) void signOut();
+                  }}
+                  type="button"
+                >
+                  退出登录
+                </button>
+              </>
+            ) : snapshot.status === "restoring" && !snapshot.fault ? (
+              <span
+                className="site-session-status"
+                role="status"
+                aria-live="polite"
               >
-                退出登录
-              </button>
-            </div>
-          ) : (
-            <>
-              <SessionNotice />
+                正在确认登录状态
+              </span>
+            ) : (
               <a
                 className="site-login-link"
                 href="/login.html"
@@ -135,8 +147,8 @@ export function AppShell({ pathname, children }: AppShellProps) {
               >
                 登录
               </a>
-            </>
-          )}
+            )}
+          </div>
         </div>
       </header>
 

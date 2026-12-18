@@ -13,12 +13,31 @@ export function SessionNotice() {
     scope: "此凭据不适用于当前入口，请使用对应账户重新登录。",
   }[fault];
   return (
-    <div className="site-session-status" role={retry ? "alert" : "status"}>
-      <span>{message}</span>
-      {retry && <button type="button" className="site-account-status__button" onClick={retryRestore}>重试确认登录</button>}
-      {fault === "module" && <button type="button" className="site-account-status__button" onClick={() => window.location.reload()}>
-        重新载入页面
-      </button>}
+    <div
+      className="site-session-status site-session-notice"
+      role={retry ? "alert" : "status"}
+    >
+      <span className="site-session-notice__message">{message}</span>
+      {retry && (
+        <div className="site-session-notice__actions">
+          <button
+            type="button"
+            className="site-account-status__button"
+            onClick={retryRestore}
+          >
+            重试确认登录
+          </button>
+          {fault === "module" && (
+            <button
+              type="button"
+              className="site-account-status__button"
+              onClick={() => window.location.reload()}
+            >
+              重新载入页面
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
