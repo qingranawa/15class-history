@@ -127,10 +127,24 @@ jobs:
       - checkout
       - install_dependencies
       - run:
-          name: React 性能与完整制品硬门禁
+          name: React 严格构建与性能门禁
+          command: npm run build --prefix frontend
+      - run:
+          name: 校验完整 React 制品预算
+          when: always
+          command: npm run check:react-bundle-budget
+      - run:
+          name: 收集 React 制品大小明细
+          when: always
           command: |
-            npm run build --prefix frontend
-            npm run check:react-bundle-budget
+            if [ -f frontend/dist/.vite/manifest.json ]; then
+              node scripts/ci/report-react-bundle.mjs > /tmp/history-react-bundle.json
+            else
+              echo '{"status":"artifact-unavailable"}' > /tmp/history-react-bundle.json
+            fi
+      - store_artifacts:
+          path: /tmp/history-react-bundle.json
+          destination: react-bundle
   editorial:
     parameters:
       browser:
@@ -169,10 +183,16 @@ jobs:
       - checkout
       - install_dependencies
       - run:
+          name: 发布预检的 React 严格构建
+          command: npm run build --prefix frontend
+      - run:
+          name: 发布预检的 React 制品预算
+          when: always
+          command: npm run check:react-bundle-budget
+      - run:
           name: 只读发布前验收与隔离迁移演练
+          when: always
           command: |
-            npm run build --prefix frontend
-            npm run check:react-bundle-budget
             npm run build:pages:release
             npm run check:public-artifact
             npm run check:bundle-budget
