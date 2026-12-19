@@ -417,13 +417,9 @@ test("site header keeps three layout children across every session state", async
         await expect(page.locator(".site-header__account-area")).toBeVisible();
       }
       if (["expired", "scope"].includes(state.response)) {
-        await expect(
-          page.getByRole("link", { name: "登录", exact: true }),
-        ).toBeVisible();
+        await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
       } else if (["network", "service"].includes(state.response)) {
-        await expect(
-          page.getByRole("link", { name: "登录", exact: true }),
-        ).toHaveCount(0);
+        await expect(page.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
       }
 
       for (const width of viewportWidths) {
@@ -477,25 +473,12 @@ test("site header keeps three layout children across every session state", async
           expect(layout.headerHeight, `${state.name} desktop header height at ${width}px`).toBeLessThanOrEqual(84);
           expect(layout.desktopRegionsShareRow, `${state.name} desktop header row at ${width}px`).toBe(true);
           if (["anonymous", "expired", "scope"].includes(state.response)) {
-            const login = await page
-              .getByRole("link", { name: "登录", exact: true })
-              .boundingBox();
+            const login = await page.getByRole("link", { name: "登录", exact: true }).boundingBox();
             const brand = await page.locator(".site-brand").boundingBox();
-            const navigation = await page
-              .locator(".site-navigation")
-              .boundingBox();
-            expect(
-              login &&
-                brand &&
-                navigation &&
-                Math.max(login.y, brand.y, navigation.y) <
-                  Math.min(
-                    login.y + login.height,
-                    brand.y + brand.height,
-                    navigation.y + navigation.height,
-                  ),
-              `${state.name} desktop login shares the brand/navigation row at ${width}px`,
-            ).toBe(true);
+            const navigation = await page.locator(".site-navigation").boundingBox();
+            expect(login && brand && navigation &&
+              Math.max(login.y, brand.y, navigation.y) < Math.min(login.y + login.height, brand.y + brand.height, navigation.y + navigation.height),
+            `${state.name} desktop login shares the brand/navigation row at ${width}px`).toBe(true);
           }
         }
         if (width === 1440 && state.response === "anonymous") {
@@ -523,30 +506,13 @@ test("mobile header menu opens, dismisses and follows navigation", async ({ page
   await page.goto(baseURL);
   const trigger = page.getByRole("button", { name: "打开导航菜单" });
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  await expect(
-    page.getByRole("navigation", { name: "班史辅助导航" }),
-  ).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "班史辅助导航" })).toBeHidden();
 
   await trigger.click();
-  await expect(
-    page.getByRole("navigation", { name: "班史辅助导航" }),
-  ).toBeVisible();
-  await expect(
-    page
-      .getByRole("navigation", { name: "班史辅助导航" })
-      .locator('a[href="/"]'),
-  ).toHaveAttribute("aria-current", "page");
-  await expect
-    .poll(() =>
-      page
-        .locator(".site-navigation")
-        .evaluate((element) => getComputedStyle(element).opacity),
-    )
-    .toBe("1");
-  await page.screenshot({
-    path: "test-results/header-mobile-after.png",
-    fullPage: false,
-  });
+  await expect(page.getByRole("navigation", { name: "班史辅助导航" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "班史辅助导航" }).locator('a[href="/"]')).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => page.locator(".site-navigation").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+  await page.screenshot({ path: "test-results/header-mobile-after.png", fullPage: false });
 
   await page.keyboard.press("Escape");
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
@@ -555,14 +521,10 @@ test("mobile header menu opens, dismisses and follows navigation", async ({ page
   await trigger.click();
   await page.getByRole("link", { name: "指南", exact: true }).click();
   await expect(page).toHaveURL(/\/guide\.html$/);
-  await expect(
-    page.getByRole("button", { name: "打开导航菜单" }),
-  ).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
 
   await page.goto(baseURL);
-  const outsideClickTrigger = page.getByRole("button", {
-    name: "打开导航菜单",
-  });
+  const outsideClickTrigger = page.getByRole("button", { name: "打开导航菜单" });
   await outsideClickTrigger.click();
   // 菜单覆盖主内容顶部，点击菜单下方的遮罩以验证外部关闭。
   await page.mouse.click(12, 700);
