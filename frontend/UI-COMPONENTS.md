@@ -1,0 +1,47 @@
+# React 共享 UI 组件
+
+业务组件应从 `src/components/ui/` 引用共享交互原语。基础组件允许使用语义正确的原生 HTML 元素。业务页面不得直接重复封装表单控件、按钮、Tabs 或通用请求状态。`npm run check:ui-components` 会阻止功能页重新直接使用原生 `button`、`select`、`input`、`textarea`。
+
+## 页面与控件审计
+
+| 页面/区域 | 入口与主要文件 | 原有实现及样式风险 | 共享组件与迁移状态 |
+|---|---|---|---|
+| 首页档案 | `features/records/ArchiveHome.tsx`, `ArchiveFilters.tsx`, `RecordOrdering.tsx` | 原生筛选面板、排序选择器、二态布局按钮，曾独立使用按钮 CSS | `Button`、Radix `Select`、`Toggle`、`ToggleGroup`、`Dialog`；栏目导航继续用 TanStack `Link` |
+| 年表与史书栏目 | `features/records/ReadingSections.tsx`, `ChapterCards.tsx`, `ArchiveTimeline.tsx` | 年份/学期/来源筛选、独立按钮和请求状态 | `NumberInput`、`Select`、`FormField`、`Button`、`EmptyState`、`ErrorState`、`LoadingState` |
+| 统计 | `features/records/ArchiveStats.tsx`, `archive-insights.css` | 旧按钮切换器以 `aria-pressed` 样式控制状态 | `Tabs`、`TabsList`、`TabsTrigger`、`TabsContent`、共享请求状态；图表数据点用 `Button` |
+| 史事浏览与阅读 | `ArchiveRecordListing.tsx`, `ArchiveReader.tsx`, `RecordVersions.tsx`, `RecordRelations.tsx`, `ChapterReader.tsx` | 原生按钮及重复请求错误卡片 | `Button`、共享 `Tabs`、`EmptyState`、`ErrorState`、`LoadingState` |
+| 搜索及品读 | `ArchiveSearch.tsx`, `ArchiveSearchEntry.tsx`, `RandomReading.tsx` | 表单按钮和结果异常状态样式分散 | `Input`、`Button`、`ErrorState`、`LoadingState` |
+| 人物、图谱、评论和分享 | `People.tsx`, `PeopleGraph.tsx`, `LocalComments.tsx`, `ShareRecord.tsx` | 排序/筛选/图谱操作按钮及加载错误样式不同 | `Input`、`Textarea`、`Button`、`ErrorState`、`EmptyState`、`LoadingState` |
+| 账户与认证 | `features/account/AccountPage.tsx`, `LoginPage.tsx` | 多处表单控件与自定义登录/注册 tabs | `Input`、`Textarea`、`Button`、`Tabs`、`ErrorState`、`EmptyState`、`LoadingState` |
+| 编纂与管理 | `features/editorial/*.tsx`, `features/admin/*.tsx` | 编辑表单、后台认证和内容切换控件分散 | `Input`、`NumberInput`、`Select`、`Textarea`、`Checkbox`、`Button`、`Tabs`、共享状态组件 |
+| 信息页面 | `features/information/InformationPage.tsx` | 以静态内容为主，无需表单原语 | 保留页面自身内容布局，不强行容器化 |
+| 全局壳层和提示 | `components/shared/AppShell.tsx`, `SessionNotice.tsx`, `ToastProvider.tsx` | 原生按钮和各自的反馈处理 | `Button`、`ToastProvider`、统一会话恢复入口 |
+
+## 共享组件清单
+
+| 组件 | 用途与当前状态 |
+|---|---|
+| `Button` | 默认、描边、幽灵、危险及保持业务 CSS 的 `unstyled` 变体；覆盖业务操作入口 |
+| `Input` / `NumberInput` / `Textarea` / `Select` / `Checkbox` | React 封装原生语义控件，统一主题、焦点、禁用和最小触控高度 |
+| Radix `Select` | 主题化菜单、键盘选择和选中勾号，已用于首页排序 |
+| `Toggle` / `ToggleGroup` | 明确的二态和分段选择，首页升降序与单双排工具栏 |
+| `Tabs` | 共享 roving focus、方向键/Home/End、选中语义和内容面板；统计、认证、版本面板 |
+| `Dialog` | 复用原生模态对话框，提供焦点管理、Escape、遮罩关闭；随机品读、图谱、编辑器及移动栏目 Sheet |
+| `ErrorState` / `EmptyState` / `LoadingState` / `Spinner` | 请求失败、空结果与加载的独立语义，共用视觉和重试按钮 |
+| `FormField` | 标签及表单字段布局，目前用于年表年份/学期/来源筛选 |
+| `ToastProvider` | 操作短时反馈 |
+
+RadioGroup、Switch、Tooltip、DropdownMenu、Skeleton、Badge、Card、Separator 尚无需要新增的独立实际场景，暂不引入空壳组件。头像菜单、Popover 及阅读器结构保留各自的业务语义。原生 `details`、原生只读文本元素、原生 `form`、`fieldset`、`label`、`option`、`dialog` 和数据表语义不机械替换。
+
+## 旧样式与例外
+
+- `archive-insights.css` 的统计选择器已只保留布局，选中、焦点及控件基线由共享 Tabs 管理。
+- 业务中原有 `.className` 样式钩子仍用于版式和特定语义。按钮原语通过 `variant="unstyled"` 保持这些局部呈现，通用按钮变体用于新控件。
+- 状态反馈只将读取/加载异常迁入 `ErrorState`。权限拒绝、不可编辑说明、表单校验和保存冲突仍在其业务上下文内显示，避免伪装为空数据。
+- 图表点位、排序操作、图谱节点等仍是业务专用按钮，交互元素统一由共享 `Button` 提供。
+
+## 预览与验证
+
+开发环境运行 `npm run dev` 后打开 `/__ui-preview`，可切换明暗主题、查看按钮/表单/标签页/状态及共享对话框。生产构建不渲染此预览路由。
+
+运行 `npm run check:ui-components` 检查页面没有重新引入散落的原生交互控件。`npm run build` 自动执行该检查及项目既有的类型、产物和性能预算检查。

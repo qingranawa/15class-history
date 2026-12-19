@@ -15,6 +15,10 @@ import { parseRecordId, type ChapterView } from "./model";
 import "./people.css";
 import "./reading-sections.css";
 
+import { FormField, NumberInput, Select } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 const titles = { biographies: "列传", committee: "委员会史", topics: "专题史", timeline: "大事年表" };
 
 function YearControls({ apply }: { apply: (filter: YearFilter) => void }) {
@@ -32,22 +36,22 @@ function YearControls({ apply }: { apply: (filter: YearFilter) => void }) {
         });
       }}
     >
-      <label>年份<input name="year" type="number" min={1900} max={9999} inputMode="numeric" /></label>
-      <label>学期
-        <select name="semester">
+      <FormField label="年份"><NumberInput name="year" min={1900} max={9999} inputMode="numeric" /></FormField>
+      <FormField label="学期">
+        <Select name="semester">
           <option value="">全部</option>
           {LEGACY_GRADES.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
-        </select>
-      </label>
-      <label>来源
-        <select name="source">
+        </Select>
+      </FormField>
+      <FormField label="来源">
+        <Select name="source">
           <option value="">全部</option>
           <option value="record">史事</option>
           <option value="committee_history">委员会史</option>
-        </select>
-      </label>
-      <button type="submit">筛选</button>
-      <button type="reset">重置</button>
+        </Select>
+      </FormField>
+      <Button variant="unstyled" type="submit">筛选</Button>
+      <Button variant="unstyled" type="reset">重置</Button>
     </form>
   );
 }

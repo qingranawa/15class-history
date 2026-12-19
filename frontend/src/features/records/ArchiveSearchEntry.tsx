@@ -4,6 +4,8 @@ import type { SearchFilter } from "./search-records";
 
 import { lazyQuerySurface } from "@/api/lazy-query-surface";
 
+import { Button } from "@/components/ui/button";
+
 const Search = lazyQuerySurface(() => import("./ArchiveSearch").then(({ ArchiveSearch }) => ArchiveSearch));
 
 export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
@@ -32,14 +34,14 @@ export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
 
   return (
     <>
-      <button
+      <Button variant="unstyled"
         type="button" className="archive-search-trigger" aria-haspopup="dialog"
         aria-keyshortcuts="Control+k Meta+k" onClick={() => setOpen(true)}
       >
         <span aria-hidden="true">🔍</span>
         <span>搜索全部史事</span>
         <kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
-      </button>
+      </Button>
       {open && !reading && (
         <Suspense fallback={<LoadingState label="正在打开搜索" />}>
           <Search close={() => setOpen(false)} value={value} setValue={setValue}

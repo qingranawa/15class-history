@@ -4,6 +4,8 @@ import { createApiClient } from "@/api/client";
 import { calendarDateLabel } from "./model";
 import "./archive-share.css";
 
+import { Button } from "@/components/ui/button";
+
 const anonymous = createApiClient({
   fetcher: (path, init) => fetch(path, { ...init, credentials: "omit" }),
 });
@@ -138,9 +140,9 @@ export function ShareRecord({ recordId }: { recordId: number }) {
   }
 
   return <div className="archive-share">
-    <button type="button" disabled={working} onClick={() => { void save(); }}>
+    <Button variant="outline" type="button" disabled={working} onClick={() => { void save(); }}>
       {working ? "正在核对并生成…" : "📤 分享此篇（下载图片）"}
-    </button>
+    </Button>
     {status && <p role={error ? "alert" : "status"}>{status}</p>}
   </div>;
 }

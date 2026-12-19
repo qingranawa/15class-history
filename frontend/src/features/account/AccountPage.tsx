@@ -10,6 +10,8 @@ import { accountError } from "./account-errors";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 
+import { Input } from "@/components/ui/controls";
+
 const roleLabels = new Map(Object.entries({
   user: "普通用户",
   MaterialCollector: "执书委员",
@@ -161,7 +163,7 @@ function PasswordForm() {
         <fieldset disabled={pending || !request}>
           <label>
             当前密码
-            <input
+            <Input
               name="currentPassword"
               type="password"
               autoComplete="current-password"
@@ -170,7 +172,7 @@ function PasswordForm() {
           </label>
           <label>
             新密码
-            <input
+            <Input
               name="newPassword"
               type="password"
               autoComplete="new-password"
@@ -180,7 +182,7 @@ function PasswordForm() {
           </label>
           <label>
             确认新密码
-            <input
+            <Input
               name="confirmation"
               type="password"
               autoComplete="new-password"
@@ -302,7 +304,7 @@ function ClassIdentityPanel() {
             <fieldset disabled={pending || !request}>
               <label>
                 姓名
-                <input
+                <Input
                   name="legalName"
                   autoComplete="off"
                   maxLength={80}
@@ -311,7 +313,7 @@ function ClassIdentityPanel() {
               </label>
               <label>
                 考号
-                <input
+                <Input
                   name="examNo"
                   inputMode="numeric"
                   autoComplete="off"

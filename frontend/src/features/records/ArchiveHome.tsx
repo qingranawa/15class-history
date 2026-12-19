@@ -1,5 +1,5 @@
 import { useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/react-router";
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { isKnownLegacyView, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
@@ -8,14 +8,14 @@ import { chapterView } from "./model";
 import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
 import { ArchiveRecordListing } from "./ArchiveRecordListing";
 import { lazyQuerySurface } from "@/api/lazy-query-surface";
-import { RecordOrdering } from "./RecordOrdering";
 import type { SearchFilter } from "./search-records";
-import { ArchiveFilters } from "./ArchiveFilters";
 import { publicCommemoration, publicGrade, publicRecords, usePublicResource } from "./public-home-data";
 import {
   DEFAULT_GRADE, getArchiveView, isLegacyGrade, withoutRecordReader,
 } from "./model";
 import "./archive-home.css";
+
+import { Button } from "@/components/ui/button";
 
 const RandomDialog = lazyQuerySurface(() => import("./RandomReading").then((module) => module.RandomDialog));
 const Reader = lazyQuerySurface(() => import("./ArchiveReader").then((module) => module.ArchiveReader));
@@ -24,6 +24,8 @@ const People = lazyQuerySurface(() => import("./People").then((module) => module
 const Sections = lazyQuerySurface(() => import("./ReadingSections").then((module) => module.ReadingSections));
 const ScopedListing = lazyQuerySurface(() => import("./ScopedArchiveQueries").then((module) => module.ScopedArchiveListing));
 const ScopedBanner = lazyQuerySurface(() => import("./ScopedArchiveQueries").then((module) => module.ScopedCommemoration));
+const ArchiveFilters = lazy(() => import("./ArchiveFilters").then((module) => ({ default: module.ArchiveFilters })));
+const RecordOrdering = lazy(() => import("./RecordOrdering").then((module) => ({ default: module.RecordOrdering })));
 
 declare module "@tanstack/history" {
   interface HistoryState {
@@ -39,7 +41,7 @@ function RandomEntry({ reading, visible }: { reading: boolean; visible: boolean 
   if (!visible) return null;
   return (
     <>
-      <button className="archive-random-trigger" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>🎲 随机品读</button>
+      <Button variant="unstyled" className="archive-random-trigger" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>🎲 随机品读</Button>
       {open && !reading && (
         <Suspense fallback={<LoadingState label="正在打开随机品读" />}>
           <RandomDialog close={() => setOpen(false)} savedFilter={filter} setFilter={setFilter} />
@@ -66,8 +68,8 @@ function BackToTop() {
   }
 
   return (
-    <button type="button" className="archive-back-to-top" aria-label="返回顶部"
-      disabled={!visible} onClick={returnToTop}>↑</button>
+    <Button variant="unstyled" type="button" className="archive-back-to-top" aria-label="返回顶部"
+      disabled={!visible} onClick={returnToTop}>↑</Button>
   );
 }
 
@@ -159,8 +161,12 @@ export function ArchiveHome() {
         />
         <RandomEntry key={scope} reading={!!state.readingId} visible={state.view !== "characters" && !chapter} />
       </div>
-      <ArchiveFilters state={state} />
-      {hasSorting && !needsGrade && <RecordOrdering state={state} />}
+      <Suspense fallback={<div className="archive-filter-loading" aria-hidden="true" />}>
+        <ArchiveFilters state={state} />
+      </Suspense>
+      {hasSorting && !needsGrade && <Suspense fallback={<div className="archive-ordering-loading" aria-hidden="true" />}>
+        <RecordOrdering state={state} />
+      </Suspense>}
       <section ref={archiveBrowser} aria-label={state.label} className="archive-browser">
         {chapter ? (
           <Suspense fallback={<LoadingState label="正在加载栏目" />}>

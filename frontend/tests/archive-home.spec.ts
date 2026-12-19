@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const baseURL = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173";
+const baseURL = process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173");
 type Type = "zhengshi" | "waishi" | "xishi";
 const makeRecord = (id: number, type: Type, title: string, grade = "八上", date = "2026-11-20") => ({
   id, type, title, grade, date, content: "合成公开正文", honorific: "合成史评",
@@ -22,6 +23,7 @@ function routeArchive(page: Page, options: {
   detail?: (id: number) => unknown;
   term?: string;
   listStatus?: (type: Type) => number;
+  detailStatus?: (id: number) => number;
 } = {}) {
   const seen: { path: string; query: URLSearchParams; bearer: string }[] = [];
   const disallowed: string[] = [];
@@ -73,6 +75,8 @@ function routeArchive(page: Page, options: {
           })));
         }
         const body = options.detail?.(id) ?? [a, b, history, drama, denied, protectedRecord].find((row) => row.id === id);
+        const status = options.detailStatus?.(id) ?? 200;
+        if (status !== 200) return respond({ error: "restricted" }, status);
         return body ? respond(body) : respond({ error: "不存在" }, 404);
       }
     }
@@ -80,6 +84,68 @@ function routeArchive(page: Page, options: {
   return { attach, seen, disallowed };
 }
 const article = (page: Page, title: string) => page.getByRole("link", { name: `${title}：阅读全文`, exact: true });
+
+test("empty archive, search, filter, load failure and access restriction keep distinct states", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  let failing = false;
+  let forbidden = false;
+  let releaseRecords!: (records: unknown[]) => void;
+  let loadingInitialList = true;
+  const initialRecords = new Promise<unknown[]>((resolve) => { releaseRecords = resolve; });
+  const api = routeArchive(page, {
+    select: () => loadingInitialList ? initialRecords : [],
+    listStatus: () => failing ? 503 : 200,
+    detailStatus: () => forbidden ? 403 : 200,
+  });
+  await api.attach;
+  await page.goto(baseURL + "/?view=waishi");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("status", { name: "正在加载史事" })).toBeVisible();
+  await expect(page.locator(".archive-listing-skeleton__card")).toHaveCount(3);
+  loadingInitialList = false;
+  releaseRecords([]);
+  const empty = page.locator(".ui-state--empty-editorial");
+  await expect(empty.getByText("外史 · 卷帙待续")).toBeVisible();
+  await expect(empty.getByRole("heading", { name: "此卷尚无记载" })).toBeVisible();
+  await expect(empty.getByText("未载之事，亦待执笔。")).toBeVisible();
+  await expect(empty.getByRole("link", { name: "浏览正史" })).toBeVisible();
+  await expect(empty.getByRole("link", { name: "提交草稿" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "排序方式" })).toBeVisible();
+  await page.screenshot({ path: "test-results/archive-empty-desktop-dark.png", fullPage: true });
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator(".site-navigation")).toHaveCSS("opacity", "0");
+  await page.screenshot({ path: "test-results/archive-empty-mobile-light.png", fullPage: false });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: "test-results/archive-empty-mobile-dark.png", fullPage: false });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.screenshot({ path: "test-results/archive-empty-desktop-light.png", fullPage: true });
+
+  await page.getByRole("button", { name: /搜索/ }).first().click();
+  const search = page.getByRole("dialog", { name: "史海钩沉" });
+  await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill("不存在的史事");
+  await expect(search.getByRole("heading", { name: "未寻得相关史事" })).toBeVisible();
+  await search.getByRole("button", { name: "时间" }).click();
+  await expect(search.getByRole("heading", { name: "当前筛选条件下暂无史事" })).toBeVisible();
+  await search.getByRole("button", { name: "关闭对话框" }).click();
+
+  failing = true;
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("史事加载失败");
+  failing = false;
+  forbidden = true;
+  await page.goto(baseURL + "/?view=waishi&readingRecord=3");
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(reader.getByRole("alert")).toContainText("当前账户无权访问此史事");
+  await expect(reader.getByRole("link", { name: "登录账户" })).toBeVisible();
+  expect(api.disallowed).toEqual([]);
+});
 
 test("preserves legacy home, configured term and approved category filters in URL history", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -130,14 +196,15 @@ test("latest selects ten dated entries of regular history and records controls k
   expect(api.seen.filter((r) => r.path === "/api/records").every((r) => r.query.get("type") === "zhengshi")).toBe(true);
   await page.getByRole("link", { name: "正史", exact: true }).click();
   await expect(links).toHaveCount(13);
-  await page.getByLabel("排序：").selectOption("characters");
+  await page.getByRole("combobox", { name: "排序方式" }).click();
+  await page.getByRole("option", { name: "涉及人物最多" }).click();
   await page.getByRole("button", { name: "升序", exact: false }).click();
   await expect(links.first()).toHaveAccessibleName("合成史事 1：阅读全文");
   const query = new URL(page.url()).searchParams;
   expect(query.get("recordSort")).toBe("characters");
   expect(query.get("recordOrder")).toBe("desc");
   expect(query.get("source")).toBe("fixture");
-  await page.getByRole("button", { name: "双排", exact: false }).click();
+  await page.getByRole("radio", { name: "双排" }).click();
   await expect(page).toHaveURL(/layout=grid/);
   const layout = page.locator(".archive-records");
   await expect(layout).toHaveCSS("display", "grid");
@@ -240,36 +307,133 @@ test("does not reuse a stale authorized list on API errors or a switch to a diff
   expect(api.disallowed).toEqual([]);
 });
 
-test("mobile selector opens, changes category, remains within viewport and reader takes the screen", async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 720 });
+test("mobile archive sheet stages, confirms and cancels category and term changes", async ({ page }) => {
+  await page.setViewportSize({ width: 395, height: 651 });
   await routeArchive(page).attach;
-  await page.goto(baseURL + "/?view=grade&grade=八上&layout=grid");
+  await page.goto(baseURL + "/?view=grade&grade=八上&layout=grid&source=fixture");
   await expect(article(page, a.title)).toBeVisible();
   await expect(page.getByRole("navigation", { name: "史事与栏目" })).toBeHidden();
-  const control = page.locator("summary").filter({ hasText: "筛选" });
-  await control.click();
-  const filters = page.getByRole("navigation", { name: "史事与栏目" });
-  await expect(filters).toBeVisible();
-  const box = await filters.boundingBox();
-  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
-  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(320);
-  await filters.getByRole("link", { name: "外史" }).click();
-  await expect(filters).toBeHidden();
-  await expect(page.locator("summary")).toBeFocused();
-  await expect(article(page, history.title)).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await article(page, history.title).click();
+  const trigger = page.getByRole("button", { name: /打开浏览档案/ });
+  await trigger.click();
+  const sheet = page.getByRole("dialog", { name: "浏览档案" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
+  await expect(sheet.getByRole("button", { name: "查看八上正史" })).toBeVisible();
+  const box = await sheet.boundingBox();
+  expect(box?.x ?? -1).toBe(0);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(651);
+  await sheet.getByRole("button", { name: "委员会史" }).click();
+  await expect(sheet.getByRole("button", { name: "查看委员会史" })).toBeVisible();
+  await sheet.getByRole("button", { name: "查看委员会史" }).click();
+  await expect(page).toHaveURL(/view=committee/);
+  await expect(page).toHaveURL(/source=fixture/);
+  await expect(sheet).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await sheet.getByRole("button", { name: "正史" }).click();
+  await expect(sheet.getByRole("button", { name: "查看全部正史" })).toBeVisible();
+  await sheet.getByRole("button", { name: "七下" }).click();
+  await expect(sheet.getByRole("button", { name: "查看七下正史" })).toBeVisible();
+  await sheet.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(page).toHaveURL(/view=committee/);
+  await expect(sheet).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await sheet.getByRole("button", { name: "正史" }).click();
+  await sheet.getByRole("button", { name: "七下" }).click();
+  await sheet.getByRole("button", { name: "查看七下正史" }).click();
+  await expect(page).toHaveURL(/view=grade/);
+  await expect.poll(() => new URL(page.url()).searchParams.get("grade")).toBe("七下");
+  await expect(article(page, b.title)).toBeVisible();
+  await expect(article(page, a.title)).toHaveCount(0);
+
+  await trigger.click();
+  await sheet.getByRole("button", { name: "统计" }).click();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/view=grade/);
+  await expect.poll(() => new URL(page.url()).searchParams.get("grade")).toBe("七下");
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await expect(sheet).toBeVisible();
+  await page.mouse.click(197, 8);
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(/view=grade/);
+  await expect.poll(() => new URL(page.url()).searchParams.get("grade")).toBe("七下");
+
+  await article(page, b.title).click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
-  const title = reader.getByRole("heading", { name: history.title });
+  const title = reader.getByRole("heading", { name: b.title });
   await expect(title).toBeVisible();
-  // 旧版 base.css 的 h2 为 500；PR #26 的阅读器字体修复恢复该档案排版。
   await expect(title).toHaveCSS("font-weight", "500");
-  expect(await reader.boundingBox()).toMatchObject({ x: 0, y: 0, width: 320, height: 720 });
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(reader).toHaveCount(0);
-  await page.setViewportSize({ width: 768, height: 844 });
-  await expect(filters).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(395);
+});
+
+test("archive navigation adapts at mobile, tablet and desktop widths", async ({ page }) => {
+  await routeArchive(page).attach;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(baseURL + "/?view=zhengshi");
+  const desktop = page.getByRole("navigation", { name: "史事与栏目" });
+  const trigger = page.getByRole("button", { name: /打开浏览档案/ });
+  for (const width of [320, 375, 390, 395, 430, 767, 768, 769, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: width === 395 ? 651 : 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `page overflow at ${width}px`).toBeLessThanOrEqual(width);
+    if (width < 768) {
+      await expect(desktop, `desktop links at ${width}px`).toBeHidden();
+      await expect(trigger, `mobile selector at ${width}px`).toBeVisible();
+    } else {
+      await expect(desktop, `desktop links at ${width}px`).toBeVisible();
+      await expect(trigger, `mobile selector at ${width}px`).toBeHidden();
+      for (const label of ["史事", "史书栏目", "资料与统计"]) {
+        const group = desktop.getByRole("group", { name: label });
+        await expect(group).toBeVisible();
+        const box = await group.boundingBox();
+        expect(box?.x ?? -1, `${label} group off-screen at ${width}px`).toBeGreaterThanOrEqual(0);
+        expect((box?.x ?? 0) + (box?.width ?? 0), `${label} group overflows at ${width}px`).toBeLessThanOrEqual(width);
+      }
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+  await page.screenshot({ path: "test-results/archive-selector-desktop-after.png", fullPage: false });
+  const sort = page.getByRole("combobox", { name: "排序方式" });
+  await sort.click();
+  const dateOption = page.getByRole("option", { name: "时间顺序" });
+  await expect(dateOption).toHaveAttribute("aria-selected", "true");
+  await page.screenshot({ path: "test-results/archive-sort-dropdown-desktop.png", fullPage: false });
+  const charactersOption = page.getByRole("option", { name: "涉及人物最多" });
+  await charactersOption.click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("recordSort")).toBe("characters");
+  await page.getByRole("button", { name: "当前升序，切换为降序" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("recordOrder")).toBe("desc");
+  await page.getByRole("radio", { name: "双排" }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("layout")).toBe("grid");
+  await page.locator(".archive-sort").screenshot({ path: "test-results/archive-sort-desktop-toolbar.png" });
+  await page.setViewportSize({ width: 395, height: 651 });
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.locator(".archive-sort").screenshot({ path: "test-results/archive-sort-mobile-toolbar.png" });
+  await page.getByRole("button", { name: /打开浏览档案/ }).click();
+  const sheet = page.getByRole("dialog", { name: "浏览档案" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "查看全部正史" })).toBeVisible();
+  const sheetBox = await sheet.boundingBox();
+  expect((sheetBox?.y ?? 0) + (sheetBox?.height ?? 0)).toBeLessThanOrEqual(651);
+  await page.screenshot({ path: "test-results/archive-selector-mobile-after.png", fullPage: false });
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+  await page.setViewportSize({ width: 667, height: 375 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(667);
+  await trigger.click();
+  const landscapeBox = await sheet.boundingBox();
+  expect((landscapeBox?.y ?? 0) + (landscapeBox?.height ?? 0)).toBeLessThanOrEqual(375);
+  await expect(sheet.getByRole("button", { name: "查看全部正史" })).toBeVisible();
 });
 
 test("legacy search, random reading and private-browser annotations are interactive", async ({ page }) => {

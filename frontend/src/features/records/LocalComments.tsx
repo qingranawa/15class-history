@@ -4,6 +4,10 @@ import { confirmPublicComments } from "./comment-visibility";
 import type { ArchiveDetail } from "./record-detail-data";
 import "./archive-parity.css";
 
+import { Input, Textarea } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 type Note = { id: string; author: string; text: string; time: string };
 
 export function LocalComments({ detail }: { detail: ArchiveDetail }) {
@@ -114,17 +118,17 @@ function Notes({ storageKey, author, verify, deny }: {
       : "此处仅提供临时评注。离开阅读页、切换账户或页面不再可见时清除，不会写入本机存储。"}</p>
     {storageKey && <p>旧版本机评注未迁入新版。这里不会读取或删除旧评注，你仍可添加新评注。</p>}
     <form ref={formRef} onSubmit={(event) => { void submit(event); }} className="archive-parity-comment-form">
-      <label>署名 <input name="author" defaultValue={author} maxLength={40} placeholder="匿名" /></label>
-      <label>评注内容 <textarea name="note" required maxLength={1200} rows={3} placeholder="留下你的评注…" /></label>
-      <button className="archive-parity-button" type="submit" disabled={busy}>留下评注</button>
+      <label>署名 <Input name="author" defaultValue={author} maxLength={40} placeholder="匿名" /></label>
+      <label>评注内容 <Textarea name="note" required maxLength={1200} rows={3} placeholder="留下你的评注…" /></label>
+      <Button variant="unstyled" className="archive-parity-button" type="submit" disabled={busy}>留下评注</Button>
     </form>
     {notice && <p role="alert">{notice}</p>}
     {!items.length ? <p>暂无评注。</p> : <ul>{items.map((item) => <li key={item.id} className="archive-parity-result">
       <strong>{item.author}</strong>{" "}
       <time dateTime={item.time}>{new Date(item.time).toLocaleString("zh-CN")}</time>
       <p>{item.text}</p>
-      <button className="archive-parity-button" type="button" aria-label="删除此条本地评注"
-        disabled={busy} onClick={() => { if (window.confirm("删除此条本地评注？")) void save((previous) => previous.filter(({ id }) => id !== item.id)); }}>删除</button>
+      <Button variant="unstyled" className="archive-parity-button" type="button" aria-label="删除此条本地评注"
+        disabled={busy} onClick={() => { if (window.confirm("删除此条本地评注？")) void save((previous) => previous.filter(({ id }) => id !== item.id)); }}>删除</Button>
     </li>)}</ul>}
   </section>;
 }

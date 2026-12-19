@@ -10,6 +10,10 @@ import {
 import { permissionLabel } from "@/session/staff-roles";
 import { EditorQueryState, queryData, roleAtLeast, useEditor, useEditorQuery, writeError } from "@/features/editorial/lifecycle";
 
+import { Input, Select } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 const roles = ["user", "MaterialCollector", "DraftWriter", "Reviewer", "SupervisorGeneral", "DeputySupervisor", "Chairperson", "ExecutiveDeputyChair"] as const;
 const labels: Record<(typeof roles)[number], string> = {
   user: "普通用户", MaterialCollector: "执书委员", DraftWriter: "执笔委员", Reviewer: "审定委员",
@@ -113,14 +117,14 @@ function UserWorkspace() {
       <p>账号角色和内容访问等级分别管理。</p>
       {action.notice()}
       <div className="editorial-actions">
-        <button
+        <Button variant="unstyled"
           type="button"
           disabled={action.busy}
           onClick={() => setShowAdd(!showAdd)}
         >
           {showAdd ? "取消创建" : "创建委员账号"}
-        </button>
-        <button
+        </Button>
+        <Button variant="unstyled"
           type="button"
           disabled={action.busy}
           onClick={() => {
@@ -129,13 +133,13 @@ function UserWorkspace() {
           }}
         >
           刷新用户
-        </button>
+        </Button>
       </div>
       {showAdd && (
         <form className="editorial-form" method="post" onSubmit={create}>
           <label>
             用户名
-            <input
+            <Input
               name="username"
               required
               minLength={2}
@@ -145,7 +149,7 @@ function UserWorkspace() {
           </label>
           <label>
             初始密码
-            <input
+            <Input
               name="password"
               type="password"
               required
@@ -155,17 +159,17 @@ function UserWorkspace() {
           </label>
           <label>
             角色
-            <select name="role">
+            <Select name="role">
               {creationRoles.map((role) => (
                 <option key={role} value={role}>
                   {labels[role]}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
-          <button type="submit" disabled={action.busy || action.stale}>
+          <Button variant="unstyled" type="submit" disabled={action.busy || action.stale}>
             创建账号
-          </button>
+          </Button>
         </form>
       )}
       {!rows ? (
@@ -185,7 +189,7 @@ function UserWorkspace() {
               )}
               {canManage(row) && (
                 <div className="editorial-actions">
-                  <button
+                  <Button variant="unstyled"
                     type="button"
                     disabled={action.busy || action.stale}
                     onClick={() =>
@@ -193,9 +197,9 @@ function UserWorkspace() {
                     }
                   >
                     改角色
-                  </button>
+                  </Button>
                   {!row.bound && (
-                    <button
+                    <Button variant="unstyled"
                       type="button"
                       disabled={action.busy || action.stale}
                       onClick={() => {
@@ -213,7 +217,7 @@ function UserWorkspace() {
                       }}
                     >
                       停用
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -241,17 +245,17 @@ function UserWorkspace() {
                 >
                   <label>
                     新角色
-                    <select name="role" defaultValue={row.role}>
+                    <Select name="role" defaultValue={row.role}>
                       {editingRoles.map((role) => (
                         <option key={role} value={role}>
                           {labels[role]}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
-                  <button type="submit" disabled={action.busy || action.stale}>
+                  <Button variant="unstyled" type="submit" disabled={action.busy || action.stale}>
                     保存角色
-                  </button>
+                  </Button>
                 </form>
               )}
             </li>
@@ -269,7 +273,7 @@ function LogsWorkspace() {
   return (
     <section className="editorial-panel">
       <h2>操作日志</h2>
-      <button type="button" onClick={() => { void query.refetch(); }}>刷新日志</button>
+      <Button variant="unstyled" type="button" onClick={() => { void query.refetch(); }}>刷新日志</Button>
       {!list ? <EditorQueryState query={query} label="日志" /> : (
         <ul className="editorial-list">
           {list.map((row) => (
@@ -314,11 +318,11 @@ function ConfigWorkspace() {
               void queryClient.invalidateQueries({ queryKey: ["archive-public-config"] });
             }, "首页默认学期已更新。");
           }}>
-            <label>首页默认学期<select name="grade" defaultValue={data.defaultGrade}>
+            <label>首页默认学期<Select name="grade" defaultValue={data.defaultGrade}>
               {LEGACY_GRADES.map((grade) => <option key={grade}>{grade}</option>)}
-            </select></label>
-            <button type="submit" disabled={action.busy || action.stale}>保存默认学期</button>
-            <button type="button" disabled={action.busy} onClick={() => { void query.refetch().then(() => action.clearStale()); }}>重新读取配置</button>
+            </Select></label>
+            <Button variant="unstyled" type="submit" disabled={action.busy || action.stale}>保存默认学期</Button>
+            <Button variant="unstyled" type="button" disabled={action.busy} onClick={() => { void query.refetch().then(() => action.clearStale()); }}>重新读取配置</Button>
           </form>
         </>
       )}

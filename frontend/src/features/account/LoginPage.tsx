@@ -1,5 +1,5 @@
 import { useRouterState, useSearch } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { buttonBaseClasses, buttonLargeClasses, buttonPrimaryClasses } from "@/components/ui/button-classes";
 import { LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
@@ -7,6 +7,11 @@ import { accountError } from "./account-errors";
 import { accountReturnPath } from "./return-url";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
+
+import { Input } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const tabs = [
   ["login", "登录"],
@@ -25,7 +30,6 @@ export function LoginPage() {
   const id = useId();
   const loginUser = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const operation = useLocalRequest();
   const [tab, setTab] = useState<Tab>("login");
   const [pending, setPending] = useState(false);
@@ -42,19 +46,6 @@ export function LoginPage() {
     oldForm?.reset();
     setNotice(null);
     setTab(next);
-  }
-
-  function switchByKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (pending || event.altKey || event.ctrlKey || event.metaKey) return;
-    const next = event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
-      : event.key === "ArrowRight" ? (index + 1) % tabs.length
-        : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : -1;
-    if (next < 0) return;
-    const choice = tabs[next];
-    if (!choice) return;
-    event.preventDefault();
-    choose(choice[0]);
-    tabRefs.current[next]?.focus();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -123,36 +114,12 @@ export function LoginPage() {
                 <a href={target}>继续访问</a>
               </p>
             )}
-            <div className="login-tabs" role="tablist" aria-label="账户操作">
-              {tabs.map(([name, label], index) => (
-                <button
-                  type="button"
-                  role="tab"
-                  key={name}
-                  id={`${id}-${name}-tab`}
-                  aria-selected={tab === name}
-                  aria-controls={`${id}-${name}-panel`}
-                  tabIndex={tab === name ? 0 : -1}
-                  aria-disabled={pending}
-                  ref={(node) => {
-                    tabRefs.current[index] = node;
-                  }}
-                  onClick={() => choose(name)}
-                  onKeyDown={(event) => switchByKey(event, index)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {tabs.map(([name]) => (
-              <div
-                key={name}
-                id={`${id}-${name}-panel`}
-                hidden={tab !== name}
-                role="tabpanel"
-                aria-labelledby={`${id}-${name}-tab`}
-                ref={tab === name ? panel : undefined}
-              >
+            <Tabs value={tab} onValueChange={(next) => choose(next as Tab)} ariaLabel="账户操作">
+              <TabsList className="login-tabs">
+                {tabs.map(([name, label]) => <TabsTrigger key={name} value={name} disabled={pending}>{label}</TabsTrigger>)}
+              </TabsList>
+              {tabs.map(([name]) => (
+              <TabsContent key={name} value={name} className="login-tab-panel" ref={tab === name ? panel : undefined}>
                 {tab === name && (
                   <form
                     className="account-form"
@@ -164,7 +131,7 @@ export function LoginPage() {
                     <fieldset disabled={pending}>
                       <label>
                         用户名
-                        <input
+                        <Input
                           name="username"
                           type="text"
                           autoComplete="username"
@@ -179,7 +146,7 @@ export function LoginPage() {
                       </label>
                       <label>
                         密码
-                        <input
+                        <Input
                           name="password"
                           type="password"
                           autoComplete={
@@ -191,7 +158,7 @@ export function LoginPage() {
                           required
                         />
                       </label>
-                      <button
+                      <Button variant="unstyled"
                         type="submit"
                         data-slot="button"
                         className={`${buttonBaseClasses} ${buttonPrimaryClasses} ${buttonLargeClasses}`}
@@ -201,7 +168,7 @@ export function LoginPage() {
                           : tab === "login"
                             ? "登录并返回班史"
                             : "注册账户"}
-                      </button>
+                      </Button>
                     </fieldset>
                     <p className="account-secondary">
                       {tab === "login"
@@ -218,8 +185,9 @@ export function LoginPage() {
                     )}
                   </form>
                 )}
-              </div>
+              </TabsContent>
             ))}
+            </Tabs>
           </>
         )}
       </div>

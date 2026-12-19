@@ -122,7 +122,7 @@ test("shell restores, switches and signs out synthetic identities", async ({
     await page.setViewportSize(viewport);
     const dimensions = await page.evaluate(() => {
       const boxes = [...document.querySelectorAll(
-        ".site-header a, .site-account-status span, .site-account-status button",
+        ".site-header a:not(.site-account-status__identity), .site-account-status > span, .site-account-status > button",
       )].map((element) => element.getBoundingClientRect());
       return {
         width: document.documentElement.clientWidth,
@@ -302,12 +302,11 @@ test("pending admin revoke cannot block or sign out the site account", async ({ 
 
 test("site header keeps three layout children across every session state", async ({ browser }) => {
   const viewportWidths = [
-    320, 390,
-    699, 700, 701, 702,
+    320, 375, 390, 395, 430,
+    699, 700, 701, 768, 799, 800, 801, 863, 864, 865,
     767, 768, 769,
-    799, 800, 801,
     1087, 1088, 1089,
-    1280, 1440, 1616,
+    1024, 1280, 1440, 1616, 1920,
   ];
   const longIdentity = {
     id: 73,
@@ -316,6 +315,12 @@ test("site header keeps three layout children across every session state", async
     accessLevel: 3,
     rosterVerified: false,
   };
+  const committeeIdentity = {
+    ...longIdentity,
+    username: "committee-chair-with-a-long-display-name-".repeat(2),
+    role: "Chairperson",
+  };
+
   const states = [
     { name: "no credentials", token: null, response: "anonymous", colorScheme: "light" as const },
     { name: "expired credentials", token: "expired-token", response: "expired", colorScheme: "dark" as const },
@@ -325,6 +330,7 @@ test("site header keeps three layout children across every session state", async
     { name: "session restoring", token: "restoring-token", response: "restoring", colorScheme: "dark" as const },
     { name: "signed in", token: "signed-in-token", response: "signed-in", colorScheme: "light" as const },
     { name: "signed in with dark theme", token: "signed-in-token", response: "signed-in", colorScheme: "dark" as const },
+    { name: "committee account", token: "committee-token", response: "committee", colorScheme: "light" as const },
   ];
 
   for (const state of states) {
@@ -369,7 +375,7 @@ test("site header keeps three layout children across every session state", async
         });
         return;
       }
-      await route.fulfill({ status: 200, json: longIdentity });
+      await route.fulfill({ status: 200, json: state.response === "committee" ? committeeIdentity : longIdentity });
     });
 
     try {
@@ -379,16 +385,29 @@ test("site header keeps three layout children across every session state", async
       if (state.response === "restoring") {
         await restoreStarted;
         await expect(page.getByText("正在确认登录状态", { exact: true })).toBeVisible();
-      } else if (state.response === "expired") {
-        await expect(page.getByText("登录凭据已失效，请重新登录。", { exact: true })).toBeVisible();
-      } else if (state.response === "scope") {
-        await expect(page.getByText("此凭据不适用于当前入口，请使用对应账户重新登录。", { exact: true })).toBeVisible();
-      } else if (state.response === "network") {
-        await expect(page.getByText("网络问题导致登录状态未能确认。已暂停读取账户资料。", { exact: true })).toBeVisible();
-      } else if (state.response === "service") {
-        await expect(page.getByText("服务暂时未能确认登录状态。已暂停读取账户资料。", { exact: true })).toBeVisible();
-      } else if (state.response === "signed-in") {
-        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+      } else if (["expired", "scope", "network", "service"].includes(state.response)) {
+        const message = {
+          expired: "登录凭据已失效，请重新登录。",
+          scope: "此凭据不适用于当前入口，请使用对应账户重新登录。",
+          network: "网络问题导致登录状态未能确认。已暂停读取账户资料。",
+          service: "服务暂时未能确认登录状态。已暂停读取账户资料。",
+        }[state.response];
+        const notice = page.locator(".site-session-notice--compact");
+        await expect(notice.locator("summary")).toHaveAttribute("aria-label", `会话异常：${message}`);
+        await notice.locator("summary").click();
+        await expect(notice.getByText(message, { exact: true })).toBeVisible();
+      } else if (["signed-in", "committee"].includes(state.response)) {
+        const identity = state.response === "committee" ? committeeIdentity : longIdentity;
+        await expect(page.locator(".site-account-status__name")).toContainText(identity.username);
+        if (state.response === "committee") {
+          await expect(page.getByRole("link", { name: "管理", exact: true })).toBeVisible();
+          await page.setViewportSize({ width: 390, height: 844 });
+          await page.locator(".site-account-menu > summary").click();
+          await expect(page.locator(".site-account-menu__popover").getByRole("link", { name: "管理", exact: true })).toBeVisible();
+          await expect(page.locator(".site-account-menu__popover").getByRole("button", { name: "退出登录" })).toBeVisible();
+          await page.locator(".site-account-menu > summary").click();
+          await page.setViewportSize({ width: 1616, height: 980 });
+        }
       } else {
         await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
         expect(requestCount, "an anonymous page must not restore a missing token").toBe(0);
@@ -429,6 +448,7 @@ test("site header keeps three layout children across every session state", async
             scrollWidth: document.documentElement.scrollWidth,
             headerHeight: header?.getBoundingClientRect().height ?? 0,
             directChildCount,
+            brandHasWidth: (brand?.getBoundingClientRect().width ?? 0) > 0,
             hasThreeLayoutRegions: bounds.every(Boolean),
             accountWithinHeader: Boolean(headerRect && innerRect && accountRect &&
               accountRect.left >= innerRect.left && accountRect.right <= innerRect.right &&
@@ -440,9 +460,13 @@ test("site header keeps three layout children across every session state", async
         });
         expect(layout.directChildCount, `${state.name} at ${width}px`).toBe(3);
         expect(layout.hasThreeLayoutRegions, `${state.name} at ${width}px`).toBe(true);
+        expect(layout.brandHasWidth, `${state.name} brand width at ${width}px`).toBe(true);
         expect(layout.accountWithinHeader, `${state.name} account region at ${width}px`).toBe(true);
         expect(layout.topLevelOverlap, `${state.name} overlap at ${width}px`).toBe(false);
         expect(layout.scrollWidth, `${state.name} horizontal overflow at ${width}px`).toBeLessThanOrEqual(layout.width);
+        if (width <= 1088) {
+          expect(layout.headerHeight, `${state.name} closed mobile header height at ${width}px`).toBeLessThanOrEqual(64);
+        }
         if (width >= 1089) {
           expect(layout.headerHeight, `${state.name} desktop header height at ${width}px`).toBeLessThanOrEqual(84);
           expect(layout.desktopRegionsShareRow, `${state.name} desktop header row at ${width}px`).toBe(true);
@@ -454,6 +478,9 @@ test("site header keeps three layout children across every session state", async
               Math.max(login.y, brand.y, navigation.y) < Math.min(login.y + login.height, brand.y + brand.height, navigation.y + navigation.height),
             `${state.name} desktop login shares the brand/navigation row at ${width}px`).toBe(true);
           }
+        }
+        if (width === 1440 && state.response === "anonymous") {
+          await page.screenshot({ path: "test-results/header-desktop-after.png", fullPage: false });
         }
       }
 
@@ -469,4 +496,34 @@ test("site header keeps three layout children across every session state", async
       await context.close();
     }
   }
+});
+
+test("mobile header menu opens, dismisses and follows navigation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(baseURL);
+  const trigger = page.getByRole("button", { name: "打开导航菜单" });
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("navigation", { name: "班史辅助导航" })).toBeHidden();
+
+  await trigger.click();
+  await expect(page.getByRole("navigation", { name: "班史辅助导航" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "班史辅助导航" }).locator('a[href="/"]')).toHaveAttribute("aria-current", "page");
+  await expect.poll(() => page.locator(".site-navigation").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
+  await page.screenshot({ path: "test-results/header-mobile-after.png", fullPage: false });
+
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toBeFocused();
+
+  await trigger.click();
+  await page.getByRole("link", { name: "指南", exact: true }).click();
+  await expect(page).toHaveURL(/\/guide\.html$/);
+  await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
+
+  await page.goto(baseURL);
+  const outsideClickTrigger = page.getByRole("button", { name: "打开导航菜单" });
+  await outsideClickTrigger.click();
+  await page.locator(".main-content").click({ position: { x: 12, y: 12 }, force: true });
+  await expect(outsideClickTrigger).toHaveAttribute("aria-expanded", "false");
 });

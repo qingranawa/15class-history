@@ -3,6 +3,8 @@ import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { writeError } from "./lifecycle";
 
+import { Checkbox, Input } from "@/components/ui/controls";
+
 export type Choice = { id: number; label: string };
 
 export function AssociationPicker({ name, label, choices, initial = [], ordered = false, changed }: {
@@ -30,12 +32,12 @@ export function AssociationPicker({ name, label, choices, initial = [], ordered 
   return (
     <fieldset className="editorial-picker">
       <legend>{label}</legend>
-      <input type="hidden" name={name} value={value.join(",")} />
-      <label>搜索{label}<input type="search" value={term} onChange={(event) => setTerm(event.currentTarget.value)} /></label>
+      <Input type="hidden" name={name} value={value.join(",")} />
+      <label>搜索{label}<Input type="search" value={term} onChange={(event) => setTerm(event.currentTarget.value)} /></label>
       <ul className="editorial-choices">
         {matches.map((item) => (
           <li key={item.id}><label>
-            <input type="checkbox" checked={value.includes(item.id)}
+            <Checkbox checked={value.includes(item.id)}
               onChange={(event) => assign(event.currentTarget.checked
                 ? [...value, item.id] : value.filter((id) => id !== item.id))} /> {item.label}
           </label></li>
