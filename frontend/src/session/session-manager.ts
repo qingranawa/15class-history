@@ -90,6 +90,8 @@ export class SessionManager {
   private stopCredentialSubscription: (() => void) | undefined;
   private initialRestoreStarted = false;
   private observedScopeEpoch: number;
+  private restoring: { token: string | null; scope: number | undefined; snapshot: SessionSnapshot; promise: Promise<SessionSnapshot> } | undefined;
+  private refusalCheck: { snapshot: SessionSnapshot; promise: Promise<void> } | undefined;
 
   constructor(options: SessionManagerOptions) {
     this.queryClient = options.queryClient;
@@ -216,7 +218,7 @@ export class SessionManager {
           path !== "/api/auth/me" &&
           path !== "/api/auth/revoke-session"
         ) {
-          await this.revalidateAfterRefusal(snapshot, controller.signal);
+          await this.revalidateAfterRefusal(snapshot);
         }
       }
       throw error;
@@ -227,10 +229,18 @@ export class SessionManager {
     }
   }
 
-  private async revalidateAfterRefusal(
-    snapshot: SessionSnapshot,
-    signal: AbortSignal,
-  ) {
+  private async revalidateAfterRefusal(snapshot: SessionSnapshot) {
+    if (this.refusalCheck?.snapshot === snapshot) return this.refusalCheck.promise;
+    // 多个接口同时拒绝访问时共用一次身份核验，生命周期绑定到当前会话。
+    const promise = this.checkIdentityAfterRefusal(snapshot, this.epochController.signal);
+    const check = { snapshot, promise };
+    this.refusalCheck = check;
+    try { await promise; } finally {
+      if (this.refusalCheck === check) this.refusalCheck = undefined;
+    }
+  }
+
+  private async checkIdentityAfterRefusal(snapshot: SessionSnapshot, signal: AbortSignal) {
     // A resource may legitimately return 403 without changing who is signed
     // in. Keep the same epoch only if a fresh server identity still matches.
     try {
@@ -326,6 +336,20 @@ export class SessionManager {
   }
 
   async restoreSession(): Promise<SessionSnapshot> {
+    const token = this.credentials.getAccessToken();
+    const scope = this.credentials.scopeEpoch;
+    const previous = this.restoring;
+    if (previous && previous.token === token && previous.scope === scope && previous.snapshot === this.currentSnapshot)
+      return previous.promise;
+    const promise = this.restoreCurrentSession();
+    const restore = { token, scope, snapshot: this.currentSnapshot, promise };
+    this.restoring = restore;
+    try { return await promise; } finally {
+      if (this.restoring === restore) this.restoring = undefined;
+    }
+  }
+
+  private async restoreCurrentSession(): Promise<SessionSnapshot> {
     this.observedScopeEpoch = this.credentials.scopeEpoch ?? 0;
     const token = this.credentials.getAccessToken();
     if (!token) return this.invalidate();

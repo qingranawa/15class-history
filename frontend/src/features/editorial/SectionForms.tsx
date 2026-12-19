@@ -117,6 +117,6 @@ export function formValue(form: FormData, name: string) { return String(form.get
 export function formIds(form: FormData, name: string) {
   return formValue(form, name).split(",").map(Number).filter((id) => Number.isSafeInteger(id) && id > 0);
 }
-export function LevelOptions({ max }: { max: number }) {
-  return <>{Array.from({ length: max + 1 }, (_, level) => <option value={level} key={level}>Lv.{level}</option>)}</>;
+export function levelOptions(max: number) {
+  return Array.from({ length: max + 1 }, (_, level) => <option value={level} key={level}>Lv.{level}</option>);
 }

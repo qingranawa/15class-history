@@ -13,6 +13,7 @@ import { withoutRecordReader } from "./model";
 import { characterMatcher } from "./record-matches";
 import "./people.css";
 
+import { PersonCardContent } from "@/components/shared/PersonCardContent";
 import { FieldSelect } from "@/components/ui/select";
 import { ArrowDown, ArrowUp, Network } from "lucide-react";
 
@@ -43,11 +44,7 @@ function PersonCards({ people }: { people: ArchivePerson[] }) {
             state={{ archivePersonEntry: person.id }}
             search={(previous) => ({ ...previous, readingPerson: person.name })}
           >
-            <strong>{person.name}</strong>
-            {!!person.nicknames?.length && (
-              <span className="archive-aliases"><span aria-hidden="true">🏷️ </span>{person.nicknames.join(" · ")}</span>
-            )}
-            <span className="archive-person-bio">{description(person)}</span>
+            <PersonCardContent person={person} />
           </Link>
         </li>
       ))}

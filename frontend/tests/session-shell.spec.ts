@@ -81,10 +81,11 @@ test("shell restores, switches and signs out synthetic identities", async ({
   expect(await page.getByRole("button", { name: "退出登录" }).count()).toBe(0);
   releases.get("synthetic-token-a")?.();
 
-  await expect(page.getByText("当前账户：synthetic-editor-a")).toBeVisible();
-  await expect(
-    page.getByText("服务端角色：DraftWriter · 权限：班级访问等级 Lv.2"),
-  ).toBeVisible();
+  await expect(page.getByLabel("账户菜单：synthetic-editor-a")).toBeVisible();
+  await page.locator(".account-menu > summary").click();
+  await expect(page.locator(".account-menu__identity")).toContainText("执笔委员");
+  await expect(page.locator(".account-menu__identity")).toContainText("班级访问等级 Lv.2");
+  await page.keyboard.press("Escape");
 
   await page.evaluate(() => {
     const oldValue = localStorage.getItem("site_token");
@@ -106,10 +107,11 @@ test("shell restores, switches and signs out synthetic identities", async ({
   ).toBeVisible();
   await expect(page.getByText("synthetic-editor-a")).toHaveCount(0);
   releases.get("synthetic-token-b")?.();
-  await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
-  await expect(
-    page.getByText("服务端角色：Reviewer · 权限：班级访问等级 Lv.3"),
-  ).toBeVisible();
+  await expect(page.getByLabel("账户菜单：synthetic-reviewer-b")).toBeVisible();
+  await page.locator(".account-menu > summary").click();
+  await expect(page.locator(".account-menu__identity")).toContainText("审定委员");
+  await expect(page.locator(".account-menu__identity")).toContainText("班级访问等级 Lv.3");
+  await page.keyboard.press("Escape");
 
   for (const viewport of [
     { width: 320, height: 760 },
@@ -122,20 +124,25 @@ test("shell restores, switches and signs out synthetic identities", async ({
     await page.setViewportSize(viewport);
     const dimensions = await page.evaluate(() => {
       const boxes = [...document.querySelectorAll(
-        ".site-header a:not(.site-account-status__identity), .site-account-status > span, .site-account-status > button",
+        ".site-header a:not(.site-account-status__identity), .account-menu > summary, .site-account-status > button",
       )].map((element) => element.getBoundingClientRect());
       return {
         width: document.documentElement.clientWidth,
         scrollWidth: document.documentElement.scrollWidth,
+        overflow: [...document.querySelectorAll("body *")].map((element) => ({
+          tag: element.tagName, className: element.className,
+          right: Math.round(element.getBoundingClientRect().right),
+        })).filter((element) => element.right > document.documentElement.clientWidth + 1).slice(0, 8),
         overlap: boxes.some((a, i) => boxes.slice(i + 1).some((b) =>
           a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
         )),
       };
     });
-    expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
+    expect(dimensions.scrollWidth, `page width at ${viewport.width}px: ${JSON.stringify(dimensions.overflow)}`).toBeLessThanOrEqual(dimensions.width);
     expect(dimensions.overlap, `signed-in header at ${viewport.width}px`).toBe(false);
   }
 
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(
     page.getByRole("link", { name: "登录", exact: true }),
@@ -211,7 +218,7 @@ test("anonymous first load stays below its frozen limit and defers session boot"
       }),
     );
   });
-  await expect(page.getByText("当前账户：synthetic-editor-a")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：synthetic-editor-a")).toBeVisible();
   expect(identityRequests).toBe(1);
   const bytes = loadedJavaScript.reduce((sum, script) => sum + script.bytes, 0);
   await test.info().attach("anonymous-startup-byte-count", {
@@ -245,9 +252,9 @@ for (const [path, link] of [
   test(`scope follows ${link} and browser history from ${path}`, async ({ page }) => {
     await seedScopedSessions(page);
     const admin = path.includes("editorial.html")
-      ? page.getByText("当前账户：synthetic-editor-a", { exact: true })
-      : page.getByText(/^synthetic-editor-a · /);
-    const site = page.getByText("当前账户：synthetic-reviewer-b");
+      ? page.getByLabel("账户菜单：synthetic-editor-a")
+      : page.locator(".admin-sidebar").first().getByText(/^synthetic-editor-a · /);
+    const site = page.getByLabel("账户菜单：synthetic-reviewer-b");
     await page.goto(baseURL + path);
     await expect(admin).toBeVisible();
 
@@ -256,7 +263,7 @@ for (const [path, link] of [
     await expect(site).toBeVisible();
     await expect(admin).toHaveCount(0);
     await page.goBack();
-    await expect(page).toHaveURL(baseURL + path);
+    await expect(page).toHaveURL(baseURL + (path.includes("admin.html") ? "/admin" : path));
     await expect(admin).toBeVisible();
     await expect(site).toHaveCount(0);
     await page.goForward();
@@ -280,20 +287,22 @@ test("pending admin revoke cannot block or sign out the site account", async ({ 
     await page.goto(baseURL + "/admin.html");
     await page.getByRole("button", { name: "退出管理" }).click();
     expect(await started.promise).toBe("Bearer synthetic-token-a");
-    await expect(page.getByRole("button", { name: "登入管理系统" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();
     await expect(page.getByText("synthetic-editor-a")).toHaveCount(0);
-    await page.getByRole("link", { name: "← 返回班史", exact: true }).click();
-    await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
+    await page.getByRole("link", { name: "返回首页", exact: true }).click();
+    await expect(page.getByLabel("账户菜单：synthetic-reviewer-b")).toBeVisible();
+    await page.locator(".account-menu > summary").click();
     await expect(page.getByRole("button", { name: "退出登录" })).toBeEnabled();
+    await page.keyboard.press("Escape");
     release.resolve();
     await completed.promise;
-    await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
+    await expect(page.getByLabel("账户菜单：synthetic-reviewer-b")).toBeVisible();
     expect(await page.evaluate(() => [
       localStorage.getItem("admin_token"),
       localStorage.getItem("site_token"),
     ])).toEqual([null, "synthetic-token-b"]);
     await page.goBack();
-    await expect(page.getByRole("button", { name: "登入管理系统" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();
     await expect(page.getByText("synthetic-reviewer-b")).toHaveCount(0);
   } finally {
     release.resolve();
@@ -398,14 +407,14 @@ test("site header keeps three layout children across every session state", async
         await expect(notice.getByText(message, { exact: true })).toBeVisible();
       } else if (["signed-in", "committee"].includes(state.response)) {
         const identity = state.response === "committee" ? committeeIdentity : longIdentity;
-        await expect(page.locator(".site-account-status__name")).toContainText(identity.username);
+        await expect(page.locator(".account-menu > summary")).toContainText(identity.username);
         if (state.response === "committee") {
-          await expect(page.getByRole("link", { name: "管理", exact: true })).toBeVisible();
+
           await page.setViewportSize({ width: 390, height: 844 });
-          await page.locator(".site-account-menu > summary").click();
-          await expect(page.locator(".site-account-menu__popover").getByRole("link", { name: "管理", exact: true })).toBeVisible();
-          await expect(page.locator(".site-account-menu__popover").getByRole("button", { name: "退出登录" })).toBeVisible();
-          await page.locator(".site-account-menu > summary").click();
+          await page.locator(".account-menu > summary").click();
+          await expect(page.locator(".account-menu__panel").getByRole("link", { name: "管理后台", exact: true })).toBeVisible();
+          await expect(page.locator(".account-menu__panel").getByRole("button", { name: "退出登录" })).toBeVisible();
+          await page.locator(".account-menu > summary").click();
           await page.setViewportSize({ width: 1616, height: 980 });
         }
       } else {
@@ -416,7 +425,7 @@ test("site header keeps three layout children across every session state", async
       if (state.response !== "restoring") {
         await expect(page.locator(".site-header__account-area")).toBeVisible();
       }
-      if (["expired", "scope", "network", "service"].includes(state.response)) {
+      if (["expired", "scope"].includes(state.response)) {
         await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
       }
 
@@ -470,7 +479,8 @@ test("site header keeps three layout children across every session state", async
         if (width >= 1089) {
           expect(layout.headerHeight, `${state.name} desktop header height at ${width}px`).toBeLessThanOrEqual(84);
           expect(layout.desktopRegionsShareRow, `${state.name} desktop header row at ${width}px`).toBe(true);
-          if (["anonymous", "expired", "scope", "network", "service"].includes(state.response)) {
+          if (["anonymous", "expired", "scope"].includes(state.response)) {
+            await expect(page.locator(".site-navigation")).toBeVisible();
             const login = await page.getByRole("link", { name: "登录", exact: true }).boundingBox();
             const brand = await page.locator(".site-brand").boundingBox();
             const navigation = await page.locator(".site-navigation").boundingBox();
@@ -486,10 +496,10 @@ test("site header keeps three layout children across every session state", async
 
       if (state.response === "network" || state.response === "service") {
         await page.getByRole("button", { name: "重试确认登录" }).click();
-        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+        await expect(page.locator(".account-menu > summary")).toContainText(longIdentity.username);
       } else if (state.response === "restoring") {
         releaseRestore?.();
-        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+        await expect(page.locator(".account-menu > summary")).toContainText(longIdentity.username);
       }
     } finally {
       releaseRestore?.();

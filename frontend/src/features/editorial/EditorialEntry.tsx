@@ -99,7 +99,7 @@ function Workbench({ own, search, prefix }: { own: boolean; search: LegacySearch
       <header className="editorial-header">
         <a
           className="text-link"
-          href={own ? "/account" : `${prefix}admin.html`}
+          href={own ? "/account" : "/admin"}
         >
           <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" /> {own ? "返回账户" : "返回管理工作台"}
         </a>
@@ -132,7 +132,7 @@ function Workbench({ own, search, prefix }: { own: boolean; search: LegacySearch
           <p>名册与访问等级属于管理工作台，不在编纂内容入口处理。</p>
           <a
             className="text-link"
-            href={`${prefix}admin.html?tab=${search.tab}`}
+            href={`/admin?tab=${search.tab}`}
           >
             前往管理工作台
           </a>
@@ -170,7 +170,7 @@ export function EditorialEntry() {
     <section className="editorial-shell editorial-panel">
       <h1>{own ? "本人列传" : "编纂工作台"}</h1>
       <p>{own ? "需要登录站点账户。" : "请通过管理工作台登录。该入口不会采用站点账户的凭据。"}</p>
-      <a className="text-link" href={own ? loginUrl(prefix) : `${prefix}admin.html`}>{own ? "登录账户" : "管理工作台"}</a>
+      <a className="text-link" href={own ? loginUrl(prefix) : "/admin"}>{own ? "登录账户" : "管理工作台"}</a>
     </section>
   );
   return (

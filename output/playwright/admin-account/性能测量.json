@@ -1,0 +1,332 @@
+[
+  {
+    "version": "修改前",
+    "initial": {
+      "milliseconds": 1041,
+      "requests": 5,
+      "identityRequests": 1,
+      "mounts": [
+        "SessionProvider",
+        "EditorProvider",
+        "AdminWorkspace"
+      ]
+    },
+    "steps": [
+      {
+        "link": "全部史事",
+        "milliseconds": 859,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "素材",
+        "milliseconds": 848,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "草稿",
+        "milliseconds": 848,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "待审核",
+        "milliseconds": 848,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "相关人物",
+        "milliseconds": 851,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "委员会史",
+        "milliseconds": 909,
+        "requests": 9,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "列传管理",
+        "milliseconds": 854,
+        "requests": 9,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "大事年表",
+        "milliseconds": 858,
+        "requests": 9,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "专题史",
+        "milliseconds": 841,
+        "requests": 7,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "纪念日",
+        "milliseconds": 845,
+        "requests": 9,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "班级名册",
+        "milliseconds": 868,
+        "requests": 9,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "职员管理",
+        "milliseconds": 857,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "访问等级",
+        "milliseconds": 847,
+        "requests": 7,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "系统设置",
+        "milliseconds": 850,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      },
+      {
+        "link": "工作台",
+        "milliseconds": 871,
+        "requests": 5,
+        "identityRequests": 1,
+        "documentNavigations": 1,
+        "mounts": [
+          "SessionProvider",
+          "EditorProvider",
+          "AdminWorkspace"
+        ]
+      }
+    ]
+  },
+  {
+    "version": "修改后",
+    "initial": {
+      "milliseconds": 1203,
+      "requests": 11,
+      "identityRequests": 1,
+      "mounts": [
+        "SessionProvider",
+        "EditorProvider",
+        "AdminWorkspace"
+      ]
+    },
+    "steps": [
+      {
+        "link": "全部史事",
+        "milliseconds": 835,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "素材",
+        "milliseconds": 815,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "草稿",
+        "milliseconds": 824,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "待审核",
+        "milliseconds": 43,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "相关人物",
+        "milliseconds": 828,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "委员会史",
+        "milliseconds": 836,
+        "requests": 6,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "列传管理",
+        "milliseconds": 832,
+        "requests": 6,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "大事年表",
+        "milliseconds": 830,
+        "requests": 6,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "专题史",
+        "milliseconds": 111,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "纪念日",
+        "milliseconds": 78,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "班级名册",
+        "milliseconds": 853,
+        "requests": 6,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "职员管理",
+        "milliseconds": 819,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "访问等级",
+        "milliseconds": 117,
+        "requests": 4,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "系统设置",
+        "milliseconds": 73,
+        "requests": 2,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      },
+      {
+        "link": "工作台",
+        "milliseconds": 69,
+        "requests": 0,
+        "identityRequests": 0,
+        "documentNavigations": 0,
+        "mounts": []
+      }
+    ]
+  }
+]

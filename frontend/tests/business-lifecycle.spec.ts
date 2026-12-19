@@ -1,3 +1,4 @@
+import { selectSharedOption } from "./helpers/select";
 import { expect, test, type Page } from "@playwright/test";
 
 const origin = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173";
@@ -59,7 +60,7 @@ test("site credential login preserves old return URL and does not change staff c
   await page.getByLabel("密码", { exact: true }).fill("synthetic-password/not-real");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(origin + "/account?source=synthetic");
-  await expect(page.getByRole("group", { name: "当前账户信息" })).toContainText(site.username);
+  await expect(page.locator(".account-menu > summary")).toContainText(site.username);
   await expect(page.getByRole("heading", { name: "我的投稿" })).toBeVisible();
   expect(seen.find(({ path }) => path === "/api/auth/login")?.bearer).toBe("");
   expect(seen.find(({ path }) => path === "/api/materials?mine=1")?.bearer).toBe(`Bearer ${token("site")}`);
@@ -72,7 +73,7 @@ test("admin rejects ordinary identity and never saves it in admin credentials", 
   await page.evaluate((value) => localStorage.setItem("site_token", value), token("site"));
   await page.getByLabel("用户名").fill(site.username);
   await page.getByLabel("密码", { exact: true }).fill("synthetic-password/not-real");
-  await page.getByRole("button", { name: "登入管理系统" }).click();
+  await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("管理系统仅限编纂委员");
   expect(await page.evaluate(() => [localStorage.getItem("site_token"), localStorage.getItem("admin_token")]))
     .toEqual([token("site"), null]);
@@ -86,7 +87,7 @@ test("quoted or duplicated embedded flags never admit the editorial scope", asyn
   ]) {
     await page.goto(origin + entry);
     await expect(page).toHaveURL(origin + "/");
-    await expect(page.getByText(`当前账户：${site.username}`)).toBeVisible();
+    await expect(page.getByLabel(`账户菜单：${site.username}`)).toBeVisible();
   }
   expect(seen.some(({ bearer }) => bearer === `Bearer ${token("staff")}`)).toBe(false);
   await page.goto(origin + "/history/editorial.html?embedded=1&tab=review");
@@ -163,7 +164,7 @@ test("bulk permission change reads back all selected Synthetic IDs without prete
   } });
   await page.goto(origin + "/admin.html?tab=access");
   await page.getByRole("checkbox", { name: /合成待审稿/ }).check();
-  await page.getByRole("combobox", { name: "调整到", exact: true }).selectOption("2");
+  await selectSharedOption(page.getByRole("combobox", { name: "调整到", exact: true }), "2");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "调整所选史事等级" }).click();
   await expect(page.getByRole("status").filter({ hasText: "所选史事等级已更新" })).toBeVisible();
@@ -205,7 +206,7 @@ test("management entries with trailing separators reject or use only canonical m
       expect(seen.slice(before).some(({ bearer }) => bearer === `Bearer ${token("site")}`)).toBe(false);
     } else {
       await expect(page.getByRole("heading", { name: "未找到页面" })).toBeVisible();
-      await expect(page.getByText(`当前账户：${site.username}`)).toBeVisible();
+      await expect(page.getByLabel(`账户菜单：${site.username}`)).toBeVisible();
       await expect(page.getByRole("navigation", { name: "管理栏目" })).toHaveCount(0);
       expect(seen.slice(before).some(({ bearer }) => bearer === `Bearer ${token("staff")}`)).toBe(false);
     }
@@ -237,24 +238,28 @@ test("switching record editors or changing version default never silently discar
   await page.goto(origin + "/admin.html?tab=published");
   await page.getByRole("button", { name: published.title }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
-  const editor = page.getByRole("region", { name: "当前编辑表单" });
+  const editor = page.getByRole("dialog", { name: "编辑史事" });
   await editor.getByLabel("原文正文").fill("未保存的合成原文");
-  await page.getByText(/^第二版本 · 已发布/).click();
-
   page.once("dialog", (dialog) => dialog.dismiss());
-  await page.getByRole("button", { name: "编辑阅读版本" }).click();
+  await editor.getByRole("button", { name: "关闭对话框" }).click();
   await expect(editor.getByLabel("原文正文")).toHaveValue("未保存的合成原文");
-  await expect(editor.getByLabel("版本名称")).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await editor.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(editor).toHaveCount(0);
+  await page.getByText(/^第二版本 · 已发布/).click();
+  await page.getByRole("button", { name: "编辑阅读版本" }).click();
+  const versionEditor = page.getByRole("region", { name: "当前编辑表单" });
+  await versionEditor.getByRole("textbox", { name: "正文", exact: true }).fill("未保存的合成版本");
 
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "设为默认阅读版本" }).click();
-  await expect(editor.getByLabel("原文正文")).toHaveValue("未保存的合成原文");
+  await expect(versionEditor.getByRole("textbox", { name: "正文", exact: true })).toHaveValue("未保存的合成版本");
   expect(seen.filter(({ method }) => method === "PUT")).toEqual([]);
 
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "设为默认阅读版本" }).click();
   await expect(page.getByText(/^第二版本 · 已发布 · Lv.1 · 默认版本$/)).toBeVisible();
-  await expect(editor).toHaveCount(0);
+  await expect(versionEditor).toHaveCount(0);
   expect(seen.filter(({ method }) => method === "PUT")).toMatchObject([
     { path: "/api/records/702/default-version", tag: '"1"', body: { versionId: 706, versionRevision: 4 } },
   ]);
@@ -348,7 +353,7 @@ test("filtering and retrying the list preserves the new draft's unsaved guard", 
     if (canceling) await dialog.dismiss();
     else await dialog.accept();
   });
-  await page.getByLabel("稿件状态").selectOption("rejected");
+  await selectSharedOption(page.getByLabel("稿件状态"), "rejected");
   await page.getByRole("button", { name: "重试", exact: true }).click();
   await expect(page.getByText("暂无稿件。")).toBeVisible();
   await expect(body).toHaveValue("未保存的合成草稿");
@@ -534,7 +539,7 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
   await page.goto(origin + "/admin.html?tab=drafts");
   await page.getByRole("button", { name: draft.title }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
-  await page.getByRole("region", { name: "当前编辑表单" }).getByLabel("标题").fill(saved.title);
+  await page.getByRole("dialog", { name: "编辑史事" }).getByLabel("标题").fill(saved.title);
   const save = page.getByRole("button", { name: "保存史事原文" });
   const create = page.getByRole("button", { name: "新建稿件" });
   const response = page.waitForResponse(origin + "/api/records/702");

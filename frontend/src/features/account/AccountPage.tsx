@@ -2,8 +2,11 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { BadgeCheck, KeyRound, BookUser, UserRound, ShieldCheck } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
-import { permissionLabel } from "@/session/staff-roles";
+import { isStaffRole, permissionLabel, roleLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
 import { accountError } from "./account-errors";
@@ -11,17 +14,8 @@ import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 
 import { Input } from "@/components/ui/controls";
+import { PasswordInput } from "@/components/ui/password-input";
 
-const roleLabels = new Map(Object.entries({
-  user: "普通用户",
-  MaterialCollector: "执书委员",
-  DraftWriter: "执笔委员",
-  Reviewer: "审定委员",
-  SupervisorGeneral: "总监制委员",
-  DeputySupervisor: "总副监制委员",
-  Chairperson: "主任委员",
-  ExecutiveDeputyChair: "常务副主任委员",
-}));
 const decisionLabels = new Map([
   ["pending", "待处理"], ["accepted", "已采纳"], ["rejected", "未采纳"],
 ]);
@@ -48,14 +42,13 @@ function excerpt(value: string | null | undefined) {
   return text.length > 120 ? text.slice(0, 120) + "…" : text || "未填写正文";
 }
 
-function Panel({ heading, number, description, children, caption }: {
-  heading: string; number: string; description: string; children: ReactNode; caption?: ReactNode;
+function Panel({ heading, description, children, caption }: {
+  heading: string; description: string; children: ReactNode; caption?: ReactNode;
 }) {
-  const id = `personal-panel-${number}`;
+  const id = `personal-panel-${heading}`;
   return (
     <section className="account-panel" aria-labelledby={id}>
       <header>
-        <span className="account-panel-number" aria-hidden="true">{number}</span>
         <div><h2 id={id}>{heading}</h2><p className="account-secondary">{description}</p></div>
         {caption}
       </header>
@@ -68,7 +61,7 @@ function OwnSubmissions() {
   const query = useMySubmissions();
   const rows = query.isSuccess && !query.isFetching ? query.data : undefined;
   return (
-    <Panel heading="我的投稿" number="02" description="查看编委会对你提交的内容建议的处理结果。"
+    <Panel heading="我的投稿" description="查看编委会对你提交的内容建议的处理结果。"
       caption={rows && <span className="account-decision">{rows.length} 条</span>}
     >
       {query.isError ? (
@@ -104,7 +97,28 @@ function OwnSubmissions() {
   );
 }
 
-function PasswordForm() {
+function OwnBiography() {
+  const { snapshot, request } = useSession();
+  const identity = snapshot.identity;
+  const enabled = !!identity?.rosterVerified && identity.accessLevel >= 1;
+  const query = useQuery({
+    queryKey: ["account", "biography", identity?.id, snapshot.epoch],
+    enabled: enabled && !!request,
+    queryFn: ({ signal }) => request!("/api/biographies/me",
+      z.object({ title: z.string(), status: z.string() }).nullable(), { signal }),
+  });
+  return <Panel heading="本人列传" description="查看本人列传的关联与编辑入口。">
+    {!enabled ? <p className="account-secondary">需要完成班级身份认证并具有 Lv.1 访问等级。</p>
+      : query.isError ? <ErrorState title="本人列传加载失败" onRetry={() => { void query.refetch(); }} />
+      : query.isLoading ? <LoadingState label="正在读取本人列传" />
+      : <div className="account-setting-row">
+        <span><BookUser size={18} aria-hidden="true" /> {query.data ? `已关联 · ${query.data.title}` : "尚未建立列传"}</span>
+        <Button asChild variant="outline"><a href="/editorial.html?tab=biography&own=1">{query.data ? "编辑本人列传" : "创建本人列传"}</a></Button>
+      </div>}
+  </Panel>;
+}
+
+function PasswordForm({ onSaved }: { onSaved: () => void }) {
   const { request } = useSession();
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
@@ -139,7 +153,7 @@ function PasswordForm() {
         method: "PUT", signal: controller.signal,
         body: JSON.stringify({ currentPassword, newPassword }),
       });
-      if (!controller.signal.aborted) setNotice({ text: "密码已更新。" });
+      if (!controller.signal.aborted) onSaved();
     } catch (error) {
       if (!controller.signal.aborted) setNotice({ text: accountError(error, "password"), error: true });
     } finally {
@@ -148,11 +162,7 @@ function PasswordForm() {
     }
   }
   return (
-    <Panel
-      heading="修改密码"
-      number="03"
-      description="使用当前密码确认身份，再设置新的登录密码。"
-    >
+    <>
       <form
         className="account-form"
         method="post"
@@ -163,18 +173,18 @@ function PasswordForm() {
         <fieldset disabled={pending || !request}>
           <label>
             当前密码
-            <Input
+            <PasswordInput
               name="currentPassword"
-              type="password"
+              aria-label="当前密码"
               autoComplete="current-password"
               required
             />
           </label>
           <label>
             新密码
-            <Input
+            <PasswordInput
               name="newPassword"
-              type="password"
+              aria-label="新密码"
               autoComplete="new-password"
               minLength={6}
               required
@@ -182,9 +192,9 @@ function PasswordForm() {
           </label>
           <label>
             确认新密码
-            <Input
+            <PasswordInput
               name="confirmation"
-              type="password"
+              aria-label="确认新密码"
               autoComplete="new-password"
               minLength={6}
               required
@@ -203,7 +213,7 @@ function PasswordForm() {
           </p>
         )}
       </form>
-    </Panel>
+    </>
   );
 }
 
@@ -259,12 +269,11 @@ function ClassIdentityPanel() {
   return (
     <Panel
       heading="班级身份"
-      number="02"
       description="绑定本人名册资料；状态由服务器核验并保存。"
     >
       {identity?.rosterVerified ? (
         <div aria-label="本人班级身份">
-          <strong>班级身份：已激活</strong>
+          <p className="account-status"><BadgeCheck size={18} aria-hidden="true" /> 已认证</p>
           {rosterQuery.isLoading ? (
             <LoadingState label="正在读取本人名册信息" />
           ) : rosterQuery.data?.rosterIdentity ? (
@@ -275,7 +284,7 @@ function ClassIdentityPanel() {
               </div>
               <div>
                 <dt>考号</dt>
-                <dd>{rosterQuery.data.rosterIdentity.examNo}</dd>
+                <dd>•••••••{rosterQuery.data.rosterIdentity.examNo.slice(-3)}</dd>
               </div>
             </dl>
           ) : rosterQuery.isError ? (
@@ -346,6 +355,8 @@ function ClassIdentityPanel() {
 
 export function AccountPage() {
   const { snapshot } = useSession();
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [passwordSaved, setPasswordSaved] = useState(false);
   useEffect(() => { document.title = "账户 · 15班史记"; }, []);
   if (snapshot.status === "restoring") return <LoadingState label="正在验证账户状态…" />;
   const identity = snapshot.identity;
@@ -373,38 +384,35 @@ export function AccountPage() {
       key={`${identity.id}:${snapshot.epoch}`}
     >
       <header className="account-header">
-        <div>
-          <p className="account-kicker">个人档案</p>
-          <h1 id="account-title">账户</h1>
-          <p className="account-secondary">
-            管理你的登录信息，查看提交给班史编纂委员会的内容建议。
-          </p>
-        </div>
-        <div
-          className="account-identity"
-          role="group"
-          aria-label="当前账户信息"
-        >
-          <span>当前用户</span>
-          <strong>{identity.username}</strong>
-          <small>
-            {roleLabels.get(identity.role) ?? identity.role} ·{" "}
-            {permissionLabel(identity.role, identity.accessLevel)}
-          </small>
-        </div>
+        <p className="account-kicker">个人档案</p>
+        <h1 id="account-title">账户设置</h1>
+        <p className="account-secondary">管理登录信息、班级身份与投稿记录。</p>
       </header>
-      {identity.rosterVerified && (
-        <aside className="account-biography" aria-label="本人列传">
-          <a className="text-link" href="/editorial.html?tab=biography&own=1">
-            编辑本人列传
-          </a>
-        </aside>
-      )}
       <div className="account-grid">
+        <Panel heading="账户概览" description="当前登录账户与访问范围。">
+          <dl className="account-info">
+            <div><dt><UserRound size={18} /> 用户名</dt><dd>{identity.username}</dd></div>
+            <div><dt><ShieldCheck size={18} /> 角色</dt><dd>{roleLabel(identity.role)}</dd></div>
+            <div><dt>访问权限</dt><dd>{permissionLabel(identity.role, identity.accessLevel)}</dd></div>
+            <div><dt>班级身份</dt><dd>{identity.rosterVerified ? "已认证" : "未认证"}</dd></div>
+          </dl>
+          {isStaffRole(identity.role) && <Button asChild variant="outline"><Link to="/admin" search={{}}>进入管理后台</Link></Button>}
+        </Panel>
         <ClassIdentityPanel />
-        <PasswordForm />
+        <Panel heading="账户安全" description="使用当前密码确认身份，保护账户安全。">
+          <div className="account-setting-row">
+            <span><KeyRound size={18} aria-hidden="true" /> 密码</span>
+            <Button variant="outline" type="button" onClick={() => { setPasswordSaved(false); setPasswordOpen(true); }}>修改密码</Button>
+          </div>
+          {passwordSaved && <p role="status" className="account-notice">密码已更新。</p>}
+        </Panel>
+        <OwnBiography />
         <OwnSubmissions />
       </div>
+      <Dialog open={passwordOpen} title="修改密码" description="请输入当前密码并设置新密码。" onOpenChange={setPasswordOpen}>
+        {passwordOpen && <PasswordForm onSaved={() => { setPasswordOpen(false); setPasswordSaved(true); }} />}
+        <Button type="button" variant="ghost" onClick={() => setPasswordOpen(false)}>取消</Button>
+      </Dialog>
     </section>
   );
 }

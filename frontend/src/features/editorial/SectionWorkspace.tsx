@@ -9,7 +9,7 @@ import {
 import {
   biography, biographyHistory, historyItems, ids, mapCommittee, mapMemorial, mapTopic, memorials, topics, type FieldValue,
 } from "./section-editor-data";
-import { AssociationPicker, formIds, formValue, LevelOptions, SafeForm } from "./SectionForms";
+import { AssociationPicker, formIds, formValue, levelOptions, SafeForm } from "./SectionForms";
 
 import { Checkbox, Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
 
@@ -76,7 +76,7 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
   // Intersect section links with the records visible to this editor (including draft ownership).
   const visibleRecords = new Set(recordOptions.map(({ id }) => id));
   const readableIds = (value: FieldValue | undefined) => ids(value).filter((id) => visibleRecords.has(id));
-  const levelOptions = Math.min(5, effectiveContentAccessLevel(identity));
+  const maxLevel = Math.min(5, effectiveContentAccessLevel(identity));
   function select(next: typeof item) {
     if (!discard()) return;
     setItem(next && { id: next.id, revision: next.revision });
@@ -387,7 +387,7 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
             <label>
               访问等级
               <Select name="accessLevel" defaultValue={get("accessLevel", 0)}>
-                <LevelOptions max={levelOptions} />
+                {levelOptions(maxLevel)}
               </Select>
             </label>
             <AssociationPicker
@@ -614,7 +614,7 @@ export function BiographyWorkspace({ own, dirty, saved, discard }: {
                 <label>
                   访问等级
                   <Select name="accessLevel" defaultValue={item.access_level}>
-                    <LevelOptions max={effectiveContentAccessLevel(identity)} />
+                    {levelOptions(effectiveContentAccessLevel(identity))}
                   </Select>
                 </label>
                 <label>

@@ -46,9 +46,14 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       blockerFn: ({ currentLocation, nextLocation }) =>
         currentLocation.pathname !== nextLocation.pathname && shouldBlockExit(),
     });
+    const selectChanged = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest("form.editorial-form")) dirty.current = true;
+    };
+    document.addEventListener("form-select-change", selectChanged);
     window.addEventListener("beforeunload", beforeUnload);
     window.addEventListener("archive-editor-before-sign-out", beforeExit);
     return () => {
+      document.removeEventListener("form-select-change", selectChanged);
       unblock();
       controller.abort(); writes.current.clear(); dirty.current = false;
       window.removeEventListener("beforeunload", beforeUnload);
@@ -124,20 +129,21 @@ export function useEditor() {
   return editor;
 }
 
-export function useEditorQuery<T>(key: readonly unknown[], path: string, schema: z.ZodType<T>, enabled = true) {
+export function useEditorQuery<T>(key: readonly unknown[], path: string, schema: z.ZodType<T>, enabled = true, staleTime = 30_000) {
   const { identity, epoch, read } = useEditor();
   return useQuery({
     queryKey: ["editor", identity.id, epoch, ...key, path],
     queryFn: ({ signal }) => read(path, schema, { signal }),
     networkMode: "always",
-    gcTime: 0,
+    staleTime,
+    gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     enabled,
   });
 }
 
 export function queryData<T>(query: UseQueryResult<T>) {
-  return query.isSuccess && !query.isFetching ? query.data : undefined;
+  return query.isSuccess ? query.data : undefined;
 }
 
 export function EditorQueryState<T>({ query, label }: { query: UseQueryResult<T>; label: string }) {

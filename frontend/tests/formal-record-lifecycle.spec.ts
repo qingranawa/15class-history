@@ -1,3 +1,4 @@
+import { selectSharedOption } from "./helpers/select";
 import { expect, test, type Page } from "@playwright/test";
 
 const token = "synthetic-formal-editor";
@@ -20,7 +21,7 @@ async function harness(page: Page, reviewer = false) {
   let defaultRevision = 5;
   const writes: Write[] = [];
 
-  await page.route("**/api/**", async (route) => {
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
@@ -90,7 +91,7 @@ test("published alternate versions carry version and default revisions through t
   await versions.getByRole("button", { name: "编辑阅读版本" }).click();
   await editor.getByRole("textbox", { name: "正文", exact: true }).fill("第二次合成异文");
   await editor.getByLabel("显示顺序").fill("7");
-  await editor.getByRole("combobox", { name: "状态", exact: true }).selectOption("published");
+  await selectSharedOption(editor.getByRole("combobox", { name: "状态", exact: true }), "published");
   await editor.getByRole("button", { name: "保存阅读版本" }).click();
   await versions.getByText(/^合成版本乙 · 已发布/).click();
   await versions.getByRole("button", { name: "设为默认阅读版本" }).click();
@@ -98,7 +99,7 @@ test("published alternate versions carry version and default revisions through t
   const alternateCard = versions.locator("details").filter({ hasText: "合成版本乙" });
   if (!(await alternateCard.evaluate((node) => (node as HTMLDetailsElement).open))) await alternateCard.locator("summary").click();
   await alternateCard.getByRole("button", { name: "编辑阅读版本" }).click();
-  await editor.getByRole("combobox", { name: "状态", exact: true }).selectOption("withdrawn");
+  await selectSharedOption(editor.getByRole("combobox", { name: "状态", exact: true }), "withdrawn");
   await editor.getByRole("button", { name: "保存阅读版本" }).click();
   await versions.getByText(/^合成版本乙 · 已撤回/).click();
   await expect(alternateCard.getByRole("button", { name: "设为默认阅读版本" })).toHaveCount(0);

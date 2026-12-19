@@ -135,7 +135,7 @@ test("empty archive, search, filter, load failure and access restriction keep di
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill("不存在的史事");
   await expect(search.getByRole("heading", { name: "未寻得相关史事" })).toBeVisible();
-  await search.getByRole("button", { name: "时间" }).click();
+  await search.getByRole("radio", { name: "时间" }).click();
   await expect(search.getByRole("heading", { name: "当前筛选条件下暂无史事" })).toBeVisible();
   await search.getByRole("button", { name: "关闭对话框" }).click();
 
@@ -358,7 +358,7 @@ test("does not reuse a stale authorized list on API errors or a switch to a diff
       key: "site_token", oldValue: "fixture-first", newValue, storageArea: localStorage,
     }));
   });
-  await expect(page.getByText("当前账户：合成第二账户")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：合成第二账户")).toBeVisible();
   await expect(article(page, a.title)).toBeVisible();
   await expect(article(page, protectedRecord.title)).toHaveCount(0);
   await expect(page.getByText("该账户获准的发布原文")).toHaveCount(0);
@@ -594,7 +594,7 @@ test("search keeps criteria through reading and reopening only until clear or an
       key: "site_token", oldValue: "fixture-first", newValue, storageArea: localStorage,
     }));
   });
-  await expect(page.getByText("当前账户：合成第二账户")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：合成第二账户")).toBeVisible();
   await trigger.click();
   await expect(box).toHaveValue("");
   await expect(search.locator(".archive-search-hint")).toBeVisible();
