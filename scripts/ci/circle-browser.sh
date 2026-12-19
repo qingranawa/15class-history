@@ -1,10 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# 与页面使用同版本的浏览器发行文件。先校验 npm 包完整性，再提取指定文件。
 mkdir -p /tmp/history-deps
-curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
-curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
-curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.js -o /tmp/history-deps/html2canvas.js
+fetch_browser_fixture() {
+  local package="$1" version="$2" member="$3" output="$4" digest="$5"
+  local archive="/tmp/history-deps/$package.tgz"
+  curl --fail --silent --show-error --location --retry 3 \
+    "https://registry.npmjs.org/$package/-/$package-$version.tgz" -o "$archive"
+  if [[ "$(openssl dgst -sha512 -binary "$archive" | openssl base64 -A)" != "$digest" ]]; then
+    echo "$package@$version 完整性校验失败" >&2
+    return 1
+  fi
+  tar -xOzf "$archive" "package/$member" >"/tmp/history-deps/$output"
+}
+fetch_browser_fixture chart.js 4.4.7 dist/chart.umd.js chart.js \
+  'pwkcKfdzTMAU/+jNosKhNL2bHtJc/sSmYgVbuGTEDhzkrhmyihmP7vUc/5ZK9WopidMDHNe3Wm7jOd/WhuHWuw=='
+fetch_browser_fixture html2canvas 1.4.1 dist/html2canvas.js html2canvas.js \
+  'fPU6BHNpsyIhr8yyMpTLLxAbkaK8ArIBcmZIRiBLiDhjeqvXolaEmDGmELFuX9I4xDcaKKcJl+TKZLqruBbmWA=='
+fetch_browser_fixture vis-network 9.1.9 standalone/umd/vis-network.min.js vis.js \
+  'Ft+hLBVyiLstVYSb69Q1OIQeh3FeUxHJn0WdFcq+BFPqs+Vq1ibMi2sb//cxgq1CP7PH4yOXnHxEH/B2VzpZYA=='
 bash scripts/ci/install-test-browser-runtime.sh
 export HISTORY_TEST_URL=http://127.0.0.1:8765
 export HISTORY_SCREENSHOT_DIR="$PWD/visual-regression-artifacts"
