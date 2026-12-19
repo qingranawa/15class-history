@@ -3,7 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { BadgeCheck, KeyRound, BookUser, UserRound, ShieldCheck } from "lucide-react";
+import {
+  BadgeCheck,
+  KeyRound,
+  BookUser,
+  UserRound,
+  ShieldCheck,
+} from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { isStaffRole, permissionLabel, roleLabel } from "@/session/staff-roles";
@@ -17,9 +23,15 @@ import { Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
 
 const decisionLabels = new Map([
-  ["pending", "待处理"], ["accepted", "已采纳"], ["rejected", "未采纳"],
+  ["pending", "待处理"],
+  ["accepted", "已采纳"],
+  ["rejected", "未采纳"],
 ]);
-const dateFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "numeric", day: "numeric" });
+const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+});
 const activationResponse = z.object({
   rosterVerified: z.literal(true),
 });
@@ -32,7 +44,8 @@ const rosterIdentityResponse = z.object({
 function dateLabel(value: string | null | undefined) {
   if (!value) return "时间未知";
   const stamp = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(value)
-    ? value.replace(" ", "T") + "Z" : value;
+    ? value.replace(" ", "T") + "Z"
+    : value;
   const date = new Date(stamp);
   return Number.isNaN(date.getTime()) ? "时间未知" : dateFormat.format(date);
 }
@@ -42,14 +55,25 @@ function excerpt(value: string | null | undefined) {
   return text.length > 120 ? text.slice(0, 120) + "…" : text || "未填写正文";
 }
 
-function Panel({ heading, description, children, caption }: {
-  heading: string; description: string; children: ReactNode; caption?: ReactNode;
+function Panel({
+  heading,
+  description,
+  children,
+  caption,
+}: {
+  heading: string;
+  description: string;
+  children: ReactNode;
+  caption?: ReactNode;
 }) {
   const id = `personal-panel-${heading}`;
   return (
     <section className="account-panel" aria-labelledby={id}>
       <header>
-        <div><h2 id={id}>{heading}</h2><p className="account-secondary">{description}</p></div>
+        <div>
+          <h2 id={id}>{heading}</h2>
+          <p className="account-secondary">{description}</p>
+        </div>
         {caption}
       </header>
       {children}
@@ -61,32 +85,55 @@ function OwnSubmissions() {
   const query = useMySubmissions();
   const rows = query.isSuccess && !query.isFetching ? query.data : undefined;
   return (
-    <Panel heading="我的投稿" description="查看编委会对你提交的内容建议的处理结果。"
-      caption={rows && <span className="account-decision">{rows.length} 条</span>}
+    <Panel
+      heading="我的投稿"
+      description="查看编委会对你提交的内容建议的处理结果。"
+      caption={
+        rows && <span className="account-decision">{rows.length} 条</span>
+      }
     >
       {query.isError ? (
-        <ErrorState title="投稿记录加载失败" onRetry={() => { void query.refetch(); }} />
+        <ErrorState
+          title="投稿记录加载失败"
+          onRetry={() => {
+            void query.refetch();
+          }}
+        />
       ) : !rows ? (
         <LoadingState label="正在加载投稿记录" />
       ) : !rows.length ? (
         <EmptyState
-          title="还没有投稿" description="提交你的第一条班级史事建议吧。"
-          action={<a className="text-link" href="/submit.html">去提交草稿</a>}
+          title="还没有投稿"
+          description="提交你的第一条班级史事建议吧。"
+          action={
+            <a className="text-link" href="/submit.html">
+              去提交草稿
+            </a>
+          }
         />
       ) : (
         <ul className="account-submission-list" aria-label="我的投稿记录">
           {rows.map((row) => {
-            const decision = row.decision && decisionLabels.has(row.decision) ? row.decision : "pending";
+            const decision =
+              row.decision && decisionLabels.has(row.decision)
+                ? row.decision
+                : "pending";
             return (
               <li key={row.id}>
                 <article className="account-submission">
                   <div className="account-submission-top">
-                    <time dateTime={row.created_at ?? ""}>{dateLabel(row.created_at)}</time>
-                    <span className="account-decision" data-decision={decision}>{decisionLabels.get(decision)}</span>
+                    <time dateTime={row.created_at ?? ""}>
+                      {dateLabel(row.created_at)}
+                    </time>
+                    <span className="account-decision" data-decision={decision}>
+                      {decisionLabels.get(decision)}
+                    </span>
                   </div>
                   <h3>{row.title}</h3>
                   <p>{excerpt(row.content)}</p>
-                  {row.decision_at && <small>结果更新于 {dateLabel(row.decision_at)}</small>}
+                  {row.decision_at && (
+                    <small>结果更新于 {dateLabel(row.decision_at)}</small>
+                  )}
                 </article>
               </li>
             );
@@ -104,25 +151,53 @@ function OwnBiography() {
   const query = useQuery({
     queryKey: ["account", "biography", identity?.id, snapshot.epoch],
     enabled: enabled && !!request,
-    queryFn: ({ signal }) => request!("/api/biographies/me",
-      z.object({ title: z.string(), status: z.string() }).nullable(), { signal }),
+    queryFn: ({ signal }) =>
+      request!(
+        "/api/biographies/me",
+        z.object({ title: z.string(), status: z.string() }).nullable(),
+        { signal },
+      ),
   });
-  return <Panel heading="本人列传" description="查看本人列传的关联与编辑入口。">
-    {!enabled ? <p className="account-secondary">需要完成班级身份认证并具有 Lv.1 访问等级。</p>
-      : query.isError ? <ErrorState title="本人列传加载失败" onRetry={() => { void query.refetch(); }} />
-      : query.isLoading ? <LoadingState label="正在读取本人列传" />
-      : <div className="account-setting-row">
-        <span><BookUser size={18} aria-hidden="true" /> {query.data ? `已关联 · ${query.data.title}` : "尚未建立列传"}</span>
-        <Button asChild variant="outline"><a href="/editorial.html?tab=biography&own=1">{query.data ? "编辑本人列传" : "创建本人列传"}</a></Button>
-      </div>}
-  </Panel>;
+  return (
+    <Panel heading="本人列传" description="查看本人列传的关联与编辑入口。">
+      {!enabled ? (
+        <p className="account-secondary">
+          需要完成班级身份认证并具有 Lv.1 访问等级。
+        </p>
+      ) : query.isError ? (
+        <ErrorState
+          title="本人列传加载失败"
+          onRetry={() => {
+            void query.refetch();
+          }}
+        />
+      ) : query.isLoading ? (
+        <LoadingState label="正在读取本人列传" />
+      ) : (
+        <div className="account-setting-row">
+          <span>
+            <BookUser size={18} aria-hidden="true" />{" "}
+            {query.data ? `已关联 · ${query.data.title}` : "尚未建立列传"}
+          </span>
+          <Button asChild variant="outline">
+            <a href="/editorial.html?tab=biography&own=1">
+              {query.data ? "编辑本人列传" : "创建本人列传"}
+            </a>
+          </Button>
+        </div>
+      )}
+    </Panel>
+  );
 }
 
 function PasswordForm({ onSaved }: { onSaved: () => void }) {
   const { request } = useSession();
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null);
+  const [notice, setNotice] = useState<{
+    text: string;
+    error?: boolean;
+  } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -141,21 +216,30 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
     setNotice(null);
     setPending(true);
     try {
-      if (!currentPassword || newPassword.length < 6 || newPassword !== confirmation ||
-          currentPassword === newPassword) {
-        const text = newPassword !== confirmation ? "两次输入的新密码不一致。"
-          : currentPassword === newPassword ? "新密码不能与当前密码相同。"
-            : "请输入当前密码，新密码至少 6 位。";
+      if (
+        !currentPassword ||
+        newPassword.length < 6 ||
+        newPassword !== confirmation ||
+        currentPassword === newPassword
+      ) {
+        const text =
+          newPassword !== confirmation
+            ? "两次输入的新密码不一致。"
+            : currentPassword === newPassword
+              ? "新密码不能与当前密码相同。"
+              : "请输入当前密码，新密码至少 6 位。";
         setNotice({ text, error: true });
         return;
       }
       await request("/api/auth/password", savedPassword, {
-        method: "PUT", signal: controller.signal,
+        method: "PUT",
+        signal: controller.signal,
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       if (!controller.signal.aborted) onSaved();
     } catch (error) {
-      if (!controller.signal.aborted) setNotice({ text: accountError(error, "password"), error: true });
+      if (!controller.signal.aborted)
+        setNotice({ text: accountError(error, "password"), error: true });
     } finally {
       operation.end(controller);
       if (!controller.signal.aborted) setPending(false);
@@ -273,7 +357,9 @@ function ClassIdentityPanel() {
     >
       {identity?.rosterVerified ? (
         <div aria-label="本人班级身份">
-          <p className="account-status"><BadgeCheck size={18} aria-hidden="true" /> 已认证</p>
+          <p className="account-status">
+            <BadgeCheck size={18} aria-hidden="true" /> 已认证
+          </p>
           {rosterQuery.isLoading ? (
             <LoadingState label="正在读取本人名册信息" />
           ) : rosterQuery.data?.rosterIdentity ? (
@@ -284,7 +370,9 @@ function ClassIdentityPanel() {
               </div>
               <div>
                 <dt>考号</dt>
-                <dd>•••••••{rosterQuery.data.rosterIdentity.examNo.slice(-3)}</dd>
+                <dd>
+                  •••••••{rosterQuery.data.rosterIdentity.examNo.slice(-3)}
+                </dd>
               </div>
             </dl>
           ) : rosterQuery.isError ? (
@@ -357,11 +445,15 @@ export function AccountPage() {
   const { snapshot } = useSession();
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
-  useEffect(() => { document.title = "账户 · 15班史记"; }, []);
-  if (snapshot.status === "restoring") return <LoadingState label="正在验证账户状态…" />;
+  useEffect(() => {
+    document.title = "账户 · 15班史记";
+  }, []);
+  if (snapshot.status === "restoring")
+    return <LoadingState label="正在验证账户状态…" />;
   const identity = snapshot.identity;
   if (!identity) {
-    const current = window.location.pathname + window.location.search + window.location.hash;
+    const current =
+      window.location.pathname + window.location.search + window.location.hash;
     return (
       <section className="account-guard" aria-labelledby="account-title">
         <h1 id="account-title">账户</h1>
@@ -391,27 +483,85 @@ export function AccountPage() {
       <div className="account-grid">
         <Panel heading="账户概览" description="当前登录账户与访问范围。">
           <dl className="account-info">
-            <div><dt><UserRound size={18} /> 用户名</dt><dd>{identity.username}</dd></div>
-            <div><dt><ShieldCheck size={18} /> 角色</dt><dd>{roleLabel(identity.role)}</dd></div>
-            <div><dt>访问权限</dt><dd>{permissionLabel(identity.role, identity.accessLevel)}</dd></div>
-            <div><dt>班级身份</dt><dd>{identity.rosterVerified ? "已认证" : "未认证"}</dd></div>
+            <div>
+              <dt>
+                <UserRound size={18} /> 用户名
+              </dt>
+              <dd>{identity.username}</dd>
+            </div>
+            <div>
+              <dt>
+                <ShieldCheck size={18} /> 角色
+              </dt>
+              <dd>{roleLabel(identity.role)}</dd>
+            </div>
+            <div>
+              <dt>访问权限</dt>
+              <dd>{permissionLabel(identity.role, identity.accessLevel)}</dd>
+            </div>
+            <div>
+              <dt>班级身份</dt>
+              <dd>{identity.rosterVerified ? "已认证" : "未认证"}</dd>
+            </div>
           </dl>
-          {isStaffRole(identity.role) && <Button asChild variant="outline"><Link to="/admin" search={{}}>进入管理后台</Link></Button>}
+          {isStaffRole(identity.role) && (
+            <Button asChild variant="outline">
+              <Link to="/admin" search={{}}>
+                进入管理后台
+              </Link>
+            </Button>
+          )}
         </Panel>
         <ClassIdentityPanel />
-        <Panel heading="账户安全" description="使用当前密码确认身份，保护账户安全。">
+        <Panel
+          heading="账户安全"
+          description="使用当前密码确认身份，保护账户安全。"
+        >
           <div className="account-setting-row">
-            <span><KeyRound size={18} aria-hidden="true" /> 密码</span>
-            <Button variant="outline" type="button" onClick={() => { setPasswordSaved(false); setPasswordOpen(true); }}>修改密码</Button>
+            <span>
+              <KeyRound size={18} aria-hidden="true" /> 密码
+            </span>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => {
+                setPasswordSaved(false);
+                setPasswordOpen(true);
+              }}
+            >
+              修改密码
+            </Button>
           </div>
-          {passwordSaved && <p role="status" className="account-notice">密码已更新。</p>}
+          {passwordSaved && (
+            <p role="status" className="account-notice">
+              密码已更新。
+            </p>
+          )}
         </Panel>
         <OwnBiography />
         <OwnSubmissions />
       </div>
-      <Dialog open={passwordOpen} title="修改密码" description="请输入当前密码并设置新密码。" onOpenChange={setPasswordOpen}>
-        {passwordOpen && <PasswordForm onSaved={() => { setPasswordOpen(false); setPasswordSaved(true); }} />}
-        <Button type="button" variant="ghost" onClick={() => setPasswordOpen(false)}>取消</Button>
+      <Dialog
+        open={passwordOpen}
+        title="修改密码"
+        description="请输入当前密码并设置新密码。"
+        onOpenChange={setPasswordOpen}
+      >
+        {passwordOpen && (
+          <PasswordForm
+            onSaved={() => {
+              setPasswordOpen(false);
+              setPasswordSaved(true);
+            }}
+          />
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => setPasswordOpen(false)}
+        >
+          取消
+        </Button>
       </Dialog>
     </section>
   );

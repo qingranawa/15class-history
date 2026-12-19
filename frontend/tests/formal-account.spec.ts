@@ -1,14 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const baseURL = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173";
+const baseURL =
+  process.env.REACT_TEST_DEV_SERVER === "1"
+    ? "http://127.0.0.1:4174"
+    : "http://127.0.0.1:4173";
 const siteToken = "synthetic-account-suite-site";
 const adminToken = "synthetic-account-suite-admin";
 
 async function seed(page: Page, signedIn = false) {
-  await page.addInitScript(({ site, admin }) => {
-    if (site) localStorage.setItem("site_token", site);
-    localStorage.setItem("admin_token", admin);
-  }, { site: signedIn ? siteToken : "", admin: adminToken });
+  await page.addInitScript(
+    ({ site, admin }) => {
+      if (site) localStorage.setItem("site_token", site);
+      localStorage.setItem("admin_token", admin);
+    },
+    { site: signedIn ? siteToken : "", admin: adminToken },
+  );
 }
 
 test("/account is canonical and legacy account URLs redirect while preserving query and fragment", async ({
@@ -39,37 +45,73 @@ test("/account is canonical and legacy account URLs redirect while preserving qu
   }
 });
 
-test("legacy login registration uses only public username/password and clears password", async ({ page }) => {
+test("legacy login registration uses only public username/password and clears password", async ({
+  page,
+}) => {
   await seed(page, true);
   const calls: unknown[] = [];
-  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-    const request = route.request();
-    switch (new URL(request.url()).pathname) {
-      case "/api/auth/me":
-        return route.fulfill({ status: 200, json: {
-          id: 71, username: "synthetic_existing", role: "Chairperson", accessLevel: 5, rosterVerified: true,
-        } });
-      case "/api/auth/register":
-        calls.push({ method: request.method(), authorization: request.headers().authorization ?? null, body: request.postDataJSON() });
-        return route.fulfill({ status: 201, json: {
-          id: 72, username: "synthetic_new", role: "user", message: "注册成功，等待管理员分配权限",
-        } });
-      default: return route.abort();
-    }
-  });
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      switch (new URL(request.url()).pathname) {
+        case "/api/auth/me":
+          return route.fulfill({
+            status: 200,
+            json: {
+              id: 71,
+              username: "synthetic_existing",
+              role: "Chairperson",
+              accessLevel: 5,
+              rosterVerified: true,
+            },
+          });
+        case "/api/auth/register":
+          calls.push({
+            method: request.method(),
+            authorization: request.headers().authorization ?? null,
+            body: request.postDataJSON(),
+          });
+          return route.fulfill({
+            status: 201,
+            json: {
+              id: 72,
+              username: "synthetic_new",
+              role: "user",
+              message: "注册成功，等待管理员分配权限",
+            },
+          });
+        default:
+          return route.abort();
+      }
+    },
+  );
   await page.goto(baseURL + "/history/login.html");
   await page.getByRole("tab", { name: "注册", exact: true }).click();
   await page.getByLabel("用户名", { exact: true }).fill("synthetic_new");
   await page.getByLabel("密码", { exact: true }).fill("Synthetic-pass-01");
   await page.getByRole("button", { name: "注册账户" }).click();
   await expect(page.getByText("注册成功，请登录。")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "登录", exact: true })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByLabel("用户名", { exact: true })).toHaveValue("synthetic_new");
+  await expect(
+    page.getByRole("tab", { name: "登录", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(
+    "synthetic_new",
+  );
   await expect(page.getByLabel("密码", { exact: true })).toHaveValue("");
-  expect(calls).toEqual([{ method: "POST", authorization: null,
-    body: { username: "synthetic_new", password: "Synthetic-pass-01" } }]);
-  expect(await page.evaluate(() => ({ site: localStorage.getItem("site_token"), admin: localStorage.getItem("admin_token") })))
-    .toEqual({ site: siteToken, admin: adminToken });
+  expect(calls).toEqual([
+    {
+      method: "POST",
+      authorization: null,
+      body: { username: "synthetic_new", password: "Synthetic-pass-01" },
+    },
+  ]);
+  expect(
+    await page.evaluate(() => ({
+      site: localStorage.getItem("site_token"),
+      admin: localStorage.getItem("admin_token"),
+    })),
+  ).toEqual({ site: siteToken, admin: adminToken });
 });
 
 test("class activation is managed from Account, validates exact roster identity, and survives refresh", async ({
@@ -82,58 +124,61 @@ test("class activation is managed from Account, validates exact roster identity,
   };
   const calls: unknown[] = [];
   let activated = false;
-  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/api/auth/me")
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 73,
+            username: "synthetic_member",
+            role: "user",
+            accessLevel: activated ? 1 : 0,
+            rosterVerified: activated,
+          },
+        });
+      if (path === "/api/auth/roster/identity")
+        return route.fulfill({
+          json: {
+            rosterVerified: activated,
+            rosterIdentity: activated
+              ? { examNo: synthetic.examNo, legalName: synthetic.legalName }
+              : null,
+          },
+        });
+      if (path === "/api/materials") return route.fulfill({ json: [] });
+      if (path !== "/api/auth/roster/activate") return route.abort();
+      const body = request.postDataJSON() as typeof synthetic;
+      calls.push({
+        method: request.method(),
+        authorization: request.headers().authorization ?? null,
+        body,
+      });
+      if (
+        body.legalName !== synthetic.legalName ||
+        body.examNo !== synthetic.examNo ||
+        Object.keys(body).sort().join(",") !== "examNo,legalName"
+      ) {
+        return route.fulfill({
+          status: 400,
+          json: { error: "cannot identify roster" },
+        });
+      }
+      activated = true;
       return route.fulfill({
         json: {
-          id: 73,
-          username: "synthetic_member",
-          role: "user",
-          accessLevel: activated ? 1 : 0,
-          rosterVerified: activated,
+          message: "身份激活成功",
+          rosterVerified: true,
+          rosterIdentity: {
+            examNo: synthetic.examNo,
+            legalName: synthetic.legalName,
+          },
         },
       });
-    if (path === "/api/auth/roster/identity")
-      return route.fulfill({
-        json: {
-          rosterVerified: activated,
-          rosterIdentity: activated
-            ? { examNo: synthetic.examNo, legalName: synthetic.legalName }
-            : null,
-        },
-      });
-    if (path === "/api/materials") return route.fulfill({ json: [] });
-    if (path !== "/api/auth/roster/activate") return route.abort();
-    const body = request.postDataJSON() as typeof synthetic;
-    calls.push({
-      method: request.method(),
-      authorization: request.headers().authorization ?? null,
-      body,
-    });
-    if (
-      body.legalName !== synthetic.legalName ||
-      body.examNo !== synthetic.examNo ||
-      Object.keys(body).sort().join(",") !== "examNo,legalName"
-    ) {
-      return route.fulfill({
-        status: 400,
-        json: { error: "cannot identify roster" },
-      });
-    }
-    activated = true;
-    return route.fulfill({
-      json: {
-        message: "身份激活成功",
-        rosterVerified: true,
-        rosterIdentity: {
-          examNo: synthetic.examNo,
-          legalName: synthetic.legalName,
-        },
-      },
-    });
-  });
+    },
+  );
   await page.goto(baseURL + "/account");
   await expect(page.getByText("班级身份：未激活")).toBeVisible();
   await expect(page.getByLabel("一次性激活凭据")).toHaveCount(0);
@@ -180,41 +225,48 @@ test("ExecutiveDeputyChair is shown as committee highest permission at class lev
   page,
 }) => {
   await seed(page, true);
-  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === "/api/auth/me")
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 81,
+            username: "synthetic_executive",
+            role: "ExecutiveDeputyChair",
+            accessLevel: 0,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/config")
+        return route.fulfill({
+          json: {
+            users: 1,
+            records: 4,
+            materials: 0,
+            roles: ["Chairperson", "ExecutiveDeputyChair"],
+            defaultGrade: "八上",
+            configRevision: 0,
+          },
+        });
+      if (request.method() === "GET") return route.fulfill({ json: [] });
       return route.fulfill({
-        json: {
-          id: 81,
-          username: "synthetic_executive",
-          role: "ExecutiveDeputyChair",
-          accessLevel: 0,
-          rosterVerified: false,
-        },
+        status: 403,
+        json: { error: "synthetic read only" },
       });
-    if (path === "/api/config")
-      return route.fulfill({
-        json: {
-          users: 1,
-          records: 4,
-          materials: 0,
-          roles: ["Chairperson", "ExecutiveDeputyChair"],
-          defaultGrade: "八上",
-          configRevision: 0,
-        },
-      });
-    if (request.method() === "GET") return route.fulfill({ json: [] });
-    return route.fulfill({
-      status: 403,
-      json: { error: "synthetic read only" },
-    });
-  });
+    },
+  );
   await page.goto(baseURL + "/account");
   await expect(page.locator(".account-info")).toContainText("委员会最高权限");
   await page.locator(".account-menu > summary").click();
-  await expect(page.locator(".account-menu__identity")).toContainText("常务副主任委员");
-  await expect(page.locator(".account-menu__identity")).toContainText("委员会最高权限");
+  await expect(page.locator(".account-menu__identity")).toContainText(
+    "常务副主任委员",
+  );
+  await expect(page.locator(".account-menu__identity")).toContainText(
+    "委员会最高权限",
+  );
   await page.keyboard.press("Escape");
   await page.goto(baseURL + "/admin.html?tab=config");
   await expect(page.getByLabel("首页默认学期")).toBeVisible();
@@ -224,21 +276,24 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
   page,
 }) => {
   await seed(page, true);
-  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path === "/api/auth/me")
-      return route.fulfill({
-        json: {
-          id: 82,
-          username: "synthetic_mobile",
-          role: "user",
-          accessLevel: 0,
-          rosterVerified: false,
-        },
-      });
-    if (path === "/api/materials") return route.fulfill({ json: [] });
-    return route.abort();
-  });
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 82,
+            username: "synthetic_mobile",
+            role: "user",
+            accessLevel: 0,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/materials") return route.fulfill({ json: [] });
+      return route.abort();
+    },
+  );
   await page.goto(baseURL + "/account");
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
@@ -261,31 +316,58 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
   }
 });
 
-test("password change uses the site credential; wrong current password keeps a valid session", async ({ page }) => {
+test("password change uses the site credential; wrong current password keeps a valid session", async ({
+  page,
+}) => {
   await seed(page, true);
   let checks = 0;
   const calls: unknown[] = [];
-  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-    const request = route.request();
-    const authorization = request.headers().authorization ?? null;
-    switch (new URL(request.url()).pathname) {
-      case "/api/auth/me":
-        if (authorization !== "Bearer " + siteToken) return route.fulfill({ status: 401, json: { error: "未登录" } });
-        checks++;
-        return route.fulfill({ json: { id: 71, username: "synthetic_existing", role: "user", accessLevel: 1, rosterVerified: true } });
-      case "/api/materials":
-        return route.fulfill({ json: [] });
-      case "/api/biographies/me":
-        return route.fulfill({ json: null });
-      case "/api/auth/roster/identity":
-        return route.fulfill({ json: { rosterIdentity: { legalName: "合成姓名", examNo: "0000000560" } } });
-      case "/api/auth/password":
-        calls.push({ method: request.method(), authorization, body: request.postDataJSON() });
-        if (calls.length === 1) return route.fulfill({ status: 401, json: { error: "当前密码错误" } });
-        return route.fulfill({ json: { message: "密码修改成功" } });
-      default: return route.abort();
-    }
-  });
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const authorization = request.headers().authorization ?? null;
+      switch (new URL(request.url()).pathname) {
+        case "/api/auth/me":
+          if (authorization !== "Bearer " + siteToken)
+            return route.fulfill({ status: 401, json: { error: "未登录" } });
+          checks++;
+          return route.fulfill({
+            json: {
+              id: 71,
+              username: "synthetic_existing",
+              role: "user",
+              accessLevel: 1,
+              rosterVerified: true,
+            },
+          });
+        case "/api/materials":
+          return route.fulfill({ json: [] });
+        case "/api/biographies/me":
+          return route.fulfill({ json: null });
+        case "/api/auth/roster/identity":
+          return route.fulfill({
+            json: {
+              rosterIdentity: { legalName: "合成姓名", examNo: "0000000560" },
+            },
+          });
+        case "/api/auth/password":
+          calls.push({
+            method: request.method(),
+            authorization,
+            body: request.postDataJSON(),
+          });
+          if (calls.length === 1)
+            return route.fulfill({
+              status: 401,
+              json: { error: "当前密码错误" },
+            });
+          return route.fulfill({ json: { message: "密码修改成功" } });
+        default:
+          return route.abort();
+      }
+    },
+  );
   await page.goto(baseURL + "/history/account.html");
   await expect(page).toHaveURL(baseURL + "/account");
   await page.getByRole("button", { name: "修改密码" }).click();
@@ -294,49 +376,96 @@ test("password change uses the site credential; wrong current password keeps a v
     page.getByRole("link", { name: "创建本人列传" }),
   ).toHaveAttribute("href", "/editorial.html?tab=biography&own=1");
   async function attempt(currentPassword: string) {
-    await passwordForm.getByLabel("当前密码", { exact: true }).fill(currentPassword);
-    await passwordForm.getByLabel("新密码", { exact: true }).fill("Synthetic-password-new");
-    await passwordForm.getByLabel("确认新密码", { exact: true }).fill("Synthetic-password-new");
+    await passwordForm
+      .getByLabel("当前密码", { exact: true })
+      .fill(currentPassword);
+    await passwordForm
+      .getByLabel("新密码", { exact: true })
+      .fill("Synthetic-password-new");
+    await passwordForm
+      .getByLabel("确认新密码", { exact: true })
+      .fill("Synthetic-password-new");
     await passwordForm.getByRole("button", { name: "保存新密码" }).click();
   }
   await attempt("Synthetic-wrong-current");
   await expect(passwordForm.getByRole("alert")).toContainText("当前密码错误");
   expect(checks).toBeGreaterThanOrEqual(2);
   await attempt("Synthetic-correct-current");
-  await expect(page.getByRole("status").filter({ hasText: "密码已更新。" })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "密码已更新。" }),
+  ).toBeVisible();
   await expect(passwordForm).toHaveCount(0);
 
-  expect(calls).toEqual(["Synthetic-wrong-current", "Synthetic-correct-current"].map((currentPassword) => ({
-    method: "PUT", authorization: "Bearer " + siteToken,
-    body: { currentPassword, newPassword: "Synthetic-password-new" },
-  })));
-  expect(await page.evaluate(() => ({ site: localStorage.getItem("site_token"), admin: localStorage.getItem("admin_token") })))
-    .toEqual({ site: siteToken, admin: adminToken });
+  expect(calls).toEqual(
+    ["Synthetic-wrong-current", "Synthetic-correct-current"].map(
+      (currentPassword) => ({
+        method: "PUT",
+        authorization: "Bearer " + siteToken,
+        body: { currentPassword, newPassword: "Synthetic-password-new" },
+      }),
+    ),
+  );
+  expect(
+    await page.evaluate(() => ({
+      site: localStorage.getItem("site_token"),
+      admin: localStorage.getItem("admin_token"),
+    })),
+  ).toEqual({ site: siteToken, admin: adminToken });
 });
 
 for (const loginPath of ["/login.html", "/history/login.html"]) {
-  test(`login at ${loginPath} does not preload other legacy pages and keeps its return URL`, async ({ page }) => {
-    test.skip(process.env.REACT_TEST_DEV_SERVER === "1", "Requires the packaged browser entry");
+  test(`login at ${loginPath} does not preload other legacy pages and keeps its return URL`, async ({
+    page,
+  }) => {
+    test.skip(
+      process.env.REACT_TEST_DEV_SERVER === "1",
+      "Requires the packaged browser entry",
+    );
     await seed(page, true);
     const scripts = new Set<string>();
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (url.origin === baseURL && url.pathname.endsWith(".js")) scripts.add(url.pathname);
+      if (url.origin === baseURL && url.pathname.endsWith(".js"))
+        scripts.add(url.pathname);
     });
-    await page.route((url) => url.pathname.startsWith("/api/"), (route) => {
-      const request = route.request();
-      if (request.method() !== "GET" || new URL(request.url()).pathname !== "/api/auth/me" ||
-          request.headers().authorization !== "Bearer " + siteToken) return route.abort();
-      return route.fulfill({ json: {
-        id: 71, username: "synthetic_existing", role: "user", accessLevel: 1, rosterVerified: true,
-      } });
-    });
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      (route) => {
+        const request = route.request();
+        if (
+          request.method() !== "GET" ||
+          new URL(request.url()).pathname !== "/api/auth/me" ||
+          request.headers().authorization !== "Bearer " + siteToken
+        )
+          return route.abort();
+        return route.fulfill({
+          json: {
+            id: 71,
+            username: "synthetic_existing",
+            role: "user",
+            accessLevel: 1,
+            rosterVerified: true,
+          },
+        });
+      },
+    );
     const returnPath = "/history/index.html?view=waishi";
-    await page.goto(baseURL + loginPath + "?redirect=" + encodeURIComponent(returnPath));
-    await expect(page.getByRole("heading", { name: "15班史记", level: 1 })).toBeVisible();
+    await page.goto(
+      baseURL + loginPath + "?redirect=" + encodeURIComponent(returnPath),
+    );
+    await expect(
+      page.getByRole("heading", { name: "15班史记", level: 1 }),
+    ).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/login");
-    await expect(page.getByRole("link", { name: "继续访问" })).toHaveAttribute("href", returnPath);
-    expect([...scripts].some((path) => /^\/assets\/LoginPage-/.test(path))).toBe(true);
-    expect([...scripts].some((path) => /^\/assets\/LegacyEntryPage-/.test(path))).toBe(false);
+    await expect(page.getByRole("link", { name: "继续访问" })).toHaveAttribute(
+      "href",
+      returnPath,
+    );
+    expect(
+      [...scripts].some((path) => /^\/assets\/LoginPage-/.test(path)),
+    ).toBe(true);
+    expect(
+      [...scripts].some((path) => /^\/assets\/LegacyEntryPage-/.test(path)),
+    ).toBe(false);
   });
 }

@@ -1,55 +1,113 @@
 import { selectSharedOption } from "./helpers/select";
-import { expect, test, type Page, type Request, type Route } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Page,
+  type Request,
+  type Route,
+} from "@playwright/test";
 
-type Mock = (route: Route, url: URL, request: Request) => Promise<void> | undefined;
+type Mock = (
+  route: Route,
+  url: URL,
+  request: Request,
+) => Promise<void> | undefined;
 const adminToken = "synthetic-formal-admin";
 const siteToken = "synthetic-formal-site";
 
-async function setup(page: Page, role: string, accessLevel: number, respond: Mock) {
+async function setup(
+  page: Page,
+  role: string,
+  accessLevel: number,
+  respond: Mock,
+) {
   const reads: string[] = [];
   const writes: Request[] = [];
-  await page.addInitScript(([admin, site]) => {
-    localStorage.setItem("site_token", site);
-    localStorage.setItem("admin_token", admin);
-  }, [adminToken, siteToken] as const);
-  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.method() === "GET") reads.push(url.pathname);
-    else writes.push(request);
-    if (request.headers().authorization !== "Bearer " + adminToken) {
-      return route.fulfill({ status: 401, json: { error: "仅合成管理员会话" } });
-    }
-    if (url.pathname === "/api/auth/me") return route.fulfill({ json: {
-      id: 7, username: "合成管理员", role, accessLevel, rosterVerified: false,
-    } });
-    const handled = respond(route, url, request);
-    if (handled) return handled;
-    if (url.pathname === "/api/records") return route.fulfill({ json: [] });
-    return route.fulfill({ status: 404, json: { error: "未设定的合成端点" } });
-  });
+  await page.addInitScript(
+    ([admin, site]) => {
+      localStorage.setItem("site_token", site);
+      localStorage.setItem("admin_token", admin);
+    },
+    [adminToken, siteToken] as const,
+  );
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (request.method() === "GET") reads.push(url.pathname);
+      else writes.push(request);
+      if (request.headers().authorization !== "Bearer " + adminToken) {
+        return route.fulfill({
+          status: 401,
+          json: { error: "仅合成管理员会话" },
+        });
+      }
+      if (url.pathname === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 7,
+            username: "合成管理员",
+            role,
+            accessLevel,
+            rosterVerified: false,
+          },
+        });
+      const handled = respond(route, url, request);
+      if (handled) return handled;
+      if (url.pathname === "/api/records") return route.fulfill({ json: [] });
+      return route.fulfill({
+        status: 404,
+        json: { error: "未设定的合成端点" },
+      });
+    },
+  );
   return { reads, writes, main: page.getByLabel("管理工作区") };
 }
 
-function mutation(request: Request | undefined, method: string, path: string, revision: number, data: unknown) {
+function mutation(
+  request: Request | undefined,
+  method: string,
+  path: string,
+  revision: number,
+  data: unknown,
+) {
   expect(request).toBeDefined();
   expect(request?.method()).toBe(method);
   expect(new URL(request!.url()).pathname).toBe(path);
   expect(request?.headers().authorization).toBe("Bearer " + adminToken);
   expect(request?.headers()["if-match"]).toBe('"' + revision + '"');
-  expect(request?.headers()["idempotency-key"]).toMatch(/^[A-Za-z0-9._~-]{16,128}$/);
+  expect(request?.headers()["idempotency-key"]).toMatch(
+    /^[A-Za-z0-9._~-]{16,128}$/,
+  );
   expect(request?.postDataJSON()).toEqual(data);
 }
 
 test("人物编辑保留 Lv.4 的姓名与删除限制，提交准确修订号", async ({ page }) => {
-  const person = { id: 31, name: "合成人物", nicknames: ["合成别号"], first_age: "13", gender: "女", traits: "", description: "", revision: 5 };
-  const { main, writes } = await setup(page, "SupervisorGeneral", 4, (route, url, request) => {
-    if (url.pathname === "/api/characters") return route.fulfill({ json: [person] });
-    if (url.pathname === "/api/characters/31" && request.method() === "PUT") {
-      person.revision++; person.description = "合成新描述";
-      return route.fulfill({ json: { id: 31, revision: person.revision } });
-    }
-  });
+  const person = {
+    id: 31,
+    name: "合成人物",
+    nicknames: ["合成别号"],
+    first_age: "13",
+    gender: "女",
+    traits: "",
+    description: "",
+    revision: 5,
+  };
+  const { main, writes } = await setup(
+    page,
+    "SupervisorGeneral",
+    4,
+    (route, url, request) => {
+      if (url.pathname === "/api/characters")
+        return route.fulfill({ json: [person] });
+      if (url.pathname === "/api/characters/31" && request.method() === "PUT") {
+        person.revision++;
+        person.description = "合成新描述";
+        return route.fulfill({ json: { id: 31, revision: person.revision } });
+      }
+    },
+  );
   await page.goto("/admin.html?tab=characters");
   const card = main.getByRole("listitem").filter({ hasText: "合成人物" });
   await expect(card.getByRole("button", { name: "删除" })).toBeDisabled();
@@ -60,34 +118,69 @@ test("人物编辑保留 Lv.4 的姓名与删除限制，提交准确修订号",
   await dialog.getByRole("button", { name: "保存人物" }).click();
   await expect(dialog).toHaveCount(0);
   mutation(writes[0], "PUT", "/api/characters/31", 5, {
-    name: "合成人物", nicknames: ["合成别号"], gender: "女", firstAge: "13", traits: "", desc: "合成新描述",
+    name: "合成人物",
+    nicknames: ["合成别号"],
+    gender: "女",
+    firstAge: "13",
+    traits: "",
+    desc: "合成新描述",
   });
 });
 
-test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重试", async ({ page }) => {
-  const row = { exam_no: "0424251560", legal_name: "合成名册人员", revision: 3, username: "合成绑定账户",
-    bound_at: "2026-01-01", revoked_at: null, activation_attempts: 0,
-    character_id: null as number | null, biography_id: 99, biography_character_id: null, biography_revision: 8 };
-  const { main, writes } = await setup(page, "SupervisorGeneral", 5, (route, url, request) => {
-    if (url.pathname === "/api/roster/meta") return route.fulfill({ json: { revision: 1, count: 1 } });
-    if (url.pathname === "/api/roster") return route.fulfill({ json: [row] });
-    if (url.pathname === "/api/characters") return route.fulfill({ json: [
-      { id: 21, name: row.legal_name }, { id: 22, name: "合成不匹配" },
-    ] });
-    if (url.pathname.endsWith("/character") && request.method() === "POST") {
-      if (row.revision === 3) {
-        row.revision = 4;
-        return route.fulfill({ status: 409, json: { currentRevision: 4, error: "合成冲突" } });
+test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重试", async ({
+  page,
+}) => {
+  const row = {
+    exam_no: "0424251560",
+    legal_name: "合成名册人员",
+    revision: 3,
+    username: "合成绑定账户",
+    bound_at: "2026-01-01",
+    revoked_at: null,
+    activation_attempts: 0,
+    character_id: null as number | null,
+    biography_id: 99,
+    biography_character_id: null,
+    biography_revision: 8,
+  };
+  const { main, writes } = await setup(
+    page,
+    "SupervisorGeneral",
+    5,
+    (route, url, request) => {
+      if (url.pathname === "/api/roster/meta")
+        return route.fulfill({ json: { revision: 1, count: 1 } });
+      if (url.pathname === "/api/roster") return route.fulfill({ json: [row] });
+      if (url.pathname === "/api/characters")
+        return route.fulfill({
+          json: [
+            { id: 21, name: row.legal_name },
+            { id: 22, name: "合成不匹配" },
+          ],
+        });
+      if (url.pathname.endsWith("/character") && request.method() === "POST") {
+        if (row.revision === 3) {
+          row.revision = 4;
+          return route.fulfill({
+            status: 409,
+            json: { currentRevision: 4, error: "合成冲突" },
+          });
+        }
+        row.character_id = 21;
+        return route.fulfill({ json: { revision: 5 } });
       }
-      row.character_id = 21;
-      return route.fulfill({ json: { revision: 5 } });
-    }
+    },
+  );
+  page.on("dialog", (dialog) => {
+    void dialog.accept();
   });
-  page.on("dialog", (dialog) => { void dialog.accept(); });
   await page.goto("/admin.html?tab=roster");
   const options = main.getByLabel("核验人物");
   await options.click();
-  await expect(page.getByRole("option")).toHaveText(["未关联", row.legal_name + " · 21"]);
+  await expect(page.getByRole("option")).toHaveText([
+    "未关联",
+    row.legal_name + " · 21",
+  ]);
   await page.keyboard.press("Escape");
   await selectSharedOption(options, "21");
   const save = main.getByRole("button", { name: "核验并保存" });
@@ -95,13 +188,19 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
   await expect(main.getByText(/内容已有新修订/)).toBeVisible();
   await expect(save).toBeDisabled();
   expect(writes).toHaveLength(1);
-  mutation(writes[0], "POST", "/api/roster/0424251560/character", 3, { characterId: 21, biographyRevision: 8 });
+  mutation(writes[0], "POST", "/api/roster/0424251560/character", 3, {
+    characterId: 21,
+    biographyRevision: 8,
+  });
   await main.getByRole("button", { name: "重新读取名册" }).click();
   await expect(save).toBeEnabled();
   await selectSharedOption(options, "21");
   await save.click();
   await expect(main.getByText("人物归属已更新。")).toBeVisible();
-  mutation(writes[1], "POST", "/api/roster/0424251560/character", 4, { characterId: 21, biographyRevision: 8 });
+  mutation(writes[1], "POST", "/api/roster/0424251560/character", 4, {
+    characterId: 21,
+    biographyRevision: 8,
+  });
 });
 
 test("名册导入只确认名册条目且不展示激活凭据", async ({ page }) => {
@@ -154,26 +253,54 @@ test("名册导入只确认名册条目且不展示激活凭据", async ({ page 
 
 test("受委授权的副监制不能修改平级或停用已绑定账号", async ({ page }) => {
   const rows = [
-    { id: 7, username: "合成管理员", role: "DeputySupervisor", access_level: 4, revision: 1 },
-    { id: 8, username: "合成总监制", role: "SupervisorGeneral", access_level: 4, revision: 2 },
-    { id: 9, username: "合成绑定委员", role: "DraftWriter", access_level: 1, revision: 6, roster_exam_no: "0424251560" },
+    {
+      id: 7,
+      username: "合成管理员",
+      role: "DeputySupervisor",
+      access_level: 4,
+      revision: 1,
+    },
+    {
+      id: 8,
+      username: "合成总监制",
+      role: "SupervisorGeneral",
+      access_level: 4,
+      revision: 2,
+    },
+    {
+      id: 9,
+      username: "合成绑定委员",
+      role: "DraftWriter",
+      access_level: 1,
+      revision: 6,
+      roster_exam_no: "0424251560",
+    },
   ];
-  const { main, writes, reads } = await setup(page, "DeputySupervisor", 4, (route, url, request) => {
-    if (url.pathname === "/api/users") return route.fulfill({ json: rows });
-    if (url.pathname === "/api/users/9/role" && request.method() === "PUT") {
-      rows[2]!.role = "Reviewer";
-      return route.fulfill({ json: { revision: 7 } });
-    }
-  });
+  const { main, writes, reads } = await setup(
+    page,
+    "DeputySupervisor",
+    4,
+    (route, url, request) => {
+      if (url.pathname === "/api/users") return route.fulfill({ json: rows });
+      if (url.pathname === "/api/users/9/role" && request.method() === "PUT") {
+        rows[2]!.role = "Reviewer";
+        return route.fulfill({ json: { revision: 7 } });
+      }
+    },
+  );
   await page.goto("/admin.html?tab=users");
   const peer = main.getByRole("listitem").filter({ hasText: "合成总监制" });
-  const delegate = main.getByRole("listitem").filter({ hasText: "合成绑定委员" });
+  const delegate = main
+    .getByRole("listitem")
+    .filter({ hasText: "合成绑定委员" });
   await expect(peer.getByRole("heading")).toBeVisible();
   await expect(peer.getByRole("button", { name: "改角色" })).toHaveCount(0);
   await expect(delegate.getByRole("button", { name: "停用" })).toHaveCount(0);
   await delegate.getByRole("button", { name: "改角色" }).click();
   await delegate.getByLabel("新角色").click();
-  await expect(page.locator('[role="option"][data-value="SupervisorGeneral"]')).toHaveCount(0);
+  await expect(
+    page.locator('[role="option"][data-value="SupervisorGeneral"]'),
+  ).toHaveCount(0);
   await page.keyboard.press("Escape");
   await selectSharedOption(delegate.getByLabel("新角色"), "Reviewer");
   await delegate.getByRole("button", { name: "保存角色" }).click();
@@ -214,9 +341,14 @@ test("委员会最高权限可管理其他最高层账号并创建任意委员�
   await expect(director.getByText("主任委员 · 委员会最高权限")).toBeVisible();
   await director.getByRole("button", { name: "改角色" }).click();
   await director.getByLabel("新角色").click();
-  await expect(page.locator('[role="option"][data-value="ExecutiveDeputyChair"]')).toBeVisible();
+  await expect(
+    page.locator('[role="option"][data-value="ExecutiveDeputyChair"]'),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
-  await selectSharedOption(director.getByLabel("新角色"), "ExecutiveDeputyChair");
+  await selectSharedOption(
+    director.getByLabel("新角色"),
+    "ExecutiveDeputyChair",
+  );
   await director.getByRole("button", { name: "保存角色" }).click();
   await expect(main.getByText("角色已更新。", { exact: true })).toBeVisible();
   mutation(writes[0], "PUT", "/api/users/9/role", 3, {
@@ -224,26 +356,58 @@ test("委员会最高权限可管理其他最高层账号并创建任意委员�
   });
   await main.getByRole("button", { name: "创建委员账号" }).click();
   await main.getByLabel("角色").click();
-  await expect(page.locator('[role="option"][data-value="Chairperson"]')).toBeVisible();
+  await expect(
+    page.locator('[role="option"][data-value="Chairperson"]'),
+  ).toBeVisible();
   await page.keyboard.press("Escape");
 });
 
 test("主任委员保存正式设置并按操作审计列表展示文本", async ({ page }) => {
-  let defaultGrade = "八上", configRevision = 9;
+  let defaultGrade = "八上",
+    configRevision = 9;
   const details = "合成日志 <img src=x>";
-  const { main, writes } = await setup(page, "Chairperson", 5, (route, url, request) => {
-    if (url.pathname === "/api/config") {
-      if (request.method() === "PUT") {
-        defaultGrade = "七下"; configRevision++;
-        return route.fulfill({ json: { revision: configRevision } });
+  const { main, writes } = await setup(
+    page,
+    "Chairperson",
+    5,
+    (route, url, request) => {
+      if (url.pathname === "/api/config") {
+        if (request.method() === "PUT") {
+          defaultGrade = "七下";
+          configRevision++;
+          return route.fulfill({ json: { revision: configRevision } });
+        }
+        return route.fulfill({
+          json: {
+            users: 1,
+            records: 2,
+            materials: 3,
+            roles: ["Chairperson"],
+            defaultGrade,
+            configRevision,
+          },
+        });
       }
-      return route.fulfill({ json: { users: 1, records: 2, materials: 3, roles: ["Chairperson"], defaultGrade, configRevision } });
-    }
-    if (url.pathname === "/api/logs" && url.searchParams.get("limit") === "200") {
-      return route.fulfill({ json: [{ id: 19, username: "合成管理员", action: "update_config",
-        target_type: "config", target_id: null, details, created_at: "2026-01-01" }] });
-    }
-  });
+      if (
+        url.pathname === "/api/logs" &&
+        url.searchParams.get("limit") === "200"
+      ) {
+        return route.fulfill({
+          json: [
+            {
+              id: 19,
+              username: "合成管理员",
+              action: "update_config",
+              target_type: "config",
+              target_id: null,
+              details,
+              created_at: "2026-01-01",
+            },
+          ],
+        });
+      }
+    },
+  );
   await page.goto("/admin.html?tab=config");
   await selectSharedOption(main.getByLabel("首页默认学期"), "七下");
   await main.getByRole("button", { name: "保存默认学期" }).click();

@@ -5,11 +5,7 @@
       "milliseconds": 1041,
       "requests": 5,
       "identityRequests": 1,
-      "mounts": [
-        "SessionProvider",
-        "EditorProvider",
-        "AdminWorkspace"
-      ]
+      "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
     },
     "steps": [
       {
@@ -18,11 +14,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "素材",
@@ -30,11 +22,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "草稿",
@@ -42,11 +30,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "待审核",
@@ -54,11 +38,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "相关人物",
@@ -66,11 +46,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "委员会史",
@@ -78,11 +54,7 @@
         "requests": 9,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "列传管理",
@@ -90,11 +62,7 @@
         "requests": 9,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "大事年表",
@@ -102,11 +70,7 @@
         "requests": 9,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "专题史",
@@ -114,11 +78,7 @@
         "requests": 7,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "纪念日",
@@ -126,11 +86,7 @@
         "requests": 9,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "班级名册",
@@ -138,11 +94,7 @@
         "requests": 9,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "职员管理",
@@ -150,11 +102,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "访问等级",
@@ -162,11 +110,7 @@
         "requests": 7,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "系统设置",
@@ -174,11 +118,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       },
       {
         "link": "工作台",
@@ -186,11 +126,7 @@
         "requests": 5,
         "identityRequests": 1,
         "documentNavigations": 1,
-        "mounts": [
-          "SessionProvider",
-          "EditorProvider",
-          "AdminWorkspace"
-        ]
+        "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
       }
     ]
   },
@@ -200,11 +136,7 @@
       "milliseconds": 1203,
       "requests": 11,
       "identityRequests": 1,
-      "mounts": [
-        "SessionProvider",
-        "EditorProvider",
-        "AdminWorkspace"
-      ]
+      "mounts": ["SessionProvider", "EditorProvider", "AdminWorkspace"]
     },
     "steps": [
       {

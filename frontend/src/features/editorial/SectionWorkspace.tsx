@@ -4,59 +4,150 @@ import { Button } from "@/components/ui/button";
 import { z } from "zod";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import {
-  EditorialInputError, EditorQueryState, personChoices, queryData, roleAtLeast, sourceChoices, useEditor, useEditorQuery, writeError,
+  EditorialInputError,
+  EditorQueryState,
+  personChoices,
+  queryData,
+  roleAtLeast,
+  sourceChoices,
+  useEditor,
+  useEditorQuery,
+  writeError,
 } from "./lifecycle";
 import {
-  biography, biographyHistory, historyItems, ids, mapCommittee, mapMemorial, mapTopic, memorials, topics, type FieldValue,
+  biography,
+  biographyHistory,
+  historyItems,
+  ids,
+  mapCommittee,
+  mapMemorial,
+  mapTopic,
+  memorials,
+  topics,
+  type FieldValue,
 } from "./section-editor-data";
-import { AssociationPicker, formIds, formValue, levelOptions, SafeForm } from "./SectionForms";
+import {
+  AssociationPicker,
+  formIds,
+  formValue,
+  levelOptions,
+  SafeForm,
+} from "./SectionForms";
 
-import { Checkbox, Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
+import {
+  Checkbox,
+  Input,
+  NumberInput,
+  Select,
+  Textarea,
+} from "@/components/ui/controls";
 
 export type SectionMode = "committee" | "topics" | "commemorations";
-const headings = { committee: "委员会史", topics: "专题史", commemorations: "纪念日" };
-const routes = { committee: "/api/committee-history", topics: "/api/topics", commemorations: "/api/commemorations" };
+const headings = {
+  committee: "委员会史",
+  topics: "专题史",
+  commemorations: "纪念日",
+};
+const routes = {
+  committee: "/api/committee-history",
+  topics: "/api/topics",
+  commemorations: "/api/commemorations",
+};
 const strings = {
-  draft: "草稿", published: "已发布", hidden: "隐藏", withdrawn: "撤回",
+  draft: "草稿",
+  published: "已发布",
+  hidden: "隐藏",
+  withdrawn: "撤回",
 };
 const allowedCover = (source: string) => {
   if (!source) return true;
   try {
     const url = new URL(source, window.location.origin);
     return /^https?:$/.test(url.protocol) && !url.username && !url.password;
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 };
 
-export function EditorialSection({ mode, dirty, saved, discard }: {
-  mode: SectionMode; dirty: () => void; saved: () => void; discard: () => boolean;
+export function EditorialSection({
+  mode,
+  dirty,
+  saved,
+  discard,
+}: {
+  mode: SectionMode;
+  dirty: () => void;
+  saved: () => void;
+  discard: () => boolean;
 }) {
   const { identity, write } = useEditor();
-  const [item, setItem] = useState<{ id: number; revision: number } | null>(null);
+  const [item, setItem] = useState<{ id: number; revision: number } | null>(
+    null,
+  );
   const [form, setForm] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
   const base = routes[mode];
-  const recordsQuery = useEditorQuery(["section-associations"], "/api/records", sourceChoices);
-  const peopleQuery = useEditorQuery(["people"], "/api/characters", personChoices, mode === "committee");
-  const historiesQuery = useEditorQuery(["chapters"], routes.committee, historyItems, mode === "committee");
-  const topicsQuery = useEditorQuery(["chapters"], routes.topics, topics, mode !== "committee");
-  const memorialsQuery = useEditorQuery(["chapters"], routes.commemorations + "?all=1", memorials, mode === "commemorations");
+  const recordsQuery = useEditorQuery(
+    ["section-associations"],
+    "/api/records",
+    sourceChoices,
+  );
+  const peopleQuery = useEditorQuery(
+    ["people"],
+    "/api/characters",
+    personChoices,
+    mode === "committee",
+  );
+  const historiesQuery = useEditorQuery(
+    ["chapters"],
+    routes.committee,
+    historyItems,
+    mode === "committee",
+  );
+  const topicsQuery = useEditorQuery(
+    ["chapters"],
+    routes.topics,
+    topics,
+    mode !== "committee",
+  );
+  const memorialsQuery = useEditorQuery(
+    ["chapters"],
+    routes.commemorations + "?all=1",
+    memorials,
+    mode === "commemorations",
+  );
   const records = queryData(recordsQuery);
   const people = queryData(peopleQuery);
   const histories = queryData(historiesQuery);
   const topicRows = queryData(topicsQuery);
   const commemorations = queryData(memorialsQuery);
   const heading = headings[mode];
-  const currentRows = mode === "committee" ? historiesQuery : mode === "topics" ? topicsQuery : memorialsQuery;
-  if (unavailable && currentRows.isFetching) return <p role="alert">内容已不存在或不可访问，原表单已清除。正在核对栏目。</p>;
+  const currentRows =
+    mode === "committee"
+      ? historiesQuery
+      : mode === "topics"
+        ? topicsQuery
+        : memorialsQuery;
+  if (unavailable && currentRows.isFetching)
+    return (
+      <p role="alert">内容已不存在或不可访问，原表单已清除。正在核对栏目。</p>
+    );
   if (!records) return <EditorQueryState query={recordsQuery} label="史事" />;
-  if (mode === "committee" && !people) return <EditorQueryState query={peopleQuery} label="人物" />;
-  if (mode === "committee" && !histories) return <EditorQueryState query={historiesQuery} label={heading} />;
-  if (mode !== "committee" && !topicRows) return <EditorQueryState query={topicsQuery} label="专题" />;
+  if (mode === "committee" && !people)
+    return <EditorQueryState query={peopleQuery} label="人物" />;
+  if (mode === "committee" && !histories)
+    return <EditorQueryState query={historiesQuery} label={heading} />;
+  if (mode !== "committee" && !topicRows)
+    return <EditorQueryState query={topicsQuery} label="专题" />;
   if (mode === "commemorations" && !commemorations) {
     return <EditorQueryState query={memorialsQuery} label={heading} />;
   }
-  const rows = mode === "committee" ? (histories ?? []).map(mapCommittee)
-    : mode === "topics" ? (topicRows ?? []).map(mapTopic) : (commemorations ?? []).map(mapMemorial);
+  const rows =
+    mode === "committee"
+      ? (histories ?? []).map(mapCommittee)
+      : mode === "topics"
+        ? (topicRows ?? []).map(mapTopic)
+        : (commemorations ?? []).map(mapMemorial);
   const current =
     item &&
     rows.find(
@@ -64,18 +155,23 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
         row.id === item.id &&
         row.level <= effectiveContentAccessLevel(identity),
     );
-  const currentSelection = !item || (!!current && current.revision === item.revision);
-  const fields: Record<string, FieldValue> | undefined = currentSelection && current ? current.fields : undefined;
+  const currentSelection =
+    !item || (!!current && current.revision === item.revision);
+  const fields: Record<string, FieldValue> | undefined =
+    currentSelection && current ? current.fields : undefined;
   const get = (key: string, fallback: string | number = "") => {
     const value = fields?.[key];
-    return typeof value === "string" || typeof value === "number" ? value : fallback;
+    return typeof value === "string" || typeof value === "number"
+      ? value
+      : fallback;
   };
   const recordOptions = records
     .filter((row) => row.access_level <= effectiveContentAccessLevel(identity))
     .map((row) => ({ id: row.id, label: row.title }));
   // Intersect section links with the records visible to this editor (including draft ownership).
   const visibleRecords = new Set(recordOptions.map(({ id }) => id));
-  const readableIds = (value: FieldValue | undefined) => ids(value).filter((id) => visibleRecords.has(id));
+  const readableIds = (value: FieldValue | undefined) =>
+    ids(value).filter((id) => visibleRecords.has(id));
   const maxLevel = Math.min(5, effectiveContentAccessLevel(identity));
   function select(next: typeof item) {
     if (!discard()) return;
@@ -91,29 +187,57 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
     void currentRows.refetch();
   }
   async function save(data: FormData) {
-    if (!currentSelection) throw new EditorialInputError("内容权限或修订已改变，请重新读取。");
+    if (!currentSelection)
+      throw new EditorialInputError("内容权限或修订已改变，请重新读取。");
     const str = (key: string) => formValue(data, key);
     const title = str("title").trim();
     if (!title) throw new EditorialInputError("标题不能为空。");
     const common = { title, accessLevel: Number(str("accessLevel")) };
     let body: object;
     if (mode === "committee") {
-      body = { ...common, body: str("body"), notes: str("notes"), commentary: str("commentary"),
-        eventDate: str("eventDate"), status: str("status"), relatedRecordIds: formIds(data, "relatedRecordIds"),
-        relatedCharacterIds: formIds(data, "relatedCharacterIds") };
+      body = {
+        ...common,
+        body: str("body"),
+        notes: str("notes"),
+        commentary: str("commentary"),
+        eventDate: str("eventDate"),
+        status: str("status"),
+        relatedRecordIds: formIds(data, "relatedRecordIds"),
+        relatedCharacterIds: formIds(data, "relatedCharacterIds"),
+      };
     } else if (mode === "topics") {
       const coverImage = str("coverImage").trim();
-      if (!allowedCover(coverImage)) throw new EditorialInputError("只接受 HTTP 或 HTTPS 封面链接。");
-      body = { ...common, summary: str("summary"), coverImage, status: str("status"), sortMode: str("sortMode"),
-        displayOrder: Number(str("displayOrder")), recordIds: formIds(data, "recordIds") };
+      if (!allowedCover(coverImage))
+        throw new EditorialInputError("只接受 HTTP 或 HTTPS 封面链接。");
+      body = {
+        ...common,
+        summary: str("summary"),
+        coverImage,
+        status: str("status"),
+        sortMode: str("sortMode"),
+        displayOrder: Number(str("displayOrder")),
+        recordIds: formIds(data, "recordIds"),
+      };
     } else {
-      body = { ...common, month: Number(str("month")), day: Number(str("day")),
+      body = {
+        ...common,
+        month: Number(str("month")),
+        day: Number(str("day")),
         eventYear: str("eventYear") ? Number(str("eventYear")) : null,
-        description: str("description"), relatedRecordIds: formIds(data, "relatedRecordIds"),
-        relatedTopicIds: formIds(data, "relatedTopicIds"), enabled: data.has("enabled"),
-        displayFrom: str("displayFrom"), displayUntil: str("displayUntil") };
+        description: str("description"),
+        relatedRecordIds: formIds(data, "relatedRecordIds"),
+        relatedTopicIds: formIds(data, "relatedTopicIds"),
+        enabled: data.has("enabled"),
+        displayFrom: str("displayFrom"),
+        displayUntil: str("displayUntil"),
+      };
     }
-    await write(item ? `${base}/${item.id}` : base, item ? "PUT" : "POST", body, item?.revision);
+    await write(
+      item ? `${base}/${item.id}` : base,
+      item ? "PUT" : "POST",
+      body,
+      item?.revision,
+    );
   }
   return (
     <>
@@ -353,10 +477,7 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
                   />
                 </label>
                 <label className="editorial-check">
-                  <Checkbox
-                    name="enabled"
-                    defaultChecked={!!fields?.enabled}
-                  />{" "}
+                  <Checkbox name="enabled" defaultChecked={!!fields?.enabled} />{" "}
                   启用首页横幅
                 </label>
                 <AssociationPicker
@@ -407,37 +528,81 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
   );
 }
 
-const historySnapshot = z.object({ title: z.string().optional(), body: z.string().optional() });
+const historySnapshot = z.object({
+  title: z.string().optional(),
+  body: z.string().optional(),
+});
 function Revisions({ id }: { id: number }) {
-  const revisions = useEditorQuery(["biography-history", id], `/api/biographies/${id}/revisions`, biographyHistory);
+  const revisions = useEditorQuery(
+    ["biography-history", id],
+    `/api/biographies/${id}/revisions`,
+    biographyHistory,
+  );
   const list = queryData(revisions);
   if (!list) return <EditorQueryState query={revisions} label="列传修订历史" />;
   return (
     <section className="editorial-panel" aria-label="列传修订历史">
       <h3>列传修订历史</h3>
-      {list.length ? <ul className="editorial-list">{list.map((row) => {
-        let data: unknown;
-        try { data = JSON.parse(row.snapshot) as unknown; } catch { return null; }
-        const draft = historySnapshot.safeParse(data);
-        if (!draft.success) return null;
-        return (
-          <li className="editorial-card" key={row.id}>
-            <h4>{row.created_at || "修订"} · {row.editor_name || (row.editor_kind === "committee" ? "委员会" : "本人")}</h4>
-            <p>{draft.data.title}</p><p className="editorial-prose">{draft.data.body}</p>
-          </li>
-        );
-      })}</ul> : <p>暂无修订记录。</p>}
+      {list.length ? (
+        <ul className="editorial-list">
+          {list.map((row) => {
+            let data: unknown;
+            try {
+              data = JSON.parse(row.snapshot) as unknown;
+            } catch {
+              return null;
+            }
+            const draft = historySnapshot.safeParse(data);
+            if (!draft.success) return null;
+            return (
+              <li className="editorial-card" key={row.id}>
+                <h4>
+                  {row.created_at || "修订"} ·{" "}
+                  {row.editor_name ||
+                    (row.editor_kind === "committee" ? "委员会" : "本人")}
+                </h4>
+                <p>{draft.data.title}</p>
+                <p className="editorial-prose">{draft.data.body}</p>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p>暂无修订记录。</p>
+      )}
     </section>
   );
 }
 
-export function BiographyWorkspace({ own, dirty, saved, discard }: {
-  own: boolean; dirty: () => void; saved: () => void; discard: () => boolean;
+export function BiographyWorkspace({
+  own,
+  dirty,
+  saved,
+  discard,
+}: {
+  own: boolean;
+  dirty: () => void;
+  saved: () => void;
+  discard: () => boolean;
 }) {
   const { identity, write } = useEditor();
-  const ownedQuery = useEditorQuery(["my-biography"], "/api/biographies/me", biography.nullable(), own || identity.rosterVerified);
-  const listQuery = useEditorQuery(["biographies"], "/api/biographies", z.array(biography), !own);
-  const recordsQuery = useEditorQuery(["biography-record-picker"], own ? "/api/records?status=approved" : "/api/records", sourceChoices);
+  const ownedQuery = useEditorQuery(
+    ["my-biography"],
+    "/api/biographies/me",
+    biography.nullable(),
+    own || identity.rosterVerified,
+  );
+  const listQuery = useEditorQuery(
+    ["biographies"],
+    "/api/biographies",
+    z.array(biography),
+    !own,
+  );
+  const recordsQuery = useEditorQuery(
+    ["biography-record-picker"],
+    own ? "/api/records?status=approved" : "/api/records",
+    sourceChoices,
+  );
   const [selected, setSelected] = useState<number | null>(null);
   const [history, setHistory] = useState<number | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -446,10 +611,19 @@ export function BiographyWorkspace({ own, dirty, saved, discard }: {
   const owned = queryData(ownedQuery);
   const list = queryData(listQuery);
   const records = queryData(recordsQuery);
-  if (own ? owned === undefined : !list || (identity.rosterVerified && owned === undefined)) {
-    return own || (identity.rosterVerified && owned === undefined) ? <EditorQueryState query={ownedQuery} label="本人列传" /> : <EditorQueryState query={listQuery} label="列传" />;
+  if (
+    own
+      ? owned === undefined
+      : !list || (identity.rosterVerified && owned === undefined)
+  ) {
+    return own || (identity.rosterVerified && owned === undefined) ? (
+      <EditorQueryState query={ownedQuery} label="本人列传" />
+    ) : (
+      <EditorQueryState query={listQuery} label="列传" />
+    );
   }
-  if (!records) return <EditorQueryState query={recordsQuery} label="关联史事" />;
+  if (!records)
+    return <EditorQueryState query={recordsQuery} label="关联史事" />;
   const item = own ? owned : list?.find((row) => row.id === selected);
   const ownGuard = own || (item && owned?.id === item.id);
   const recordOptions = records

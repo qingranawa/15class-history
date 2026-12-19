@@ -23,20 +23,37 @@ const tabs = [
 type Tab = (typeof tabs)[number][0];
 type Notice = { text: string; error?: boolean };
 const read = (data: FormData, name: string) => String(data.get(name) ?? "");
-const validUsername = (value: string) => value.length >= 2 && value.length <= 50 &&
+const validUsername = (value: string) =>
+  value.length >= 2 &&
+  value.length <= 50 &&
   !/[\u3400-\u4dbf\u4e00-\u9fff]/.test(value);
 
-function AuthLayout({ children, home }: { children: React.ReactNode; home: string }) {
-  return <main className="auth-layout">
-    <a className="auth-layout__back" href={home}><ArrowLeft size={18} aria-hidden="true" /> 返回首页</a>
-    <div className="auth-layout__body">{children}<p className="auth-layout__motto">笔落惊风雨，史成泣鬼神</p></div>
-  </main>;
+function AuthLayout({
+  children,
+  home,
+}: {
+  children: React.ReactNode;
+  home: string;
+}) {
+  return (
+    <main className="auth-layout">
+      <a className="auth-layout__back" href={home}>
+        <ArrowLeft size={18} aria-hidden="true" /> 返回首页
+      </a>
+      <div className="auth-layout__body">
+        {children}
+        <p className="auth-layout__motto">笔落惊风雨，史成泣鬼神</p>
+      </div>
+    </main>
+  );
 }
 
 export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   const { snapshot, signInSite, signInAdmin } = useSession();
   const search = useSearch({ strict: false });
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
   const id = useId();
   const loginUser = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -46,7 +63,10 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   const [prefill, setPrefill] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
 
-  useEffect(() => { document.title = mode === "admin" ? "管理登录 · 15班史记" : "登录与注册 · 15班史记"; }, [mode]);
+  useEffect(() => {
+    document.title =
+      mode === "admin" ? "管理登录 · 15班史记" : "登录与注册 · 15班史记";
+  }, [mode]);
   const home = pathname.startsWith("/history/") ? "/history/index.html" : "/";
   const target = accountReturnPath(search.redirect, window.location.href);
 
@@ -72,7 +92,10 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
     setNotice(null);
     try {
       if (tab !== "login" && !validUsername(username)) {
-        setNotice({ text: "账户名须为 2–50 个字符，不能含中文。", error: true });
+        setNotice({
+          text: "账户名须为 2–50 个字符，不能含中文。",
+          error: true,
+        });
         return;
       }
       if (tab === "login") {
@@ -80,9 +103,11 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
           setNotice({ text: "请输入用户名和密码。", error: true });
           return;
         }
-        if (mode === "admin") await signInAdmin(username, password, controller.signal);
+        if (mode === "admin")
+          await signInAdmin(username, password, controller.signal);
         else await signInSite(username, password, controller.signal);
-        if (mode === "site" && !controller.signal.aborted) window.location.replace(target);
+        if (mode === "site" && !controller.signal.aborted)
+          window.location.replace(target);
         return;
       }
       // Registration/activation validation is needed only for a submitted
@@ -96,10 +121,17 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
       setNotice({ text: "注册成功，请登录。" });
     } catch (error) {
       if (!controller.signal.aborted) {
-        setNotice({ text: mode === "admin" && error instanceof ApiError && error.status === 403
-          ? "管理系统仅限编纂委员访问，普通账户请从站点入口登录。"
-          : accountError(error, tab), error: true });
-        if (tab === "login" && loginUser.current) loginUser.current.value = username;
+        setNotice({
+          text:
+            mode === "admin" &&
+            error instanceof ApiError &&
+            error.status === 403
+              ? "管理系统仅限编纂委员访问，普通账户请从站点入口登录。"
+              : accountError(error, tab),
+          error: true,
+        });
+        if (tab === "login" && loginUser.current)
+          loginUser.current.value = username;
       }
     } finally {
       operation.end(controller);
@@ -109,95 +141,118 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
 
   return (
     <AuthLayout home={home}>
-    <section className="login-page" aria-labelledby={`${id}-title`}>
-      <div className="login-card">
-        <header className="login-brand">
-          <p>2025级十五班 · 数字班史</p>
-          <h1 id={`${id}-title`}>15班史记</h1>
-          <p className="account-secondary">{mode === "admin" ? "登录管理工作台，继续班史编纂。" : "登录账户，继续你的班史之旅。"}</p>
-        </header>
-        {mode === "admin" && <SessionNotice />}
-        {snapshot.status === "restoring" && !snapshot.fault ? (
-          <LoadingState label="正在确认登录状态" />
-        ) : (
-          <>
-            {snapshot.status === "authenticated" && (
-              <p className="login-existing">
-                当前已登录为 {snapshot.identity?.username}。
-                <a href={target}>继续访问</a>
-              </p>
-            )}
-            <Tabs value={tab} onValueChange={(next) => choose(next as Tab)} ariaLabel="账户操作">
-              <TabsList className="login-tabs">
-                {tabs.map(([name, label]) => <TabsTrigger key={name} value={name} disabled={pending}>{label}</TabsTrigger>)}
-              </TabsList>
-              {tabs.map(([name]) => (
-              <TabsContent key={name} value={name} className="login-tab-panel" ref={tab === name ? panel : undefined}>
-                {tab === name && (
-                  <form
-                    className="account-form"
-                    method="post"
-                    onSubmit={(event) => {
-                      void submit(event);
-                    }}
+      <section className="login-page" aria-labelledby={`${id}-title`}>
+        <div className="login-card">
+          <header className="login-brand">
+            <p>2025级十五班 · 数字班史</p>
+            <h1 id={`${id}-title`}>15班史记</h1>
+            <p className="account-secondary">
+              {mode === "admin"
+                ? "登录管理工作台，继续班史编纂。"
+                : "登录账户，继续你的班史之旅。"}
+            </p>
+          </header>
+          {mode === "admin" && <SessionNotice />}
+          {snapshot.status === "restoring" && !snapshot.fault ? (
+            <LoadingState label="正在确认登录状态" />
+          ) : (
+            <>
+              {snapshot.status === "authenticated" && (
+                <p className="login-existing">
+                  当前已登录为 {snapshot.identity?.username}。
+                  <a href={target}>继续访问</a>
+                </p>
+              )}
+              <Tabs
+                value={tab}
+                onValueChange={(next) => choose(next as Tab)}
+                ariaLabel="账户操作"
+              >
+                <TabsList className="login-tabs">
+                  {tabs.map(([name, label]) => (
+                    <TabsTrigger key={name} value={name} disabled={pending}>
+                      {label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {tabs.map(([name]) => (
+                  <TabsContent
+                    key={name}
+                    value={name}
+                    className="login-tab-panel"
+                    ref={tab === name ? panel : undefined}
                   >
-                    <fieldset disabled={pending}>
-                      <label>
-                        用户名
-                        <Input
-                          name="username"
-                          type="text"
-                          placeholder="请输入用户名"
-                          autoComplete="username"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          minLength={tab === "login" ? undefined : 2}
-                          maxLength={50}
-                          defaultValue={tab === "login" ? prefill : ""}
-                          ref={tab === "login" ? loginUser : undefined}
-                          required
-                        />
-                      </label>
-                      <label>
-                        密码
-                        <PasswordInput
-                          name="password"
-                          aria-label="密码"
-                          placeholder="请输入密码"
-                          autoComplete={tab === "login" ? "current-password" : "new-password"}
-                          minLength={tab === "register" ? 6 : undefined}
-                          required
-                        />
-                      </label>
-                      <Button
-                        type="submit"
-                        className="login-submit"
+                    {tab === name && (
+                      <form
+                        className="account-form"
+                        method="post"
+                        onSubmit={(event) => {
+                          void submit(event);
+                        }}
                       >
-                        {pending
-                          ? "处理中…"
-                          : tab === "login"
-                            ? "登录"
-                            : "注册账户"}
-                      </Button>
-                    </fieldset>
-                    {tab === "register" && <p className="account-secondary">用户名不能包含中文，密码至少 6 位。注册后可在账户页激活班级身份。</p>}
-                    {notice && (
-                      <p
-                        className="account-notice"
-                        role={notice.error ? "alert" : "status"}
-                      >
-                        {notice.text}
-                      </p>
+                        <fieldset disabled={pending}>
+                          <label>
+                            用户名
+                            <Input
+                              name="username"
+                              type="text"
+                              placeholder="请输入用户名"
+                              autoComplete="username"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              minLength={tab === "login" ? undefined : 2}
+                              maxLength={50}
+                              defaultValue={tab === "login" ? prefill : ""}
+                              ref={tab === "login" ? loginUser : undefined}
+                              required
+                            />
+                          </label>
+                          <label>
+                            密码
+                            <PasswordInput
+                              name="password"
+                              aria-label="密码"
+                              placeholder="请输入密码"
+                              autoComplete={
+                                tab === "login"
+                                  ? "current-password"
+                                  : "new-password"
+                              }
+                              minLength={tab === "register" ? 6 : undefined}
+                              required
+                            />
+                          </label>
+                          <Button type="submit" className="login-submit">
+                            {pending
+                              ? "处理中…"
+                              : tab === "login"
+                                ? "登录"
+                                : "注册账户"}
+                          </Button>
+                        </fieldset>
+                        {tab === "register" && (
+                          <p className="account-secondary">
+                            用户名不能包含中文，密码至少 6
+                            位。注册后可在账户页激活班级身份。
+                          </p>
+                        )}
+                        {notice && (
+                          <p
+                            className="account-notice"
+                            role={notice.error ? "alert" : "status"}
+                          >
+                            {notice.text}
+                          </p>
+                        )}
+                      </form>
                     )}
-                  </form>
-                )}
-              </TabsContent>
-            ))}
-            </Tabs>
-          </>
-        )}
-      </div>
-    </section>
+                  </TabsContent>
+                ))}
+              </Tabs>
+            </>
+          )}
+        </div>
+      </section>
     </AuthLayout>
   );
 }
