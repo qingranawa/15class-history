@@ -812,8 +812,14 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
     name: "打开导航菜单",
   });
   await outsideClickTrigger.click();
-  await page
-    .locator(".main-content")
-    .click({ position: { x: 12, y: 12 }, force: true });
+  const menu = page.getByRole("navigation", { name: "班史辅助导航" });
+  await expect(menu).toBeVisible();
+  // 菜单覆盖主内容顶部，在菜单与视口底边之间点击，避免命中菜单项。
+  const bottom = await menu.evaluate(
+    (node) => node.getBoundingClientRect().bottom,
+  );
+  const height = await page.evaluate(() => window.innerHeight);
+  expect(bottom).toBeLessThan(height);
+  await page.mouse.click(12, (bottom + height) / 2);
   await expect(outsideClickTrigger).toHaveAttribute("aria-expanded", "false");
 });
