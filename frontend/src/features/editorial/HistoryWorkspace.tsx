@@ -5,14 +5,13 @@ import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
 import {
   EditorQueryState, queryData, sourceChoices, useEditor, useEditorQuery, writeError,
 } from "./lifecycle";
-import { historyItems, relations, timeline } from "./section-editor-data";
+import { historyItems, timeline } from "./section-editor-data";
 import { formValue, SafeForm } from "./SectionForms";
 
-import { FormField, Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
+import { FormField, NumberInput, Select, Textarea } from "@/components/ui/controls";
 
 type Guard = { dirty: () => void; saved: () => void; discard: () => boolean };
 const sourceLabels = { record: "史事", committee_history: "委员会史" };
-const relationPresets = ["前因", "后续", "同一事件", "补充", "相互印证"];
 
 export function TimelineWorkspace({ search, update, dirty, saved, discard }: Guard & {
   search: LegacySearch; update: (filter: { year: string; semester: string; source: string }) => void;
@@ -262,151 +261,5 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
         )}
       </section>
     </>
-  );
-}
-
-export function RelationWorkspace({ dirty, saved, discard }: Guard) {
-  const { identity, write } = useEditor();
-  const recordsQuery = useEditorQuery(["relation-sources"], "/api/records", sourceChoices);
-  const records = queryData(recordsQuery);
-  const [source, setSource] = useState(0);
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
-  const active =
-    records?.some(
-      (item) =>
-        item.id === source &&
-        item.access_level <= effectiveContentAccessLevel(identity),
-    ) ?? false;
-  const relationsQuery = useEditorQuery(["relations", source], `/api/records/${source}/relations`, relations, active);
-  const items = queryData(relationsQuery);
-  if (!records) return <EditorQueryState query={recordsQuery} label="史事" />;
-  const choices = records.filter(
-    (item) => item.access_level <= effectiveContentAccessLevel(identity),
-  );
-  return (
-    <section className="editorial-panel">
-      <h2>史事关联</h2>
-      <div className="editorial-controls">
-        <label>
-          来源史事
-          <Select
-            value={source}
-            onChange={(event) => {
-              if (discard()) {
-                setSource(Number(event.currentTarget.value));
-                setMessage("");
-              }
-            }}
-          >
-            <option value={0}>请选择史事</option>
-            {choices.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </Select>
-        </label>
-      </div>
-      {active && (
-        <>
-          {message && <p role="status">{message}</p>}
-          {!items ? (
-            <EditorQueryState query={relationsQuery} label="关联史事" />
-          ) : (
-            <ul className="editorial-list">
-              {items
-                .filter(
-                  (item) =>
-                    item.access_level <= effectiveContentAccessLevel(identity),
-                )
-                .map((item) => (
-                  <li className="editorial-card" key={item.id}>
-                    <h3>
-                      {item.relation_type} · {item.title}
-                    </h3>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => {
-                        if (
-                          !discard() ||
-                          !window.confirm(
-                            "解除这条史事关联？史事本身不会删除。",
-                          )
-                        )
-                          return;
-                        setMessage("");
-                        setBusy(true);
-                        void write(
-                          `/api/relations/${item.id}`,
-                          "DELETE",
-                          undefined,
-                          item.revision,
-                        )
-                          .then(
-                            () => setMessage("关联已解除。"),
-                            (error: unknown) => setMessage(writeError(error)),
-                          )
-                          .finally(() => setBusy(false));
-                      }}
-                    >
-                      解除关联
-                    </Button>
-                  </li>
-                ))}
-            </ul>
-          )}
-          <SafeForm
-            key={source}
-            dirty={dirty}
-            after={saved}
-            label="建立关联"
-            save={async (data) => {
-              const targetRecordId = Number(formValue(data, "targetRecordId"));
-              if (
-                !choices.some((row) => row.id === targetRecordId) ||
-                targetRecordId === source
-              )
-                return;
-              await write(`/api/records/${source}/relations`, "POST", {
-                targetRecordId,
-                relationType: formValue(data, "relationType").trim(),
-              });
-            }}
-          >
-            <label>
-              关联史事
-              <Select name="targetRecordId" required>
-                <option value="">请选择</option>
-                {choices
-                  .filter(({ id }) => id !== source)
-                  .map(({ id, title }) => (
-                    <option value={id} key={id}>
-                      {title}
-                    </option>
-                  ))}
-              </Select>
-            </label>
-            <label>
-              关联类型
-              <Input
-                name="relationType"
-                defaultValue="前因"
-                list="relation-presets"
-                maxLength={80}
-                required
-              />
-            </label>
-            <datalist id="relation-presets">
-              {relationPresets.map((label) => (
-                <option value={label} key={label} />
-              ))}
-            </datalist>
-          </SafeForm>
-        </>
-      )}
-    </section>
   );
 }

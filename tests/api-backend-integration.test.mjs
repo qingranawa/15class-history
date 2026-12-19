@@ -11,6 +11,61 @@ const roots = [
   { name: 'Worker', load: () => import('../worker/src/index.js') },
   { name: 'Pages Functions', load: () => import('../functions/api/[[path]].js') },
 ];
+
+test('史事关联说明迁移保留历史关联及修订号', () => {
+  const adapter = new IsolatedD1();
+  try {
+    adapter.database.exec(`CREATE TABLE record_relations (
+      id INTEGER PRIMARY KEY, source_record_id INTEGER, target_record_id INTEGER,
+      relation_type TEXT, revision INTEGER);
+      INSERT INTO record_relations VALUES (7, 10, 11, '前因', 3);`);
+    adapter.database.exec(fs.readFileSync(new URL('../worker/migration-record-relation-description.sql', import.meta.url), 'utf8'));
+    const row = adapter.database.prepare('SELECT * FROM record_relations WHERE id=7').get();
+    assert.equal(row.source_record_id, 10);
+    assert.equal(row.target_record_id, 11);
+    assert.equal(row.relation_type, '前因');
+    assert.equal(row.revision, 3);
+    assert.equal(row.description, '');
+  } finally { adapter.close(); }
+});
+
+for (const root of roots) {
+  test(`${root.name} edits relations with revision and access checks`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import('../worker/src/utils.js');
+    const tokens = {};
+    for (const id of [1, 2, 5]) tokens[id] = await signJWT({ userId: id }, JWT_SECRET);
+    const implementation = { app: root.name === 'Worker' ? module.default : module,
+      kind: root.name === 'Worker' ? 'worker' : 'pages', tokens };
+    const call = (method, path, user, body, options) => appCall(implementation, env, method, path, user, body, options);
+    try {
+      const relation = adapter.database.prepare(`SELECT id,revision FROM record_relations
+        WHERE source_record_id=10 AND target_record_id=11`).get();
+      const path = `/relations/${relation.id}`;
+      const body = { relationType: '补充', description: '合成关联说明' };
+      assert.equal((await call('PUT', path, 2, body, { ifMatch: relation.revision })).status, 403);
+      assert.equal((await call('PUT', path, 5, body, { ifMatch: relation.revision })).status, 404);
+      assert.equal((await call('PUT', path, 1, body, { ifMatch: relation.revision + 1 })).status, 409);
+      const updated = await call('PUT', path, 1, body, { ifMatch: relation.revision, idempotencyKey: 'synthetic-relation-update' });
+      assert.equal(updated.status, 200);
+      const replay = await call('PUT', path, 1, body, { ifMatch: relation.revision, idempotencyKey: 'synthetic-relation-update' });
+      assert.equal(replay.status, 200);
+      const stored = adapter.database.prepare('SELECT relation_type,description,revision FROM record_relations WHERE id=?').get(relation.id);
+      assert.equal(stored.relation_type, body.relationType);
+      assert.equal(stored.description, body.description);
+      assert.equal(stored.revision, relation.revision + 1);
+      const created = await call('POST', '/records/10/relations', 1, {
+        targetRecordId: 11, relationType: '合成补充', description: '新增说明',
+      });
+      assert.equal(created.status, 201);
+      const listed = await call('GET', '/records/10/relations', 1);
+      assert.ok((await listed.json()).some((item) => item.relation_type === '合成补充' && item.description === '新增说明'));
+      assert.equal((await call('POST', '/records/10/relations', 1, { targetRecordId: 10, relationType: '自关联' })).status, 400);
+    } finally { adapter.close(); }
+  });
+}
 let nextSyntheticMutation = 0;
 
 function isEditorialWrite(method, apiPath) {

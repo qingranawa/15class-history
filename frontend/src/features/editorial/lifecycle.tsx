@@ -11,10 +11,10 @@ import { roleAtLeast } from "@/session/committee-roles";
 export { roleAtLeast };
 
 type Write = (
-  path: string, method: "POST" | "PUT" | "DELETE", payload: object | undefined, revision?: number,
+  path: string, method: "POST" | "PUT" | "DELETE", payload: object | undefined, revision?: number, deferRefresh?: boolean,
 ) => Promise<void>;
 type Editor = { identity: Readonly<SessionIdentity>; read: ApiClient["request"]; write: Write; epoch: number;
-  markDirty(): void; clearDirty(): void; confirmDiscard(): boolean; };
+  markDirty(): void; clearDirty(): void; confirmDiscard(): boolean; refreshQueries(): void; };
 const EditorContext = createContext<Editor | null>(null);
 const response = z.object({});
 
@@ -58,7 +58,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const memo = useMemo<Editor | null>(() => {
     const identity = snapshot.identity;
     if (!identity || !request || snapshot.status !== "authenticated") return null;
-    const write: Write = async (path, method, payload, revision) => {
+    const refreshQueries = () => {
+      void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
+      void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
+    };
+    const write: Write = async (path, method, payload, revision, deferRefresh = false) => {
       const signal = abort.current.signal;
       if (signal.aborted) throw new Error("工作区会话已结束");
       if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) {
@@ -77,11 +81,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       try {
         await request(path, response, { method, headers, signal, ...(body === undefined ? {} : { body }) });
         writes.current.delete(digest);
-        void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
+        if (!deferRefresh) void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
         if (path === "/api/materials" || path.startsWith("/api/materials/")) {
           void queryClient.invalidateQueries({ queryKey: ["account", "submissions", identity.id, snapshot.epoch] });
         } else {
-          void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
+          if (!deferRefresh) void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
         }
       } catch (error) {
         // A known revision conflict can only be resolved by loading the record
@@ -94,7 +98,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }
     };
     return {
-      identity, epoch: snapshot.epoch, read: request, write,
+      identity, epoch: snapshot.epoch, read: request, write, refreshQueries,
       markDirty: () => { dirty.current = true; },
       clearDirty: () => { dirty.current = false; },
       confirmDiscard: () => {
