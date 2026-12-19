@@ -15,8 +15,15 @@ test("production Pages command builds the React artifact instead of history/", (
   );
   assert.equal(
     rootPackage.scripts["build:pages:react"],
-    "npm --prefix frontend ci && npm --prefix frontend run build",
+    "npm --prefix frontend ci && npm --prefix frontend run build:pages:deployment",
   );
+  const frontendPackage = JSON.parse(
+    fs.readFileSync(path.join(root, "frontend/package.json"), "utf8"),
+  );
+  const deploymentBuild = frontendPackage.scripts["build:pages:deployment"];
+  assert.match(deploymentBuild, /\bvite build\b/);
+  assert.match(deploymentBuild, /\bnpm run check:artifact\b/);
+  assert.match(frontendPackage.scripts.build, /\bnpm run check:performance-budget\b/);
   const viteConfig = fs.readFileSync(
     path.join(root, "frontend/vite.config.ts"),
     "utf8",
