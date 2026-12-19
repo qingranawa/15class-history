@@ -21,7 +21,7 @@
     "lhci": "lhci",
     "build:pages:development": "node scripts/build-pages.mjs development",
     "build:pages:release": "node scripts/build-pages.mjs release",
-    "build:pages:react": "npm --prefix frontend ci && npm --prefix frontend run build",
+    "build:pages:react": "npm --prefix frontend ci && npm --prefix frontend run build:pages:deployment",
     "test:editorial-workflow": "node tests/editorial-workflows.cjs",
     "test:editorial-cross-engine": "node scripts/test-editorial-engines.mjs",
     "check": "npm run check:js && npm run check:css && npm run check:html && npm run format:check && npm run check:type && npm run check:architecture && npm run test:unit && npm run test:integration && npm run check:public-artifact",
