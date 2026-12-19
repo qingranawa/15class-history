@@ -47,24 +47,37 @@ for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
     await page.goto(baseURL + "/?view=zhengshi&source=matrix");
     await expect(page.getByRole("heading", { name: "15班史记", level: 1 })).toBeVisible();
     await expect(page.getByRole("link", { name: "合成正史甲：阅读全文", exact: true })).toBeVisible();
-    const summary = page.locator("summary").filter({ hasText: "筛选" });
+    await expect(
+      page.locator(
+        ".archive-desktop-navigation:visible, .archive-mobile-trigger:visible",
+      ),
+    ).toHaveCount(1);
     const filters = page.getByRole("navigation", { name: "史事与栏目" });
-    if (await summary.isVisible()) {
-      const box = await summary.boundingBox();
+    if (await filters.isVisible()) {
+      await expect(
+        filters.getByRole("link", { name: "正史", exact: true }),
+      ).toBeInViewport();
+      const box = await filters.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width + 0.5);
-      await summary.click();
-      await expect(filters).toBeVisible();
-      await expect(filters.getByRole("link", { name: "正史", exact: true })).toBeVisible();
     } else {
-      await expect(filters).toBeVisible();
-      await expect(filters.getByRole("link", { name: "正史", exact: true })).toBeInViewport();
+      const trigger = page.getByRole("button", { name: /打开浏览档案/ });
+      const box = await trigger.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width + 0.5);
+      await trigger.click();
+      const browser = page.getByRole("dialog", { name: "浏览档案" });
+      await expect(
+        browser.getByRole("button", { name: "正史", exact: true }),
+      ).toBeVisible();
+      const dialogBox = await browser.boundingBox();
+      expect(dialogBox).not.toBeNull();
+      expect(dialogBox!.x).toBeGreaterThanOrEqual(0);
+      expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(width + 0.5);
+      await browser.getByRole("button", { name: "关闭对话框" }).click();
     }
-    const filterBox = await filters.boundingBox();
-    expect(filterBox).not.toBeNull();
-    expect(filterBox!.x).toBeGreaterThanOrEqual(0);
-    expect(filterBox!.x + filterBox!.width).toBeLessThanOrEqual(width + 0.5);
     await expectNoHorizontalOverflow(page);
   });
 

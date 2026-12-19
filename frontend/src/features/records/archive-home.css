@@ -415,7 +415,7 @@
 @media (max-width: 600px) {
   .archive-search-trigger kbd { display: none; }
   .archive-sort { align-items: flex-start; flex-wrap: wrap; }
-  .archive-sort__criteria { width: 100%; }
+  .archive-sort__criteria { width: 100%; flex-wrap: wrap; }
   .archive-sort__select { flex: 1 1 auto; min-width: 0; }
   .archive-sort__layout { margin-inline-start: auto; }
   .archive-records--grid { grid-template-columns: minmax(0, 1fr); }

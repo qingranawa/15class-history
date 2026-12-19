@@ -135,7 +135,7 @@ test("empty archive, search, filter, load failure and access restriction keep di
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill("不存在的史事");
   await expect(search.getByRole("heading", { name: "未寻得相关史事" })).toBeVisible();
-  await search.getByRole("button", { name: "时间" }).click();
+  await search.getByRole("radio", { name: "时间" }).click();
   await expect(search.getByRole("heading", { name: "当前筛选条件下暂无史事" })).toBeVisible();
   await search.getByRole("button", { name: "关闭对话框" }).click();
 
