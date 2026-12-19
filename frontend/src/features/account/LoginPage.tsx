@@ -152,7 +152,9 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                 : "登录账户，继续你的班史之旅。"}
             </p>
           </header>
-          {mode === "admin" && <SessionNotice />}
+          {(mode === "admin" || snapshot.fault === "module") && (
+            <SessionNotice />
+          )}
           {snapshot.status === "restoring" && !snapshot.fault ? (
             <LoadingState label="正在确认登录状态" />
           ) : (

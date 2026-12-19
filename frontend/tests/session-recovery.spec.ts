@@ -119,6 +119,7 @@ test("failed runtime module stays closed and reloading can recover", async ({
     broken ? route.abort("failed") : route.continue(),
   );
   await page.goto(origin);
+  await page.getByLabel(/会话异常：登录组件未能加载/).click();
   await expect(page.getByRole("alert")).toContainText("登录组件未能加载");
   await expect(
     page.getByRole("button", { name: "重试确认登录" }),

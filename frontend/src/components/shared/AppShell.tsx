@@ -1,13 +1,23 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { getLegacyPage } from "@/app/legacy-routing";
 import type { LegacySearch } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
 
 import { SessionNotice } from "./SessionNotice";
-import { AccountMenu } from "./AccountMenu";
 
 import { Button } from "@/components/ui/button";
+
+const AccountMenu = lazy(() =>
+  import("./AccountMenu").then(({ AccountMenu }) => ({ default: AccountMenu })),
+);
 
 type AppShellProps = {
   pathname: string;
@@ -198,7 +208,15 @@ export function AppShell({ pathname, children }: AppShellProps) {
           >
             <SessionNotice display="compact" />
             {snapshot.identity ? (
-              <AccountMenu />
+              <Suspense
+                fallback={
+                  <span className="site-session-status" role="status">
+                    正在加载账户菜单
+                  </span>
+                }
+              >
+                <AccountMenu />
+              </Suspense>
             ) : snapshot.status === "restoring" ? (
               !snapshot.fault && (
                 <span

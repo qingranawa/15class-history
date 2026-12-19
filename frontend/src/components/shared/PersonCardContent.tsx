@@ -49,7 +49,11 @@ export function PersonCardContent({
       ) : description ? (
         <span
           className={
-            management ? "person-card-description" : directory ? "people-directory-card__bio" : "archive-person-bio"
+            management
+              ? "person-card-description"
+              : directory
+                ? "people-directory-card__bio"
+                : "archive-person-bio"
           }
         >
           {description}
