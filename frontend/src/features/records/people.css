@@ -1,3 +1,37 @@
+.people-masonry {
+  container: people-masonry / inline-size;
+}
+@container people-masonry (width < 340px) {
+  .people-masonry .masonry-list { --masonry-columns: 1; }
+}
+@container people-masonry (width >= 600px) {
+  .people-masonry .masonry-list { --masonry-columns: 3; }
+}
+@container people-masonry (width >= 1100px) {
+  .people-masonry .masonry-list { --masonry-columns: 4; }
+}
+.people-directory-card {
+  display: flex;
+  flex-direction: column;
+  gap: .4rem;
+  min-width: 0;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.people-directory-card strong {
+  color: var(--primary);
+  font: 700 1.2rem/1.4 var(--font-display);
+}
+.people-directory-card__bio { line-height: 1.65; }
+.people-directory-card:hover { background: var(--muted); }
+.people-directory-card:focus-visible { outline: 3px solid var(--ring); outline-offset: 3px; }
+@container people-masonry (width < 600px) {
+  .people-directory-card { padding: .75rem; }
+}
 .archive-person-grid {
   display: block;
   columns: 235px;

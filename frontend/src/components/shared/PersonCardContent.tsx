@@ -13,9 +13,11 @@ export type PersonCardData = {
 export function PersonCardContent({
   person,
   management = false,
+  directory = false,
 }: {
   person: PersonCardData;
   management?: boolean;
+  directory?: boolean;
 }) {
   const description = person.desc || person.description || "";
   const age = person.firstAge ?? person.first_age;
@@ -47,7 +49,7 @@ export function PersonCardContent({
       ) : description ? (
         <span
           className={
-            management ? "person-card-description" : "archive-person-bio"
+            management ? "person-card-description" : directory ? "people-directory-card__bio" : "archive-person-bio"
           }
         >
           {description}

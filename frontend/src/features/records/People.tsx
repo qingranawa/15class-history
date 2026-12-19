@@ -11,9 +11,10 @@ import { useArchivePeople, type ArchivePerson } from "./archive-people-data";
 import type { ArchiveDetail } from "./record-detail-data";
 import { withoutRecordReader } from "./model";
 import { characterMatcher } from "./record-matches";
+import { MasonryList } from "@/components/ui/masonry-list";
+import { PersonCard, personDescription as description } from "./PersonCard";
 import "./people.css";
 
-import { PersonCardContent } from "@/components/shared/PersonCardContent";
 import { FieldSelect } from "@/components/ui/select";
 import { ArrowDown, ArrowUp, Network } from "lucide-react";
 
@@ -30,22 +31,19 @@ declare module "@tanstack/history" {
   }
 }
 
-function description(person: ArchivePerson) {
-  return person.desc || person.description || "";
-}
-
-function PersonCards({ people }: { people: ArchivePerson[] }) {
+function PersonCards({ people, directory = false }: { people: ArchivePerson[]; directory?: boolean }) {
+  if (directory) {
+    return (
+      <MasonryList className="people-masonry">
+        {people.map((person) => <PersonCard key={person.id} person={person} directory />)}
+      </MasonryList>
+    );
+  }
   return (
     <ul className="archive-person-grid">
       {people.map((person) => (
         <li key={person.id}>
-          <Link
-            className="archive-person-card" to="/" preload={false} resetScroll={false}
-            state={{ archivePersonEntry: person.id }}
-            search={(previous) => ({ ...previous, readingPerson: person.name })}
-          >
-            <PersonCardContent person={person} />
-          </Link>
+          <PersonCard person={person} />
         </li>
       ))}
     </ul>
@@ -224,7 +222,7 @@ export function PeopleDirectory({ search, reading }: { search: LegacySearch; rea
         <LoadingState label="正在加载人物" />
       ) : (
         <>
-          {sorted.length ? <PersonCards people={sorted} /> : <EmptyState
+          {sorted.length ? <PersonCards people={sorted} directory /> : <EmptyState
             variant="editorial"
             eyebrow="相关人物 · 档案待续"
             title="尚无相关人物"

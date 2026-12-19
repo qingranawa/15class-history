@@ -1,0 +1,14 @@
+.masonry-list {
+  --masonry-columns: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--masonry-columns), minmax(0, 1fr));
+  grid-auto-rows: 4px;
+  column-gap: 12px;
+  row-gap: 0;
+  align-items: start;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.masonry-list > li { min-width: 0; }
