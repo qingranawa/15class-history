@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { z } from "zod";
+import { z } from "zod/mini";
 import { ApiError, ApiNetworkError, createApiClient, type ApiClient } from "../api/client.ts";
 import { appQueryClient, clearSessionQueries } from "../api/query-client.ts";
 import { isStaffRole } from "./staff-roles.ts";
@@ -16,18 +16,18 @@ export {
 } from "./browser-credentials.ts";
 
 export const sessionIdentitySchema = z.object({
-  id: z.number().int().positive(),
-  username: z.string().min(1),
-  role: z.string().min(1),
-  accessLevel: z.number().int().min(0).max(5),
+  id: z.int().check(z.positive()),
+  username: z.string().check(z.minLength(1)),
+  role: z.string().check(z.minLength(1)),
+  accessLevel: z.int().check(z.gte(0), z.lte(5)),
   rosterVerified: z.boolean(),
 });
 
 export type SessionIdentity = z.infer<typeof sessionIdentitySchema>;
 
 const loginResult = z.object({
-  token: z.string().trim().min(1),
-  user: z.object({ id: z.number().int().positive() }),
+  token: z.string().check(z.trim(), z.minLength(1)),
+  user: z.object({ id: z.int().check(z.positive()) }),
 });
 
 export type SessionStatus = "anonymous" | "restoring" | "authenticated";
@@ -157,7 +157,7 @@ export class SessionManager {
   async request<T>(
     snapshot: SessionSnapshot,
     path: string,
-    responseSchema: z.ZodType<T>,
+    responseSchema: z.ZodMiniType<T>,
     init: RequestInit = {},
   ): Promise<T> {
     if (!this.isCurrent(snapshot)) throw abortError();
