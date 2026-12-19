@@ -94,7 +94,7 @@ export function SubmitPage() {
   }
   return (
     <section className="editorial-panel">
-      <h1>📝 我要投稿</h1>
+      <h1>我要投稿</h1>
       <form
         method="post"
         className="editorial-form"

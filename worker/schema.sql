@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS record_relations (
     source_record_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     target_record_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,
     relation_type TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
     created_by INTEGER REFERENCES users(id),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
