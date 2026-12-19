@@ -5,7 +5,12 @@ test("supervisor all-records filters real lifecycle states and can return a pend
     id: index + 1, revision: 4, author_id: 20, access_level: 1, title: "合成稿件 " + status,
     grade: "八上", type: "zhengshi", status, date: "2026-09-01",
   }));
-  const restricted = { ...rows[0]!, id: 9, access_level: 6, title: "合成六级稿件" };
+  const restricted = {
+    ...rows[0]!,
+    id: 9,
+    access_level: 6,
+    title: "合成六级稿件",
+  };
   await page.addInitScript(() => localStorage.setItem("admin_token", "synthetic-admin"));
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -32,10 +37,15 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
   await expect(main.getByRole("heading", { name: "全部史事" })).toBeVisible();
-  for (const row of rows) await expect(main.getByRole("button", { name: row.title, exact: true })).toBeVisible();
+  for (const row of rows)
+    await expect(
+      main.getByRole("button", { name: row.title, exact: true }),
+    ).toBeVisible();
   await expect(main.getByText(restricted.title)).toBeVisible();
   await main.getByLabel("稿件状态").selectOption("pending_review");
-  await expect(main.getByRole("button", { name: rows[0]!.title, exact: true })).toHaveCount(0);
+  await expect(
+    main.getByRole("button", { name: rows[0]!.title, exact: true }),
+  ).toHaveCount(0);
   await main.getByRole("button", { name: rows[2]!.title, exact: true }).click();
   const body = main.getByText("合成正文").first();
   await expect(body).toBeVisible();
@@ -49,9 +59,13 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   expect(request.headers()["if-match"]).toBe('"4"');
   expect(request.headers()["idempotency-key"]).toBeTruthy();
   expect(request.postDataJSON()).toEqual({ action: "reject", comment: "合成修改意见" });
-  await expect(main.getByRole("button", { name: rows[2]!.title, exact: true })).toHaveCount(0);
+  await expect(
+    main.getByRole("button", { name: rows[2]!.title, exact: true }),
+  ).toHaveCount(0);
   await main.getByLabel("稿件状态").selectOption("rejected");
-  await expect(main.getByRole("button", { name: rows[2]!.title, exact: true })).toBeVisible();
+  await expect(
+    main.getByRole("button", { name: rows[2]!.title, exact: true }),
+  ).toBeVisible();
 });
 
 test("a long admin list opens inline details in view and returns keyboard focus safely", async ({ page, baseURL }) => {
@@ -80,7 +94,10 @@ test("a long admin list opens inline details in view and returns keyboard focus 
       const status = url.searchParams.get("status");
       return route.fulfill({ json: rows.filter((row) => !status || row.status === status) });
     }
-    if (url.pathname === "/api/records/101/relations" || url.pathname === "/api/characters") {
+    if (
+      url.pathname === "/api/records/101/relations" ||
+      url.pathname === "/api/characters"
+    ) {
       return route.fulfill({ json: [] });
     }
     if (url.pathname === "/api/records/101/versions") {

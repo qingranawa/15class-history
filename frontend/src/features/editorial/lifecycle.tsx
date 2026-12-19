@@ -62,7 +62,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
       void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
     };
-    const recordManagement = (path: string) => roleAtLeast(identity.role, "SupervisorGeneral") &&
+    const recordManagement = (path: string) =>
+      roleAtLeast(identity.role, "SupervisorGeneral") &&
       /^\/api\/(?:records(?:\/|\?|$)|record-versions\/|relations\/)/.test(path);
     const read: ApiClient["request"] = (path, schema, init) => {
       const headers = new Headers(init?.headers);
@@ -106,12 +107,22 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }
     };
     return {
-      identity, epoch: snapshot.epoch, read, write, refreshQueries,
-      markDirty: () => { dirty.current = true; },
-      clearDirty: () => { dirty.current = false; },
+      identity,
+      epoch: snapshot.epoch,
+      read,
+      write,
+      refreshQueries,
+      markDirty: () => {
+        dirty.current = true;
+      },
+      clearDirty: () => {
+        dirty.current = false;
+      },
       confirmDiscard: () => {
-        if ([...writes.current.values()].some((item) => item.busy)) return false;
-        if (dirty.current && !window.confirm("当前编辑尚未保存，确定放弃吗？")) return false;
+        if ([...writes.current.values()].some((item) => item.busy))
+          return false;
+        if (dirty.current && !window.confirm("当前编辑尚未保存，确定放弃吗？"))
+          return false;
         dirty.current = false;
         return true;
       },

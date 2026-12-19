@@ -8,26 +8,52 @@ import { Select, Textarea } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
 import { AccessWorkspace } from "./AccessWorkspace";
 
-
 import {
-  EditorQueryState, integerId, personChoices, queryData, revision,
-  roleAtLeast, shortText, useEditor, useEditorQuery,
+  EditorQueryState,
+  integerId,
+  personChoices,
+  queryData,
+  revision,
+  roleAtLeast,
+  shortText,
+  useEditor,
+  useEditorQuery,
 } from "@/features/editorial/lifecycle";
 
 const examNo = z.string().regex(/^04242515(?:0[1-9]|[1-5][0-9]|60)$/);
-const metaSchema = z.object({ revision, count: z.number().int().nonnegative() });
-const entry = z.object({ examNo, legalName: z.string().trim().min(1).max(80) }).strict();
-const importSchema = z.object({ entries: z.array(entry).min(1).max(60) }).strict()
-  .refine(({ entries }) => new Set(entries.map((row) => row.examNo)).size === entries.length);
-const importResult = z.object({
-  issuedCount: z.number().int().nonnegative(), skippedCount: z.number().int().nonnegative(),
+const metaSchema = z.object({
+  revision,
+  count: z.number().int().nonnegative(),
 });
-const rosterSchema = z.array(z.object({
-  exam_no: examNo, legal_name: z.string(), revision, username: shortText,
-  bound_at: shortText, revoked_at: shortText, activation_attempts: z.number().int().nonnegative(),
-  character_id: integerId.nullish(), biography_id: integerId.nullish(),
-  biography_character_id: integerId.nullish(), biography_revision: revision.nullish(),
-}));
+const entry = z
+  .object({ examNo, legalName: z.string().trim().min(1).max(80) })
+  .strict();
+const importSchema = z
+  .object({ entries: z.array(entry).min(1).max(60) })
+  .strict()
+  .refine(
+    ({ entries }) =>
+      new Set(entries.map((row) => row.examNo)).size === entries.length,
+  );
+const importResult = z.object({
+  issuedCount: z.number().int().nonnegative(),
+  skippedCount: z.number().int().nonnegative(),
+});
+const rosterSchema = z.array(
+  z.object({
+    exam_no: examNo,
+    legal_name: z.string(),
+    revision,
+    username: shortText,
+    bound_at: shortText,
+    revoked_at: shortText,
+    activation_attempts: z.number().int().nonnegative(),
+    character_id: integerId.nullish(),
+    biography_id: integerId.nullish(),
+    biography_character_id: integerId.nullish(),
+    biography_revision: revision.nullish(),
+  }),
+);
 function form(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
   return new FormData(event.currentTarget);
@@ -43,10 +69,16 @@ function useOperation() {
     busyRef.current = true;
     setBusy(true);
     setNotice("");
-    try { setNotice(await action()); }
-    catch (error) {
+    try {
+      setNotice(await action());
+    } catch (error) {
       setNotice(writeError(error));
-      if (!(error instanceof ApiError) || error.status === 409 || error.status >= 500) setConflict(true);
+      if (
+        !(error instanceof ApiError) ||
+        error.status === 409 ||
+        error.status >= 500
+      )
+        setConflict(true);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -57,11 +89,23 @@ function useOperation() {
     busyRef.current = true;
     setBusy(true);
     try {
-      if (await read()) { setConflict(false); setNotice("已重新读取，请核对后再提交。"); }
-      else setNotice("重新读取失败，暂不保存。");
-    } finally { busyRef.current = false; setBusy(false); }
+      if (await read()) {
+        setConflict(false);
+        setNotice("已重新读取，请核对后再提交。");
+      } else setNotice("重新读取失败，暂不保存。");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
-  return { disabled: busy || conflict, run, reload, notice, conflict, setNotice };
+  return {
+    disabled: busy || conflict,
+    run,
+    reload,
+    notice,
+    conflict,
+    setNotice,
+  };
 }
 
 function Roster() {
@@ -70,19 +114,36 @@ function Roster() {
     roleAtLeast(identity.role, "SupervisorGeneral") &&
     effectiveContentAccessLevel(identity) >= 5;
   const rowsQuery = useEditorQuery(["roster"], "/api/roster", rosterSchema);
-  const metaQuery = useEditorQuery(["roster-meta"], "/api/roster/meta", metaSchema);
-  const peopleQuery = useEditorQuery(["roster-characters"], "/api/characters", personChoices, canBind);
-  const rows = queryData(rowsQuery), meta = queryData(metaQuery), people = queryData(peopleQuery);
+  const metaQuery = useEditorQuery(
+    ["roster-meta"],
+    "/api/roster/meta",
+    metaSchema,
+  );
+  const peopleQuery = useEditorQuery(
+    ["roster-characters"],
+    "/api/characters",
+    personChoices,
+    canBind,
+  );
+  const rows = queryData(rowsQuery),
+    meta = queryData(metaQuery),
+    people = queryData(peopleQuery);
   const op = useOperation();
   // Digest and operation ID are memory-only; credentials, records or raw JSON are never retained for replay.
   const pending = useRef<{ digest: string; key: string } | null>(null);
-  const reload = () => op.reload(async () => {
-    const results = await Promise.all([rowsQuery.refetch(), metaQuery.refetch(), ...(canBind ? [peopleQuery.refetch()] : [])]);
-    return results.every((result) => result.isSuccess);
-  });
+  const reload = () =>
+    op.reload(async () => {
+      const results = await Promise.all([
+        rowsQuery.refetch(),
+        metaQuery.refetch(),
+        ...(canBind ? [peopleQuery.refetch()] : []),
+      ]);
+      return results.every((result) => result.isSuccess);
+    });
   if (!rows) return <EditorQueryState query={rowsQuery} label="名册" />;
   if (!meta) return <EditorQueryState query={metaQuery} label="名册修订" />;
-  if (canBind && !people) return <EditorQueryState query={peopleQuery} label="人物" />;
+  if (canBind && !people)
+    return <EditorQueryState query={peopleQuery} label="人物" />;
   const metaRevision = meta.revision;
   return (
     <>
@@ -90,79 +151,179 @@ function Roster() {
         <h2>名册与身份绑定</h2>
         <p>本人登录后输入准确姓名和完整考号，即可在账户页完成身份绑定。</p>
         <p role="status">{op.notice}</p>
-        <Button variant="unstyled" type="button" onClick={() => { void reload(); }}>重新读取名册</Button>
+        <Button
+          variant="unstyled"
+          type="button"
+          onClick={() => {
+            void reload();
+          }}
+        >
+          重新读取名册
+        </Button>
         {rows.length === 0 && <p>名册为空。</p>}
         <ul className="editorial-list">
           {rows.map((row) => (
             <li className="editorial-card" key={row.exam_no}>
-              <h3>{row.exam_no} · {row.legal_name}</h3>
-              <p>{row.revoked_at ? "已撤销" : row.bound_at ? (row.username || "已绑定") : "未绑定"} · 激活尝试 {row.activation_attempts}</p>
+              <h3>
+                {row.exam_no} · {row.legal_name}
+              </h3>
+              <p>
+                {row.revoked_at
+                  ? "已撤销"
+                  : row.bound_at
+                    ? row.username || "已绑定"
+                    : "未绑定"}{" "}
+                · 激活尝试 {row.activation_attempts}
+              </p>
               {row.bound_at && canBind && (
-                <form key={row.revision} className="editorial-form" onSubmit={(event) => {
-                  const value = form(event).get("character");
-                  const characterId = value ? Number(value) : null;
-                  if (characterId !== null && !(people ?? []).some((p) => p.id === characterId && p.name === row.legal_name)) return;
-                  if (!window.confirm("确认已核对人物档案的真实归属？")) return;
-                  void op.run(async () => {
-                    await write("/api/roster/" + row.exam_no + "/character", "POST", {
-                      characterId, biographyRevision: row.biography_revision ?? null,
-                    }, row.revision);
-                    return "人物归属已更新。";
-                  });
-                }}>
-                  <label>核验人物<Select name="character" defaultValue={row.character_id ?? ""}>
-                    <option value="">未关联</option>
-                    {(people ?? []).filter((p) => p.name === row.legal_name).map((p) =>
-                      <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}
-                  </Select></label>
-                  <Button variant="unstyled" type="submit" disabled={op.disabled}>核验并保存</Button>
+                <form
+                  key={row.revision}
+                  className="editorial-form"
+                  onSubmit={(event) => {
+                    const value = form(event).get("character");
+                    const characterId = value ? Number(value) : null;
+                    if (
+                      characterId !== null &&
+                      !(people ?? []).some(
+                        (p) =>
+                          p.id === characterId && p.name === row.legal_name,
+                      )
+                    )
+                      return;
+                    if (!window.confirm("确认已核对人物档案的真实归属？"))
+                      return;
+                    void op.run(async () => {
+                      await write(
+                        "/api/roster/" + row.exam_no + "/character",
+                        "POST",
+                        {
+                          characterId,
+                          biographyRevision: row.biography_revision ?? null,
+                        },
+                        row.revision,
+                      );
+                      return "人物归属已更新。";
+                    });
+                  }}
+                >
+                  <label>
+                    核验人物
+                    <Select
+                      name="character"
+                      defaultValue={row.character_id ?? ""}
+                    >
+                      <option value="">未关联</option>
+                      {(people ?? [])
+                        .filter((p) => p.name === row.legal_name)
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} · {p.id}
+                          </option>
+                        ))}
+                    </Select>
+                  </label>
+                  <Button
+                    variant="unstyled"
+                    type="submit"
+                    disabled={op.disabled}
+                  >
+                    核验并保存
+                  </Button>
                 </form>
               )}
               {row.bound_at && !canBind && <p>核验人物归属需要 Lv.5。</p>}
-              {row.biography_id && row.biography_character_id !== row.character_id && <p>列传人物归属待核对。</p>}
-              {row.bound_at && <Button variant="unstyled" type="button" disabled={op.disabled} onClick={() => {
-                if (!window.confirm("确认撤销此身份绑定？")) return;
-                void op.run(async () => {
-                  await write("/api/roster/" + row.exam_no + "/revoke", "POST", {}, row.revision);
-                  return "身份绑定已撤销。";
-                });
-              }}>撤销绑定</Button>}
+              {row.biography_id &&
+                row.biography_character_id !== row.character_id && (
+                  <p>列传人物归属待核对。</p>
+                )}
+              {row.bound_at && (
+                <Button
+                  variant="unstyled"
+                  type="button"
+                  disabled={op.disabled}
+                  onClick={() => {
+                    if (!window.confirm("确认撤销此身份绑定？")) return;
+                    void op.run(async () => {
+                      await write(
+                        "/api/roster/" + row.exam_no + "/revoke",
+                        "POST",
+                        {},
+                        row.revision,
+                      );
+                      return "身份绑定已撤销。";
+                    });
+                  }}
+                >
+                  撤销绑定
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       </section>
       <section className="editorial-panel">
         <h2>批量导入 / 更新未绑定条目</h2>
-        <form className="editorial-form" onSubmit={(event) => {
-          const element = event.currentTarget;
-          let input: unknown;
-          try { input = JSON.parse(String(form(event).get("entries") || "")) as unknown; } catch { input = null; }
-          const parsed = importSchema.safeParse(input);
-          if (!parsed.success) { op.setNotice("请核对名册 JSON、考号格式和重复项。"); return; }
-          if (!window.confirm("确认导入已核对的名册条目？")) return;
-          void op.run(async () => {
-            const body = JSON.stringify(parsed.data);
-            const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",
-              new TextEncoder().encode(metaRevision + "\n" + body)))).join(".");
-            if (pending.current?.digest !== digest) pending.current = { key: crypto.randomUUID(), digest };
-            const result = await read("/api/roster", importResult, {
-              method: "POST", body,
-              headers: { "Idempotency-Key": pending.current.key, "If-Match": '"' + metaRevision + '"' },
+        <form
+          className="editorial-form"
+          onSubmit={(event) => {
+            const element = event.currentTarget;
+            let input: unknown;
+            try {
+              input = JSON.parse(
+                String(form(event).get("entries") || ""),
+              ) as unknown;
+            } catch {
+              input = null;
+            }
+            const parsed = importSchema.safeParse(input);
+            if (!parsed.success) {
+              op.setNotice("请核对名册 JSON、考号格式和重复项。");
+              return;
+            }
+            if (!window.confirm("确认导入已核对的名册条目？")) return;
+            void op.run(async () => {
+              const body = JSON.stringify(parsed.data);
+              const digest = Array.from(
+                new Uint8Array(
+                  await crypto.subtle.digest(
+                    "SHA-256",
+                    new TextEncoder().encode(metaRevision + "\n" + body),
+                  ),
+                ),
+              ).join(".");
+              if (pending.current?.digest !== digest)
+                pending.current = { key: crypto.randomUUID(), digest };
+              const result = await read("/api/roster", importResult, {
+                method: "POST",
+                body,
+                headers: {
+                  "Idempotency-Key": pending.current.key,
+                  "If-Match": '"' + metaRevision + '"',
+                },
+              });
+              pending.current = null;
+              element.reset();
+              void rowsQuery.refetch();
+              void metaQuery.refetch();
+              return (
+                "已更新 " +
+                result.issuedCount +
+                " 条，跳过 " +
+                result.skippedCount +
+                " 条。"
+              );
             });
-            pending.current = null;
-            element.reset();
-            void rowsQuery.refetch(); void metaQuery.refetch();
-            return (
-              "已更新 " +
-              result.issuedCount +
-              " 条，跳过 " +
-              result.skippedCount +
-              " 条。"
-            );
-          });
-        }}>
-          <label>名册 JSON（entries: [&#123;examNo, legalName&#125;]）
-            <Textarea name="entries" rows={6} autoComplete="off" spellCheck={false} required />
+          }}
+        >
+          <label>
+            名册 JSON（entries: [&#123;examNo, legalName&#125;]）
+            <Textarea
+              name="entries"
+              rows={6}
+              autoComplete="off"
+              spellCheck={false}
+              required
+            />
           </label>
           <Button variant="unstyled" type="submit" disabled={op.disabled}>
             导入名册
@@ -175,6 +336,7 @@ function Roster() {
 
 export function RosterWorkspace({ mode }: { mode: "roster" | "access" }) {
   const { identity } = useEditor();
-  if (!roleAtLeast(identity.role, "SupervisorGeneral")) return <p role="alert">没有管理名册或访问等级的权限。</p>;
+  if (!roleAtLeast(identity.role, "SupervisorGeneral"))
+    return <p role="alert">没有管理名册或访问等级的权限。</p>;
   return mode === "roster" ? <Roster /> : <AccessWorkspace />;
 }

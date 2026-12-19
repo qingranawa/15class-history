@@ -151,29 +151,49 @@ test("review conflicts do not resubmit until an explicit refresh; new decision g
 
 test("批量调整等级为每条史事提交修订号并重新读取结果", async ({ page }) => {
   let current = 1;
-  const seen = await fakeApi(page, { seed: true, custom(req) {
-    if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`) {
-      return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 1 }];
-    }
-    if (req.path === "/api/records" && req.method === "GET") return [200, [{ ...sample, access_level: current }]];
-    if (req.path === "/api/records/702" && req.method === "PUT") {
-      current = 6;
-      return [200, { id: 702, revision: 4 }];
-    }
-  } });
+  const seen = await fakeApi(page, {
+    seed: true,
+    custom(req) {
+      if (
+        req.path === "/api/auth/me" &&
+        req.bearer === `Bearer ${token("staff")}`
+      ) {
+        return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 1 }];
+      }
+      if (req.path === "/api/records" && req.method === "GET")
+        return [200, [{ ...sample, access_level: current }]];
+      if (req.path === "/api/records/702" && req.method === "PUT") {
+        current = 6;
+        return [200, { id: 702, revision: 4 }];
+      }
+    },
+  });
   await page.goto(origin + "/admin.html?tab=access");
   await page.getByRole("tab", { name: "史事访问等级" }).click();
   await page.getByRole("checkbox", { name: "选择史事 #702" }).check();
   await page.getByRole("combobox", { name: "批量目标访问等级" }).click();
   await page.getByRole("option", { name: "Lv.6", exact: true }).click();
   await page.getByRole("button", { name: "应用调整" }).click();
-  await page.getByRole("dialog", { name: "调整史事访问等级" }).getByRole("button", { name: "确认调整" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "成功 1 条，失败 0 条" })).toBeVisible();
+  await page
+    .getByRole("dialog", { name: "调整史事访问等级" })
+    .getByRole("button", { name: "确认调整" })
+    .click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "成功 1 条，失败 0 条" }),
+  ).toBeVisible();
   const writes = seen.filter(({ method }) => method === "PUT");
   expect(writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({ path: "/api/records/702", tag: '"3"', body: { accessLevel: 6 } });
+  expect(writes[0]).toMatchObject({
+    path: "/api/records/702",
+    tag: '"3"',
+    body: { accessLevel: 6 },
+  });
   expect(writes[0]?.key).toBeTruthy();
-  expect(seen.slice(seen.indexOf(writes[0]!) + 1).some(({ path, method }) => path === "/api/records" && method === "GET")).toBe(true);
+  expect(
+    seen
+      .slice(seen.indexOf(writes[0]!) + 1)
+      .some(({ path, method }) => path === "/api/records" && method === "GET"),
+  ).toBe(true);
 });
 
 test("legacy material without a positive revision is read-only", async ({ page }) => {
@@ -237,7 +257,9 @@ test("switching record editors or changing version default never silently discar
     }
   } });
   await page.goto(origin + "/admin.html?tab=published");
-  await page.getByRole("button", { name: published.title, exact: true }).click();
+  await page
+    .getByRole("button", { name: published.title, exact: true })
+    .click();
   await page.getByRole("button", { name: "编辑原文" }).click();
   const editor = page.getByRole("dialog", { name: "编辑史事" });
   await editor.getByLabel("原文正文").fill("未保存的合成原文");
@@ -252,7 +274,9 @@ test("switching record editors or changing version default never silently discar
   await versionEditor.getByLabel("正文").fill("未保存的合成版本");
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "设为默认阅读版本" }).click();
-  await expect(versionEditor.getByLabel("正文")).toHaveValue("未保存的合成版本");
+  await expect(versionEditor.getByLabel("正文")).toHaveValue(
+    "未保存的合成版本",
+  );
   expect(seen.filter(({ method }) => method === "PUT")).toEqual([]);
 
   page.once("dialog", (dialog) => dialog.accept());
@@ -421,7 +445,10 @@ for (const status of [403, 404]) {
       }
     } });
     await page.goto(origin + "/admin.html?tab=published");
-    const select = page.getByRole("button", { name: record.title, exact: true });
+    const select = page.getByRole("button", {
+      name: record.title,
+      exact: true,
+    });
     await select.click();
     await page.getByText(/^合成撤下版本 · 已发布/).click();
     await page.getByRole("button", { name: "编辑阅读版本" }).click();
@@ -538,7 +565,10 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
   await page.goto(origin + "/admin.html?tab=drafts");
   await page.getByRole("button", { name: draft.title, exact: true }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
-  await page.getByRole("dialog", { name: "编辑史事" }).getByLabel("标题").fill(saved.title);
+  await page
+    .getByRole("dialog", { name: "编辑史事" })
+    .getByLabel("标题")
+    .fill(saved.title);
   const save = page.getByRole("button", { name: "保存史事原文" });
   const create = page.getByRole("button", { name: "新建稿件" });
   const response = page.waitForResponse(origin + "/api/records/702");
@@ -555,7 +585,9 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
   release();
   const result = await response;
   expect(result.status()).toBe(200);
-  await expect(page.getByRole("button", { name: saved.title, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: saved.title, exact: true }),
+  ).toBeVisible();
   const prompts: string[] = [];
   page.on("dialog", async (dialog) => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await cancel.click();

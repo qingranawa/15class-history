@@ -39,9 +39,12 @@ const titles = new Map([
   ["SupervisorGeneral", "总监制委员"], ["DeputySupervisor", "总副监制委员"],
   ["Chairperson", "主任委员"], ["ExecutiveDeputyChair", "常务副主任委员"],
 ]);
-const counts = z.array(z.object({
-  status: z.string(), access_level: z.number().int().min(0).max(6),
-}));
+const counts = z.array(
+  z.object({
+    status: z.string(),
+    access_level: z.number().int().min(0).max(6),
+  }),
+);
 
 function AdminLogin() {
   const { signInAdmin } = useSession();
