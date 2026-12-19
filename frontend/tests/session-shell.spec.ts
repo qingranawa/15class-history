@@ -419,7 +419,9 @@ test("site header keeps three layout children across every session state", async
       if (["expired", "scope"].includes(state.response)) {
         await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
       } else if (["network", "service"].includes(state.response)) {
-        await expect(page.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
+        await expect(
+          page.getByRole("link", { name: "登录", exact: true }),
+        ).toHaveCount(0);
       }
 
       for (const width of viewportWidths) {
