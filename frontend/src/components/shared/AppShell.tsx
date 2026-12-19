@@ -23,7 +23,14 @@ const primaryLinks = [
 
 function MenuIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    >
       <path d="M4 7h16M4 12h16M4 17h16" />
     </svg>
   );
@@ -31,7 +38,15 @@ function MenuIcon() {
 
 function AccountIcon() {
   return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <circle cx="12" cy="8" r="3.25" />
       <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
     </svg>
@@ -46,7 +61,8 @@ export function AppShell({ pathname, children }: AppShellProps) {
   const isHome = pathname === "/";
   const legacyPath = pathname.replace(/^\/history\//, "").replace(/^\//, "");
   const activeLegacyPage = getLegacyPage(legacyPath);
-  const isLogin = activeLegacyPage?.title === getLegacyPage("login.html")?.title;
+  const isLogin =
+    activeLegacyPage?.title === getLegacyPage("login.html")?.title;
   const accountLayout = snapshot.identity
     ? "authenticated"
     : snapshot.fault
@@ -58,8 +74,16 @@ export function AppShell({ pathname, children }: AppShellProps) {
   useEffect(() => {
     if (!mobileMenuOpen) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (event.target instanceof Node && !headerRef.current?.contains(event.target)) {
-        if (document.activeElement && headerRef.current?.querySelector(".site-navigation")?.contains(document.activeElement)) {
+      if (
+        event.target instanceof Node &&
+        !headerRef.current?.contains(event.target)
+      ) {
+        if (
+          document.activeElement &&
+          headerRef.current
+            ?.querySelector(".site-navigation")
+            ?.contains(document.activeElement)
+        ) {
           menuButtonRef.current?.focus({ preventScroll: true });
         }
         setMobileMenuOpen(false);
@@ -86,7 +110,9 @@ export function AppShell({ pathname, children }: AppShellProps) {
 
   return (
     <div className="app-shell">
-      <a className="skip-link" href="#main-content">跳转到主内容</a>
+      <a className="skip-link" href="#main-content">
+        跳转到主内容
+      </a>
 
       <header
         ref={headerRef}
@@ -100,8 +126,15 @@ export function AppShell({ pathname, children }: AppShellProps) {
         }}
       >
         <div className="site-header__inner">
-          <Link className="site-brand" to="/" search={() => ({})} onClick={closeMobileMenu}>
-            <span className="site-brand__mark" aria-hidden="true">15</span>
+          <Link
+            className="site-brand"
+            to="/"
+            search={() => ({})}
+            onClick={closeMobileMenu}
+          >
+            <span className="site-brand__mark" aria-hidden="true">
+              15
+            </span>
             <span>15班史记</span>
           </Link>
 
@@ -119,10 +152,13 @@ export function AppShell({ pathname, children }: AppShellProps) {
                   search={() => ({})}
                   aria-current={isHome ? "page" : undefined}
                   onClick={closeMobileMenu}
-                >首页</Link>
+                >
+                  首页
+                </Link>
               </li>
               {primaryLinks.map((item) => {
-                const active = activeLegacyPage?.title === getLegacyPage(item.path)?.title;
+                const active =
+                  activeLegacyPage?.title === getLegacyPage(item.path)?.title;
                 return (
                   <li key={item.path}>
                     <a
@@ -130,7 +166,9 @@ export function AppShell({ pathname, children }: AppShellProps) {
                       href={`/${item.path}`}
                       aria-current={active ? "page" : undefined}
                       onClick={closeMobileMenu}
-                    >{item.label}</a>
+                    >
+                      {item.label}
+                    </a>
                   </li>
                 );
               })}
@@ -139,23 +177,37 @@ export function AppShell({ pathname, children }: AppShellProps) {
 
           <div
             className={`site-header__account-area site-account-status${
-              accountLayout === "authenticated" || accountLayout === "fault" ? " is-expanded" : ""
+              accountLayout === "authenticated" || accountLayout === "fault"
+                ? " is-expanded"
+                : ""
             }`}
             data-layout={accountLayout}
           >
             <SessionNotice display="compact" />
-            {snapshot.identity ? <AccountMenu /> : snapshot.status === "restoring" ? (
-              !snapshot.fault && <span className="site-session-status" role="status" aria-live="polite">正在确认登录状态</span>
+            {snapshot.identity ? (
+              <AccountMenu />
+            ) : snapshot.status === "restoring" ? (
+              !snapshot.fault && (
+                <span
+                  className="site-session-status"
+                  role="status"
+                  aria-live="polite"
+                >
+                  正在确认登录状态
+                </span>
+              )
             ) : (
               <a
                 className="site-login-link"
                 href="/login"
                 aria-current={isLogin ? "page" : undefined}
               >
-                <AccountIcon /><span>登录</span>
+                <AccountIcon />
+                <span>登录</span>
               </a>
             )}
-            <Button variant="unstyled"
+            <Button
+              variant="unstyled"
               ref={menuButtonRef}
               className="site-menu-toggle"
               type="button"
@@ -175,12 +227,19 @@ export function AppShell({ pathname, children }: AppShellProps) {
       </main>
 
       <footer className="site-footer">
-        <p>© {new Date().getFullYear()} 壹拾伍班班史编纂委员会 <span className="site-footer__era">· 岁在丙午</span></p>
+        <p>
+          © {new Date().getFullYear()} 壹拾伍班班史编纂委员会{" "}
+          <span className="site-footer__era">· 岁在丙午</span>
+        </p>
         <p className="site-footer__motto">—— 笔落惊风雨，史成泣鬼神 ——</p>
         <nav aria-label="其他信息">
           <ul className="site-footer__links">
             {["contribute.html", "joinus.html"].map((path) => (
-              <li key={path}><a className="text-link" href={`/${path}`}>{getLegacyPage(path)?.title}</a></li>
+              <li key={path}>
+                <a className="text-link" href={`/${path}`}>
+                  {getLegacyPage(path)?.title}
+                </a>
+              </li>
             ))}
           </ul>
         </nav>

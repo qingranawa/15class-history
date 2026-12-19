@@ -1,29 +1,96 @@
-.account-menu { position: relative; min-width: 0; }
+.account-menu {
+  position: relative;
+  min-width: 0;
+}
 .account-menu > summary {
-  display: flex; align-items: center; gap: .5rem; min-height: 44px; max-width: min(15rem, 38vw);
-  padding: .4rem .75rem; border: 1px solid var(--border); border-radius: var(--radius);
-  color: var(--foreground); cursor: pointer; list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  max-width: min(15rem, 38vw);
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  cursor: pointer;
+  list-style: none;
 }
-.account-menu > summary::-webkit-details-marker { display: none; }
-.account-menu > summary span, .account-menu__identity strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.account-menu > summary span,
+.account-menu__identity strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 @media (max-width: 68rem) {
-  .account-menu > summary { max-width: min(9rem, 34vw); padding-inline: .5rem; gap: .3rem; }
+  .account-menu > summary {
+    max-width: min(9rem, 34vw);
+    padding-inline: 0.5rem;
+    gap: 0.3rem;
+  }
 }
-.account-menu svg { flex: none; }
-.account-menu > summary:hover, .account-menu[open] > summary { background: var(--muted); }
-.account-menu > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.account-menu svg {
+  flex: none;
+}
+.account-menu > summary:hover,
+.account-menu[open] > summary {
+  background: var(--muted);
+}
+.account-menu > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 .account-menu__panel {
-  position: absolute; z-index: 65; inset-block-start: calc(100% + .5rem); inset-inline-end: 0;
-  width: min(18rem, calc(100vw - 2rem)); padding: .65rem; background: var(--card);
-  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / 12%);
+  position: absolute;
+  z-index: 65;
+  inset-block-start: calc(100% + 0.5rem);
+  inset-inline-end: 0;
+  width: min(18rem, calc(100vw - 2rem));
+  padding: 0.65rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 12%);
 }
-.account-menu:not([open]) .account-menu__panel { display: none; }
-.account-menu__identity { display: grid; gap: .25rem; padding: .5rem .6rem .8rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
-.account-menu__identity strong { font-size: 1.1rem; }
-.account-menu__identity span { color: var(--muted-foreground); font-size: .875rem; }
-.account-menu__panel > a, .account-menu__panel > button {
-  display: flex; align-items: center; gap: .6rem; width: 100%; min-height: 44px; padding: .5rem .6rem;
-  color: var(--foreground); text-decoration: none; border-radius: .4rem; text-align: start; cursor: pointer;
+.account-menu:not([open]) .account-menu__panel {
+  display: none;
 }
-.account-menu__panel > a:hover, .account-menu__panel > button:hover { background: var(--muted); }
-.account-menu__panel > button { border-top: 1px solid var(--border); margin-top: .3rem; }
+.account-menu__identity {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.5rem 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.account-menu__identity strong {
+  font-size: 1.1rem;
+}
+.account-menu__identity span {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+.account-menu__panel > a,
+.account-menu__panel > button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.6rem;
+  color: var(--foreground);
+  text-decoration: none;
+  border-radius: 0.4rem;
+  text-align: start;
+  cursor: pointer;
+}
+.account-menu__panel > a:hover,
+.account-menu__panel > button:hover {
+  background: var(--muted);
+}
+.account-menu__panel > button {
+  border-top: 1px solid var(--border);
+  margin-top: 0.3rem;
+}

@@ -7,8 +7,17 @@ import "./characters-admin.css";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/states";
 import {
-  EditorProvider, EditorialInputError, EditorQueryState, integerId, queryData, revision, roleAtLeast,
-  shortText, useEditor, useEditorQuery, writeError,
+  EditorProvider,
+  EditorialInputError,
+  EditorQueryState,
+  integerId,
+  queryData,
+  revision,
+  roleAtLeast,
+  shortText,
+  useEditor,
+  useEditorQuery,
+  writeError,
 } from "@/features/editorial/lifecycle";
 import { formValue, SafeForm } from "@/features/editorial/SectionForms";
 import { useSession } from "@/session/session-context";
@@ -16,41 +25,108 @@ import { effectiveContentAccessLevel } from "@/session/committee-roles";
 
 import { Input, Select, Textarea } from "@/components/ui/controls";
 
-const characters = z.array(z.object({
-  id: integerId, revision, name: z.string().min(1), nicknames: z.array(z.string()),
-  gender: shortText, firstAge: z.union([z.string(), z.number()]).nullish(),
-  first_age: z.union([z.string(), z.number()]).nullish(), traits: shortText, description: shortText, desc: shortText,
-}));
+const characters = z.array(
+  z.object({
+    id: integerId,
+    revision,
+    name: z.string().min(1),
+    nicknames: z.array(z.string()),
+    gender: shortText,
+    firstAge: z.union([z.string(), z.number()]).nullish(),
+    first_age: z.union([z.string(), z.number()]).nullish(),
+    traits: shortText,
+    description: shortText,
+    desc: shortText,
+  }),
+);
 type Character = z.infer<typeof characters>[number];
 
-function firstAge(row: Character | undefined) { return row?.firstAge ?? row?.first_age ?? ""; }
+function firstAge(row: Character | undefined) {
+  return row?.firstAge ?? row?.first_age ?? "";
+}
 
-function PersonEditor({ row, onSaved, reload }: { row?: Character; onSaved: () => void; reload: () => void }) {
+function PersonEditor({
+  row,
+  onSaved,
+  reload,
+}: {
+  row?: Character;
+  onSaved: () => void;
+  reload: () => void;
+}) {
   const { identity, write } = useEditor();
   const rename = !row || effectiveContentAccessLevel(identity) >= 5;
   return (
-    <SafeForm key={row ? `${row.id}:${row.revision}` : "new-person"} label={row ? "保存人物" : "添加人物"}
-      after={onSaved} reload={reload} save={async (data) => {
+    <SafeForm
+      key={row ? `${row.id}:${row.revision}` : "new-person"}
+      label={row ? "保存人物" : "添加人物"}
+      after={onSaved}
+      reload={reload}
+      save={async (data) => {
         const name = rename ? formValue(data, "name").trim() : row?.name;
         if (!name) throw new EditorialInputError("姓名为必填项。");
         const details = {
-          name, nicknames: formValue(data, "nicknames").split(/[,，、]/).map((value) => value.trim()).filter(Boolean),
-          gender: formValue(data, "gender"), firstAge: formValue(data, "firstAge").trim(),
-          traits: formValue(data, "traits"), desc: formValue(data, "desc"),
+          name,
+          nicknames: formValue(data, "nicknames")
+            .split(/[,，、]/)
+            .map((value) => value.trim())
+            .filter(Boolean),
+          gender: formValue(data, "gender"),
+          firstAge: formValue(data, "firstAge").trim(),
+          traits: formValue(data, "traits"),
+          desc: formValue(data, "desc"),
         };
-        await write(row ? `/api/characters/${row.id}` : "/api/characters",
-          row ? "PUT" : "POST", details, row?.revision);
+        await write(
+          row ? `/api/characters/${row.id}` : "/api/characters",
+          row ? "PUT" : "POST",
+          details,
+          row?.revision,
+        );
       }}
     >
-      <label>姓名{rename ? "" : "（修改需要 Lv.5）"}<Input name="name" readOnly={!rename} defaultValue={row?.name ?? ""} required /></label>
-      <label>别号（逗号分隔）<Input name="nicknames" defaultValue={row?.nicknames.join("，") ?? ""} /></label>
-      <label>性别<Select name="gender" defaultValue={row?.gender ?? ""}>
-        <option value="">不详</option><option value="男">男</option><option value="女">女</option>
-        {row?.gender && !["男", "女"].includes(row.gender) && <option value={row.gender}>{row.gender}</option>}
-      </Select></label>
-      <label>初龄<Input name="firstAge" defaultValue={firstAge(row)} /></label>
-      <label>特征<Input name="traits" defaultValue={row?.traits ?? ""} /></label>
-      <label>描述<Textarea name="desc" rows={6} defaultValue={row?.desc ?? row?.description ?? ""} /></label>
+      <label>
+        姓名{rename ? "" : "（修改需要 Lv.5）"}
+        <Input
+          name="name"
+          readOnly={!rename}
+          defaultValue={row?.name ?? ""}
+          required
+        />
+      </label>
+      <label>
+        别号（逗号分隔）
+        <Input
+          name="nicknames"
+          defaultValue={row?.nicknames.join("，") ?? ""}
+        />
+      </label>
+      <label>
+        性别
+        <Select name="gender" defaultValue={row?.gender ?? ""}>
+          <option value="">不详</option>
+          <option value="男">男</option>
+          <option value="女">女</option>
+          {row?.gender && !["男", "女"].includes(row.gender) && (
+            <option value={row.gender}>{row.gender}</option>
+          )}
+        </Select>
+      </label>
+      <label>
+        初龄
+        <Input name="firstAge" defaultValue={firstAge(row)} />
+      </label>
+      <label>
+        特征
+        <Input name="traits" defaultValue={row?.traits ?? ""} />
+      </label>
+      <label>
+        描述
+        <Textarea
+          name="desc"
+          rows={6}
+          defaultValue={row?.desc ?? row?.description ?? ""}
+        />
+      </label>
     </SafeForm>
   );
 }
@@ -59,24 +135,45 @@ function CharacterDetail({ row }: { row: Character }) {
   return (
     <section className="editorial-card">
       <h3>{row.name}</h3>
-      <p>{row.nicknames.join(" · ")}</p><p>性别：{row.gender || "不详"} · 初龄：{firstAge(row) || "不详"}</p>
+      <p>{row.nicknames.join(" · ")}</p>
+      <p>
+        性别：{row.gender || "不详"} · 初龄：{firstAge(row) || "不详"}
+      </p>
       {row.traits && <p>特征：{row.traits}</p>}
-      {(row.desc || row.description) && <p className="editorial-prose">{row.desc || row.description}</p>}
+      {(row.desc || row.description) && (
+        <p className="editorial-prose">{row.desc || row.description}</p>
+      )}
     </section>
   );
 }
 
-export function CharactersWorkspace({ initialCreate = false }: { initialCreate?: boolean }) {
+export function CharactersWorkspace({
+  initialCreate = false,
+}: {
+  initialCreate?: boolean;
+}) {
   const { identity, write } = useEditor();
   const allowed = roleAtLeast(identity.role, "SupervisorGeneral");
-  const query = useEditorQuery(["admin-characters"], "/api/characters", characters, allowed);
+  const query = useEditorQuery(
+    ["admin-characters"],
+    "/api/characters",
+    characters,
+    allowed,
+  );
   const rows = queryData(query);
-  const [editor, setEditor] = useState<{ mode: "new" } | { mode: "edit" | "view"; id: number } | null>(initialCreate ? { mode: "new" } : null);
+  const [editor, setEditor] = useState<
+    { mode: "new" } | { mode: "edit" | "view"; id: number } | null
+  >(initialCreate ? { mode: "new" } : null);
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState<Character | null>(null);
-  const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(
+    null,
+  );
   const [reset, setReset] = useState(0);
-  const editable = editor && "id" in editor ? rows?.find(({ id }) => id === editor.id) : undefined;
+  const editable =
+    editor && "id" in editor
+      ? rows?.find(({ id }) => id === editor.id)
+      : undefined;
   if (!allowed) return <EmptyState title="没有权限管理人物" />;
   return (
     <section className="admin-characters">
@@ -92,34 +189,95 @@ export function CharactersWorkspace({ initialCreate = false }: { initialCreate?:
         <EditorQueryState query={query} label="人物档案" />
       ) : rows.length ? (
         <ul className="archive-person-grid admin-person-grid">
-          {rows.map((row) => <li key={row.id}>
-            <article className="archive-person-card">
-              <PersonCardContent person={row} management />
-              <div className="admin-person-actions">
-                <Button type="button" variant="outline" onClick={() => setEditor({ mode: "view", id: row.id })}>查看</Button>
-                <Button type="button" variant="outline" onClick={() => setEditor({ mode: "edit", id: row.id })}>编辑</Button>
-                <Button type="button" variant="destructive" disabled={effectiveContentAccessLevel(identity) < 5 || pending}
-                  title={effectiveContentAccessLevel(identity) < 5 ? "删除人物需要 Lv.5 或委员会最高权限" : undefined}
-                  onClick={() => setDeleting(row)}>删除</Button>
-              </div>
-            </article>
-          </li>)}
+          {rows.map((row) => (
+            <li key={row.id}>
+              <article className="archive-person-card">
+                <PersonCardContent person={row} management />
+                <div className="admin-person-actions">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setEditor({ mode: "view", id: row.id })}
+                  >
+                    查看
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setEditor({ mode: "edit", id: row.id })}
+                  >
+                    编辑
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={
+                      effectiveContentAccessLevel(identity) < 5 || pending
+                    }
+                    title={
+                      effectiveContentAccessLevel(identity) < 5
+                        ? "删除人物需要 Lv.5 或委员会最高权限"
+                        : undefined
+                    }
+                    onClick={() => setDeleting(row)}
+                  >
+                    删除
+                  </Button>
+                </div>
+              </article>
+            </li>
+          ))}
         </ul>
       ) : (
         <EmptyState title="暂无人物档案" />
       )}
-      <Dialog open={!!deleting} title="删除人物" onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}>
-        {deleting && <div className="admin-person-confirm">
-          <p>确认删除“{deleting.name}”？仍有关联的人物不能删除。</p>
-          <Button type="button" variant="destructive" disabled={pending} onClick={() => {
-            setPending(true);
-            void write("/api/characters/" + deleting.id, "DELETE", undefined, deleting.revision)
-              .then(() => { setNotice({ error: false, text: "已删除人物。" }); setDeleting(null); },
-                (error: unknown) => { setNotice({ error: true, text: writeError(error) }); setDeleting(null); })
-              .finally(() => setPending(false));
-          }}>确认删除</Button>
-          <Button type="button" variant="ghost" disabled={pending} onClick={() => setDeleting(null)}>取消</Button>
-        </div>}
+      <Dialog
+        open={!!deleting}
+        title="删除人物"
+        onOpenChange={(open) => {
+          if (!open && !pending) setDeleting(null);
+        }}
+      >
+        {deleting && (
+          <div className="admin-person-confirm">
+            <p>确认删除“{deleting.name}”？仍有关联的人物不能删除。</p>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={pending}
+              onClick={() => {
+                setPending(true);
+                void write(
+                  "/api/characters/" + deleting.id,
+                  "DELETE",
+                  undefined,
+                  deleting.revision,
+                )
+                  .then(
+                    () => {
+                      setNotice({ error: false, text: "已删除人物。" });
+                      setDeleting(null);
+                    },
+                    (error: unknown) => {
+                      setNotice({ error: true, text: writeError(error) });
+                      setDeleting(null);
+                    },
+                  )
+                  .finally(() => setPending(false));
+              }}
+            >
+              确认删除
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => setDeleting(null)}
+            >
+              取消
+            </Button>
+          </div>
+        )}
       </Dialog>
       {editor && (
         <Dialog
@@ -166,16 +324,30 @@ export function CharactersWorkspace({ initialCreate = false }: { initialCreate?:
 }
 
 function QuickPersonForm({ id, close }: { id: number; close: () => void }) {
-  const query = useEditorQuery(["quick-character", id], "/api/characters", characters);
+  const query = useEditorQuery(
+    ["quick-character", id],
+    "/api/characters",
+    characters,
+  );
   const rows = queryData(query);
   const row = rows?.find((entry) => entry.id === id);
   const [reset, setReset] = useState(0);
   return (
     <div className="editorial-shell editorial-dialog-body">
-      {!rows ? <EditorQueryState query={query} label="人物档案" />
-        : row ? <PersonEditor row={row} key={reset} onSaved={close}
-          reload={() => { void query.refetch().then(() => setReset((next) => next + 1)); }} />
-          : <EmptyState title="人物暂不可访问" />}
+      {!rows ? (
+        <EditorQueryState query={query} label="人物档案" />
+      ) : row ? (
+        <PersonEditor
+          row={row}
+          key={reset}
+          onSaved={close}
+          reload={() => {
+            void query.refetch().then(() => setReset((next) => next + 1));
+          }}
+        />
+      ) : (
+        <EmptyState title="人物暂不可访问" />
+      )}
     </div>
   );
 }
@@ -184,14 +356,28 @@ function QuickPersonForm({ id, close }: { id: number; close: () => void }) {
 export function QuickPersonEdit({ id }: { id: number }) {
   const { snapshot } = useSession();
   const [open, setOpen] = useState(false);
-  if (!snapshot.identity || snapshot.status !== "authenticated" ||
-      !roleAtLeast(snapshot.identity.role, "SupervisorGeneral")) return null;
+  if (
+    !snapshot.identity ||
+    snapshot.status !== "authenticated" ||
+    !roleAtLeast(snapshot.identity.role, "SupervisorGeneral")
+  )
+    return null;
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>编辑人物</Button>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        编辑人物
+      </Button>
       {open && (
-        <Dialog open title="编辑人物" onOpenChange={(active) => { if (!active) setOpen(false); }}>
-          <EditorProvider key={snapshot.epoch}><QuickPersonForm id={id} close={() => setOpen(false)} /></EditorProvider>
+        <Dialog
+          open
+          title="编辑人物"
+          onOpenChange={(active) => {
+            if (!active) setOpen(false);
+          }}
+        >
+          <EditorProvider key={snapshot.epoch}>
+            <QuickPersonForm id={id} close={() => setOpen(false)} />
+          </EditorProvider>
         </Dialog>
       )}
     </>

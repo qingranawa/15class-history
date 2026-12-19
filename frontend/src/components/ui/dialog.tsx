@@ -1,11 +1,19 @@
-import { useCallback, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Button } from "./button";
 import { X } from "lucide-react";
 import { takeRecentDialogTrigger } from "./dialog-trigger";
 import { SelectPortalContext } from "./select-portal";
 import "@/styles/dialog.css";
 
-const FOCUSABLE_TRIGGER = "button,a[href],input,select,textarea,summary,[tabindex]:not([tabindex='-1'])";
+const FOCUSABLE_TRIGGER =
+  "button,a[href],input,select,textarea,summary,[tabindex]:not([tabindex='-1'])";
 
 export type DialogProps = {
   open: boolean;
@@ -25,7 +33,8 @@ export function Dialog({
   children,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [portalContainer, setPortalContainer] = useState<HTMLDialogElement | null>(null);
+  const [portalContainer, setPortalContainer] =
+    useState<HTMLDialogElement | null>(null);
   const attachDialog = useCallback((element: HTMLDialogElement | null) => {
     dialogRef.current = element;
     setPortalContainer(element);
@@ -46,8 +55,13 @@ export function Dialog({
     // Safari/WebKit does not reliably return focus after a programmatic
     // close during React unmount. Record a real invoking control, but never
     // steal focus from body for direct-link dialogs or from a newer modal.
-    const activeTrigger = active instanceof HTMLElement && active !== document.body &&
-      !dialog.contains(active) && active.matches(FOCUSABLE_TRIGGER) ? active : null;
+    const activeTrigger =
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      !dialog.contains(active) &&
+      active.matches(FOCUSABLE_TRIGGER)
+        ? active
+        : null;
     openerRef.current = activeTrigger ?? pointerTrigger;
     dialog.showModal();
     return () => {
@@ -58,8 +72,12 @@ export function Dialog({
       queueMicrotask(() => {
         if (document.querySelector("dialog[open]")) return;
         const current = document.activeElement;
-        const currentControl = current instanceof HTMLElement && !dialog.contains(current) && current.matches(FOCUSABLE_TRIGGER);
-        if (opener.isConnected && !currentControl) opener.focus({ preventScroll: true });
+        const currentControl =
+          current instanceof HTMLElement &&
+          !dialog.contains(current) &&
+          current.matches(FOCUSABLE_TRIGGER);
+        if (opener.isConnected && !currentControl)
+          opener.focus({ preventScroll: true });
       });
     };
   }, [open]);
@@ -67,7 +85,13 @@ export function Dialog({
   return (
     <dialog
       ref={attachDialog}
-      className={reader ? "ui-dialog archive-reader" : presentation === "drawer" ? "ui-dialog ui-dialog--drawer" : "ui-dialog"}
+      className={
+        reader
+          ? "ui-dialog archive-reader"
+          : presentation === "drawer"
+            ? "ui-dialog ui-dialog--drawer"
+            : "ui-dialog"
+      }
       data-slot="dialog"
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
@@ -76,7 +100,8 @@ export function Dialog({
         onOpenChange(false);
       }}
       onClick={(event) => {
-        if (!reader && event.target === event.currentTarget) onOpenChange(false);
+        if (!reader && event.target === event.currentTarget)
+          onOpenChange(false);
       }}
     >
       <section className="ui-dialog__panel">
@@ -99,11 +124,19 @@ export function Dialog({
             onClick={() => onOpenChange(false)}
             type="button"
           >
-            {reader ? <><span aria-hidden="true">←</span> 返回</> : <X size={20} aria-hidden="true" />}
+            {reader ? (
+              <>
+                <span aria-hidden="true">←</span> 返回
+              </>
+            ) : (
+              <X size={20} aria-hidden="true" />
+            )}
           </Button>
         </header>
         <div className="ui-dialog__content">
-          <SelectPortalContext.Provider value={portalContainer}>{children}</SelectPortalContext.Provider>
+          <SelectPortalContext.Provider value={portalContainer}>
+            {children}
+          </SelectPortalContext.Provider>
         </div>
       </section>
     </dialog>
