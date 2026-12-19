@@ -17,6 +17,7 @@
 | 业务 | API 路由 | 写入权限与边界 |
 | --- | --- | --- |
 | 史事查询 | `GET /records[/:id]` | API 按角色、访问等级、作者、状态过滤；未登录仅可读公开已发布内容 |
+| 史事访问等级 | `PUT /records/:id`，请求体仅含 `accessLevel`（0–6） | 独立插件工具 `set_record_access_level` 使用当前 revision、幂等键和明确的史事管理请求头。API 重验 SupervisorGeneral 及以上角色，保留审核状态并写入审计和同步阅读版本。用户等级仍为 0–5。 |
 | 史事主记录 | `POST /records`、`PUT/DELETE /records/:id` | 创建/编辑/删除分别要求对应 `records:*` scope；继续由 API 校验角色、作者和等级 |
 | 投稿审核发布 | `POST /records/:id/submit-review`、`POST /records/:id/review` | 作者提交本人稿；Reviewer 及以上审核；通过同时发布原文版本，退回保留稿件供修改 |
 | 原文与阅读版本 | `GET/POST /records/:id/versions`、`GET/PUT/DELETE /record-versions/:id`、`PUT /records/:id/default-version` | 新增/管理版本由管理角色 API 校验；子版本等级不得低于母史事；原文不得删除或独立更新；默认指针只指向当前可读的已发布版本 |
@@ -35,7 +36,7 @@
 
 未发现 `/api/comments` 路由，因此不开放评论读写工具；分享图、下载及其他仅在浏览器执行的能力也不冒充 API 功能。史事本身没有撤回审核或发布撤回 API，MCP 不将硬删除伪装成撤回。栏目和子版本按其现行状态字段执行撤回。
 
-`PUT /records/access-level` 虽为网站批量管理路由，但当前不开放 MCP：它会影响多条史事，且没有适用于该批量操作的逐条修订号协议。插件凭据签发/撤销、登录会话撤销、登录和激活也不属于日常 MCP 业务工具；不得从 MCP 暴露会改变现有认证状态的入口。名册明细只能通过受限管理页面处理。
+`PUT /records/access-level` 虽为网站批量管理路由，但当前不开放 MCP：它会影响多条史事。插件通过单篇等级工具逐条携带修订号和幂等键，网站批量操作也逐条提交。插件凭据签发/撤销、登录会话撤销、登录和激活也不属于日常 MCP 业务工具；不得从 MCP 暴露会改变现有认证状态的入口。名册明细只能通过受限管理页面处理。
 
 ## 版本、幂等和数据联动
 

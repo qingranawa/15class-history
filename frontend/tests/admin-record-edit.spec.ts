@@ -70,30 +70,87 @@ for (const [theme, width, height] of [
   });
 }
 
-test("批量调整史事等级保留审核状态、修订号和审计", async ({ page }) => {
+test("访问等级表支持单条、批量、冲突和刷新持久化", async ({ page }) => {
   const fixture = await startAdminRecordFixture();
   try {
-    await page.addInitScript((token) => localStorage.setItem("admin_token", token), fixture.tokens[0]);
-    await page.route("**/api/**", async (route) => {
+    await page.addInitScript(token => localStorage.setItem("admin_token", token), fixture.tokens[0]);
+    await page.route("**/api/**", async route => {
       const url = new URL(route.request().url());
       if (!url.pathname.startsWith("/api/")) return route.continue();
-      const response = await route.fetch({ url: fixture.url + url.pathname + url.search });
-      return route.fulfill({ response });
+      return route.fulfill({ response: await route.fetch({ url: fixture.url + url.pathname + url.search }) });
     });
     await page.goto("/admin.html?tab=access");
-    await page.getByRole("checkbox", { name: /合成已发布史事/ }).check();
-    await page.getByRole("checkbox", { name: /合成草稿/ }).check();
-    const bulk = page.locator("form").filter({ has: page.getByRole("button", { name: "调整所选史事等级" }) });
-    await bulk.getByRole("combobox", { name: "调整到" }).selectOption("6");
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "调整所选史事等级" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "所选史事等级已更新" })).toBeVisible();
-    const rows = fixture.db.database.prepare("SELECT id,status,access_level,revision FROM records WHERE id IN (10,11) ORDER BY id").all();
-    expect(rows).toMatchObject([
-      { id: 10, status: "approved", access_level: 6, revision: 1 },
-      { id: 11, status: "draft", access_level: 6, revision: 1 },
-    ]);
-    expect(fixture.db.database.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='change_access_level' AND target_id IN (10,11)").get())
-      .toMatchObject({ n: 2 });
+    await expect(page.getByRole("tab", { name: "用户访问等级" })).toBeVisible();
+    await page.getByLabel("搜索用户名").fill("合成读者");
+    const user = page.getByRole("row").filter({ hasText: "合成读者" });
+    await user.getByRole("button", { name: "调整" }).click();
+    const userDialog = page.getByRole("dialog", { name: "调整用户访问等级" });
+    await userDialog.getByRole("combobox", { name: "目标访问等级" }).click();
+    await page.getByRole("option", { name: "Lv.1", exact: true }).click();
+    await expect(userDialog.getByRole("alert")).toContainText("班级身份认证");
+    await expect(userDialog.getByRole("button", { name: "确认调整" })).toBeDisabled();
+    await userDialog.getByRole("combobox", { name: "目标访问等级" }).click();
+    await page.getByRole("option", { name: "Lv.2", exact: true }).click();
+    await userDialog.getByRole("button", { name: "确认调整" }).click();
+    await expect(user).toContainText("Lv.2");
+    expect(fixture.db.database.prepare("SELECT access_level,revision FROM users WHERE id=2").get())
+      .toMatchObject({ access_level: 2, revision: 2 });
+    await page.getByRole("tab", { name: "史事访问等级" }).click();
+    const published = page.getByRole("row").filter({ hasText: "合成已发布史事" });
+    await published.getByRole("button", { name: "调整" }).click();
+    const dialog = page.getByRole("dialog", { name: "调整史事访问等级" });
+    await dialog.getByRole("combobox", { name: "目标访问等级" }).click();
+    await page.getByRole("option", { name: "Lv.6", exact: true }).click();
+    await dialog.getByRole("button", { name: "确认调整" }).click();
+    await expect(published).toContainText("Lv.6");
+    await page.reload();
+    await page.getByRole("tab", { name: "史事访问等级" }).click();
+    await expect(published).toContainText("Lv.6");
+    await page.getByRole("checkbox", { name: "选择史事 #11" }).check();
+    await page.getByRole("checkbox", { name: "选择史事 #12" }).check();
+    await page.getByRole("combobox", { name: "批量目标访问等级" }).click();
+    await page.getByRole("option", { name: "Lv.6", exact: true }).click();
+    await page.getByRole("button", { name: "应用调整" }).click();
+    await expect(dialog).toContainText("受影响史事 2 篇");
+    // 模拟另一位编辑者在确认前保存了其中一篇史事。
+    fixture.db.database.exec("UPDATE records SET revision=revision+1 WHERE id=12");
+    await dialog.getByRole("button", { name: "确认调整" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "成功 1 条，失败 1 条" })).toBeVisible();
+    expect(fixture.db.database.prepare("SELECT id,status,access_level,revision FROM records WHERE id IN (10,11,12) ORDER BY id").all())
+      .toMatchObject([{ id: 10, status: "approved", access_level: 6, revision: 1 },
+        { id: 11, status: "draft", access_level: 6, revision: 1 },
+        { id: 12, status: "pending_review", access_level: 0, revision: 1 }]);
+    expect(fixture.db.database.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='change_access_level'").get())
+      .toMatchObject({ n: 3 });
+    expect(fixture.db.database.prepare("SELECT access_level,status FROM record_versions WHERE record_id=10 AND is_original=1").get())
+      .toMatchObject({ access_level: 6, status: "published" });
   } finally { await fixture.close(); }
 });
+
+for (const [theme, width] of [["light", 1440], ["dark", 390]] as const) {
+  test("访问等级表筛选与交互 " + theme + " " + width, async ({ page }) => {
+    const fixture = await startAdminRecordFixture();
+    try {
+      await page.setViewportSize({ width, height: 844 });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.addInitScript(token => localStorage.setItem("admin_token", token), fixture.tokens[0]);
+      await page.route("**/api/**", async route => {
+        const url = new URL(route.request().url());
+        if (!url.pathname.startsWith("/api/")) return route.continue();
+        return route.fulfill({ response: await route.fetch({ url: fixture.url + url.pathname + url.search }) });
+      });
+      await page.goto("/admin.html?tab=access");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.getByLabel("搜索用户名").fill("合成委员");
+      await expect(page.getByRole("row").filter({ hasText: "合成委员" })).toContainText("全部访问");
+      await page.getByRole("tab", { name: "史事访问等级" }).click();
+      await page.getByLabel("搜索史事标题或编号").fill("#10");
+      await expect(page.getByRole("row").filter({ hasText: "合成已发布史事" })).toBeVisible();
+      await expect(page.getByRole("row").filter({ hasText: "合成草稿" })).toHaveCount(0);
+      await page.getByRole("checkbox", { name: "选择史事 #10" }).check();
+      await expect(page.getByRole("button", { name: "应用调整" })).toBeVisible();
+      await page.getByRole("button", { name: "取消选择" }).click();
+      await expect(page.getByRole("button", { name: "应用调整" })).toHaveCount(0);
+    } finally { await fixture.close(); }
+  });
+}

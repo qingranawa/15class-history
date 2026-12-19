@@ -2,6 +2,7 @@ import { errorResponse, jsonResponse, parseBody } from "../utils.js";
 import {
   withAuth,
   requireRole,
+  canManageUser,
   requireAccessLevel,
   getAccessLevel,
 } from "../middleware.js";
@@ -279,8 +280,9 @@ export async function handleUpdateAccessLevel(request, env, userId) {
   if (Object.keys(body || {}).some(key => key !== "accessLevel") || !Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 5) {
     return errorResponse("访问等级须为 0–5", 400);
   }
-  const target = await env.DB.prepare("SELECT id, access_level, roster_exam_no, revision FROM users WHERE id=?").bind(userId).first();
+  const target = await env.DB.prepare("SELECT id, role, access_level, roster_exam_no, revision FROM users WHERE id=?").bind(userId).first();
   if (!target) return errorResponse("用户不存在", 404);
+  if (target.id !== auth.user.id && !canManageUser(auth.user, target)) return errorResponse("无权调整此用户的访问等级", 403);
   if (accessLevel === 1 && !target.roster_exam_no) return errorResponse("Lv.1 需要先完成名册身份认证", 409);
   if (target.id === auth.user.id && accessLevel > Number(target.access_level || 0)) return errorResponse("不可自行提高访问等级", 403);
   const operation = await executeIdempotentMutation(request, env, auth.user, async () => {
@@ -288,7 +290,7 @@ export async function handleUpdateAccessLevel(request, env, userId) {
     const key = request.headers.get("Idempotency-Key");
     const result = await env.DB.batch([
       env.DB.prepare(`UPDATE users SET access_level=?, revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
-        WHERE id=? AND revision=?`).bind(accessLevel, key, userId, expected.value),
+        WHERE id=? AND role=? AND revision=? AND is_active=1`).bind(accessLevel, key, userId, target.role, expected.value),
       env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
         SELECT ?, 'change_access_level', 'user', ?, '调整账号访问等级'
         WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`)

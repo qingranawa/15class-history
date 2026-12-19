@@ -1,14 +1,17 @@
+import { ApiError } from "@/api/client";
+import { writeError } from "@/features/editorial/lifecycle";
 import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
-import { ApiError } from "@/api/client";
-import { effectiveContentAccessLevel, recordManagementLevel } from "@/session/committee-roles";
-import { Checkbox, Select, Textarea } from "@/components/ui/controls";
+import { effectiveContentAccessLevel } from "@/session/committee-roles";
+import { Select, Textarea } from "@/components/ui/controls";
 
 import { Button } from "@/components/ui/button";
+import { AccessWorkspace } from "./AccessWorkspace";
+
 
 import {
-  accessLevel, EditorialInputError, EditorQueryState, integerId, personChoices, queryData, revision,
-  roleAtLeast, shortText, sourceChoices, useEditor, useEditorQuery, writeError,
+  EditorQueryState, integerId, personChoices, queryData, revision,
+  roleAtLeast, shortText, useEditor, useEditorQuery,
 } from "@/features/editorial/lifecycle";
 
 const examNo = z.string().regex(/^04242515(?:0[1-9]|[1-5][0-9]|60)$/);
@@ -25,13 +28,6 @@ const rosterSchema = z.array(z.object({
   character_id: integerId.nullish(), biography_id: integerId.nullish(),
   biography_character_id: integerId.nullish(), biography_revision: revision.nullish(),
 }));
-const usersSchema = z.array(z.object({
-  id: integerId, username: z.string(), role: z.string(), revision, access_level: accessLevel,
-  roster_exam_no: shortText,
-}));
-const levels = [0, 1, 2, 3, 4, 5];
-const recordLevels = [...levels, 6];
-const accessRecordsSchema = z.array(sourceChoices.element.extend({ revision }));
 function form(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
   return new FormData(event.currentTarget);
@@ -177,196 +173,8 @@ function Roster() {
   );
 }
 
-function Access() {
-  const { identity, read, write, clearDirty, refreshQueries } = useEditor();
-  const [filter, setFilter] = useState("all");
-  const [selected, setSelected] = useState<number[]>([]);
-  const usersQuery = useEditorQuery(["access-users"], "/api/users", usersSchema);
-  const recordsQuery = useEditorQuery(["access-records"], "/api/records" + (filter === "all" ? "" : "?accessLevel=" + filter), accessRecordsSchema);
-  const users = queryData(usersQuery), records = queryData(recordsQuery);
-  const op = useOperation();
-  if (!users) return <EditorQueryState query={usersQuery} label="账号权限" />;
-  if (!records) return <EditorQueryState query={recordsQuery} label="史事等级" />;
-  const maxAccessLevel = recordManagementLevel(identity);
-  const visible = records.filter((row) => row.access_level <= maxAccessLevel);
-  return (
-    <section className="editorial-panel">
-      <h2>访问等级</h2>
-      <p>访问等级与管理角色分开校验，Lv.1 需完成名册身份认证。</p>
-      <p role="status">{op.notice}</p>
-      <Button variant="unstyled"
-        type="button"
-        onClick={() => {
-          void op.reload(async () =>
-            (
-              await Promise.all([usersQuery.refetch(), recordsQuery.refetch()])
-            ).every((result) => result.isSuccess),
-          );
-        }}
-      >
-        重新读取权限
-      </Button>
-      <ul className="editorial-list">
-        {users.map((user) => {
-          const choices = levels.filter(
-            (level) =>
-              (level !== 1 || !!user.roster_exam_no) &&
-              (user.id !== identity.id || level <= user.access_level),
-          );
-          return (
-            <li key={user.id} className="editorial-card">
-              <h3>
-                {user.username} · {user.role}
-              </h3>
-              <p>
-                Lv.{user.access_level} ·{" "}
-                {user.roster_exam_no ? "已认证" : "未认证"}
-              </p>
-              <form
-                key={user.revision}
-                className="editorial-form"
-                onSubmit={(event) => {
-                  const value = Number(form(event).get("level"));
-                  if (
-                    !choices.includes(value) ||
-                    value === user.access_level ||
-                    !window.confirm("确认调整此账户的访问等级？")
-                  )
-                    return;
-                  void op.run(async () => {
-                    await write(
-                      "/api/users/" + user.id + "/access-level",
-                      "PUT",
-                      { accessLevel: value },
-                      user.revision,
-                    );
-                    return "账号访问等级已更新。";
-                  });
-                }}
-              >
-                <label>
-                  调整到
-                  <Select name="level" defaultValue={user.access_level}>
-                    {choices.map((level) => (
-                      <option key={level} value={level}>
-                        Lv.{level}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <Button variant="unstyled" type="submit" disabled={op.disabled}>
-                  保存等级
-                </Button>
-              </form>
-            </li>
-          );
-        })}
-      </ul>
-      <h2>批量调整史事等级</h2>
-      <label>
-        等级筛选
-        <Select
-          value={filter}
-          onChange={(event) => {
-            setSelected([]);
-            setFilter(event.currentTarget.value);
-          }}
-        >
-          <option value="all">全部可访问</option>
-          {recordLevels.map((level) => (
-            <option key={level} value={level}>
-              Lv.{level}
-            </option>
-          ))}
-        </Select>
-      </label>
-      <Button variant="unstyled"
-        type="button"
-        onClick={() => setSelected(visible.map(({ id }) => id))}
-      >
-        全选当前结果
-      </Button>
-      <form
-        className="editorial-form"
-        onSubmit={(event) => {
-          const value = Number(form(event).get("level"));
-          const recordIds = visible
-            .filter(({ id }) => selected.includes(id))
-            .map(({ id }) => id);
-          if (
-            !recordIds.length ||
-            recordIds.length > 250 ||
-            !recordLevels.includes(value) ||
-            value > maxAccessLevel ||
-            !window.confirm("确认批量调整所选史事等级？")
-          )
-            return;
-          void op.run(async () => {
-            // 每条史事使用独立修订号和幂等键。遇到冲突时停止后续写入。
-            let saved = 0;
-            try {
-              for (const id of recordIds) {
-                const row = visible.find((item) => item.id === id)!;
-                await write(`/api/records/${id}`, "PUT", { accessLevel: value }, row.revision, true);
-                saved++;
-              }
-            } catch {
-              refreshQueries();
-              throw new EditorialInputError(`已确认保存 ${saved} 条，其余结果待核对。请重新读取后核对所选史事。`);
-            }
-            const refreshed = await read("/api/records", sourceChoices);
-            const levelsNow = new Map(
-              refreshed.map(({ id, access_level }) => [id, access_level]),
-            );
-            if (recordIds.some((id) => levelsNow.get(id) !== value)) {
-              throw new Error("无法核实批量操作，请重新读取权限");
-            }
-            setSelected([]);
-            clearDirty();
-            refreshQueries();
-            await recordsQuery.refetch();
-            return "已重新读取，所选史事等级已更新。";
-          });
-        }}
-      >
-        {visible.map((row) => (
-          <label key={row.id} className="editorial-check">
-            <Checkbox
-              checked={selected.includes(row.id)}
-              onChange={(event) => {
-                const checked = event.currentTarget.checked;
-                setSelected((current) =>
-                  checked
-                    ? [...current, row.id]
-                    : current.filter((id) => id !== row.id),
-                );
-              }}
-            />{" "}
-            {row.title} · Lv.{row.access_level}
-          </label>
-        ))}
-        <label>
-          调整到
-          <Select name="level">
-            {recordLevels
-              .filter((level) => level <= maxAccessLevel)
-              .map((level) => (
-                <option value={level} key={level}>
-                  Lv.{level}
-                </option>
-              ))}
-          </Select>
-        </label>
-        <Button variant="unstyled" type="submit" disabled={op.disabled || !selected.length}>
-          调整所选史事等级
-        </Button>
-      </form>
-    </section>
-  );
-}
-
 export function RosterWorkspace({ mode }: { mode: "roster" | "access" }) {
   const { identity } = useEditor();
   if (!roleAtLeast(identity.role, "SupervisorGeneral")) return <p role="alert">没有管理名册或访问等级的权限。</p>;
-  return mode === "roster" ? <Roster /> : <Access />;
+  return mode === "roster" ? <Roster /> : <AccessWorkspace />;
 }
