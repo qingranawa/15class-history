@@ -112,8 +112,8 @@ export function LoginPage() {
           <p>2025级十五班 · 数字班史</p>
           <h1 id={`${id}-title`}>15班史记</h1>
           <p className="account-secondary">登录账户，继续你的班史之旅。</p>
+          <SessionNotice />
         </header>
-        <SessionNotice />
         {snapshot.status === "restoring" ? (
           <LoadingState label="正在确认登录状态" />
         ) : (

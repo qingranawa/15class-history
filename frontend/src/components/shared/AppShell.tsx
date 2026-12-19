@@ -229,7 +229,15 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 />
               </>
             ) : snapshot.status === "restoring" ? (
-              !snapshot.fault && <span className="site-session-status" role="status" aria-live="polite">正在确认登录状态</span>
+              !snapshot.fault && (
+                <span
+                  className="site-session-status"
+                  role="status"
+                  aria-live="polite"
+                >
+                  正在确认登录状态
+                </span>
+              )
             ) : (
               <a
                 className="site-login-link"
