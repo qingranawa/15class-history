@@ -27,6 +27,14 @@ function validateLegacyEntry({
 }) {
   const { legacyPath } = params;
 
+  if (
+    legacyPath === "disclaimer.html" &&
+    (location.pathname === "/disclaimer.html" ||
+      location.pathname === "/history/disclaimer.html")
+  ) {
+    throw redirect({ href: "/principle", replace: true, statusCode: 301 });
+  }
+
   if (legacyPath === "admin.html") {
     if (!isLegacyPagePath(location.pathname, legacyPath)) throw notFound();
     throw redirect({
@@ -35,10 +43,7 @@ function validateLegacyEntry({
     });
   }
 
-  if (
-    (legacyPath === "admin.html" || legacyPath === "editorial.html") &&
-    search.tab === "relations"
-  ) {
+  if ((legacyPath === "admin.html" || legacyPath === "editorial.html") && search.tab === "relations") {
     const query = new URLSearchParams(location.searchStr);
     query.set("tab", "drafts");
     query.delete("action");
