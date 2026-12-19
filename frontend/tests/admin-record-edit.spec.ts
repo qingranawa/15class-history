@@ -69,3 +69,31 @@ for (const [theme, width, height] of [
     } finally { await fixture.close(); }
   });
 }
+
+test("批量调整史事等级保留审核状态、修订号和审计", async ({ page }) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    await page.addInitScript((token) => localStorage.setItem("admin_token", token), fixture.tokens[0]);
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      const response = await route.fetch({ url: fixture.url + url.pathname + url.search });
+      return route.fulfill({ response });
+    });
+    await page.goto("/admin.html?tab=access");
+    await page.getByRole("checkbox", { name: /合成已发布史事/ }).check();
+    await page.getByRole("checkbox", { name: /合成草稿/ }).check();
+    const bulk = page.locator("form").filter({ has: page.getByRole("button", { name: "调整所选史事等级" }) });
+    await bulk.getByRole("combobox", { name: "调整到" }).selectOption("6");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "调整所选史事等级" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "所选史事等级已更新" })).toBeVisible();
+    const rows = fixture.db.database.prepare("SELECT id,status,access_level,revision FROM records WHERE id IN (10,11) ORDER BY id").all();
+    expect(rows).toMatchObject([
+      { id: 10, status: "approved", access_level: 6, revision: 1 },
+      { id: 11, status: "draft", access_level: 6, revision: 1 },
+    ]);
+    expect(fixture.db.database.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='change_access_level' AND target_id IN (10,11)").get())
+      .toMatchObject({ n: 2 });
+  } finally { await fixture.close(); }
+});
