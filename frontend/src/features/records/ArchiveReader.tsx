@@ -20,7 +20,8 @@ export function ArchiveReader({ id, close }: { id: number; close: () => void }) 
   const supervisor = ["SupervisorGeneral", "DeputySupervisor", "Chairperson", "ExecutiveDeputyChair"].includes(snapshot.identity?.role ?? "");
   const query = useRecordDetail(id);
   const result = currentResult(query);
-  const hidden = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
+  const restricted = query.error instanceof ApiError && [401, 403].includes(query.error.status);
+  const missing = query.error instanceof ApiError && query.error.status === 404;
   return (
     <Dialog
       title="史事详情"
@@ -45,8 +46,11 @@ export function ArchiveReader({ id, close }: { id: number; close: () => void }) 
         </>
       ) : query.isFetching || query.isPending ? (
         <LoadingState label="正在读取史事" />
-      ) : hidden ? (
-        <EmptyState title="史事暂不可访问" />
+      ) : restricted ? (
+        <ErrorState title="当前账户无权访问此史事" description="请登录适用账户后重试。"
+          recovery={<a href="/login.html">登录账户</a>} />
+      ) : missing ? (
+        <EmptyState title="史事暂不可访问" description="该记录可能已被移除或调整可见范围。" />
       ) : (
         <ErrorState title="史事加载失败" onRetry={() => { void query.refetch(); }} />
       )}

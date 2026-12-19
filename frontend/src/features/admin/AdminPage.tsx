@@ -5,6 +5,7 @@ import { ApiError } from "@/api/client";
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { isLegacyPagePath, type LegacySearch } from "@/app/legacy-routing";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LoadingState } from "@/components/ui/states";
 import { accountError } from "@/features/account/account-errors";
 import { registerAccount } from "@/features/account/account-registration";
@@ -22,6 +23,8 @@ import {
 import { useSession } from "@/session/session-context";
 import "@/features/editorial/editorial.css";
 import "./admin.css";
+
+import { Input } from "@/components/ui/controls";
 
 const LifecyclePanel = lazy(() => import("@/features/editorial/EditorialEntry").then((module) => ({ default: module.LifecyclePanel })));
 const AllRecords = lazy(() => import("@/features/editorial/RecordWorkspace").then((module) => ({ default: module.RecordWorkspace })));
@@ -62,7 +65,6 @@ function AdminLogin() {
   const [pending, setPending] = useState(false);
   const [username, setUsername] = useState("");
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null);
-  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const controller = operation.begin();
@@ -108,38 +110,28 @@ function AdminLogin() {
         <a className="text-link" href="/">← 返回班史</a>
         <h1 id="admin-login-title">15班史记管理系统</h1>
         <p>管理入口使用单独的登录会话。</p>
-        <div className="editorial-tabs" role="tablist" aria-label="后台账户操作">
-          {[false, true].map((register, index) => (
-            <button
-              type="button" role="tab" aria-selected={registration === register} tabIndex={registration === register ? 0 : -1}
-              key={String(register)} id={`admin-tab-${index}`} aria-controls={`admin-auth-${index}`}
-              ref={(node) => { tabs.current[index] = node; }}
-              onClick={() => choose(register)}
-              onKeyDown={(event) => {
-                if (pending || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-                event.preventDefault();
-                choose(!register); tabs.current[index === 0 ? 1 : 0]?.focus();
-              }}
-            >{register ? "注册" : "登录"}</button>
-          ))}
-        </div>
-        {[false, true].map((register, index) => (
-          <div key={index} role="tabpanel" id={`admin-auth-${index}`} hidden={register !== registration}
-            aria-labelledby={`admin-tab-${index}`}>
+        <Tabs value={registration ? "register" : "login"} onValueChange={(value) => choose(value === "register")} ariaLabel="后台账户操作">
+          <TabsList className="editorial-tabs">
+            <TabsTrigger value="login" disabled={pending}>登录</TabsTrigger>
+            <TabsTrigger value="register" disabled={pending}>注册</TabsTrigger>
+          </TabsList>
+          {[false, true].map((register) => (
+          <TabsContent key={String(register)} value={register ? "register" : "login"}>
             {registration === register && (
               <form className="editorial-form" method="post" onSubmit={(event) => void submit(event)}>
                 <fieldset disabled={pending}>
-                  <label>用户名<input name="username" autoComplete="username" value={username}
+                  <label>用户名<Input name="username" autoComplete="username" value={username}
                     onChange={(event) => setUsername(event.currentTarget.value)} autoCapitalize="none" maxLength={50} required /></label>
-                  <label>密码<input name="password" type="password" required minLength={register ? 6 : undefined}
+                  <label>密码<Input name="password" type="password" required minLength={register ? 6 : undefined}
                     autoComplete={register ? "new-password" : "current-password"} /></label>
                   {register && <p>建议使用较长且不与其他账户重复的密码。</p>}
                   <Button type="submit" size="lg">{pending ? "处理中…" : register ? "注册新账户" : "登入管理系统"}</Button>
                 </fieldset>
               </form>
             )}
-          </div>
+          </TabsContent>
         ))}
+        </Tabs>
         {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
         <a className="text-link" href="/login.html">站点账户登录</a>
       </section>
@@ -260,7 +252,7 @@ function AdminWorkspace() {
         aria-expanded={opened} onClick={() => setOpened((current) => !current)}>
         {opened ? "× 关闭菜单" : "☰ 管理菜单"}
       </Button>
-      {opened && <button type="button" tabIndex={-1} className="admin-backdrop" aria-label="关闭管理菜单" onClick={() => {
+      {opened && <Button variant="unstyled" type="button" tabIndex={-1} className="admin-backdrop" aria-label="关闭管理菜单" onClick={() => {
         setOpened(false); toggle.current?.focus();
       }} />}
       <aside className="admin-sidebar" data-open={opened}>

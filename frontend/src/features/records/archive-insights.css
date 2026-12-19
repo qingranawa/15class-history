@@ -1,12 +1,7 @@
 .archive-stats { display: grid; gap: .875rem; }
 .archive-stats h2 { color: var(--primary); font: 700 1.7rem/1.35 var(--font-display); }
 .archive-stats > p { color: var(--muted-foreground); }
-.archive-stat-tabs { display: flex; flex-wrap: wrap; gap: .5rem; }
-.archive-stat-tabs button {
-  border: 1px solid var(--border); border-radius: .45rem; background: var(--card);
-  color: var(--foreground); min-height: 44px; padding: .35rem .85rem; cursor: pointer;
-}
-.archive-stat-tabs button[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); background: var(--muted); }
+.archive-stat-tabs { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; gap: .25rem; }
 .archive-stat-chart, .archive-stat-summary {
   min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card);
   padding: clamp(.75rem, 3vw, 1.25rem);

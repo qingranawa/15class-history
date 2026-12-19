@@ -73,24 +73,12 @@ dialog.archive-reader {
   text-underline-offset: .16em;
   scroll-margin-block-start: calc(4rem + env(safe-area-inset-top, 0px));
 }
-.archive-versions button {
-  cursor: pointer;
-  min-height: 44px;
+.archive-versions .ui-tabs-trigger {
   flex: 0 0 auto;
   max-width: min(78vw, 100%);
-  padding: 8px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  color: var(--muted-foreground);
   text-align: start;
   overflow-wrap: anywhere;
   scroll-margin-inline: 8px;
-}
-.archive-versions button[aria-selected="true"],
-.archive-versions button:hover {
-  color: var(--primary);
-  border-color: var(--primary);
-  background: var(--muted);
 }
 .archive-reader-article h3 {
   color: var(--primary);

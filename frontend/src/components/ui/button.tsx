@@ -13,9 +13,10 @@ const buttonVariants = cva(
         outline: "border border-border bg-background hover:bg-muted",
         ghost: "hover:bg-muted",
         destructive: "bg-destructive text-white hover:bg-destructive/90",
+        unstyled: "",
       },
       size: {
-        default: "min-h-9 px-4 py-2 text-sm",
+        default: "min-h-11 px-4 py-2 text-sm",
         sm: "min-h-8 px-3 text-xs",
         lg: buttonLargeClasses,
         icon: "size-9",
