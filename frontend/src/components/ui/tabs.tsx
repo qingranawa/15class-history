@@ -6,6 +6,7 @@ type TabsContextValue = {
   value: string;
   onValueChange: (value: string) => void;
   id: string;
+  ariaLabel: string;
 };
 
 const TabsContext = createContext<TabsContextValue | null>(null);
@@ -33,19 +34,20 @@ export function Tabs({
 }) {
   const id = useId();
   return (
-    <TabsContext.Provider value={{ value, onValueChange, id }}>
-      <div className="ui-tabs" aria-label={ariaLabel}>{children}</div>
+    <TabsContext.Provider value={{ value, onValueChange, id, ariaLabel }}>
+      <div className="ui-tabs">{children}</div>
     </TabsContext.Provider>
   );
 }
 
 export const TabsList = forwardRef<HTMLDivElement, { children: ReactNode; className?: string }>(function TabsList({ children, className = "" }, ref) {
-  const { value, onValueChange } = useTabsContext();
+  const { value, onValueChange, ariaLabel } = useTabsContext();
   return (
     <div
       className={`ui-tabs-list ${className}`.trim()}
       ref={ref}
       role="tablist"
+      aria-label={ariaLabel}
       aria-orientation="horizontal"
       onKeyDown={(event) => {
         if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;

@@ -16,6 +16,7 @@ import {
 import "./archive-home.css";
 
 import { Button } from "@/components/ui/button";
+import { Shuffle } from "lucide-react";
 
 const RandomDialog = lazyQuerySurface(() => import("./RandomReading").then((module) => module.RandomDialog));
 const Reader = lazyQuerySurface(() => import("./ArchiveReader").then((module) => module.ArchiveReader));
@@ -41,7 +42,7 @@ function RandomEntry({ reading, visible }: { reading: boolean; visible: boolean 
   if (!visible) return null;
   return (
     <>
-      <Button variant="unstyled" className="archive-random-trigger" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}>🎲 随机品读</Button>
+      <Button variant="unstyled" className="archive-random-trigger" type="button" aria-haspopup="dialog" onClick={() => setOpen(true)}><Shuffle size={16} aria-hidden="true" /> 随机品读</Button>
       {open && !reading && (
         <Suspense fallback={<LoadingState label="正在打开随机品读" />}>
           <RandomDialog close={() => setOpen(false)} savedFilter={filter} setFilter={setFilter} />

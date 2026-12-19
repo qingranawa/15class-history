@@ -195,7 +195,7 @@ export function ArchiveStats() {
         <TabsList className="archive-stat-tabs">
           {tabs.map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
         </TabsList>
-        {query.isError ? <ErrorState title="统计加载失败" onRetry={() => { void query.refetch(); }} />
+        {query.isError ? <ErrorState variant="editorial" title="统计加载失败" onRetry={() => { void query.refetch(); }} />
         : !data ? <LoadingState label="正在统计公开史事" />
           : tabs.map(([key]) => {
             const rows = rowsByMode[key];

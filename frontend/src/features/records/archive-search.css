@@ -26,6 +26,7 @@
   background: var(--background);
   font: inherit;
 }
+.archive-search-form .ui-segments { justify-self: start; }
 .archive-search-form :is(button, select, input) { min-height: 44px; }
 .archive-search-form :is(button, select) { cursor: pointer; }
 .archive-search-bar input { flex: 1 1 0; }

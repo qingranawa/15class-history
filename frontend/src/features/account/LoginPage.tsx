@@ -1,6 +1,6 @@
 import { useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { buttonBaseClasses, buttonLargeClasses, buttonPrimaryClasses } from "@/components/ui/button-classes";
+import { Eye, EyeOff } from "lucide-react";
 import { LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
 import { accountError } from "./account-errors";
@@ -23,6 +23,13 @@ const read = (data: FormData, name: string) => String(data.get(name) ?? "");
 const validUsername = (value: string) => value.length >= 2 && value.length <= 50 &&
   !/[\u3400-\u4dbf\u4e00-\u9fff]/.test(value);
 
+function AuthLayout({ children, home }: { children: React.ReactNode; home: string }) {
+  return <main className="auth-layout">
+    <a className="auth-layout__back" href={home}>← 返回首页</a>
+    <div className="auth-layout__body">{children}<p className="auth-layout__motto">笔落惊风雨，史成泣鬼神</p></div>
+  </main>;
+}
+
 export function LoginPage() {
   const { snapshot, signInSite } = useSession();
   const search = useSearch({ strict: false });
@@ -35,6 +42,7 @@ export function LoginPage() {
   const [pending, setPending] = useState(false);
   const [prefill, setPrefill] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => { document.title = "登录与注册 · 15班史记"; }, []);
   const home = pathname.startsWith("/history/") ? "/history/index.html" : "/";
@@ -45,6 +53,7 @@ export function LoginPage() {
     const oldForm = panel.current?.querySelector("form");
     oldForm?.reset();
     setNotice(null);
+    setShowPassword(false);
     setTab(next);
   }
 
@@ -95,15 +104,14 @@ export function LoginPage() {
   }
 
   return (
+    <AuthLayout home={home}>
     <section className="login-page" aria-labelledby={`${id}-title`}>
       <div className="login-card">
-        <a className="login-back" href={home}>
-          ← 返回班史
-        </a>
-        <h1 id={`${id}-title`}>
-          <span aria-hidden="true">🔑 </span>账户登录
-        </h1>
-        <p className="account-secondary">登录后可以提交班级史事素材。</p>
+        <header className="login-brand">
+          <p>2025级十五班 · 数字班史</p>
+          <h1 id={`${id}-title`}>15班史记</h1>
+          <p className="account-secondary">登录账户，继续你的班史之旅。</p>
+        </header>
         {snapshot.status === "restoring" ? (
           <LoadingState label="正在确认登录状态" />
         ) : (
@@ -134,6 +142,7 @@ export function LoginPage() {
                         <Input
                           name="username"
                           type="text"
+                          placeholder="请输入用户名"
                           autoComplete="username"
                           autoCapitalize="none"
                           spellCheck={false}
@@ -146,9 +155,11 @@ export function LoginPage() {
                       </label>
                       <label>
                         密码
+                        <span className="login-password">
                         <Input
                           name="password"
-                          type="password"
+                          type={showPassword ? "text" : "password"}
+                          placeholder="请输入密码"
                           autoComplete={
                             tab === "login"
                               ? "current-password"
@@ -157,24 +168,25 @@ export function LoginPage() {
                           minLength={tab === "register" ? 6 : undefined}
                           required
                         />
+                        <Button type="button" variant="ghost" size="icon" className="login-password__toggle"
+                          aria-label={showPassword ? "隐藏密码" : "显示密码"} aria-pressed={showPassword}
+                          onClick={() => setShowPassword((shown) => !shown)}>
+                          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </Button>
+                        </span>
                       </label>
-                      <Button variant="unstyled"
+                      <Button
                         type="submit"
-                        data-slot="button"
-                        className={`${buttonBaseClasses} ${buttonPrimaryClasses} ${buttonLargeClasses}`}
+                        className="login-submit"
                       >
                         {pending
                           ? "处理中…"
                           : tab === "login"
-                            ? "登录并返回班史"
+                            ? "登录"
                             : "注册账户"}
                       </Button>
                     </fieldset>
-                    <p className="account-secondary">
-                      {tab === "login"
-                        ? "登录后可在账户页管理班级身份和投稿记录；编纂委员可进入管理工作台。"
-                        : "用户名不能包含中文，密码至少 6 位。注册后登录账户，再按名册资料激活班级身份。"}
-                    </p>
+                    {tab === "register" && <p className="account-secondary">用户名不能包含中文，密码至少 6 位。注册后可在账户页激活班级身份。</p>}
                     {notice && (
                       <p
                         className="account-notice"
@@ -192,5 +204,6 @@ export function LoginPage() {
         )}
       </div>
     </section>
+    </AuthLayout>
   );
 }

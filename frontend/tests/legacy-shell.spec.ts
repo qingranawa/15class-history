@@ -64,19 +64,17 @@ test("direct legacy routes survive refresh and preserve entry query parameters",
     `${baseURL}/history/login.html?redirect=account.html&source=history-link`,
   );
   await expect(
-    page.getByRole("heading", { name: "账户登录", level: 1 }),
+    page.getByRole("heading", { name: "15班史记", level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "登录并返回班史" }),
+    page.getByRole("button", { name: "登录", exact: true }),
   ).toBeVisible();
-  expect(urlOf(page).pathname).toBe("/history/login.html");
-  await expect(
-    page.getByRole("link", { name: "登录", exact: true }),
-  ).toHaveAttribute("aria-current", "page");
+  expect(urlOf(page).pathname).toBe("/login");
+  await expect(page.getByRole("navigation")).toHaveCount(0);
 
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "账户登录", level: 1 }),
+    page.getByRole("heading", { name: "15班史记", level: 1 }),
   ).toBeVisible();
   expect(urlOf(page).searchParams.get("redirect")).toBe("account.html");
   expect(urlOf(page).searchParams.get("source")).toBe("history-link");

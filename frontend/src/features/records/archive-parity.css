@@ -12,3 +12,4 @@
 .archive-parity-comment-form { display: grid; gap: .75rem; }
 .archive-parity-comment-form label { display: grid; gap: .35rem; }
 .archive-parity-comment-form button { justify-self: start; }
+.ui-dialog__content > .ui-segments { margin-bottom: 1rem; }

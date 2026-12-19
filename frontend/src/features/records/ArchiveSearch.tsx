@@ -8,10 +8,12 @@ import {
 } from "./data";
 import { useArchivePeople } from "./archive-people-data";
 import { withoutRecordReader } from "./model";
-import { defaultFilter, findRecords, resultSnippet, searchModes, type SearchFilter } from "./search-records";
+import { defaultFilter, findRecords, resultSnippet, type SearchFilter } from "./search-records";
+import { SearchModeSelector } from "./SearchModeSelector";
 import "./archive-search.css";
 
-import { Input, Select } from "@/components/ui/controls";
+import { Input } from "@/components/ui/controls";
+import { FieldSelect } from "@/components/ui/select";
 
 const typeLabels = { zhengshi: "正史", waishi: "外史", xishi: "戏史" };
 
@@ -125,40 +127,15 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
           <Button type="submit">搜索</Button>
           <Button type="button" variant="outline" onClick={clear}>清除</Button>
         </div>
-        <div className="archive-search-modes" role="group" aria-label="筛选条件">
-          {searchModes.map(([mode, label]) => (
-            <Button
-              type="button" key={mode} size="sm" aria-pressed={mode === filter.mode}
-              variant={mode === filter.mode ? "default" : "outline"}
-              onClick={() => {
-                if (mode !== filter.mode) setFilter({ ...defaultFilter, mode });
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
+        <SearchModeSelector value={filter.mode} onChange={(mode) => setFilter({ ...defaultFilter, mode })} />
         {byPerson && (
-          <Select
-            aria-label="筛选人物" value={filter.personId} disabled={!people}
-            onChange={(event) => apply({ personId: event.currentTarget.value })}
-          >
-            <option value="">选择人物</option>
-            {choices.map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.name}{person.nicknames?.length ? `（${person.nicknames.join("/")}）` : ""}
-              </option>
-            ))}
-          </Select>
+          <FieldSelect label="筛选人物" value={filter.personId} disabled={!people}
+            onChange={(personId) => apply({ personId })} options={[["", "选择人物"], ...choices.map((person) =>
+              [String(person.id), person.name + (person.nicknames?.length ? `（${person.nicknames.join("/")}）` : "")] as const)]} />
         )}
         {filter.mode === "grade" && (
-          <Select
-            aria-label="筛选学期" value={filter.grade} disabled={!records}
-            onChange={(event) => apply({ grade: event.currentTarget.value })}
-          >
-            <option value="">选择年级</option>
-            {grades.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
-          </Select>
+          <FieldSelect label="筛选学期" value={filter.grade} disabled={!records} onChange={(grade) => apply({ grade })}
+            options={[["", "选择年级"], ...grades.map((grade) => [grade, grade] as const)]} />
         )}
         {filter.mode === "date" && (
           <div className="archive-search-dates" role="group" aria-label="日期范围">

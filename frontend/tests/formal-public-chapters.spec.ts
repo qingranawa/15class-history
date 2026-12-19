@@ -114,8 +114,10 @@ test("年表只展示公开源，并用实际接口参数按年份、学期及�
   await expect(year.getByText(/合成不可见年表/)).toHaveCount(0);
   const controls = page.getByRole("form", { name: "年表筛选" });
   await controls.getByLabel("年份").fill("2026");
-  await controls.getByLabel("学期").selectOption("八上");
-  await controls.getByLabel("来源").selectOption("record");
+  await controls.getByRole("combobox", { name: "学期" }).click();
+  await page.getByRole("option", { name: "八上" }).click();
+  await controls.getByRole("combobox", { name: "来源" }).click();
+  await page.getByRole("option", { name: "史事" }).click();
   await controls.getByRole("button", { name: "筛选" }).click();
   await expect.poll(() => calls.some((call) => {
     const url = new URL(call, base);

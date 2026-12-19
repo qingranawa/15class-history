@@ -13,7 +13,8 @@ import { withoutRecordReader } from "./model";
 import { characterMatcher } from "./record-matches";
 import "./people.css";
 
-import { Select } from "@/components/ui/controls";
+import { FieldSelect } from "@/components/ui/select";
+import { ArrowDown, ArrowUp, Network } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -211,16 +212,14 @@ export function PeopleDirectory({ search, reading }: { search: LegacySearch; rea
   return (
     <>
       <div className="archive-sort" role="group" aria-label="人物排序">
-        <label htmlFor="person-sort">排序：</label>
-        <Select id="person-sort" value={sort} onChange={(event) => change(event.currentTarget.value, descending)}>
-          <option value="popularity">最热门（涉及史事）</option>
-          <option value="alphabet">首字母</option>
-          <option value="descLength">详情字数</option>
-        </Select>
-        <Button variant="unstyled" type="button" aria-haspopup="dialog" onClick={() => setChart(true)}>关系图谱</Button>
-        <Button variant="unstyled" type="button" onClick={() => change(sort, !descending)}>
-          {descending ? "↓ 降序" : "↑ 升序"}
+        <div className="people-sort__controls"><span>排序：</span>
+        <FieldSelect label="人物排序方式" value={sort} onChange={(next) => change(next, descending)}
+          options={[["popularity", "最热门（涉及史事）"], ["alphabet", "首字母"], ["descLength", "详情字数"]]} />
+        <Button variant="outline" type="button" onClick={() => change(sort, !descending)}>
+          {descending ? <ArrowDown size={16} /> : <ArrowUp size={16} />}{descending ? "降序" : "升序"}
         </Button>
+        </div>
+        <Button variant="outline" type="button" aria-haspopup="dialog" onClick={() => setChart(true)}><Network size={16} />关系图谱</Button>
       </div>
       {failed ? (
         <ErrorState variant="editorial" title="人物加载失败" onRetry={() => { void failed.refetch(); }} />

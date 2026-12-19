@@ -3,6 +3,7 @@ import { appBrowserCredentials } from "../session/browser-credentials";
 import { rootRoute } from "../routes/__root";
 import { indexRoute } from "../routes/index";
 import { accountRoute } from "../routes/account";
+import { loginRoute } from "../routes/login";
 import {
   historyLegacyEntryRoute,
   legacyEntryRoute,
@@ -11,6 +12,7 @@ import {
 const routeTree = rootRoute.addChildren([
   indexRoute,
   accountRoute,
+  loginRoute,
   legacyEntryRoute,
   historyLegacyEntryRoute,
 ]);

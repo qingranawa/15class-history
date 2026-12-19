@@ -37,7 +37,7 @@ export function SessionNotice({ display = "standard" }: SessionNoticeProps) {
               </Button>
             )}
             {fault === "expired" || fault === "scope" ? (
-              <a className="site-session-notice__login" href="/login.html">重新登录</a>
+              <a className="site-session-notice__login" href="/login">重新登录</a>
             ) : null}
           </div>
         </div>
