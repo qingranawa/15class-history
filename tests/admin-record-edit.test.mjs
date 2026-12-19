@@ -68,6 +68,11 @@ for (const [name, load] of [
       ]);
       assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
       assert.equal(db.database.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='update_record' AND target_id=10").get().n, 2);
+      assert.equal((await call(3, 'PUT', '/users/1/access-level', { accessLevel: 2 }, 1)).status, 403);
+      assert.equal((await call(3, 'PUT', '/users/3/access-level', { accessLevel: 2 }, 1)).status, 403);
+      assert.equal((await call(1, 'PUT', '/users/2/access-level', { accessLevel: 1 }, 1)).status, 409);
+      assert.equal((await call(1, 'PUT', '/users/2/access-level', { accessLevel: 2 }, 1)).status, 200);
+      assert.equal(db.database.prepare('SELECT access_level,revision FROM users WHERE id=2').get().access_level, 2);
       assert.equal((await call(3, 'PUT', '/records/access-level', { recordIds: [10], accessLevel: 6 }, undefined, false)).status, 403);
       assert.equal((await call(1, 'PUT', '/records/access-level', { recordIds: [10], accessLevel: 4 })).status, 200);
       assert.equal(db.database.prepare('SELECT revision,access_level,status FROM records WHERE id=10').get().revision, 3);

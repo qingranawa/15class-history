@@ -162,11 +162,13 @@ test("批量调整等级为每条史事提交修订号并重新读取结果", as
     }
   } });
   await page.goto(origin + "/admin.html?tab=access");
-  await page.getByRole("checkbox", { name: /合成待审稿/ }).check();
-  await page.getByRole("combobox", { name: "调整到", exact: true }).selectOption("6");
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "调整所选史事等级" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "所选史事等级已更新" })).toBeVisible();
+  await page.getByRole("tab", { name: "史事访问等级" }).click();
+  await page.getByRole("checkbox", { name: "选择史事 #702" }).check();
+  await page.getByRole("combobox", { name: "批量目标访问等级" }).click();
+  await page.getByRole("option", { name: "Lv.6", exact: true }).click();
+  await page.getByRole("button", { name: "应用调整" }).click();
+  await page.getByRole("dialog", { name: "调整史事访问等级" }).getByRole("button", { name: "确认调整" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "成功 1 条，失败 0 条" })).toBeVisible();
   const writes = seen.filter(({ method }) => method === "PUT");
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({ path: "/api/records/702", tag: '"3"', body: { accessLevel: 6 } });
