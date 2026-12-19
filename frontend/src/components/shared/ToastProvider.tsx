@@ -1,3 +1,5 @@
+
+import { Button } from "@/components/ui/button";
 import {
   createContext,
   useCallback,
@@ -57,14 +59,14 @@ function Toaster({
             <p className="toast-card__title">{item.title}</p>
             {item.description && <p>{item.description}</p>}
           </div>
-          <button
+          <Button variant="unstyled"
             aria-label={`关闭通知：${item.title}`}
             className="toast-card__dismiss"
             type="button"
             onClick={() => onDismiss(item.id)}
           >
             关闭
-          </button>
+          </Button>
         </li>
       ))}
     </ol>

@@ -8,6 +8,8 @@ import {
 import { historyItems, relations, timeline } from "./section-editor-data";
 import { formValue, SafeForm } from "./SectionForms";
 
+import { FormField, Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
+
 type Guard = { dirty: () => void; saved: () => void; discard: () => boolean };
 const sourceLabels = { record: "史事", committee_history: "委员会史" };
 const relationPresets = ["前因", "后续", "同一事件", "补充", "相互印证"];
@@ -58,35 +60,31 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
           className="editorial-controls"
           onSubmit={applyFilter}
         >
-          <label>
-            年份
-            <input
+          <FormField label="年份">
+            <NumberInput
               name="year"
-              type="number"
               min={1900}
               max={9999}
               defaultValue={year}
             />
-          </label>
-          <label>
-            学期
-            <select name="semester" defaultValue={semester}>
+          </FormField>
+          <FormField label="学期">
+            <Select name="semester" defaultValue={semester}>
               <option value="">全部</option>
               {LEGACY_GRADES.map((grade) => (
                 <option value={grade} key={grade}>
                   {grade}
                 </option>
               ))}
-            </select>
-          </label>
-          <label>
-            来源
-            <select name="source" defaultValue={source}>
+            </Select>
+          </FormField>
+          <FormField label="来源">
+            <Select name="source" defaultValue={source}>
               <option value="">全部</option>
               <option value="record">史事</option>
               <option value="committee_history">委员会史</option>
-            </select>
-          </label>
+            </Select>
+          </FormField>
           <Button type="submit" variant="outline">
             筛选
           </Button>
@@ -173,7 +171,7 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
         <div className="editorial-controls">
           <label>
             来源类型
-            <select
+            <Select
               value={selection.type}
               onChange={(event) => {
                 if (discard())
@@ -188,11 +186,11 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
             >
               <option value="record">史事</option>
               <option value="committee_history">委员会史</option>
-            </select>
+            </Select>
           </label>
           <label>
             来源
-            <select
+            <Select
               value={selection.id}
               onChange={(event) => {
                 if (discard())
@@ -208,7 +206,7 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
                   {item.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         </div>
         {!!selection.id && options.some((item) => item.id === selection.id) && (
@@ -233,12 +231,11 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
           >
             <label>
               摘要
-              <textarea name="summary" defaultValue={current?.summary ?? ""} />
+              <Textarea name="summary" defaultValue={current?.summary ?? ""} />
             </label>
             <label>
               重要程度（0–5）
-              <input
-                type="number"
+              <NumberInput
                 name="importance"
                 min={0}
                 max={5}
@@ -247,8 +244,7 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
             </label>
             <label>
               排序
-              <input
-                type="number"
+              <NumberInput
                 name="displayOrder"
                 defaultValue={current?.display_order ?? 0}
               />
@@ -294,7 +290,7 @@ export function RelationWorkspace({ dirty, saved, discard }: Guard) {
       <div className="editorial-controls">
         <label>
           来源史事
-          <select
+          <Select
             value={source}
             onChange={(event) => {
               if (discard()) {
@@ -309,7 +305,7 @@ export function RelationWorkspace({ dirty, saved, discard }: Guard) {
                 {item.title}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       {active && (
@@ -382,7 +378,7 @@ export function RelationWorkspace({ dirty, saved, discard }: Guard) {
           >
             <label>
               关联史事
-              <select name="targetRecordId" required>
+              <Select name="targetRecordId" required>
                 <option value="">请选择</option>
                 {choices
                   .filter(({ id }) => id !== source)
@@ -391,11 +387,11 @@ export function RelationWorkspace({ dirty, saved, discard }: Guard) {
                       {title}
                     </option>
                   ))}
-              </select>
+              </Select>
             </label>
             <label>
               关联类型
-              <input
+              <Input
                 name="relationType"
                 defaultValue="前因"
                 list="relation-presets"

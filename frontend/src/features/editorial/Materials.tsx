@@ -4,6 +4,10 @@ import { ApiError } from "@/api/client";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
 
+import { Input, Select, Textarea } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 const types = [["text", "文字资料"], ["image", "图片资料"], ["file", "档案文件"]] as const;
 const statuses = [["submitted", "待整理"], ["organized", "已整理"], ["in_use", "已采用"], ["archived", "已归档"]] as const;
 const materialList = z.array(z.object({
@@ -100,7 +104,7 @@ export function SubmitPage() {
       >
         <label>
           投稿标题
-          <input
+          <Input
             name="title"
             placeholder="投稿标题（必填）"
             required
@@ -109,16 +113,16 @@ export function SubmitPage() {
         </label>
         <label>
           投稿内容
-          <textarea
+          <Textarea
             name="content"
             placeholder="描述你观察到或经历的值得记录的事情"
             required
             readOnly={op.pending}
           />
         </label>
-        <button type="submit" disabled={op.pending || op.conflict}>
+        <Button variant="unstyled" type="submit" disabled={op.pending || op.conflict}>
           {op.pending ? "正在提交…" : "提交投稿"}
-        </button>
+        </Button>
         <Feedback notice={op.notice} />
         {op.conflict && <a href="/account">到账户核对投稿记录</a>}
       </form>
@@ -153,16 +157,16 @@ function MaterialForm({ item, pending, blocked, save, close }: {
     <form className="editorial-form" method="post" onSubmit={submit}>
       <fieldset disabled={pending || blocked}>
         <legend>{item ? "编辑素材" : "新建素材"}</legend>
-        <label>标题<input name="title" defaultValue={item?.title ?? ""} required /></label>
-        <label>类型<select value={type} onChange={(event) => setType(event.currentTarget.value as Material["material_type"])}>
+        <label>标题<Input name="title" defaultValue={item?.title ?? ""} required /></label>
+        <label>类型<Select value={type} onChange={(event) => setType(event.currentTarget.value as Material["material_type"])}>
           {types.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-        </select></label>
-        <label>内容<textarea name="content" defaultValue={item?.content ?? ""} /></label>
-        <label>附件链接<input name="fileUrl" type="url" required={type !== "text"} defaultValue={item?.file_url ?? ""} /></label>
+        </Select></label>
+        <label>内容<Textarea name="content" defaultValue={item?.content ?? ""} /></label>
+        <label>附件链接<Input name="fileUrl" type="url" required={type !== "text"} defaultValue={item?.file_url ?? ""} /></label>
         <small>只保存外部链接，不上传或自动加载文件。</small>
-        <button type="submit">保存素材</button>
+        <Button variant="unstyled" type="submit">保存素材</Button>
       </fieldset>
-      <button type="button" onClick={close} disabled={pending}>取消</button>
+      <Button variant="unstyled" type="button" onClick={close} disabled={pending}>取消</Button>
       {error && <p role="alert">{error}</p>}
     </form>
   );
@@ -241,12 +245,12 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
       <h2>素材</h2>
       <p>整理投稿，记录内容建议是否采纳。</p>
       <div className="editorial-controls">
-        <button type="button" disabled={blocked} onClick={() => { if (discard()) setEditing(null); }}>上传新素材</button>
-        {collector && <label>素材状态筛选<select value={filter} disabled={blocked || editing !== undefined} onChange={(event) => setFilter(event.currentTarget.value)}>
+        <Button variant="unstyled" type="button" disabled={blocked} onClick={() => { if (discard()) setEditing(null); }}>上传新素材</Button>
+        {collector && <label>素材状态筛选<Select value={filter} disabled={blocked || editing !== undefined} onChange={(event) => setFilter(event.currentTarget.value)}>
           <option value="">全部状态</option>
           {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select></label>}
-        {op.conflict && !confirmReload && <button type="button" disabled={query.isFetching} onClick={requestReload}>重新加载素材</button>}
+        </Select></label>}
+        {op.conflict && !confirmReload && <Button variant="unstyled" type="button" disabled={query.isFetching} onClick={requestReload}>重新加载素材</Button>}
       </div>
       <Feedback notice={op.notice} />
       {draft && (!rows || rows.some((row) => row.id === draft.id)) && (
@@ -254,15 +258,15 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
           <h3>未保存的素材草稿</h3>
           <p>以下是你基于修订 {draft.revision} 的输入。仅保留在当前页面，可以选择并复制，不会自动合并或提交。</p>
           <div className="editorial-form">
-            <label>未保存标题<input readOnly value={draft.fields.title} /></label>
-            <label>未保存正文<textarea aria-label="未保存正文" readOnly value={draft.fields.content} /></label>
+            <label>未保存标题<Input readOnly value={draft.fields.title} /></label>
+            <label>未保存正文<Textarea aria-label="未保存正文" readOnly value={draft.fields.content} /></label>
             <p>原选类型：{types.find(([value]) => value === draft.fields.materialType)?.[1]}</p>
-            {draft.fields.fileUrl && <label>未保存附件链接<input readOnly value={draft.fields.fileUrl} /></label>}
+            {draft.fields.fileUrl && <label>未保存附件链接<Input readOnly value={draft.fields.fileUrl} /></label>}
           </div>
           {confirmReload && <div className="editorial-actions" role="group" aria-label="确认载入服务器修订">
             <p>载入最新修订后，请手动核对并选择需要保留的修改。</p>
-            <button type="button" onClick={() => setConfirmReload(false)}>取消重新加载</button>
-            <button type="button" onClick={() => { void reload(draft); }}>载入最新修订</button>
+            <Button variant="unstyled" type="button" onClick={() => setConfirmReload(false)}>取消重新加载</Button>
+            <Button variant="unstyled" type="button" onClick={() => { void reload(draft); }}>载入最新修订</Button>
           </div>}
         </section>
       )}
@@ -309,14 +313,14 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
                 </details>
                 {row.revision < 1 && <p>尚无可写入的修订号。此素材暂只读，请刷新后再核对。</p>}
                 <div className="editorial-actions">
-                  <button type="button" disabled={frozen} onClick={() => { if (discard()) setEditing(row); }}>编辑</button>
-                  <button type="button" disabled={frozen || row.decision === "accepted"} onClick={() => { void update(row, "/decision", "PUT", { decision: "accepted" }); }}>采纳</button>
-                  <button type="button" disabled={blocked || row.decision === "rejected"} onClick={() => { void update(row, "/decision", "PUT", { decision: "rejected" }); }}>未采纳</button>
-                  {next && <button type="button" disabled={frozen} onClick={() => { void update(row, "", "PUT", { status: next[0] }); }}>{next[1]}</button>}
+                  <Button variant="unstyled" type="button" disabled={frozen} onClick={() => { if (discard()) setEditing(row); }}>编辑</Button>
+                  <Button variant="unstyled" type="button" disabled={frozen || row.decision === "accepted"} onClick={() => { void update(row, "/decision", "PUT", { decision: "accepted" }); }}>采纳</Button>
+                  <Button variant="unstyled" type="button" disabled={blocked || row.decision === "rejected"} onClick={() => { void update(row, "/decision", "PUT", { decision: "rejected" }); }}>未采纳</Button>
+                  {next && <Button variant="unstyled" type="button" disabled={frozen} onClick={() => { void update(row, "", "PUT", { status: next[0] }); }}>{next[1]}</Button>}
                   {canDelete && (confirmDelete === row.id ? <>
-                    <button type="button" disabled={blocked} onClick={() => { void update(row, "", "DELETE", undefined); }}>确认删除（不可撤销）</button>
-                    <button type="button" disabled={op.pending} onClick={() => setConfirmDelete(null)}>取消删除</button>
-                  </> : <button type="button" disabled={frozen} onClick={() => setConfirmDelete(row.id)}>删除</button>)}
+                    <Button variant="unstyled" type="button" disabled={blocked} onClick={() => { void update(row, "", "DELETE", undefined); }}>确认删除（不可撤销）</Button>
+                    <Button variant="unstyled" type="button" disabled={op.pending} onClick={() => setConfirmDelete(null)}>取消删除</Button>
+                  </> : <Button variant="unstyled" type="button" disabled={frozen} onClick={() => setConfirmDelete(row.id)}>删除</Button>)}
                 </div>
               </li>
             );

@@ -13,6 +13,10 @@ import { withoutRecordReader } from "./model";
 import { characterMatcher } from "./record-matches";
 import "./people.css";
 
+import { Select } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 const Graph = lazy(() => import("./PeopleGraph").then(({ PeopleGraph }) => ({ default: PeopleGraph })));
 
 const QuickPersonEdit = lazy(() => import("@/features/admin/CharactersWorkspace")
@@ -208,15 +212,15 @@ export function PeopleDirectory({ search, reading }: { search: LegacySearch; rea
     <>
       <div className="archive-sort" role="group" aria-label="人物排序">
         <label htmlFor="person-sort">排序：</label>
-        <select id="person-sort" value={sort} onChange={(event) => change(event.currentTarget.value, descending)}>
+        <Select id="person-sort" value={sort} onChange={(event) => change(event.currentTarget.value, descending)}>
           <option value="popularity">最热门（涉及史事）</option>
           <option value="alphabet">首字母</option>
           <option value="descLength">详情字数</option>
-        </select>
-        <button type="button" aria-haspopup="dialog" onClick={() => setChart(true)}>关系图谱</button>
-        <button type="button" onClick={() => change(sort, !descending)}>
+        </Select>
+        <Button variant="unstyled" type="button" aria-haspopup="dialog" onClick={() => setChart(true)}>关系图谱</Button>
+        <Button variant="unstyled" type="button" onClick={() => change(sort, !descending)}>
           {descending ? "↓ 降序" : "↑ 升序"}
-        </button>
+        </Button>
       </div>
       {failed ? (
         <ErrorState title="人物加载失败" onRetry={() => { void failed.refetch(); }} />

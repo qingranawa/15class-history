@@ -11,6 +11,8 @@ import {
 } from "./section-editor-data";
 import { AssociationPicker, formIds, formValue, LevelOptions, SafeForm } from "./SectionForms";
 
+import { Checkbox, Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
+
 export type SectionMode = "committee" | "topics" | "commemorations";
 const headings = { committee: "委员会史", topics: "专题史", commemorations: "纪念日" };
 const routes = { committee: "/api/committee-history", topics: "/api/topics", commemorations: "/api/commemorations" };
@@ -221,7 +223,7 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
           >
             <label>
               标题
-              <input
+              <Input
                 name="title"
                 defaultValue={get("title")}
                 maxLength={200}
@@ -232,7 +234,7 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
               <>
                 <label>
                   日期
-                  <input
+                  <Input
                     type="date"
                     name="eventDate"
                     defaultValue={get("eventDate")}
@@ -240,15 +242,15 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
                 </label>
                 <label>
                   正文
-                  <textarea name="body" defaultValue={get("body")} rows={8} />
+                  <Textarea name="body" defaultValue={get("body")} rows={8} />
                 </label>
                 <label>
                   注释
-                  <textarea name="notes" defaultValue={get("notes")} />
+                  <Textarea name="notes" defaultValue={get("notes")} />
                 </label>
                 <label>
                   史评
-                  <textarea
+                  <Textarea
                     name="commentary"
                     defaultValue={get("commentary")}
                   />
@@ -269,27 +271,26 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
               <>
                 <label>
                   简介
-                  <textarea name="summary" defaultValue={get("summary")} />
+                  <Textarea name="summary" defaultValue={get("summary")} />
                 </label>
                 <label>
                   封面图 URL
-                  <input name="coverImage" defaultValue={get("coverImage")} />
+                  <Input name="coverImage" defaultValue={get("coverImage")} />
                 </label>
                 <label>
                   展示排序
-                  <select
+                  <Select
                     name="sortMode"
                     defaultValue={get("sortMode", "chronology")}
                   >
                     <option value="chronology">按时间</option>
                     <option value="custom">指定顺序</option>
-                  </select>
+                  </Select>
                 </label>
                 <label>
                   专题顺序
-                  <input
+                  <NumberInput
                     name="displayOrder"
-                    type="number"
                     defaultValue={get("displayOrder", 0)}
                   />
                 </label>
@@ -300,9 +301,8 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
                 <div className="editorial-controls">
                   <label>
                     月份
-                    <input
+                    <NumberInput
                       name="month"
-                      type="number"
                       min={1}
                       max={12}
                       defaultValue={get("month")}
@@ -311,9 +311,8 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
                   </label>
                   <label>
                     日期
-                    <input
+                    <NumberInput
                       name="day"
-                      type="number"
                       min={1}
                       max={31}
                       defaultValue={get("day")}
@@ -322,9 +321,8 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
                   </label>
                   <label>
                     成立年份
-                    <input
+                    <NumberInput
                       name="eventYear"
-                      type="number"
                       min={1900}
                       max={9999}
                       defaultValue={get("eventYear")}
@@ -333,14 +331,14 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
                 </div>
                 <label>
                   说明
-                  <textarea
+                  <Textarea
                     name="description"
                     defaultValue={get("description")}
                   />
                 </label>
                 <label>
                   展示开始日期
-                  <input
+                  <Input
                     name="displayFrom"
                     type="date"
                     defaultValue={get("displayFrom")}
@@ -348,16 +346,15 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
                 </label>
                 <label>
                   展示结束日期
-                  <input
+                  <Input
                     name="displayUntil"
                     type="date"
                     defaultValue={get("displayUntil")}
                   />
                 </label>
                 <label className="editorial-check">
-                  <input
+                  <Checkbox
                     name="enabled"
-                    type="checkbox"
                     defaultChecked={!!fields?.enabled}
                   />{" "}
                   启用首页横幅
@@ -380,18 +377,18 @@ export function EditorialSection({ mode, dirty, saved, discard }: {
             ) : (
               <label>
                 发布状态
-                <select name="status" defaultValue={get("status", "draft")}>
+                <Select name="status" defaultValue={get("status", "draft")}>
                   <option value="draft">草稿</option>
                   <option value="published">发布</option>
                   <option value="withdrawn">撤回</option>
-                </select>
+                </Select>
               </label>
             )}
             <label>
               访问等级
-              <select name="accessLevel" defaultValue={get("accessLevel", 0)}>
+              <Select name="accessLevel" defaultValue={get("accessLevel", 0)}>
                 <LevelOptions max={levelOptions} />
-              </select>
+              </Select>
             </label>
             <AssociationPicker
               name={mode === "topics" ? "recordIds" : "relatedRecordIds"}
@@ -596,7 +593,7 @@ export function BiographyWorkspace({ own, dirty, saved, discard }: {
           >
             <label>
               列传标题
-              <input
+              <Input
                 name="title"
                 required
                 maxLength={120}
@@ -605,7 +602,7 @@ export function BiographyWorkspace({ own, dirty, saved, discard }: {
             </label>
             <label>
               正文
-              <textarea
+              <Textarea
                 name="body"
                 required
                 rows={10}
@@ -616,17 +613,17 @@ export function BiographyWorkspace({ own, dirty, saved, discard }: {
               <>
                 <label>
                   访问等级
-                  <select name="accessLevel" defaultValue={item.access_level}>
+                  <Select name="accessLevel" defaultValue={item.access_level}>
                     <LevelOptions max={effectiveContentAccessLevel(identity)} />
-                  </select>
+                  </Select>
                 </label>
                 <label>
                   发布状态
-                  <select name="status" defaultValue={item.status}>
+                  <Select name="status" defaultValue={item.status}>
                     <option value="published">发布</option>
                     <option value="hidden">隐藏</option>
                     <option value="withdrawn">撤回</option>
-                  </select>
+                  </Select>
                 </label>
               </>
             )}

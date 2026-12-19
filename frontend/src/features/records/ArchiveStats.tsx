@@ -1,11 +1,14 @@
 import { useMemo, useState, type FocusEvent, type PointerEvent } from "react";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { currentResult, type ArchiveRecord } from "./data";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ArchivePerson } from "./archive-people-data";
 import { dateKey } from "./model";
 import { usePublicArchiveData } from "./public-insights";
 import { characterMatcher } from "./record-matches";
 import "./archive-insights.css";
+
+import { Button } from "@/components/ui/button";
 
 const tabs = [
   ["characters", "人物榜"], ["length", "字数分布"], ["timeline", "时间分布"],
@@ -128,11 +131,11 @@ function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
       {mode === "characters" ? (
         <div className="archive-stat-bars">
           {rows.map((row) => (
-            <button className="archive-stat-bar archive-stat-datum" key={row.key} {...datum(row)}>
+            <Button variant="unstyled" className="archive-stat-bar archive-stat-datum" key={row.key} {...datum(row)}>
               <span>{row.label}</span>
               <span aria-hidden="true" className="archive-stat-track"><span style={{ width: `${row.quantity * 100 / maximum}%` }} /></span>
               <span aria-hidden="true">{row.quantity}</span>
-            </button>
+            </Button>
           ))}
         </div>
       ) : (
@@ -140,10 +143,10 @@ function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
           {mode === "length" ? (
             <div className="archive-stat-columns" style={{ gridTemplateColumns: `repeat(${rows.length}, minmax(3rem, 1fr))` }}>
               {rows.map((row) => (
-                <button className="archive-stat-column archive-stat-datum" key={row.key} {...datum(row)}>
+                <Button variant="unstyled" className="archive-stat-column archive-stat-datum" key={row.key} {...datum(row)}>
                   <span aria-hidden="true" className="archive-stat-column-track"><span style={{ height: `${row.quantity * 100 / maximum}%` }} /></span>
                   <span>{row.label}</span>
-                </button>
+                </Button>
               ))}
             </div>
           ) : (
@@ -157,7 +160,7 @@ function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
                 <span className="archive-stat-y-label" aria-hidden="true" style={{ top: "14%" }}>{maximum}</span>
                 <span className="archive-stat-y-label" aria-hidden="true" style={{ top: "86%" }}>0</span>
                 {points.map(({ row, x, y }) => (
-                  <button key={row.key} className="archive-stat-point archive-stat-datum"
+                  <Button variant="unstyled" key={row.key} className="archive-stat-point archive-stat-datum"
                     style={{ left: `${x}%`, top: `${y}%` }} {...datum(row)} />
                 ))}
               </div>
@@ -176,27 +179,38 @@ export function ArchiveStats() {
   const query = usePublicArchiveData("stats");
   const data = currentResult(query);
   const [mode, setMode] = useState<Mode>("characters");
-  const rows = useMemo(() => !data?.records.length ? [] : mode === "characters"
-    ? rank(data.records, data.people) : mode === "length"
-      ? lengthByTerm(data.records) : datesByMonth(data.records), [data, mode]);
+  const rowsByMode = useMemo(() => {
+    if (!data?.records.length) return { characters: [], length: [], timeline: [] };
+    return {
+      characters: rank(data.records, data.people),
+      length: lengthByTerm(data.records),
+      timeline: datesByMonth(data.records),
+    };
+  }, [data]);
   return (
     <section className="archive-stats" aria-label="班史统计">
       <h2>班史统计</h2>
       <p>统计对象仅含公开的正史、外史与戏史。</p>
-      <div role="group" aria-label="统计类型" className="archive-stat-tabs">
-        {tabs.map(([key, label]) => (
-          <button key={key} aria-pressed={mode === key} onClick={() => setMode(key)} type="button">{label}</button>
-        ))}
-      </div>
-      {query.isError ? <ErrorState title="统计加载失败" onRetry={() => { void query.refetch(); }} />
+      <Tabs value={mode} onValueChange={(value) => setMode(value as Mode)} ariaLabel="统计类型">
+        <TabsList className="archive-stat-tabs">
+          {tabs.map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
+        </TabsList>
+        {query.isError ? <ErrorState title="统计加载失败" onRetry={() => { void query.refetch(); }} />
         : !data ? <LoadingState label="正在统计公开史事" />
-          : !rows.length ? <EmptyState title="暂无统计数据" />
-            : <>
-              <StatPlot key={mode} rows={rows} mode={mode} />
-              <section className="archive-stat-summary" aria-label="统计文字摘要">
-                <ul>{rows.map((row) => <li key={row.key}>{row.summary}</li>)}</ul>
-              </section>
-            </>}
+          : tabs.map(([key]) => {
+            const rows = rowsByMode[key];
+            return (
+              <TabsContent key={key} value={key}>
+                {!rows.length ? <EmptyState title="暂无统计数据" /> : <>
+                  <StatPlot rows={rows} mode={key} />
+                  <section className="archive-stat-summary" aria-label="统计文字摘要">
+                    <ul>{rows.map((row) => <li key={row.key}>{row.summary}</li>)}</ul>
+                  </section>
+                </>}
+              </TabsContent>
+            );
+          })}
+      </Tabs>
     </section>
   );
 }

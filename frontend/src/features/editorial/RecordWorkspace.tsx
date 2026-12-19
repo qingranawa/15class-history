@@ -6,6 +6,10 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import { roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
 
+import { Checkbox, Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 const id = z.number().int().positive();
 const revision = z.number().int().nonnegative();
 const recordSchema = z.object({
@@ -76,7 +80,7 @@ function useSave(after: () => Promise<unknown>) {
   return {
     run, blocked: status === "busy" || status === "conflict" || status === "failed",
     note: status === "conflict" || status === "failed"
-      ? <p role="alert">{reason} <button type="button" onClick={reload}>重新读取</button></p>
+      ? <p role="alert">{reason} <Button variant="unstyled" type="button" onClick={reload}>重新读取</Button></p>
       : status === "busy" ? <p role="status">正在保存…</p>
         : status === "saved" ? <p role="status">已保存。</p> : null,
   };
@@ -84,10 +88,10 @@ function useSave(after: () => Promise<unknown>) {
 
 function Levels({ name = "level", min = 0, max, value }: { name?: string; min?: number; max: number; value: number }) {
   return (
-    <label>访问等级<select name={name} defaultValue={value}>
+    <label>访问等级<Select name={name} defaultValue={value}>
       {Array.from({ length: max - min + 1 }, (_, n) => min + n).map((level) =>
         <option value={level} key={level}>Lv.{level}</option>)}
-    </select></label>
+    </Select></label>
   );
 }
 
@@ -115,44 +119,44 @@ function RecordForm({ record, original, finish }: { record?: RecordRow; original
       <fieldset disabled={save.blocked}>
         <label>
           标题
-          <input name="title" required defaultValue={record?.title ?? ""} />
+          <Input name="title" required defaultValue={record?.title ?? ""} />
         </label>
         <label>
           学期
-          <select name="grade" defaultValue={record?.grade ?? "七下"}>
+          <Select name="grade" defaultValue={record?.grade ?? "七下"}>
             {LEGACY_GRADES.map((grade) => (
               <option key={grade}>{grade}</option>
             ))}
-          </select>
+          </Select>
         </label>
         <label>
           类型
-          <select name="type" defaultValue={record?.type ?? "zhengshi"}>
+          <Select name="type" defaultValue={record?.type ?? "zhengshi"}>
             {Object.entries(typeNames).map(([key, value]) => (
               <option value={key} key={key}>
                 {value}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label>
           日期
-          <input name="date" type="date" defaultValue={date} />
+          <Input name="date" type="date" defaultValue={date} />
         </label>
         <label>
           原文正文
-          <textarea name="body" required defaultValue={original?.body ?? ""} />
+          <Textarea name="body" required defaultValue={original?.body ?? ""} />
         </label>
         <label>
           史评
-          <textarea
+          <Textarea
             name="commentary"
             defaultValue={original?.commentary ?? ""}
           />
         </label>
         <label>
           注释
-          <textarea name="notes" defaultValue={original?.notes ?? ""} />
+          <Textarea name="notes" defaultValue={original?.notes ?? ""} />
         </label>
         {canSetLevel && (
           <Levels
@@ -162,11 +166,11 @@ function RecordForm({ record, original, finish }: { record?: RecordRow; original
         )}
         {!record && (
           <label>
-            <input type="checkbox" name="submitReview" />
+            <Checkbox name="submitReview" />
             创建后直接提交审核
           </label>
         )}
-        <button type="submit">{record ? "保存史事原文" : "创建稿件"}</button>
+        <Button variant="unstyled" type="submit">{record ? "保存史事原文" : "创建稿件"}</Button>
       </fieldset>
       {save.note}
     </form>
@@ -193,7 +197,7 @@ function VersionForm({ row, parent, finish }: { row?: Version; parent: RecordRow
       <fieldset disabled={save.blocked}>
         <label>
           版本名称
-          <input
+          <Input
             name="name"
             required
             maxLength={100}
@@ -202,21 +206,20 @@ function VersionForm({ row, parent, finish }: { row?: Version; parent: RecordRow
         </label>
         <label>
           正文
-          <textarea name="body" defaultValue={row?.body ?? ""} />
+          <Textarea name="body" defaultValue={row?.body ?? ""} />
         </label>
         <label>
           史评
-          <textarea name="commentary" defaultValue={row?.commentary ?? ""} />
+          <Textarea name="commentary" defaultValue={row?.commentary ?? ""} />
         </label>
         <label>
           注释
-          <textarea name="notes" defaultValue={row?.notes ?? ""} />
+          <Textarea name="notes" defaultValue={row?.notes ?? ""} />
         </label>
         <label>
           显示顺序
-          <input
+          <NumberInput
             name="sortOrder"
-            type="number"
             required
             defaultValue={row?.sort_order ?? 1}
           />
@@ -228,13 +231,13 @@ function VersionForm({ row, parent, finish }: { row?: Version; parent: RecordRow
         />
         <label>
           状态
-          <select name="status" defaultValue={row?.status ?? "draft"}>
+          <Select name="status" defaultValue={row?.status ?? "draft"}>
             <option value="draft">草稿</option>
             <option value="published">发布</option>
             <option value="withdrawn">撤回</option>
-          </select>
+          </Select>
         </label>
-        <button type="submit">{row ? "保存阅读版本" : "添加阅读版本"}</button>
+        <Button variant="unstyled" type="submit">{row ? "保存阅读版本" : "添加阅读版本"}</Button>
       </fieldset>
       {save.note}
     </form>
@@ -255,20 +258,20 @@ function VersionCard({ row, parent, defaultRevision, editable, finish, edit, lea
       {row.commentary && <p className="editorial-prose">{row.commentary}</p>}
       {row.notes && <p className="editorial-prose">{row.notes}</p>}
       {editable && <div className="editorial-actions">
-        {!row.is_original && <button type="button" onClick={edit}>编辑阅读版本</button>}
+        {!row.is_original && <Button variant="unstyled" type="button" onClick={edit}>编辑阅读版本</Button>}
         {row.status === "published" && !row.is_default && defaultRevision !== undefined && (
-          <button type="button" disabled={save.blocked} onClick={() => {
+          <Button variant="unstyled" type="button" disabled={save.blocked} onClick={() => {
             if (!leaveEditor()) return;
             void save.run(() => write(`/api/records/${parent.id}/default-version`, "PUT",
               { versionId: row.id, versionRevision: row.revision }, defaultRevision));
-          }}>设为默认阅读版本</button>
+          }}>设为默认阅读版本</Button>
         )}
         {!row.is_original && (
-          <button type="button" disabled={save.blocked} onClick={() => {
+          <Button variant="unstyled" type="button" disabled={save.blocked} onClick={() => {
             if (window.confirm("确认删除这个阅读版本？若它是默认版本，将恢复原文。") && leaveEditor()) {
               void save.run(() => write(`/api/record-versions/${row.id}`, "DELETE", undefined, row.revision));
             }
-          }}>删除阅读版本</button>
+          }}>删除阅读版本</Button>
         )}
         {save.note}
       </div>}
@@ -300,11 +303,11 @@ function ReviewForm({ row, finish }: { row: RecordRow; finish: () => Promise<unk
   return (
     <form className="editorial-form" onSubmit={decide}>
       <fieldset disabled={save.blocked}>
-        <label>审核意见<textarea name="comment" aria-invalid={reasonRequired}
+        <label>审核意见<Textarea name="comment" aria-invalid={reasonRequired}
           onChange={() => setReasonRequired(false)} /></label>
         {reasonRequired && <p role="alert">请说明驳回原因。</p>}
-        <button type="submit" value="approve">通过并发布</button>
-        <button type="submit" value="reject">驳回并退回</button>
+        <Button variant="unstyled" type="submit" value="approve">通过并发布</Button>
+        <Button variant="unstyled" type="submit" value="reject">驳回并退回</Button>
       </fieldset>
       {save.note}
     </form>
@@ -354,7 +357,7 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
   return (
     <section className="editorial-panel" id={panelId} aria-labelledby={`${panelId}-title`}>
       <h3 ref={focusHeading} id={`${panelId}-title`} tabIndex={-1}>{row.title}</h3>
-      <div className="editorial-actions"><button type="button" onClick={close}>返回史事列表</button></div>
+      <div className="editorial-actions"><Button variant="unstyled" type="button" onClick={close}>返回史事列表</Button></div>
       {row.review_comment && <p className="editorial-prose">审核意见：{row.review_comment}</p>}
       {query.isError ? <ErrorState title="阅读版本加载失败" onRetry={() => { if (leaveForMutation()) void query.refetch(); }} />
         : !versions ? <LoadingState label="正在读取原文与阅读版本" />
@@ -364,19 +367,19 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
               <p className="editorial-prose">{original.body || "暂无正文"}</p>
               {original.commentary && <p className="editorial-prose">{original.commentary}</p>}
               {original.notes && <p className="editorial-prose">{original.notes}</p>}
-              {editable && <button type="button" aria-expanded={target === "original"}
-                onClick={() => { activate(target === "original" ? null : "original"); }}>编辑原文</button>}
+              {editable && <Button variant="unstyled" type="button" aria-expanded={target === "original"}
+                onClick={() => { activate(target === "original" ? null : "original"); }}>编辑原文</Button>}
             </section> : <p role="status">没有可读取的原文。未开放原文编辑或审核操作。</p>}
             <section aria-label="阅读版本">
               <h4>阅读版本</h4>
               {versions.map((version) => <VersionCard key={`${version.id}:${version.revision}`}
                 row={version} parent={row} editable={versionEditable} defaultRevision={defaultRevision} finish={finish}
                 edit={() => { activate(version.id); }} leaveEditor={leaveForMutation} />)}
-              {original && versionEditable && <button type="button" aria-expanded={target === "new-version"}
-                onClick={() => { activate(target === "new-version" ? null : "new-version"); }}>新增阅读版本</button>}
+              {original && versionEditable && <Button variant="unstyled" type="button" aria-expanded={target === "new-version"}
+                onClick={() => { activate(target === "new-version" ? null : "new-version"); }}>新增阅读版本</Button>}
             </section>
             {target && <section aria-label="当前编辑表单">
-              <button type="button" onClick={() => { activate(null); }}>关闭当前编辑</button>
+              <Button variant="unstyled" type="button" onClick={() => { activate(null); }}>关闭当前编辑</Button>
               {target === "original" && original && editable &&
                 <RecordForm record={row} original={original} finish={finish} />}
               {target === "new-version" && original && versionEditable &&
@@ -387,17 +390,17 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
             </section>}
             {!target && original && (mode === "review" || mode === "all") && row.status === "pending_review" && roleAtLeast(identity.role, "Reviewer") &&
               <ReviewForm row={row} finish={refresh} />}
-            {original && mine && writer && draft && <button type="button" disabled={save.blocked} onClick={() => {
+            {original && mine && writer && draft && <Button variant="unstyled" type="button" disabled={save.blocked} onClick={() => {
               if (window.confirm("确认提交此稿件审核？") && leaveForMutation()) {
                 void save.run(() => write(`/api/records/${row.id}/submit-review`, "POST", undefined, row.revision));
               }
-            }}>提交审核</button>}
+            }}>提交审核</Button>}
           </>}
-      {supervisor && mode !== "review" && <button type="button" disabled={save.blocked} onClick={() => {
+      {supervisor && mode !== "review" && <Button variant="unstyled" type="button" disabled={save.blocked} onClick={() => {
         if (window.confirm("确认删除此史事及其阅读版本？此操作不可撤销。") && leaveForMutation()) {
           void save.run(() => write(`/api/records/${row.id}`, "DELETE", undefined, row.revision));
         }
-      }}>删除史事</button>}
+      }}>删除史事</Button>}
       {save.note}
     </section>
   );
@@ -485,12 +488,12 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   else if (!rows.length) items = <p>暂无稿件。</p>;
   else items = <ul ref={list} className="editorial-list">
     {rows.map((row) => <li key={row.id} className="editorial-card">
-      <button type="button" data-record-trigger={row.id} aria-pressed={row.id === activeId}
+      <Button variant="unstyled" type="button" data-record-trigger={row.id} aria-pressed={row.id === activeId}
         aria-controls={row.id === activeId ? panelId : undefined} onClick={() => {
         if (!confirmDiscard()) return;
         setCreating(false);
         select(row.id === activeId ? null : row.id);
-      }}>{row.title}</button>
+      }}>{row.title}</Button>
       <p>{row.grade} · {typeNames[row.type]} · {statuses[row.status]} · Lv.{row.access_level}
         {row.author_name ? ` · ${row.author_name}` : ""}</p>
       {row.id === activeId && <RecordSelection.Provider value={{ isCurrent, retire }}>
@@ -503,17 +506,17 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
     <div className="editorial-panel">
       <h2>{headings[mode]}</h2>
       {mode === "drafts" && <div className="editorial-controls">
-        <button type="button" onClick={() => { if (confirmDiscard()) { setCreating(!creating); select(null); } }}>
+        <Button variant="unstyled" type="button" onClick={() => { if (confirmDiscard()) { setCreating(!creating); select(null); } }}>
           {creating ? "取消新建" : "新建稿件"}
-        </button>
-        <label>稿件状态<select value={filter} onChange={(event) => {
+        </Button>
+        <label>稿件状态<Select value={filter} onChange={(event) => {
           if (!canRefreshList()) return;
           select(null);
           setFilter(event.currentTarget.value);
-        }}><option value="">草稿与退回</option><option value="draft">草稿</option><option value="rejected">已驳回</option></select></label>
+        }}><option value="">草稿与退回</option><option value="draft">草稿</option><option value="rejected">已驳回</option></Select></label>
       </div>}
       {mode === "all" && <div className="editorial-controls">
-        <label>稿件状态<select value={filter} onChange={(event) => {
+        <label>稿件状态<Select value={filter} onChange={(event) => {
           if (!confirmDiscard()) return;
           select(null);
           setFilter(event.currentTarget.value);
@@ -521,7 +524,7 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
           <option value="">全部状态</option><option value="draft">草稿</option>
           <option value="rejected">已驳回</option><option value="pending_review">待审核</option>
           <option value="approved">已发布</option>
-        </select></label>
+        </Select></label>
       </div>}
       {creating && mode === "drafts" && <RecordForm finish={async () => { setCreating(false); await refresh(); }} />}
       {unavailable && <p role="alert">记录或阅读版本已不可用，或当前操作未获授权。原表单已清除，请重新选择。</p>}

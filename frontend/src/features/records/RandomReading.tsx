@@ -10,6 +10,10 @@ import { defaultFilter, findRecords, type SearchFilter } from "./search-records"
 import { RecordText } from "./RecordText";
 import "./archive-parity.css";
 
+import { Input, Select } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 const choices = [["all", "全部"], ["character", "按人物"], ["date", "按时间段"], ["grade", "按年级"]] as const;
 
 export function RandomDialog({ close, savedFilter, setFilter }: {
@@ -48,24 +52,24 @@ export function RandomDialog({ close, savedFilter, setFilter }: {
 
   return <Dialog open title="随机品读" onOpenChange={(value) => { if (!value) close(); }}>
     <div className="archive-parity-actions" role="group" aria-label="随机品读筛选方式">
-      {choices.map(([mode, name]) => <button className="archive-parity-button" type="button" key={mode} aria-pressed={filter.mode === mode}
-        onClick={() => change({ ...defaultFilter, mode })}>{name}</button>)}
+      {choices.map(([mode, name]) => <Button variant="unstyled" className="archive-parity-button" type="button" key={mode} aria-pressed={filter.mode === mode}
+        onClick={() => change({ ...defaultFilter, mode })}>{name}</Button>)}
     </div>
     <div className="archive-parity-actions">
-      {filter.mode === "character" && <select aria-label="随机品读人物" value={filter.personId} onChange={(event) => change({ ...filter, personId: event.target.value })}>
+      {filter.mode === "character" && <Select aria-label="随机品读人物" value={filter.personId} onChange={(event) => change({ ...filter, personId: event.target.value })}>
         <option value="">选择人物</option>
         {[...(people ?? [])].sort((a, b) => a.name.localeCompare(b.name, "zh-CN")).map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-      </select>}
+      </Select>}
       {filter.mode === "date" && <>
-        <input type="date" aria-label="随机品读开始日期" value={filter.start} onChange={(event) => change({ ...filter, start: event.target.value })} />
-        <input type="date" aria-label="随机品读结束日期" value={filter.end} onChange={(event) => change({ ...filter, end: event.target.value })} />
-        <button className="archive-parity-button" type="button" onClick={() => change({ ...filter, start: "", end: "" })}>清除</button>
+        <Input type="date" aria-label="随机品读开始日期" value={filter.start} onChange={(event) => change({ ...filter, start: event.target.value })} />
+        <Input type="date" aria-label="随机品读结束日期" value={filter.end} onChange={(event) => change({ ...filter, end: event.target.value })} />
+        <Button variant="unstyled" className="archive-parity-button" type="button" onClick={() => change({ ...filter, start: "", end: "" })}>清除</Button>
       </>}
-      {filter.mode === "grade" && <select aria-label="随机品读学期" value={filter.grade} onChange={(event) => change({ ...filter, grade: event.target.value })}>
+      {filter.mode === "grade" && <Select aria-label="随机品读学期" value={filter.grade} onChange={(event) => change({ ...filter, grade: event.target.value })}>
         <option value="">选择学期</option>
         {[...new Set((rows ?? []).map((row) => row.grade).filter(Boolean))].map((grade) => <option key={grade}>{grade}</option>)}
-      </select>}
-      <button className="archive-parity-button" type="button" disabled={!available} onClick={draw}>🎲 摇一签</button>
+      </Select>}
+      <Button variant="unstyled" className="archive-parity-button" type="button" disabled={!available} onClick={draw}>🎲 摇一签</Button>
     </div>
     {failure ? <ErrorState title="随机品读加载失败" onRetry={() => { void failure.refetch(); }} /> :
       !available ? <LoadingState label="正在加载可阅读史事" /> : <p role="status">{status}</p>}

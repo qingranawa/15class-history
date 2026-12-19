@@ -1,5 +1,2 @@
 .archive-share { text-align: center; margin-block: 1.5rem; }
-.archive-share button { min-height: 44px; border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem 1rem; color: var(--primary); background: var(--card); cursor: pointer; }
-.archive-share button:hover:not(:disabled) { border-color: var(--primary); }
-.archive-share button:disabled { cursor: wait; opacity: .65; }
 .archive-share p { margin-top: .5rem; }
