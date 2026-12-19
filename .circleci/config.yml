@@ -1,0 +1,185 @@
+version: 2.1
+
+parameters:
+  release_preflight:
+    type: boolean
+    default: false
+  base_sha:
+    type: string
+    default: ""
+
+executors:
+  node:
+    docker:
+      - image: node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
+    working_directory: ~/15class-history
+  go:
+    docker:
+      - image: cimg/go:1.24.0
+    working_directory: ~/15class-history
+
+commands:
+  install_dependencies:
+    steps:
+      - restore_cache:
+          keys:
+            - history-npm-v1-{{ arch }}-{{ checksum "package-lock.json" }}-{{ checksum "frontend/package-lock.json" }}
+      - run:
+          name: 安装锁定依赖
+          command: |
+            npm ci
+            npm ci --prefix frontend
+      - save_cache:
+          key: history-npm-v1-{{ arch }}-{{ checksum "package-lock.json" }}-{{ checksum "frontend/package-lock.json" }}
+          paths:
+            - ~/.npm
+  set_range:
+    steps:
+      - run:
+          name: 确定并校验比较范围
+          environment:
+            REQUESTED_BASE_SHA: << pipeline.parameters.base_sha >>
+            CHECKOUT_BRANCH: << pipeline.git.branch >>
+          command: |
+            set -euo pipefail
+            head_sha="$(git rev-parse HEAD)"
+            if [ -n "$REQUESTED_BASE_SHA" ]; then
+              if ! [[ "$REQUESTED_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+                echo 'base_sha 必须为完整的小写提交 SHA' >&2
+                exit 1
+              fi
+              base_sha="$(git rev-parse --verify "$REQUESTED_BASE_SHA^{commit}")"
+              git merge-base --is-ancestor "$base_sha" "$head_sha"
+            elif [ "$CHECKOUT_BRANCH" = "main" ]; then
+              base_sha="$(git rev-parse HEAD^)"
+            else
+              git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+              base_sha="$(git merge-base origin/main "$head_sha")"
+            fi
+            test "$base_sha" != "$head_sha"
+            printf 'export HISTORY_CI_BASE=%s\nexport HISTORY_CI_HEAD=%s\n' "$base_sha" "$head_sha" >> "$BASH_ENV"
+            printf 'CI 比较范围：%s...%s\n' "$base_sha" "$head_sha"
+
+jobs:
+  core:
+    executor: node
+    steps:
+      - checkout:
+          method: full
+      - install_dependencies
+      - set_range
+      - run:
+          name: 变更范围、核心检查和发布制品
+          command: |
+            node scripts/ci/quality-scope.mjs "$HISTORY_CI_BASE" "$HISTORY_CI_HEAD"
+            npm run check:js
+            npm run check:css
+            npm run check:html
+            npm run format:check -- "$HISTORY_CI_BASE" "$HISTORY_CI_HEAD"
+            npm run check:type
+            npm run check:architecture
+            npm run test:unit
+            npm run build:pages:release
+            npm run check:public-artifact
+            npm run check:bundle-budget
+  secret_scan:
+    executor: go
+    steps:
+      - checkout:
+          method: full
+      - set_range
+      - run:
+          name: Git 变更扫描（遮盖匹配内容）
+          command: |
+            mkdir -p /tmp/history-ci-tools
+            GOBIN=/tmp/history-ci-tools go install github.com/zricethezav/gitleaks/v8@v8.28.0
+            /tmp/history-ci-tools/gitleaks git --log-opts="$HISTORY_CI_BASE...$HISTORY_CI_HEAD" --redact --no-banner --exit-code=1 .
+  backend:
+    executor: node
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: 后端、数据与 MCP 回归
+          command: |
+            npm run test:integration
+            node --test tests/performance-query.test.mjs
+  react:
+    executor: node
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: React 单测、制品与 Chromium 端到端测试
+          command: |
+            npm run test:unit --prefix frontend
+            npm run build --prefix frontend
+            npm run check:react-bundle-budget
+            cd frontend
+            npx --no-install playwright install --with-deps chromium
+            npm run test:e2e
+  editorial:
+    parameters:
+      browser:
+        type: enum
+        enum: [chromium, firefox, webkit]
+    executor: node
+    environment:
+      PLAYWRIGHT_BROWSERS: << parameters.browser >>
+      PLAYWRIGHT_BROWSER: << parameters.browser >>
+      HISTORY_TEST_URL: http://127.0.0.1:8765
+      UI_MATRIX_OUTPUT: /tmp/history-editorial-artifacts
+      UI_MATRIX_WIDTH: all
+      UI_MATRIX_SCHEME: all
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: 旧版编纂流程与浏览器响应式验证
+          command: |
+            set -euo pipefail
+            npx --no-install playwright install --with-deps "$PLAYWRIGHT_BROWSER"
+            bash scripts/ci/install-test-browser-runtime.sh
+            python3 -m http.server 8765 --directory history --bind 127.0.0.1 >/tmp/history-pages.log 2>&1 &
+            server_pid=$!
+            trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+            for ((attempt=1; attempt<=20; attempt++)); do
+              if curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null; then break; fi
+              sleep 1
+            done
+            curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null
+            npm run test:editorial-cross-engine
+            node tests/ui-matrix.cjs
+  release_checks:
+    executor: node
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: 只读发布前验收与隔离迁移演练
+          command: |
+            npm run build --prefix frontend
+            npm run check:react-bundle-budget
+            npm run build:pages:release
+            npm run check:public-artifact
+            npm run check:bundle-budget
+            npm run test:integration
+            node --test tests/backup-recovery.test.mjs tests/api-plugin-auth.test.mjs
+            node scripts/ci/architecture-check.mjs
+
+workflows:
+  history-ci:
+    jobs:
+      - core
+      - secret_scan
+      - backend
+      - react
+      - editorial:
+          name: editorial-<< matrix.browser >>
+          matrix:
+            parameters:
+              browser: [chromium, firefox, webkit]
+  history-release-preflight:
+    when: << pipeline.parameters.release_preflight >>
+    jobs:
+      - release_checks
