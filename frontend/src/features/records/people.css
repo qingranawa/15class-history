@@ -1,16 +1,22 @@
 .archive-person-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr));
-  gap: 16px;
+  display: block;
+  columns: 235px;
+  column-gap: 16px;
   list-style: none;
   padding: 0;
   margin: 0;
 }
+.archive-person-grid > li { break-inside: avoid; margin-block-end: 16px; }
+.archive-sort:has(.people-sort__controls) { flex-wrap: wrap; }
+.archive-sort:has(.people-sort__controls) > button { margin-inline-start: auto; }
+.people-sort__controls { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; min-width: 0; }
+.people-sort__controls > span { white-space: nowrap; color: var(--muted-foreground); }
+.people-sort__controls .ui-select__trigger { width: auto; min-width: 10rem; max-width: 100%; }
 .archive-person-card {
   display: flex;
   flex-direction: column;
   gap: .5rem;
-  height: 100%;
+  height: auto;
   min-width: 0;
   padding: 22px;
   background: var(--card);
@@ -64,5 +70,5 @@
   text-decoration: none;
 }
 @media (max-width: 600px) {
-  .archive-person-grid { grid-template-columns: minmax(0, 1fr); }
+  .archive-person-grid { columns: 1; }
 }

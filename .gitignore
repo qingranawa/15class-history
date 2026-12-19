@@ -15,5 +15,6 @@ package.json
 !frontend/package.json
 !frontend/package-lock.json
 frontend/test-results/
+frontend/.ui-review/
 frontend/playwright-report/
 !/worker/package-lock.json

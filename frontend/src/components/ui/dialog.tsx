@@ -1,6 +1,8 @@
-import { useLayoutEffect, useId, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "./button";
+import { X } from "lucide-react";
 import { takeRecentDialogTrigger } from "./dialog-trigger";
+import { SelectPortalContext } from "./select-portal";
 import "@/styles/dialog.css";
 
 const FOCUSABLE_TRIGGER = "button,a[href],input,select,textarea,summary,[tabindex]:not([tabindex='-1'])";
@@ -23,6 +25,11 @@ export function Dialog({
   children,
 }: DialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const [portalContainer, setPortalContainer] = useState<HTMLDialogElement | null>(null);
+  const attachDialog = useCallback((element: HTMLDialogElement | null) => {
+    dialogRef.current = element;
+    setPortalContainer(element);
+  }, []);
   const openerRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -59,7 +66,7 @@ export function Dialog({
 
   return (
     <dialog
-      ref={dialogRef}
+      ref={attachDialog}
       className={reader ? "ui-dialog archive-reader" : "ui-dialog"}
       data-slot="dialog"
       aria-labelledby={titleId}
@@ -92,10 +99,12 @@ export function Dialog({
             onClick={() => onOpenChange(false)}
             type="button"
           >
-            {reader ? <><span aria-hidden="true">←</span> 返回</> : <span aria-hidden="true">×</span>}
+            {reader ? <><span aria-hidden="true">←</span> 返回</> : <X size={20} aria-hidden="true" />}
           </Button>
         </header>
-        <div className="ui-dialog__content">{children}</div>
+        <div className="ui-dialog__content">
+          <SelectPortalContext.Provider value={portalContainer}>{children}</SelectPortalContext.Provider>
+        </div>
       </section>
     </dialog>
   );

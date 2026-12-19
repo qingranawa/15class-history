@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { CircleAlert } from "lucide-react";
 import "@/styles/states.css";
 
 import { Button } from "@/components/ui/button";
@@ -80,10 +81,7 @@ export function ErrorState({
 }) {
   return (
     <section className={`ui-state ui-state--error${variant === "editorial" ? " ui-state--error-editorial" : ""}`} role="alert">
-      <svg className="ui-state__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none">
-        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.7" />
-        <path d="M12 7.5v5.25M12 16.5h.01" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-      </svg>
+      <CircleAlert className="ui-state__icon" aria-hidden="true" strokeWidth={1.6} />
       <div className="ui-state__copy">
         <h2>{title}</h2>
         {description && <p>{description}</p>}

@@ -505,8 +505,9 @@ test("legacy search, random reading and private-browser annotations are interact
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "随机品读" }).click();
   const random = page.getByRole("dialog", { name: "随机品读" });
-  await random.getByRole("button", { name: "按年级" }).click();
-  await random.getByRole("combobox", { name: "随机品读学期" }).selectOption("七下");
+  await random.getByRole("radio", { name: "年级" }).click();
+  await random.getByRole("combobox", { name: "随机品读学期" }).click();
+  await page.getByRole("option", { name: "七下" }).click();
   await random.getByRole("button", { name: "摇一签" }).click();
   await expect(random.getByRole("heading", { name: b.title })).toBeVisible();
   await random.getByRole("link", { name: "阅读全文", exact: false }).click();
@@ -533,7 +534,7 @@ test("search keeps criteria through reading and reopening only until clear or an
   const trigger = page.getByRole("button", { name: "搜索全部史事" });
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   const box = search.getByRole("searchbox", { name: "搜索史事关键词" });
-  const gradeMode = search.getByRole("button", { name: "年级", exact: true });
+  const gradeMode = search.getByRole("radio", { name: "年级", exact: true });
   const grade = search.getByRole("combobox", { name: "筛选学期" });
   const hits = search.getByRole("list", { name: "搜索结果" }).getByRole("link");
   const close = search.getByRole("button", { name: "关闭对话框" });
@@ -543,7 +544,7 @@ test("search keeps criteria through reading and reopening only until clear or an
   await gradeMode.click();
   await close.click();
   await trigger.click();
-  await expect(gradeMode).toHaveAttribute("aria-pressed", "true");
+  await expect(gradeMode).toHaveAttribute("aria-checked", "true");
   await expect.soft(hint).toBeVisible();
   await search.getByRole("button", { name: "清除", exact: true }).click();
   await submit.click();
@@ -553,7 +554,8 @@ test("search keeps criteria through reading and reopening only until clear or an
   await expect.soft(hits).toHaveCount(3);
   await box.fill("正史");
   await gradeMode.click();
-  await grade.selectOption(a.grade);
+  await grade.click();
+  await page.getByRole("option", { name: a.grade }).click();
   await search.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(hits).toHaveCount(1);
   await expect(hits.first()).toContainText(a.title);
@@ -566,8 +568,8 @@ test("search keeps criteria through reading and reopening only until clear or an
   const readsBeforeReopen = api.seen.length;
   await trigger.click();
   await expect(box).toHaveValue("正史");
-  await expect(gradeMode).toHaveAttribute("aria-pressed", "true");
-  await expect(grade).toHaveValue(a.grade);
+  await expect(gradeMode).toHaveAttribute("aria-checked", "true");
+  await expect(grade).toContainText(a.grade);
   await expect(hits).toHaveCount(1);
   await expect(hits.first()).toContainText(a.title);
   expect(api.seen.slice(readsBeforeReopen)).toContainEqual(expect.objectContaining({
@@ -579,7 +581,7 @@ test("search keeps criteria through reading and reopening only until clear or an
   await expect(search).toHaveCount(0);
   await trigger.click();
   await expect(box).toHaveValue("");
-  await expect(gradeMode).toHaveAttribute("aria-pressed", "false");
+  await expect(gradeMode).toHaveAttribute("aria-checked", "false");
   await expect(hits).toHaveCount(0);
   await box.fill("换号前");
   await expect(search.getByRole("link", { name: /换号前可读条目/ })).toBeVisible();

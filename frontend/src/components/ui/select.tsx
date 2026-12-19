@@ -1,7 +1,9 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
-import type { ComponentProps } from "react";
+import { useContext, useId, type ComponentProps } from "react";
 import clsx from "clsx";
+import { SelectPortalContext } from "./select-portal";
+import "@/styles/select.css";
 
 export const Select = SelectPrimitive.Root;
 
@@ -19,8 +21,9 @@ export function SelectTrigger({ className, children, ...props }: ComponentProps<
 export const SelectValue = SelectPrimitive.Value;
 
 export function SelectContent({ className, children, ...props }: ComponentProps<typeof SelectPrimitive.Content>) {
+  const container = useContext(SelectPortalContext);
   return (
-    <SelectPrimitive.Portal>
+    <SelectPrimitive.Portal container={container ?? undefined}>
       <SelectPrimitive.Content
         className={clsx("ui-select__content", className)}
         position="popper"
@@ -37,6 +40,29 @@ export function SelectContent({ className, children, ...props }: ComponentProps<
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );
+}
+
+/** 供表单与筛选器复用，空值映射由组件处理，表单仍提交原始值。 */
+export function FieldSelect({ label, name, value, options, onChange, disabled, className }: {
+  label: string;
+  name?: string;
+  value: string;
+  options: readonly (readonly [string, string])[];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  const emptyValue = "__empty__";
+  return <>
+    {name && <input type="hidden" name={name} value={value} />}
+    <Select value={value || emptyValue} onValueChange={(next) => onChange(next === emptyValue ? "" : next)} disabled={disabled}>
+      <SelectTrigger id={id} aria-label={label} className={className}><SelectValue /></SelectTrigger>
+      <SelectContent align="start">
+        {options.map(([key, text]) => <SelectItem key={key} value={key || emptyValue}>{text}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  </>;
 }
 
 export const SelectGroup = SelectPrimitive.Group;

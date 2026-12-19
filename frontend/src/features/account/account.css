@@ -1,56 +1,29 @@
-.login-page { display: grid; justify-items: center; padding-block: clamp(1.25rem, 5vw, 4.5rem); }
-.login-card,
-.account-panel,
-.account-guard,
-.account-identity {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  color: var(--card-foreground);
+.auth-layout {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: max(1rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
 }
-.login-card {
-  width: min(100%, 38rem);
-  padding: clamp(1rem, 5vw, 2.5rem);
-  overflow-wrap: anywhere;
-}
-.login-card h1, .account-page h1, .account-guard h1 {
-  color: var(--foreground);
-  font: 700 clamp(1.9rem, 4vw, 2.7rem)/1.25 var(--font-display);
-  margin: 0 0 .6rem;
-}
-.login-back { display: inline-block; color: var(--primary); margin-bottom: 1rem; }
+.auth-layout__back { justify-self: start; align-self: start; display: inline-flex; align-items: center; min-height: 44px; color: var(--primary); text-underline-offset: .2em; }
+.auth-layout__body { align-self: center; justify-self: center; width: min(100%, 24rem); padding-block: 1.5rem; }
+.login-page, .login-card { min-width: 0; }
+.login-brand { text-align: center; margin-bottom: 1.25rem; }
+.login-brand p { margin: .4rem 0; color: var(--muted-foreground); font-size: .875rem; }
+.login-brand h1, .account-page h1, .account-guard h1 { color: var(--foreground); font: 700 clamp(2rem, 4vw, 2.5rem)/1.25 var(--font-display); margin: .35rem 0; }
+.auth-layout__motto { color: var(--muted-foreground); font-family: var(--font-display); font-size: .875rem; text-align: center; margin-top: 1.5rem; }
+.account-panel, .account-guard, .account-identity { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--card-foreground); }
 .account-secondary { color: var(--muted-foreground); }
 .login-existing { background: var(--muted); border-radius: var(--radius); padding: .75rem; margin-top: 1rem; }
 .login-existing a { margin-inline-start: .5rem; text-decoration: underline; }
-.login-tabs {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  margin: 1.5rem 0;
-  border-bottom: 1px solid var(--border);
-}
-.account-form fieldset {
-  display: grid;
-  gap: 14px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  margin: 0;
-}
-.account-form label { display: grid; gap: 5px; min-width: 0; }
-.account-form input {
-  min-width: 0;
-  width: 100%;
-  min-height: 44px;
-  padding: .6rem .8rem;
-  color: var(--foreground);
-  background: var(--background);
-  border: 1px solid var(--border);
-  border-radius: .4rem;
-  font: inherit;
-}
-.account-form fieldset button { justify-self: start; white-space: normal; cursor: pointer; }
+.login-tabs { margin: .75rem 0 1rem; }
+.account-form fieldset { display: grid; gap: 14px; min-width: 0; padding: 0; border: 0; margin: 0; }
+.account-form label { display: grid; gap: 5px; min-width: 0; font-size: .9rem; }
+.account-form input { min-width: 0; width: 100%; min-height: 44px; padding: .6rem .9rem; color: var(--foreground); background: var(--background); border: 1px solid var(--border); border-radius: .6rem; font: inherit; }
+.login-password { display: flex; align-items: center; gap: .35rem; }
+.login-password input { flex: 1 1 0; }
+.login-password__toggle { flex: none; color: var(--muted-foreground); }
+.account-form fieldset .login-submit { width: 100%; min-height: 46px; cursor: pointer; }
 .account-form > p { margin-top: 1rem; }
 .account-notice { color: var(--primary); font-weight: 600; }
 .account-notice[role="alert"] { color: var(--destructive); }

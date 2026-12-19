@@ -15,43 +15,30 @@ import { parseRecordId, type ChapterView } from "./model";
 import "./people.css";
 import "./reading-sections.css";
 
-import { FormField, NumberInput, Select } from "@/components/ui/controls";
+import { FormField, NumberInput } from "@/components/ui/controls";
+import { FieldSelect } from "@/components/ui/select";
 
 import { Button } from "@/components/ui/button";
 
 const titles = { biographies: "列传", committee: "委员会史", topics: "专题史", timeline: "大事年表" };
 
 function YearControls({ apply }: { apply: (filter: YearFilter) => void }) {
+  const [draft, setDraft] = useState(allYears);
   return (
     <form
       className="chapter-controls" aria-label="年表筛选"
-      onReset={() => apply(allYears)}
+      onReset={() => { setDraft(allYears); apply(allYears); }}
       onSubmit={(event) => {
         event.preventDefault();
-        const values = new FormData(event.currentTarget);
-        apply({
-          year: String(values.get("year") || ""),
-          semester: String(values.get("semester") || ""),
-          source: String(values.get("source") || ""),
-        });
+        apply(draft);
       }}
     >
-      <FormField label="年份"><NumberInput name="year" min={1900} max={9999} inputMode="numeric" /></FormField>
-      <FormField label="学期">
-        <Select name="semester">
-          <option value="">全部</option>
-          {LEGACY_GRADES.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
-        </Select>
-      </FormField>
-      <FormField label="来源">
-        <Select name="source">
-          <option value="">全部</option>
-          <option value="record">史事</option>
-          <option value="committee_history">委员会史</option>
-        </Select>
-      </FormField>
-      <Button variant="unstyled" type="submit">筛选</Button>
-      <Button variant="unstyled" type="reset">重置</Button>
+      <FormField label="年份"><NumberInput name="year" min={1900} max={9999} inputMode="numeric" value={draft.year} onChange={(event) => setDraft({ ...draft, year: event.target.value })} /></FormField>
+      <div className="ui-form-field"><span>学期</span><FieldSelect label="学期" value={draft.semester} onChange={(semester) => setDraft({ ...draft, semester })}
+        options={[["", "全部"], ...LEGACY_GRADES.map((grade) => [grade, grade] as const)]} /></div>
+      <div className="ui-form-field"><span>来源</span><FieldSelect label="来源" value={draft.source} onChange={(source) => setDraft({ ...draft, source })}
+        options={[["", "全部"], ["record", "史事"], ["committee_history", "委员会史"]]} /></div>
+      <div className="chapter-controls__actions"><Button type="submit">筛选</Button><Button variant="ghost" type="reset">重置</Button></div>
     </form>
   );
 }

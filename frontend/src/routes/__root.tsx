@@ -25,6 +25,10 @@ function RootLayout() {
     return <Suspense fallback={null}><DevUiPreview /></Suspense>;
   }
 
+  if (pathname === "/login") {
+    return <div id="app-root" data-route-path={pathname}><Outlet /></div>;
+  }
+
   return (
     <div id="app-root" data-route-path={pathname}>
       <AppShell pathname={pathname} search={search}>

@@ -1,0 +1,45 @@
+.ui-select__trigger {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: .75rem;
+  min-height: 44px; min-width: 0; width: 100%; padding: .5rem .75rem;
+  border: 1px solid var(--border); border-radius: .45rem; background: var(--card);
+  color: var(--foreground); font: inherit; text-align: start; cursor: pointer;
+  transition: border-color 140ms ease-out, background-color 140ms ease-out;
+}
+.ui-select__trigger:hover, .ui-select__trigger[data-state="open"] { border-color: var(--primary); }
+.ui-select__trigger > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select__icon { display: inline-flex; flex: none; color: var(--muted-foreground); }
+.ui-select__trigger:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.ui-select__trigger:disabled { opacity: .55; cursor: not-allowed; }
+.ui-select__content {
+  z-index: 30;
+  min-width: var(--radix-select-trigger-width);
+  max-height: var(--radix-select-content-available-height);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 12px 28px rgb(20 18 16 / 20%);
+  padding: 4px;
+}
+.ui-select__viewport { padding: 2px; }
+.ui-select__item {
+  position: relative;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  border-radius: .35rem;
+  outline: none;
+  padding: 8px 34px 8px 10px;
+  cursor: pointer;
+  user-select: none;
+}
+.ui-select__item[data-highlighted] { background: var(--muted); color: var(--foreground); }
+.ui-select__item[data-state="checked"] { color: var(--primary); font-weight: 600; }
+.ui-select__item-indicator { position: absolute; inset-inline-end: 10px; display: inline-flex; }
+.ui-select__scroll-button { display: flex; min-height: 24px; align-items: center; justify-content: center; color: var(--muted-foreground); }
+.ui-select__item:focus-visible { outline: 1px solid var(--ring); outline-offset: -1px; }
+
+.ui-select__trigger > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select__item[data-state="checked"][data-highlighted] { background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
+.ui-select__item[data-disabled] { opacity: .55; pointer-events: none; }

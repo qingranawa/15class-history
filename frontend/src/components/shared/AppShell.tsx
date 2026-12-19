@@ -217,7 +217,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
             ) : (
               <a
                 className="site-login-link"
-                href="/login.html"
+                href="/login"
                 aria-current={isLogin ? "page" : undefined}
               >
                 <AccountIcon /><span>登录</span>

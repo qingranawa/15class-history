@@ -7,30 +7,13 @@
   display: flex;
   align-items: flex-end;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: .75rem 1rem;
   margin: 1rem 0 1.5rem;
 }
-.chapter-controls label {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--muted-foreground);
-}
-.chapter-controls :is(input, select, button) {
-  color: var(--foreground);
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: .5rem;
-  padding: 10px 12px;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 44px;
-}
-.chapter-controls :is(select, button) { cursor: pointer; }
-.chapter-controls :is(select, button):hover { border-color: var(--primary); color: var(--primary); }
-.chapter-controls input[type="number"] { width: 8rem; }
-.chapter-controls input[type="search"] { width: min(18rem, 100%); }
+.chapter-controls .ui-form-field { min-width: 0; width: 9rem; }
+.chapter-controls .ui-form-field:first-child { width: 7rem; }
+.chapter-controls .ui-form-field > span, .chapter-controls .ui-form-field > label { color: var(--muted-foreground); }
+.chapter-controls__actions { display: flex; gap: .25rem; align-items: center; }
 .chapter-own { display: inline-block; margin-top: .75rem; color: var(--primary); font-weight: 600; }
 .chapter-card .archive-more { margin-top: auto; padding-top: 10px; }
 .chapter-topics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 20px; }
@@ -65,6 +48,7 @@
 }
 @media (max-width: 600px) {
   .chapter-timeline h3 { font-size: 1.25rem; }
-  .chapter-controls label:has(input[type="search"]) { flex: 1 0 100%; }
-  .chapter-controls input[type="search"] { width: 100%; }
+  .chapter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chapter-controls .ui-form-field, .chapter-controls .ui-form-field:first-child { width: auto; }
+  .chapter-controls__actions { grid-column: 1 / -1; }
 }

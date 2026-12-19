@@ -1,5 +1,6 @@
 .archive-stats { display: grid; gap: .875rem; }
-.archive-stats h2 { color: var(--primary); font: 700 1.7rem/1.35 var(--font-display); }
+.archive-stats h2 { color: var(--foreground); font: 700 1.7rem/1.35 var(--font-display); }
+.archive-stats .ui-tabs-content:not([hidden]) { display: grid; gap: .75rem; }
 .archive-stats > p { color: var(--muted-foreground); }
 .archive-stat-tabs { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; gap: .25rem; }
 .archive-stat-chart, .archive-stat-summary {

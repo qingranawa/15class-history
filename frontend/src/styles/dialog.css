@@ -1,7 +1,7 @@
 .ui-dialog {
   width: min(36rem, calc(100vw - 2rem));
   max-width: none;
-  max-height: min(80vh, 48rem);
+  max-height: min(88dvh, 48rem);
   overflow: auto;
   margin: auto;
   border: 1px solid var(--border);
@@ -30,7 +30,7 @@
 
 .ui-dialog__title {
   margin: 0;
-  font-size: 1.125rem;
+  font: 600 1.4rem/1.4 var(--font-display);
   line-height: 1.4;
 }
 
@@ -41,10 +41,19 @@
 
 .ui-dialog__close {
   flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
   font-size: 1.5rem;
   line-height: 1;
 }
 
 .ui-dialog__content {
   margin-top: 1.25rem;
+}
+
+.ui-dialog .ui-state--error { min-height: 8rem; padding: 1rem .5rem; }
+@media (max-width: 40rem) {
+  .ui-dialog { width: calc(100% - 1.5rem); max-height: 90dvh; }
+  .ui-dialog__panel { padding: 1rem; }
+  .ui-dialog__content { margin-top: 1rem; }
 }

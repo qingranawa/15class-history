@@ -327,7 +327,8 @@ for (const loginPath of ["/login.html", "/history/login.html"]) {
     });
     const returnPath = "/history/index.html?view=waishi";
     await page.goto(baseURL + loginPath + "?redirect=" + encodeURIComponent(returnPath));
-    await expect(page.getByRole("heading", { name: "账户登录" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "15班史记", level: 1 })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe("/login");
     await expect(page.getByRole("link", { name: "继续访问" })).toHaveAttribute("href", returnPath);
     expect([...scripts].some((path) => /^\/assets\/LoginPage-/.test(path))).toBe(true);
     expect([...scripts].some((path) => /^\/assets\/LegacyEntryPage-/.test(path))).toBe(false);
