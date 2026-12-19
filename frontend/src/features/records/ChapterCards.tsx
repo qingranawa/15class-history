@@ -7,6 +7,8 @@ import type { ArchiveRecord } from "./data";
 import { searchableText } from "./record-projection";
 import { calendarDateLabel, previewText, withoutRecordReader } from "./model";
 
+import { Input, Select } from "@/components/ui/controls";
+
 declare module "@tanstack/history" {
   interface HistoryState {
     archiveSectionEntry?: string;
@@ -89,16 +91,16 @@ export function BiographyList({ items }: { items: Chapter[] }) {
       )}
       <div className="chapter-controls">
         <label>搜索人物
-          <input
+          <Input
             type="search" autoComplete="off" placeholder="输入姓名" value={term}
             onChange={(event) => setTerm(event.currentTarget.value)}
           />
         </label>
         <label>排序
-          <select value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
+          <Select value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
             <option value="name">姓名</option>
             <option value="title">列传标题</option>
-          </select>
+          </Select>
         </label>
       </div>
       {visible.length ? <Biographies rows={visible} /> : <EmptyState title="暂无匹配列传。" />}

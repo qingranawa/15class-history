@@ -12,6 +12,10 @@ import {
 import { AssociationPicker, formIds, formValue, SafeForm } from "@/features/editorial/SectionForms";
 import { ids } from "@/features/editorial/section-editor-data";
 
+import { Input, Select, Textarea } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 const types = ["zhengshi", "waishi", "xishi"] as const;
 const recordShape = z.object({
   id: integerId, status: z.string(), title: z.string(), grade: z.string(), date: shortText,
@@ -72,20 +76,20 @@ function RecordForm({ id, close }: { id: number; close: () => void }) {
         related_character_ids: related ? formIds(data, "RelatedCharacterIds") : null,
       }, row.revision);
     }}>
-      <label>标题<input name="title" defaultValue={row.title} required /></label>
-      <label>学期<select name="grade" defaultValue={row.grade}>
+      <label>标题<Input name="title" defaultValue={row.title} required /></label>
+      <label>学期<Select name="grade" defaultValue={row.grade}>
         {[...new Set([row.grade, ...LEGACY_GRADES])].map((value) => <option value={value} key={value}>{value || "未设置"}</option>)}
-      </select></label>
-      <label>类别<select name="type" defaultValue={row.type}>
+      </Select></label>
+      <label>类别<Select name="type" defaultValue={row.type}>
         <option value="zhengshi">正史</option><option value="waishi">外史</option><option value="xishi">戏史</option>
-      </select></label>
-      <label>日期<input name="date" defaultValue={row.date ?? ""} /></label>
-      <label>原文<textarea name="body" rows={9} defaultValue={source.body ?? ""} /></label>
-      <label>史评<textarea name="commentary" defaultValue={source.commentary ?? ""} /></label>
-      <label>注释<textarea name="notes" defaultValue={source.notes ?? ""} /></label>
-      <label>关联方式<select value={related ? "manual" : "auto"} onChange={(event) => setManual(event.currentTarget.value === "manual")}>
+      </Select></label>
+      <label>日期<Input name="date" defaultValue={row.date ?? ""} /></label>
+      <label>原文<Textarea name="body" rows={9} defaultValue={source.body ?? ""} /></label>
+      <label>史评<Textarea name="commentary" defaultValue={source.commentary ?? ""} /></label>
+      <label>注释<Textarea name="notes" defaultValue={source.notes ?? ""} /></label>
+      <label>关联方式<Select value={related ? "manual" : "auto"} onChange={(event) => setManual(event.currentTarget.value === "manual")}>
         <option value="auto">按姓名和别名自动识别</option><option value="manual">手动指定人物</option>
-      </select></label>
+      </Select></label>
       {related && <AssociationPicker name="RelatedCharacterIds" label="关联人物" initial={ids(raw)}
         choices={people.map((person) => ({ id: person.id, label: person.name }))} />}
     </SafeForm>
@@ -99,7 +103,7 @@ export function QuickRecordEdit({ id }: { id: number }) {
       !snapshot.identity || !roleAtLeast(snapshot.identity.role, "SupervisorGeneral")) return null;
   return (
     <>
-      <button type="button" className="text-link" onClick={() => setOpen(true)}>编辑史事</button>
+      <Button variant="unstyled" type="button" className="text-link" onClick={() => setOpen(true)}>编辑史事</Button>
       {open && <Dialog open title="编辑史事" onOpenChange={(next) => setOpen(next)}>
         <div className="editorial-shell">
           <EditorProvider key={snapshot.epoch}><RecordForm id={id} close={() => setOpen(false)} /></EditorProvider>

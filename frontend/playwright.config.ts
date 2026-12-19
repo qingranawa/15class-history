@@ -3,7 +3,8 @@ import { defineConfig } from "@playwright/test";
 const browserPath = process.env.CHROMIUM_PATH;
 const devServer = process.env.REACT_TEST_DEV_SERVER === "1";
 const previewPort = devServer ? 4174 : 4173;
-const baseURL = `http://127.0.0.1:${previewPort}`;
+const externalBaseURL = process.env.REACT_TEST_BASE_URL;
+const baseURL = externalBaseURL ?? `http://127.0.0.1:${previewPort}`;
 
 export default defineConfig({
   testDir: "./tests",
@@ -20,7 +21,7 @@ export default defineConfig({
       : {},
     trace: "retain-on-failure",
   },
-  webServer: {
+  webServer: externalBaseURL ? undefined : {
     command: devServer
       ? `npm run dev -- --port ${previewPort}`
       : `npm run preview -- --port ${previewPort}`,

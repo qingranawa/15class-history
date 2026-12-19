@@ -9,6 +9,10 @@ import { curveControl, fitNetwork, forceNetwork } from "./force-network";
 import { readPublicInsights, usePublicArchiveData } from "./public-insights";
 import "./people-graph.css";
 
+import { Input, Select } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 type PublicData = Awaited<ReturnType<typeof readPublicInsights>>;
 
 function buildGraph(data: PublicData) {
@@ -312,19 +316,19 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
       <div className="people-graph">
         <p>节点越大，出场次数越多；连线越粗，共同出场次数越多。仅统计公开史事。</p>
         <div className="people-graph-controls">
-          <label>搜索人物<input type="search" value={term} onChange={(event) => {
+          <label>搜索人物<Input type="search" value={term} onChange={(event) => {
             setTerm(event.currentTarget.value); setSelection(null); setHover(null); setHoverEdge(null); setOffsets({});
             setCamera((view) => ({ ...view, ...origin }));
           }} /></label>
-          <label>最少共同出场<select value={threshold} onChange={(event) => setThreshold(Number(event.currentTarget.value))}>
+          <label>最少共同出场<Select value={threshold} onChange={(event) => setThreshold(Number(event.currentTarget.value))}>
             {[1, 2, 3, 5, 10].map((value) => <option value={value} key={value}>{value} 次</option>)}
-          </select></label>
-          <button type="button" onClick={() => setCamera((view) => ({ ...view, scale: Math.min(2, view.scale + .25) }))}>放大</button>
-          <button type="button" onClick={() => setCamera((view) => ({ ...view, scale: Math.max(.75, view.scale - .25) }))}>缩小</button>
-          <button type="button" disabled={!plotted.length || exportStatus === "working"} onClick={() => { void download(); }}>
+          </Select></label>
+          <Button variant="unstyled" type="button" onClick={() => setCamera((view) => ({ ...view, scale: Math.min(2, view.scale + .25) }))}>放大</Button>
+          <Button variant="unstyled" type="button" onClick={() => setCamera((view) => ({ ...view, scale: Math.max(.75, view.scale - .25) }))}>缩小</Button>
+          <Button variant="unstyled" type="button" disabled={!plotted.length || exportStatus === "working"} onClick={() => { void download(); }}>
             {exportStatus === "working" ? "正在核对公开关系…" : "下载 PNG"}
-          </button>
-          <button type="button" onClick={() => { setTerm(""); setThreshold(1); setCamera(fit); setOffsets({}); setHover(null); setHoverEdge(null); setSelection(null); }}>重置</button>
+          </Button>
+          <Button variant="unstyled" type="button" onClick={() => { setTerm(""); setThreshold(1); setCamera(fit); setOffsets({}); setHover(null); setHoverEdge(null); setSelection(null); }}>重置</Button>
         </div>
         {exportStatus === "error" && <p role="alert">无法核对公开数据或生成图片，未下载。请重试。</p>}
         {exportStatus === "revoked" && <p role="alert">筛选范围内的公开图谱已失效，未下载。</p>}
@@ -365,7 +369,7 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
           <div aria-live="polite">
             {selected ? <>
               <h3>{selected.name} · 出场 {selected.count} 次</h3>
-              {onPerson && <button type="button" onClick={() => { active.current?.abort(); onPerson(selected.id); }}>查看人物详情</button>}
+              {onPerson && <Button variant="unstyled" type="button" onClick={() => { active.current?.abort(); onPerson(selected.id); }}>查看人物详情</Button>}
               <ul>{edges.filter((edge) => edge.a.id === selected.id || edge.b.id === selected.id).map((edge) => {
                 const other = edge.a.id === selected.id ? edge.b : edge.a;
                 return <li key={other.id}>{other.name} · 共同出场 {edge.count} 次</li>;
@@ -374,7 +378,7 @@ export function PeopleGraph({ close, onPerson }: { close: () => void; onPerson?:
             </> : <p>{plotted.length} 位人物，{edges.length} 条关系。选择人物查看详情。</p>}
           </div>
           <ul className="people-graph-nodes" aria-label="选择图谱人物">{plotted.map((node) => <li key={node.id}>
-            <button type="button" aria-pressed={selected?.id === node.id} onClick={() => toggle(node.id)}>{node.name}（{node.count}）</button>
+            <Button variant="unstyled" type="button" aria-pressed={selected?.id === node.id} onClick={() => toggle(node.id)}>{node.name}（{node.count}）</Button>
           </li>)}</ul></>}
       </div>
     </Dialog>

@@ -4,7 +4,12 @@ import {
   Outlet,
   useRouterState,
 } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { AppShell } from "@/components/shared/AppShell";
+
+const DevUiPreview = import.meta.env.DEV
+  ? lazy(() => import("@/components/ui/preview").then(({ UiPreview }) => ({ default: UiPreview })))
+  : null;
 
 const NotFoundPage = lazyRouteComponent(
   () => import("./not-found"),
@@ -15,6 +20,10 @@ function RootLayout() {
   const { pathname, search } = useRouterState({
     select: (state) => state.location,
   });
+
+  if (import.meta.env.DEV && pathname === "/__ui-preview" && DevUiPreview) {
+    return <Suspense fallback={null}><DevUiPreview /></Suspense>;
+  }
 
   return (
     <div id="app-root" data-route-path={pathname}>

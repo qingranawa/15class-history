@@ -2,6 +2,10 @@ import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
+import { Checkbox, Select, Textarea } from "@/components/ui/controls";
+
+import { Button } from "@/components/ui/button";
+
 import {
   accessLevel, EditorQueryState, integerId, personChoices, queryData, revision,
   roleAtLeast, shortText, sourceChoices, useEditor, useEditorQuery, writeError,
@@ -88,7 +92,7 @@ function Roster() {
         <h2>名册与身份绑定</h2>
         <p>本人登录后输入准确姓名和完整考号，即可在账户页完成身份绑定。</p>
         <p role="status">{op.notice}</p>
-        <button type="button" onClick={() => { void reload(); }}>重新读取名册</button>
+        <Button variant="unstyled" type="button" onClick={() => { void reload(); }}>重新读取名册</Button>
         {rows.length === 0 && <p>名册为空。</p>}
         <ul className="editorial-list">
           {rows.map((row) => (
@@ -108,23 +112,23 @@ function Roster() {
                     return "人物归属已更新。";
                   });
                 }}>
-                  <label>核验人物<select name="character" defaultValue={row.character_id ?? ""}>
+                  <label>核验人物<Select name="character" defaultValue={row.character_id ?? ""}>
                     <option value="">未关联</option>
                     {(people ?? []).filter((p) => p.name === row.legal_name).map((p) =>
                       <option key={p.id} value={p.id}>{p.name} · {p.id}</option>)}
-                  </select></label>
-                  <button type="submit" disabled={op.disabled}>核验并保存</button>
+                  </Select></label>
+                  <Button variant="unstyled" type="submit" disabled={op.disabled}>核验并保存</Button>
                 </form>
               )}
               {row.bound_at && !canBind && <p>核验人物归属需要 Lv.5。</p>}
               {row.biography_id && row.biography_character_id !== row.character_id && <p>列传人物归属待核对。</p>}
-              {row.bound_at && <button type="button" disabled={op.disabled} onClick={() => {
+              {row.bound_at && <Button variant="unstyled" type="button" disabled={op.disabled} onClick={() => {
                 if (!window.confirm("确认撤销此身份绑定？")) return;
                 void op.run(async () => {
                   await write("/api/roster/" + row.exam_no + "/revoke", "POST", {}, row.revision);
                   return "身份绑定已撤销。";
                 });
-              }}>撤销绑定</button>}
+              }}>撤销绑定</Button>}
             </li>
           ))}
         </ul>
@@ -160,11 +164,11 @@ function Roster() {
           });
         }}>
           <label>名册 JSON（entries: [&#123;examNo, legalName&#125;]）
-            <textarea name="entries" rows={6} autoComplete="off" spellCheck={false} required />
+            <Textarea name="entries" rows={6} autoComplete="off" spellCheck={false} required />
           </label>
-          <button type="submit" disabled={op.disabled}>
+          <Button variant="unstyled" type="submit" disabled={op.disabled}>
             导入名册
-          </button>
+          </Button>
         </form>
       </section>
     </>
@@ -188,7 +192,7 @@ function Access() {
       <h2>访问等级</h2>
       <p>访问等级与管理角色分开校验，Lv.1 需完成名册身份认证。</p>
       <p role="status">{op.notice}</p>
-      <button
+      <Button variant="unstyled"
         type="button"
         onClick={() => {
           void op.reload(async () =>
@@ -199,7 +203,7 @@ function Access() {
         }}
       >
         重新读取权限
-      </button>
+      </Button>
       <ul className="editorial-list">
         {users.map((user) => {
           const choices = levels.filter(
@@ -240,17 +244,17 @@ function Access() {
               >
                 <label>
                   调整到
-                  <select name="level" defaultValue={user.access_level}>
+                  <Select name="level" defaultValue={user.access_level}>
                     {choices.map((level) => (
                       <option key={level} value={level}>
                         Lv.{level}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
-                <button type="submit" disabled={op.disabled}>
+                <Button variant="unstyled" type="submit" disabled={op.disabled}>
                   保存等级
-                </button>
+                </Button>
               </form>
             </li>
           );
@@ -259,7 +263,7 @@ function Access() {
       <h2>批量调整史事等级</h2>
       <label>
         等级筛选
-        <select
+        <Select
           value={filter}
           onChange={(event) => {
             setSelected([]);
@@ -272,14 +276,14 @@ function Access() {
               Lv.{level}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
-      <button
+      <Button variant="unstyled"
         type="button"
         onClick={() => setSelected(visible.map(({ id }) => id))}
       >
         全选当前结果
-      </button>
+      </Button>
       <form
         className="editorial-form"
         onSubmit={(event) => {
@@ -322,8 +326,7 @@ function Access() {
       >
         {visible.map((row) => (
           <label key={row.id} className="editorial-check">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selected.includes(row.id)}
               onChange={(event) => {
                 const checked = event.currentTarget.checked;
@@ -339,7 +342,7 @@ function Access() {
         ))}
         <label>
           调整到
-          <select name="level">
+          <Select name="level">
             {levels
               .filter((level) => level <= maxAccessLevel)
               .map((level) => (
@@ -347,11 +350,11 @@ function Access() {
                   Lv.{level}
                 </option>
               ))}
-          </select>
+          </Select>
         </label>
-        <button type="submit" disabled={op.disabled || !selected.length}>
+        <Button variant="unstyled" type="submit" disabled={op.disabled || !selected.length}>
           调整所选史事等级
-        </button>
+        </Button>
       </form>
     </section>
   );

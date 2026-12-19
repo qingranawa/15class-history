@@ -1,6 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { updateLegacyViewSearch, type LegacySearch } from "@/app/legacy-routing";
 import { type getArchiveView } from "./model";
+
+const OrderSortSelect = lazy(() => import("./OrderSortSelect").then(({ OrderSortSelect }) => ({ default: OrderSortSelect })));
+const OrderToggles = lazy(() => import("./OrderToggles").then(({ OrderToggles }) => ({ default: OrderToggles })));
 
 export function RecordOrdering({ state }: { state: ReturnType<typeof getArchiveView> }) {
   const navigate = useNavigate({ from: "/" });
@@ -21,27 +25,21 @@ export function RecordOrdering({ state }: { state: ReturnType<typeof getArchiveV
   }
 
   return (
-    <div role="group" className="archive-sort" aria-label="史事排序与布局">
-      <label htmlFor="archive-record-sort">排序：</label>
-      <select
-        id="archive-record-sort" value={state.sort}
-        onChange={(event) => { const sort = event.currentTarget.value; updateSearch((next) => { next.recordSort = sort; }); }}
-      >
-        <option value="date">时间顺序</option>
-        <option value="characters">涉及人物最多</option>
-        <option value="length">字数最多</option>
-      </select>
-      <button type="button" onClick={() => updateSearch((next) => { next.recordOrder = state.descending ? "asc" : "desc"; })}>
-        {state.descending ? "↓ 降序" : "↑ 升序"}
-      </button>
-      <span aria-hidden="true" className="archive-controls-separator" />
-      <button
-        type="button" className="archive-layout-toggle" aria-pressed={state.grid}
-        title={state.grid ? "切换到单排" : "切换到双排"}
-        onClick={() => updateSearch((next) => { if (state.grid) delete next.layout; else next.layout = "grid"; })}
-      >
-        {state.grid ? "⊞ 单排" : "⊞ 双排"}
-      </button>
+    <div className="archive-sort" aria-label="史事排序与布局">
+      <div className="archive-sort__criteria">
+        <label htmlFor="archive-record-sort">排序</label>
+        <Suspense fallback={<span className="archive-order-control-loading" />}>
+          <OrderSortSelect value={state.sort} onChange={(value) => updateSearch((next) => { next.recordSort = value; })} />
+        </Suspense>
+        <Suspense fallback={<span className="archive-order-control-loading" />}>
+          <OrderToggles
+            descending={state.descending}
+            grid={state.grid}
+            onDirectionChange={() => updateSearch((next) => { next.recordOrder = state.descending ? "asc" : "desc"; })}
+            onLayoutChange={(value) => updateSearch((next) => { if (value === "grid") next.layout = "grid"; else delete next.layout; })}
+          />
+        </Suspense>
+      </div>
     </div>
   );
 }

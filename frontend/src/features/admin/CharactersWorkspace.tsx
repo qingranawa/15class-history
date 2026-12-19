@@ -11,6 +11,8 @@ import { formValue, SafeForm } from "@/features/editorial/SectionForms";
 import { useSession } from "@/session/session-context";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
 
+import { Input, Select, Textarea } from "@/components/ui/controls";
+
 const characters = z.array(z.object({
   id: integerId, revision, name: z.string().min(1), nicknames: z.array(z.string()),
   gender: shortText, firstAge: z.union([z.string(), z.number()]).nullish(),
@@ -37,15 +39,15 @@ function PersonEditor({ row, onSaved, reload }: { row?: Character; onSaved: () =
           row ? "PUT" : "POST", details, row?.revision);
       }}
     >
-      <label>姓名{rename ? "" : "（修改需要 Lv.5）"}<input name="name" readOnly={!rename} defaultValue={row?.name ?? ""} required /></label>
-      <label>别号（逗号分隔）<input name="nicknames" defaultValue={row?.nicknames.join("，") ?? ""} /></label>
-      <label>性别<select name="gender" defaultValue={row?.gender ?? ""}>
+      <label>姓名{rename ? "" : "（修改需要 Lv.5）"}<Input name="name" readOnly={!rename} defaultValue={row?.name ?? ""} required /></label>
+      <label>别号（逗号分隔）<Input name="nicknames" defaultValue={row?.nicknames.join("，") ?? ""} /></label>
+      <label>性别<Select name="gender" defaultValue={row?.gender ?? ""}>
         <option value="">不详</option><option value="男">男</option><option value="女">女</option>
         {row?.gender && !["男", "女"].includes(row.gender) && <option value={row.gender}>{row.gender}</option>}
-      </select></label>
-      <label>初龄<input name="firstAge" defaultValue={firstAge(row)} /></label>
-      <label>特征<input name="traits" defaultValue={row?.traits ?? ""} /></label>
-      <label>描述<textarea name="desc" rows={6} defaultValue={row?.desc ?? row?.description ?? ""} /></label>
+      </Select></label>
+      <label>初龄<Input name="firstAge" defaultValue={firstAge(row)} /></label>
+      <label>特征<Input name="traits" defaultValue={row?.traits ?? ""} /></label>
+      <label>描述<Textarea name="desc" rows={6} defaultValue={row?.desc ?? row?.description ?? ""} /></label>
     </SafeForm>
   );
 }

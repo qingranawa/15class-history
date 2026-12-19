@@ -30,15 +30,6 @@
   margin: 1.5rem 0;
   border-bottom: 1px solid var(--border);
 }
-.login-tabs button {
-  min-height: 44px;
-  padding: .5rem .75rem;
-  border-bottom: 2px solid transparent;
-  color: var(--muted-foreground);
-  cursor: pointer;
-}
-.login-tabs button[aria-selected="true"] { border-color: var(--primary); color: var(--primary); font-weight: 650; }
-.login-tabs button[aria-disabled="true"] { cursor: default; }
 .account-form fieldset {
   display: grid;
   gap: 14px;
@@ -95,5 +86,5 @@
 }
 @media (max-width: 375px) {
   .login-tabs { gap: 3px; }
-  .login-tabs button { padding-inline: .5rem; }
+  .login-tabs .ui-tabs-trigger { padding-inline: .5rem; }
 }

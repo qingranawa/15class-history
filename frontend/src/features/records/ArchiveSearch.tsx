@@ -11,6 +11,8 @@ import { withoutRecordReader } from "./model";
 import { defaultFilter, findRecords, resultSnippet, searchModes, type SearchFilter } from "./search-records";
 import "./archive-search.css";
 
+import { Input, Select } from "@/components/ui/controls";
+
 const typeLabels = { zhengshi: "正史", waishi: "外史", xishi: "戏史" };
 
 function Highlight({ text, pattern }: { text: string; pattern: RegExp | null }) {
@@ -110,7 +112,7 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
         }}
       >
         <div className="archive-search-bar">
-          <input
+          <Input
             ref={input} type="search" autoComplete="off" aria-label="搜索史事关键词"
             placeholder="输入关键词..." value={value}
             onKeyDown={(event) => {
@@ -137,7 +139,7 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
           ))}
         </div>
         {byPerson && (
-          <select
+          <Select
             aria-label="筛选人物" value={filter.personId} disabled={!people}
             onChange={(event) => apply({ personId: event.currentTarget.value })}
           >
@@ -147,25 +149,25 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
                 {person.name}{person.nicknames?.length ? `（${person.nicknames.join("/")}）` : ""}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         {filter.mode === "grade" && (
-          <select
+          <Select
             aria-label="筛选学期" value={filter.grade} disabled={!records}
             onChange={(event) => apply({ grade: event.currentTarget.value })}
           >
             <option value="">选择年级</option>
             {grades.map((grade) => <option key={grade} value={grade}>{grade}</option>)}
-          </select>
+          </Select>
         )}
         {filter.mode === "date" && (
           <div className="archive-search-dates" role="group" aria-label="日期范围">
-            <input
+            <Input
               type="date" aria-label="开始日期" aria-invalid={reversed} value={filter.start}
               onChange={(event) => apply({ start: event.currentTarget.value })}
             />
             <span>至</span>
-            <input
+            <Input
               type="date" aria-label="结束日期" aria-invalid={reversed} value={filter.end}
               onChange={(event) => apply({ end: event.currentTarget.value })}
             />
@@ -188,7 +190,10 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
         ) : reversed ? (
           <p role="alert">开始日期不能晚于结束日期。</p>
         ) : !records.length ? (
-          <EmptyState title="暂无史事记录" />
+          <EmptyState
+            title={filter.mode === "all" ? "未寻得相关史事" : "当前筛选条件下暂无史事"}
+            description={filter.mode === "all" ? "试试更换关键词，或浏览全部史事。" : "调整筛选条件后再试。"}
+          />
         ) : results ? (
           <SearchResults rows={results} keyword={keyword ?? ""} />
         ) : (
