@@ -33,7 +33,7 @@ done
 curl --fail --silent "$HISTORY_TEST_URL/index.html" >/dev/null
 case "${1:?browser suite required}" in
   components)
-    npm run test:components
+    COMPONENT_TEST_ARTIFACTS=/tmp/history-legacy/components npm run test:components
     ;;
   frontend)
     LAYOUT_PROBE_TEST=1 node tests/layout-integrity.cjs
