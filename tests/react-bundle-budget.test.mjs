@@ -191,4 +191,17 @@ test("release size limits retain every metric and reject excess in each scope", 
       }),
     /unknown release size metric/,
   );
+  for (const override of [
+    { artifactLimits: { totalOutputBytes: 754689 } },
+    { authenticatedJavaScriptLimits: { gzipBytes: 138065 } },
+    { authenticatedJavaScriptLimits: { brotliBytes: 119243 } },
+    { browserAnonymousJavaScriptRawBytes: 344554 },
+  ]) {
+    assert.throws(() =>
+      applyReleaseSizeLimits(report, candidate, frozen, {
+        ...release,
+        ...override,
+      }),
+    );
+  }
 });
