@@ -1,4 +1,4 @@
-import { useRouterState } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -84,7 +84,18 @@ function Chronology({ items, events, records, filters }: {
           <h3>{year}</h3>
           <ReadingTimeline cards={cards} />
         </section>
-      )) : <EmptyState title="暂无年表条目。" />}
+      )) : (
+        <EmptyState
+          variant="editorial"
+          eyebrow={filters.year || filters.semester || filters.source ? "大事年表 · 筛选结果" : "大事年表 · 卷帙待续"}
+          title={filters.year || filters.semester || filters.source ? "当前筛选条件下暂无史事" : "此卷尚无记载"}
+          description={filters.year || filters.semester || filters.source ? "调整年份、学期或来源条件后再试。" : "本栏目暂无可供阅读的年表记载。"}
+          {...(!(filters.year || filters.semester || filters.source) && {
+            note: "未载之事，亦待执笔。",
+            action: <><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>,
+          })}
+        />
+      )}
     </>
   );
 }
@@ -242,6 +253,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
       {view === "timeline" && <YearControls apply={setFilters} />}
       {failure ? (
         <ErrorState
+          variant="editorial"
           title={view === "timeline" ? "年表暂时无法加载。" : "栏目暂时无法加载，请稍后重试。"}
           onRetry={() => { void failure.refetch(); }}
         />
@@ -253,7 +265,14 @@ export function ReadingSections({ view, search, recordOverlay }: {
         <TopicList items={data.chapters} records={records} />
       ) : view === "committee" ? (
         data.chapters.length ? <ReadingTimeline cards={committeeCards(data.chapters)} />
-          : <EmptyState title="暂无史事记录" />
+          : <EmptyState
+            variant="editorial"
+            eyebrow="委员会史 · 卷帙待续"
+            title="此卷尚无记载"
+            description="本栏目暂无可供阅读的委员会史。"
+            note="未载之事，亦待执笔。"
+            action={<><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>}
+          />
       ) : (
         <Chronology items={data.chapters} events={data.events} filters={filters} records={records} />
       )}

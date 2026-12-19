@@ -103,7 +103,16 @@ export function BiographyList({ items }: { items: Chapter[] }) {
           </Select>
         </label>
       </div>
-      {visible.length ? <Biographies rows={visible} /> : <EmptyState title="暂无匹配列传。" />}
+      {visible.length ? <Biographies rows={visible} /> : rows.length === 0 && !needle ? (
+        <EmptyState
+          variant="editorial"
+          eyebrow="列传 · 卷帙待续"
+          title="此卷尚无列传"
+          description="本栏目暂无可供阅读的列传。"
+          note="未载之事，亦待执笔。"
+          action={<><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>}
+        />
+      ) : <EmptyState variant="compact" title={needle ? "未寻得相关列传。" : "暂无匹配列传。"} />}
       {!!pending.length && (
         <section className="chapter-pending">
           <h3>待核验的历史列传</h3>
@@ -136,7 +145,16 @@ function TopicCover({ source }: { source: string }) {
 }
 
 export function TopicList({ items, records }: { items: Chapter[]; records: RecordMap }) {
-  if (!items.length) return <EmptyState title="暂无专题。" />;
+  if (!items.length) return (
+    <EmptyState
+      variant="editorial"
+      eyebrow="专题史 · 卷帙待续"
+      title="此卷尚无专题"
+      description="本栏目暂无可供阅读的专题史。"
+      note="未载之事，亦待执笔。"
+      action={<><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>}
+    />
+  );
   return (
     <ul className="archive-person-grid chapter-topics">
       {items.map((item) => item.kind === "topic" && (

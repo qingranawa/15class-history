@@ -30,7 +30,7 @@ export function ArchiveRecordListing({ state, loading, error, retry, data }: {
       ))}
     </div>
   );
-  if (error) return <ErrorState title="史事加载失败" onRetry={retry} />;
+  if (error) return <ErrorState variant="editorial" title="史事加载失败" onRetry={retry} />;
   if (!records.length) {
     const filtered = state.view === "grade";
     return (
