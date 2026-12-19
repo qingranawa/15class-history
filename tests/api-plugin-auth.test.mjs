@@ -195,10 +195,8 @@ for (const implementation of implementations) {
     assertVersionState({ content: 'SYNTHETIC-EDITED-BEFORE-REVIEW', status: 'approved' });
     assert.equal(db.database.prepare('SELECT status FROM record_versions WHERE record_id=? AND is_original=1').get(id).status, 'published');
 
-    const versionWriter = seedCredential(db, 12, 3, [
-      "records:update",
-      "records:create",
-    ]);
+    const versionWriter = seedCredential(db, 12, 3, ["records:update"]);
+    const versionCreator = seedCredential(db, 14, 3, ["records:create"]);
     const versionReaderOnly = seedCredential(db, 13, 1, ['records:read']);
     const deniedPublishedVersion = await call(
       implementation,
@@ -225,7 +223,7 @@ for (const implementation of implementations) {
       env,
       `/records/${id}/versions`,
       "POST",
-      versionWriter,
+      versionCreator,
       {
         name: "SYNTHETIC-ALTERNATE-READING",
         body: "SYNTHETIC-ALTERNATE-CONTENT",
