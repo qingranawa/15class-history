@@ -1,13 +1,13 @@
 import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
-import { effectiveContentAccessLevel } from "@/session/committee-roles";
+import { effectiveContentAccessLevel, recordManagementLevel } from "@/session/committee-roles";
 import { Checkbox, Select, Textarea } from "@/components/ui/controls";
 
 import { Button } from "@/components/ui/button";
 
 import {
-  accessLevel, EditorQueryState, integerId, personChoices, queryData, revision,
+  accessLevel, EditorialInputError, EditorQueryState, integerId, personChoices, queryData, revision,
   roleAtLeast, shortText, sourceChoices, useEditor, useEditorQuery, writeError,
 } from "@/features/editorial/lifecycle";
 
@@ -30,6 +30,8 @@ const usersSchema = z.array(z.object({
   roster_exam_no: shortText,
 }));
 const levels = [0, 1, 2, 3, 4, 5];
+const recordLevels = [...levels, 6];
+const accessRecordsSchema = z.array(sourceChoices.element.extend({ revision }));
 function form(event: FormEvent<HTMLFormElement>) {
   event.preventDefault();
   return new FormData(event.currentTarget);
@@ -176,16 +178,16 @@ function Roster() {
 }
 
 function Access() {
-  const { identity, read, write, clearDirty } = useEditor();
+  const { identity, read, write, clearDirty, refreshQueries } = useEditor();
   const [filter, setFilter] = useState("all");
   const [selected, setSelected] = useState<number[]>([]);
   const usersQuery = useEditorQuery(["access-users"], "/api/users", usersSchema);
-  const recordsQuery = useEditorQuery(["access-records"], "/api/records" + (filter === "all" ? "" : "?accessLevel=" + filter), sourceChoices);
+  const recordsQuery = useEditorQuery(["access-records"], "/api/records" + (filter === "all" ? "" : "?accessLevel=" + filter), accessRecordsSchema);
   const users = queryData(usersQuery), records = queryData(recordsQuery);
   const op = useOperation();
   if (!users) return <EditorQueryState query={usersQuery} label="账号权限" />;
   if (!records) return <EditorQueryState query={recordsQuery} label="史事等级" />;
-  const maxAccessLevel = effectiveContentAccessLevel(identity);
+  const maxAccessLevel = recordManagementLevel(identity);
   const visible = records.filter((row) => row.access_level <= maxAccessLevel);
   return (
     <section className="editorial-panel">
@@ -271,7 +273,7 @@ function Access() {
           }}
         >
           <option value="all">全部可访问</option>
-          {levels.map((level) => (
+          {recordLevels.map((level) => (
             <option key={level} value={level}>
               Lv.{level}
             </option>
@@ -294,22 +296,24 @@ function Access() {
           if (
             !recordIds.length ||
             recordIds.length > 250 ||
-            !levels.includes(value) ||
+            !recordLevels.includes(value) ||
             value > maxAccessLevel ||
             !window.confirm("确认批量调整所选史事等级？")
           )
             return;
           void op.run(async () => {
-            // This legacy bulk route does not implement revisions/idempotency.
-            // One explicit submit, then a read-back; never replay automatically.
-            await read(
-              "/api/records/access-level",
-              z.object({ updated: revision }),
-              {
-                method: "PUT",
-                body: JSON.stringify({ recordIds, accessLevel: value }),
-              },
-            );
+            // 每条史事使用独立修订号和幂等键。遇到冲突时停止后续写入。
+            let saved = 0;
+            try {
+              for (const id of recordIds) {
+                const row = visible.find((item) => item.id === id)!;
+                await write(`/api/records/${id}`, "PUT", { accessLevel: value }, row.revision, true);
+                saved++;
+              }
+            } catch {
+              refreshQueries();
+              throw new EditorialInputError(`已确认保存 ${saved} 条，其余结果待核对。请重新读取后核对所选史事。`);
+            }
             const refreshed = await read("/api/records", sourceChoices);
             const levelsNow = new Map(
               refreshed.map(({ id, access_level }) => [id, access_level]),
@@ -319,6 +323,7 @@ function Access() {
             }
             setSelected([]);
             clearDirty();
+            refreshQueries();
             await recordsQuery.refetch();
             return "已重新读取，所选史事等级已更新。";
           });
@@ -343,7 +348,7 @@ function Access() {
         <label>
           调整到
           <Select name="level">
-            {levels
+            {recordLevels
               .filter((level) => level <= maxAccessLevel)
               .map((level) => (
                 <option value={level} key={level}>

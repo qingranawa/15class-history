@@ -611,25 +611,33 @@ export async function handleBulkAccessLevel(request, env) {
   }
   const restrictedAccessError = restrictedRecordAccessError(env, accessLevel);
   if (restrictedAccessError) return restrictedAccessError;
-  const { results } = await env.DB.prepare(`SELECT id, title, access_level FROM records
+  const targetAccessError = requireRecordAccessLevel(auth.user, accessLevel, request);
+  if (targetAccessError) return errorResponse(targetAccessError.error, targetAccessError.status);
+  const { results } = await env.DB.prepare(`SELECT id, title, access_level, revision FROM records
     WHERE id IN (${ids.map(() => "?").join(",")}) AND access_level<=?`)
     .bind(...ids, getRecordAccessLevel(auth.user, request)).all();
   if (results.length !== ids.length) return errorResponse("部分史事不存在或当前不可访问", 404);
   const changes = results.filter(record => Number(record.access_level || 0) !== accessLevel);
   if (!changes.length) return jsonResponse({ updated: 0 });
-  const statements = [env.DB.prepare(`UPDATE records SET access_level=?, updated_at=datetime('now')
-    WHERE id IN (${changes.map(() => "?").join(",")}) AND access_level<=?`)
-    .bind(accessLevel, ...changes.map(record => record.id), getRecordAccessLevel(auth.user, request))];
+  const token = crypto.randomUUID();
+  const statements = [];
   for (const record of changes) {
+    statements.push(env.DB.prepare(`UPDATE records SET access_level=?, revision=revision+1,
+      last_mutation_token=?, updated_at=datetime('now') WHERE id=? AND revision=? AND access_level<=?`)
+      .bind(accessLevel, token, record.id, record.revision, getRecordAccessLevel(auth.user, request)));
     statements.push(env.DB.prepare(`UPDATE record_versions SET access_level=CASE
-      WHEN is_original=1 THEN ? ELSE MAX(access_level, ?) END WHERE record_id=?`)
-      .bind(accessLevel, accessLevel, record.id));
+      WHEN is_original=1 THEN ? ELSE MAX(access_level, ?) END, revision=revision+1 WHERE record_id=?
+      AND EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`)
+      .bind(accessLevel, accessLevel, record.id, record.id, token));
     statements.push(env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-      VALUES (?, 'change_access_level', 'record', ?, ?)`)
-      .bind(auth.user.id, record.id, `访问等级 ${Number(record.access_level || 0)} → ${accessLevel}`));
+      SELECT ?, 'change_access_level', 'record', ?, ?
+      WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`)
+      .bind(auth.user.id, record.id, `访问等级 ${Number(record.access_level || 0)} → ${accessLevel}`, record.id, token));
   }
-  await env.DB.batch(statements);
-  return jsonResponse({ updated: changes.length });
+  const applied = await env.DB.batch(statements);
+  const updated = changes.filter((_, index) => Number(applied[index * 3]?.meta?.changes || 0) === 1).length;
+  if (updated !== changes.length) return errorResponse(`已更新 ${updated} 条，其余史事发生修订冲突，请重新读取`, 409);
+  return jsonResponse({ updated });
 }
 
 /** 路由分发 */

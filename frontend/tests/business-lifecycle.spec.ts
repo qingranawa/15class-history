@@ -149,28 +149,28 @@ test("review conflicts do not resubmit until an explicit refresh; new decision g
   expect(requests[0]!.key).not.toBe(requests[1]!.key);
 });
 
-test("bulk permission change reads back all selected Synthetic IDs without pretending to be idempotent", async ({ page }) => {
+test("批量调整等级为每条史事提交修订号并重新读取结果", async ({ page }) => {
   let current = 1;
   const seen = await fakeApi(page, { seed: true, custom(req) {
     if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`) {
-      return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 5 }];
+      return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 1 }];
     }
     if (req.path === "/api/records" && req.method === "GET") return [200, [{ ...sample, access_level: current }]];
-    if (req.path === "/api/records/access-level" && req.method === "PUT") {
-      current = 2;
-      return [200, { updated: 1 }];
+    if (req.path === "/api/records/702" && req.method === "PUT") {
+      current = 6;
+      return [200, { id: 702, revision: 4 }];
     }
   } });
   await page.goto(origin + "/admin.html?tab=access");
   await page.getByRole("checkbox", { name: /合成待审稿/ }).check();
-  await page.getByRole("combobox", { name: "调整到", exact: true }).selectOption("2");
+  await page.getByRole("combobox", { name: "调整到", exact: true }).selectOption("6");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "调整所选史事等级" }).click();
   await expect(page.getByRole("status").filter({ hasText: "所选史事等级已更新" })).toBeVisible();
   const writes = seen.filter(({ method }) => method === "PUT");
   expect(writes).toHaveLength(1);
-  expect(writes[0]).toMatchObject({ path: "/api/records/access-level", body: { recordIds: [702], accessLevel: 2 } });
-  expect(writes[0]?.key).toBeUndefined();
+  expect(writes[0]).toMatchObject({ path: "/api/records/702", tag: '"3"', body: { accessLevel: 6 } });
+  expect(writes[0]?.key).toBeTruthy();
   expect(seen.slice(seen.indexOf(writes[0]!) + 1).some(({ path, method }) => path === "/api/records" && method === "GET")).toBe(true);
 });
 
