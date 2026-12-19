@@ -113,7 +113,7 @@ async function authorizeEditorialMutation(request, env, path) {
     if (!parent || requireAccessLevel(user, Number(version.access_level || 0))) return mutationError("阅读版本当前不可访问", 404);
     return { user };
   }
-  if ((match = path.match(/^\/api\/relations\/(\d+)$/)) && method === "DELETE") {
+  if ((match = path.match(/^\/api\/relations\/(\d+)$/)) && (method === "DELETE" || method === "PUT")) {
     const role = managerError();
     if (role) return { response: role };
     const relation = await env.DB.prepare("SELECT source_record_id, target_record_id FROM record_relations WHERE id=?")
@@ -478,7 +478,7 @@ async function recordRelatedRoute(request, env, path) {
     if (!source) return errorResponse("史事不存在", 404);
     if (request.method === "GET") {
       const statusFilter = hasManageRole(user) ? "" : "AND source.status='approved' AND target.status='approved'";
-      const { results } = await env.DB.prepare(`SELECT rel.id, rel.revision, rel.relation_type,
+      const { results } = await env.DB.prepare(`SELECT rel.id, rel.revision, rel.relation_type, rel.description,
         CASE WHEN rel.source_record_id=? THEN target.id ELSE source.id END AS target_record_id,
         CASE WHEN rel.source_record_id=? THEN target.title ELSE source.title END AS title,
         CASE WHEN rel.source_record_id=? THEN target.date ELSE source.date END AS date,
@@ -499,12 +499,13 @@ async function recordRelatedRoute(request, env, path) {
       if (roleError) return errorResponse(roleError.error, roleError.status);
       const body = await parseBody(request);
       if (!body || !Number.isSafeInteger(body.targetRecordId) || typeof body.relationType !== "string" ||
+          (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 1000)) ||
           !body.relationType.trim() || body.relationType.length > 80 || body.targetRecordId === sourceId) return errorResponse("关联信息无效", 400);
       const target = await readRecord(env.DB, body.targetRecordId, auth.user);
       if (!target) return errorResponse("目标史事不存在或不可访问", 404);
       const result = await env.DB.prepare(`INSERT OR IGNORE INTO record_relations
-        (source_record_id, target_record_id, relation_type, created_by) VALUES (?, ?, ?, ?)`)
-        .bind(sourceId, body.targetRecordId, body.relationType.trim(), auth.user.id).run();
+        (source_record_id, target_record_id, relation_type, description, created_by) VALUES (?, ?, ?, ?, ?)`)
+        .bind(sourceId, body.targetRecordId, body.relationType.trim(), (body.description ?? "").trim(), auth.user.id).run();
       if (Number(result.meta?.changes || 0) > 0) {
         await createAuditLog(env.DB, auth.user.id, "link_records", "record_relation", result.meta?.last_row_id || null, "建立史事关联");
       }
@@ -589,6 +590,30 @@ async function recordRelatedRoute(request, env, path) {
         `访问等级 ${version.access_level} → ${access.value}`);
     }
     return jsonResponse({ id, revision: expected.value + 1, status });
+  }
+
+  if (relationIdMatch && request.method === "PUT") {
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    const roleError = requireRole(auth.user, MANAGE_ROLE);
+    if (roleError) return errorResponse(roleError.error, roleError.status);
+    const id = Number(relationIdMatch[1]);
+    const relation = await env.DB.prepare("SELECT * FROM record_relations WHERE id=?").bind(id).first();
+    if (!relation || !await readRecord(env.DB, relation.source_record_id, auth.user) ||
+        !await readRecord(env.DB, relation.target_record_id, auth.user)) return errorResponse("关联不存在", 404);
+    const expected = expectedRevision(request);
+    if (expected.response) return expected.response;
+    if (expected.value !== Number(relation.revision)) return revisionConflict(relation.revision);
+    const body = await parseBody(request);
+    if (!body || typeof body.relationType !== "string" || !body.relationType.trim() || body.relationType.length > 80 ||
+        typeof body.description !== "string" || body.description.length > 1000) return errorResponse("关联信息无效", 400);
+    const duplicate = await env.DB.prepare(`SELECT id FROM record_relations WHERE source_record_id=? AND target_record_id=? AND relation_type=? AND id<>?`)
+      .bind(relation.source_record_id, relation.target_record_id, body.relationType.trim(), id).first();
+    if (duplicate) return errorResponse("该类型的关联已存在", 409);
+    const result = await env.DB.prepare(`UPDATE record_relations SET relation_type=?, description=?, revision=revision+1 WHERE id=? AND revision=?`)
+      .bind(body.relationType.trim(), body.description.trim(), id, expected.value).run();
+    if (Number(result.meta?.changes || 0) !== 1) return databaseRevisionConflict(env.DB, "record_relations", id);
+    await createAuditLog(env.DB, auth.user.id, "update_record_relation", "record_relation", id, "更新史事关联");
+    return jsonResponse({ id, revision: expected.value + 1 });
   }
 
   if (relationIdMatch && request.method === "DELETE") {
