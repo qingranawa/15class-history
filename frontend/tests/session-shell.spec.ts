@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import releaseBudget from "../performance-release-budget.json" with { type: "json" };
 
 const baseURL =
   process.env.REACT_TEST_DEV_SERVER === "1"
@@ -186,7 +185,7 @@ test("shell restores, switches and signs out synthetic identities", async ({
   expect(revokedTokens).toEqual(["synthetic-token-b"]);
 });
 
-test("anonymous first load stays below its release limit and defers session boot", async ({
+test("anonymous first load stays below its frozen limit and defers session boot", async ({
   page,
 }) => {
   test.skip(
@@ -306,7 +305,7 @@ test("anonymous first load stays below its release limit and defers session boot
   expect(
     bytes,
     `Usable anonymous homepage JS: ${JSON.stringify(loadedJavaScript)}`,
-  ).toBeLessThanOrEqual(releaseBudget.browserAnonymousJavaScriptRawBytes);
+  ).toBeLessThanOrEqual(344_553);
 });
 
 async function seedScopedSessions(page: Page) {

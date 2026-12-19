@@ -41,7 +41,7 @@ export function reviewedBusinessPolicy(directory) {
   return config;
 }
 
-// 新的发布上限独立于历史快照，继续使用原校验器测量完整制品。
+// 发布配置只能进一步收紧已审核的上限。
 export function applyReleaseSizeLimits(report, candidate, frozen, release) {
   assert.equal(release.schemaVersion, 1);
   const limits = { ...frozen.artifact, ...candidate.artifactLimits };
@@ -62,12 +62,18 @@ export function applyReleaseSizeLimits(report, candidate, frozen, release) {
         Number.isSafeInteger(value) && value > 0,
         `invalid release size limit: ${metric}`,
       );
+      assert.ok(
+        value <= target[metric],
+        `cannot raise release limit: ${metric}`,
+      );
       target[metric] = value;
     }
   }
   assert.ok(
     Number.isSafeInteger(release.browserAnonymousJavaScriptRawBytes) &&
-      release.browserAnonymousJavaScriptRawBytes > 0,
+      release.browserAnonymousJavaScriptRawBytes > 0 &&
+      release.browserAnonymousJavaScriptRawBytes <=
+        frozen.sessionStartup.anonymousInitialJavaScriptRawBytes,
   );
   assert.deepEqual(
     Object.keys(report.actual).sort(),
@@ -127,7 +133,7 @@ export function checkCompleteBusinessBudget(directory = frontend) {
       "checkout SHA mismatch",
     );
   }
-  // 原校验器仍核对版本、制品、来源及必需入口。退出码 1 仅表示历史上限超出。
+  // 保留原校验器的全部失败信息，包括冻结的启动预算。
   const measurement = spawnSync(
     process.execPath,
     [
@@ -152,6 +158,8 @@ export function checkCompleteBusinessBudget(directory = frontend) {
   );
   assert.equal(report.sourceCommit, source);
   assert.equal(report.productionApproval, false);
+  assert.deepEqual(report.failures, [], "完整制品超过已审核的预算");
+  assert.equal(measurement.status, 0);
   const frozen = JSON.parse(
     fs.readFileSync(path.join(directory, "performance-budget.json"), "utf8"),
   );

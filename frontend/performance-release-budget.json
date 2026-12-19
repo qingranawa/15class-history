@@ -1,22 +1,6 @@
 {
   "schemaVersion": 1,
-  "measurementSource": "5ccfce87b66714386073076d78197926cadc226f",
-  "reason": "完整站点包含自托管宪章阅读器及 PDFium。按实测大小保留约 5% 余量，历史冻结基线继续保留。",
-  "artifactLimits": {
-    "initialCssRawBytes": 21000,
-    "initialCssGzipBytes": 5300,
-    "initialCssBrotliBytes": 4700,
-    "largestAsyncChunkRawBytes": 1525000,
-    "largestAsyncChunkGzipBytes": 476000,
-    "largestAsyncChunkBrotliBytes": 389000,
-    "largestDynamicRouteRawBytes": 10970000,
-    "largestDynamicRouteGzipBytes": 4181000,
-    "largestDynamicRouteBrotliBytes": 3245000,
-    "totalOutputBytes": 18430000
-  },
-  "authenticatedJavaScriptLimits": {
-    "gzipBytes": 147650,
-    "brotliBytes": 128500
-  },
-  "browserAnonymousJavaScriptRawBytes": 486000
+  "artifactLimits": {},
+  "authenticatedJavaScriptLimits": {},
+  "browserAnonymousJavaScriptRawBytes": 344553
 }
