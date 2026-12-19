@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --strictPort",
     "build": "node scripts/scan-artifact.mjs --prepare && npm run check:ui-components && npm run typecheck && vite build && node scripts/minify-vite-manifest.mjs && node scripts/scan-artifact.mjs --finalize && npm run check:artifact && npm run check:performance-budget",
+    "build:pages:deployment": "node scripts/scan-artifact.mjs --prepare && npm run check:ui-components && npm run typecheck && vite build && node scripts/minify-vite-manifest.mjs && node scripts/scan-artifact.mjs --finalize && npm run check:artifact",
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check:ui-components": "node scripts/check-ui-components.mjs",
