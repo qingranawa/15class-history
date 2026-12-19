@@ -18,7 +18,6 @@ const pageNames = new Set([
   "guide",
   "contribute",
   "joinus",
-  "disclaimer",
   "login",
   "account",
   "submit",

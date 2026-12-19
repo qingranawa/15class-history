@@ -17,7 +17,7 @@ type AppShellProps = {
 
 const primaryLinks = [
   { path: "submit.html", label: "提交草稿" },
-  { path: "disclaimer.html", label: "免责声明" },
+  { path: "/principle", label: "编纂宪章" },
   { path: "guide.html", label: "指南" },
 ] as const;
 
@@ -157,15 +157,31 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 >首页</Link>
               </li>
               {primaryLinks.map((item) => {
-                const active = activeLegacyPage?.title === getLegacyPage(item.path)?.title;
+                const isPrinciple = item.path === "/principle";
+                const active = isPrinciple
+                  ? pathname === "/principle"
+                  : activeLegacyPage?.title === getLegacyPage(item.path)?.title;
                 return (
                   <li key={item.path}>
-                    <a
-                      className={`site-navigation__link${active ? " is-active" : ""}`}
-                      href={`/${item.path}`}
-                      aria-current={active ? "page" : undefined}
-                      onClick={closeMobileMenu}
-                    >{item.label}</a>
+                    {isPrinciple ? (
+                      <Link
+                        className={`site-navigation__link${active ? " is-active" : ""}`}
+                        to="/principle"
+                        aria-current={active ? "page" : undefined}
+                        onClick={closeMobileMenu}
+                      >
+                        {item.label}
+                      </Link>
+                    ) : (
+                      <a
+                        className={`site-navigation__link${active ? " is-active" : ""}`}
+                        href={`/${item.path}`}
+                        aria-current={active ? "page" : undefined}
+                        onClick={closeMobileMenu}
+                      >
+                        {item.label}
+                      </a>
+                    )}
                   </li>
                 );
               })}
