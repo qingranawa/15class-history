@@ -1,11 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { getLegacyPage, isLegacyPagePath } from "@/app/legacy-routing";
+import { getLegacyPage } from "@/app/legacy-routing";
 import type { LegacySearch } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
-import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
+
 import { SessionNotice } from "./SessionNotice";
-import { isStaffRole, permissionLabel } from "@/session/staff-roles";
+import { AccountMenu } from "./AccountMenu";
 
 import { Button } from "@/components/ui/button";
 
@@ -38,40 +38,14 @@ function AccountIcon() {
   );
 }
 
-function AccountActions({
-  isHome,
-  isStaff,
-  accountPath,
-  pathname,
-  onSignOut,
-}: {
-  isHome: boolean;
-  isStaff: boolean;
-  accountPath: string;
-  pathname: string;
-  onSignOut: () => void;
-}) {
-  return (
-    <details className="site-account-menu">
-      <summary aria-label="账户操作" title="账户操作"><span aria-hidden="true">⋯</span></summary>
-      <div className="site-account-menu__popover">
-        <a href={accountPath} aria-current={pathname === accountPath ? "page" : undefined}>账户资料</a>
-        {isHome && isStaff && <a href="/admin.html">管理</a>}
-        <Button variant="unstyled" type="button" className="site-account-menu__signout" onClick={onSignOut}>退出登录</Button>
-      </div>
-    </details>
-  );
-}
-
 export function AppShell({ pathname, children }: AppShellProps) {
-  const { snapshot, signOut } = useSession();
+  const { snapshot } = useSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const isHome = pathname === "/";
   const legacyPath = pathname.replace(/^\/history\//, "").replace(/^\//, "");
   const activeLegacyPage = getLegacyPage(legacyPath);
-  const accountPath = "/account";
   const isLogin = activeLegacyPage?.title === getLegacyPage("login.html")?.title;
   const accountLayout = snapshot.identity
     ? "authenticated"
@@ -103,15 +77,6 @@ export function AppShell({ pathname, children }: AppShellProps) {
       document.removeEventListener("keydown", closeOnEscape);
     };
   }, [mobileMenuOpen]);
-
-  if (isLegacyPagePath(pathname, "admin.html")) {
-    return (
-      <>
-        <a className="skip-link" href="#main-content">跳转到管理工作区</a>
-        <main id="main-content" className="admin-surface" tabIndex={-1}><SessionNotice />{children}</main>
-      </>
-    );
-  }
 
   const closeMobileMenu = () => {
     if (!mobileMenuOpen) return;
@@ -179,41 +144,8 @@ export function AppShell({ pathname, children }: AppShellProps) {
             data-layout={accountLayout}
           >
             <SessionNotice display="compact" />
-            {snapshot.identity ? (
-              <>
-                <a
-                  className="site-account-status__identity"
-                  href={accountPath}
-                  aria-label={`账户：${snapshot.identity.username}，${permissionLabel(snapshot.identity.role, snapshot.identity.accessLevel)}`}
-                  aria-current={pathname === "/account" ? "page" : undefined}
-                  title={`${snapshot.identity.username} · ${permissionLabel(snapshot.identity.role, snapshot.identity.accessLevel)}`}
-                >
-                  <span className="site-account-status__name" data-username={snapshot.identity.username}>
-                    当前账户：{snapshot.identity.username}
-                  </span>
-                  <span className="site-account-status__permission">
-                    服务端角色：{snapshot.identity.role} · 权限：
-                    {permissionLabel(snapshot.identity.role, snapshot.identity.accessLevel)}
-                  </span>
-                </a>
-                {isHome && isStaffRole(snapshot.identity.role) && (
-                  <a className="site-account-status__entry" href="/admin.html">管理</a>
-                )}
-                <Button variant="unstyled"
-                  className="site-account-status__button"
-                  onClick={() => { if (canSignOutWithUnsavedWork()) void signOut(); }}
-                  type="button"
-                >退出登录</Button>
-                <AccountActions
-                  isHome={isHome}
-                  isStaff={isStaffRole(snapshot.identity.role)}
-                  accountPath={accountPath}
-                  pathname={pathname}
-                  onSignOut={() => { if (canSignOutWithUnsavedWork()) void signOut(); }}
-                />
-              </>
-            ) : snapshot.status === "restoring" && !snapshot.fault ? (
-              <span className="site-session-status" role="status" aria-live="polite">正在确认登录状态</span>
+            {snapshot.identity ? <AccountMenu /> : snapshot.status === "restoring" ? (
+              !snapshot.fault && <span className="site-session-status" role="status" aria-live="polite">正在确认登录状态</span>
             ) : (
               <a
                 className="site-login-link"

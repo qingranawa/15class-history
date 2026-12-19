@@ -38,14 +38,15 @@ test("network interruption is not logout; explicit retry restores only verified 
   let offline = true;
   const requests = await mockSession(context, () => offline ? "network" : null);
   await page.goto(origin);
+  await page.locator(".site-session-notice--compact > summary").click();
   await expect(page.getByRole("alert")).toContainText("网络问题导致登录状态未能确认");
   await expect(page.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
-  await expect(page.getByText(/当前账户：/)).toHaveCount(0);
+  await expect(page.locator(".account-menu")).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem("site_token"))).toBe("synthetic-recovery-first");
   expect(requests).toEqual(["synthetic-recovery-first"]);
   offline = false;
   await page.getByRole("button", { name: "重试确认登录" }).click();
-  await expect(page.getByText("当前账户：restore-first")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：restore-first")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);
   expect(requests).toEqual(["synthetic-recovery-first", "synthetic-recovery-first"]);
 });
@@ -62,33 +63,33 @@ test("failed runtime module stays closed and reloading can recover", async ({ pa
   expect(requests).toEqual([]);
   broken = false;
   await page.getByRole("button", { name: "重新载入页面" }).click();
-  await expect(page.getByText("当前账户：restore-first")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：restore-first")).toBeVisible();
   expect(requests).toEqual(["synthetic-recovery-first"]);
 });
 
 test("same-document account replacement, cross-tab exit and management scope do not mix", async ({ page, context }) => {
   const requests = await mockSession(context);
   await page.goto(origin);
-  await expect(page.getByText("当前账户：restore-first")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：restore-first")).toBeVisible();
   await page.evaluate(() => {
     localStorage.setItem("site_token", "synthetic-recovery-next");
     window.dispatchEvent(new Event("focus"));
   });
-  await expect(page.getByText("当前账户：restore-next")).toBeVisible();
-  await expect(page.getByText("当前账户：restore-first")).toHaveCount(0);
+  await expect(page.getByLabel("账户菜单：restore-next")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：restore-first")).toHaveCount(0);
   const other = await context.newPage();
   await other.goto(origin);
-  await expect(other.getByText("当前账户：restore-next")).toBeVisible();
+  await expect(other.getByLabel("账户菜单：restore-next")).toBeVisible();
   await other.evaluate(() => localStorage.removeItem("site_token"));
   await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
-  await expect(page.getByText("当前账户：restore-next")).toHaveCount(0);
+  await expect(page.getByLabel("账户菜单：restore-next")).toHaveCount(0);
   const before = requests.length;
   await page.goto(origin + "/history/admin.html");
-  await expect(page.getByText(/^restore-staff ·/)).toBeVisible();
+  await expect(page.locator(".admin-sidebar").first().getByText(/^restore-staff ·/)).toBeVisible();
   expect(requests.slice(before)).toEqual(["synthetic-recovery-staff"]);
   await page.getByRole("link", { name: "15班史记", exact: true }).click();
   await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
-  await expect(page.getByText(/^restore-staff ·/)).toHaveCount(0);
+  await expect(page.locator(".admin-sidebar").first().getByText(/^restore-staff ·/)).toHaveCount(0);
   await other.close();
 });
 

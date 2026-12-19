@@ -1,3 +1,4 @@
+import { selectSharedOption } from "./helpers/select";
 import { expect, test } from "@playwright/test";
 
 test("supervisor all-records filters real lifecycle states and can return a pending draft", async ({ page }) => {
@@ -7,7 +8,7 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   }));
   const restricted = { ...rows[0]!, id: 9, access_level: 5, title: "合成超权限稿件" };
   await page.addInitScript(() => localStorage.setItem("admin_token", "synthetic-admin"));
-  await page.route("**/api/**", async (route) => {
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (url.pathname === "/api/auth/me") return route.fulfill({ json: {
@@ -34,7 +35,7 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   await expect(main.getByRole("heading", { name: "全部史事" })).toBeVisible();
   for (const row of rows) await expect(main.getByRole("button", { name: row.title })).toBeVisible();
   await expect(main.getByText(restricted.title)).toHaveCount(0);
-  await main.getByLabel("稿件状态").selectOption("pending_review");
+  await selectSharedOption(main.getByLabel("稿件状态"), "pending_review");
   await expect(main.getByRole("button", { name: rows[0]!.title })).toHaveCount(0);
   await main.getByRole("button", { name: rows[2]!.title }).click();
   const body = main.getByText("合成正文").first();
@@ -50,7 +51,7 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   expect(request.headers()["idempotency-key"]).toBeTruthy();
   expect(request.postDataJSON()).toEqual({ action: "reject", comment: "合成修改意见" });
   await expect(main.getByRole("button", { name: rows[2]!.title })).toHaveCount(0);
-  await main.getByLabel("稿件状态").selectOption("rejected");
+  await selectSharedOption(main.getByLabel("稿件状态"), "rejected");
   await expect(main.getByRole("button", { name: rows[2]!.title })).toBeVisible();
 });
 
@@ -88,6 +89,7 @@ test("a long admin list opens inline details in view and returns keyboard focus 
         access_level: 1, sort_order: 0, status: "published", name: "原文", body: "合成首篇已发布正文",
       }] });
     }
+    if (url.pathname === "/api/records/101/relations") return route.fulfill({ json: [] });
     unexpected.push(url.pathname);
     return route.abort();
   });
@@ -95,7 +97,7 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
   const filter = main.getByLabel("稿件状态");
-  await filter.selectOption("approved");
+  await selectSharedOption(filter, "approved");
   const triggers = main.getByRole("button", { name: /^合成已发布篇 / });
   await expect(triggers).toHaveCount(24);
   const trigger = main.getByRole("button", { name: first.title, exact: true });
@@ -113,6 +115,8 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect(title).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
+  const firstReads = versionReads;
+  expect(firstReads).toBeGreaterThan(0);
   fail = true;
   await page.keyboard.press("Enter");
   await expect(main.getByText("阅读版本加载失败")).toBeInViewport();
@@ -124,22 +128,26 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect(title).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
+  const failedReads = versionReads;
+  expect(failedReads).toBeGreaterThan(firstReads);
   fail = false;
   await page.keyboard.press("Enter");
   await expect(body).toBeInViewport();
   await main.getByRole("button", { name: "编辑原文" }).click();
-  const input = main.getByLabel("原文正文");
+  const dialog = page.getByRole("dialog", { name: "编辑史事" });
+  const input = dialog.getByLabel("原文正文");
   await input.fill("合成尚未保存正文");
   page.once("dialog", (dialog) => dialog.dismiss());
-  await back.click();
+  await dialog.getByRole("button", { name: "关闭对话框" }).click();
   await expect(input).toHaveValue("合成尚未保存正文");
   page.once("dialog", (dialog) => dialog.accept());
+  await dialog.getByRole("button", { name: "关闭对话框" }).click();
   await back.click();
   await expect(input).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-pressed", "false");
-  await expect(filter).toHaveValue("approved");
+  await expect(filter).toContainText("已发布");
   await expect(triggers).toHaveCount(24);
-  expect(versionReads).toBe(3);
+  expect(versionReads).toBeGreaterThan(failedReads);
   expect(unexpected).toEqual([]);
 });

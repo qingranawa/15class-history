@@ -1,3 +1,4 @@
+import { selectSharedOption } from "./helpers/select";
 import { expect, test, type Page, type Request, type Route } from "@playwright/test";
 
 type Mock = (route: Route, url: URL, request: Request) => Promise<void> | undefined;
@@ -11,7 +12,7 @@ async function setup(page: Page, role: string, accessLevel: number, respond: Moc
     localStorage.setItem("site_token", site);
     localStorage.setItem("admin_token", admin);
   }, [adminToken, siteToken] as const);
-  await page.route("**/api/**", async (route) => {
+  await page.route((url) => url.pathname.startsWith("/api/"), async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() === "GET") reads.push(url.pathname);
@@ -85,8 +86,10 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
   page.on("dialog", (dialog) => { void dialog.accept(); });
   await page.goto("/admin.html?tab=roster");
   const options = main.getByLabel("核验人物");
-  await expect(options.locator("option")).toHaveText(["未关联", row.legal_name + " · 21"]);
-  await options.selectOption("21");
+  await options.click();
+  await expect(page.getByRole("option")).toHaveText(["未关联", row.legal_name + " · 21"]);
+  await page.keyboard.press("Escape");
+  await selectSharedOption(options, "21");
   const save = main.getByRole("button", { name: "核验并保存" });
   await save.click();
   await expect(main.getByText(/内容已有新修订/)).toBeVisible();
@@ -95,7 +98,7 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
   mutation(writes[0], "POST", "/api/roster/0424251560/character", 3, { characterId: 21, biographyRevision: 8 });
   await main.getByRole("button", { name: "重新读取名册" }).click();
   await expect(save).toBeEnabled();
-  await options.selectOption("21");
+  await selectSharedOption(options, "21");
   await save.click();
   await expect(main.getByText("人物归属已更新。")).toBeVisible();
   mutation(writes[1], "POST", "/api/roster/0424251560/character", 4, { characterId: 21, biographyRevision: 8 });
@@ -169,8 +172,10 @@ test("受委授权的副监制不能修改平级或停用已绑定账号", async
   await expect(peer.getByRole("button", { name: "改角色" })).toHaveCount(0);
   await expect(delegate.getByRole("button", { name: "停用" })).toHaveCount(0);
   await delegate.getByRole("button", { name: "改角色" }).click();
-  await expect(delegate.getByLabel("新角色").locator('option[value="SupervisorGeneral"]')).toHaveCount(0);
-  await delegate.getByLabel("新角色").selectOption("Reviewer");
+  await delegate.getByLabel("新角色").click();
+  await expect(page.locator('[role="option"][data-value="SupervisorGeneral"]')).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await selectSharedOption(delegate.getByLabel("新角色"), "Reviewer");
   await delegate.getByRole("button", { name: "保存角色" }).click();
   await expect(main.getByText("角色已更新。")).toBeVisible();
   mutation(writes[0], "PUT", "/api/users/9/role", 6, { role: "Reviewer" });
@@ -208,21 +213,19 @@ test("委员会最高权限可管理其他最高层账号并创建任意委员�
   const director = main.getByRole("listitem").filter({ hasText: "合成主任" });
   await expect(director.getByText("主任委员 · 委员会最高权限")).toBeVisible();
   await director.getByRole("button", { name: "改角色" }).click();
-  await expect(
-    director
-      .getByLabel("新角色")
-      .locator('option[value="ExecutiveDeputyChair"]'),
-  ).toHaveCount(1);
-  await director.getByLabel("新角色").selectOption("ExecutiveDeputyChair");
+  await director.getByLabel("新角色").click();
+  await expect(page.locator('[role="option"][data-value="ExecutiveDeputyChair"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await selectSharedOption(director.getByLabel("新角色"), "ExecutiveDeputyChair");
   await director.getByRole("button", { name: "保存角色" }).click();
   await expect(main.getByText("角色已更新。", { exact: true })).toBeVisible();
   mutation(writes[0], "PUT", "/api/users/9/role", 3, {
     role: "ExecutiveDeputyChair",
   });
   await main.getByRole("button", { name: "创建委员账号" }).click();
-  await expect(
-    main.getByLabel("角色").locator('option[value="Chairperson"]'),
-  ).toHaveCount(1);
+  await main.getByLabel("角色").click();
+  await expect(page.locator('[role="option"][data-value="Chairperson"]')).toBeVisible();
+  await page.keyboard.press("Escape");
 });
 
 test("主任委员保存正式设置并按操作审计列表展示文本", async ({ page }) => {
@@ -242,7 +245,7 @@ test("主任委员保存正式设置并按操作审计列表展示文本", async
     }
   });
   await page.goto("/admin.html?tab=config");
-  await main.getByLabel("首页默认学期").selectOption("七下");
+  await selectSharedOption(main.getByLabel("首页默认学期"), "七下");
   await main.getByRole("button", { name: "保存默认学期" }).click();
   await expect(main.getByText("首页默认学期已更新。")).toBeVisible();
   mutation(writes[0], "PUT", "/api/config", 9, { defaultGrade: "七下" });

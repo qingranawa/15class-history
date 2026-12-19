@@ -20,7 +20,7 @@ export function selectLegacyTokenKey(
   pathname: string,
   search: string,
 ): LegacyTokenKey {
-  return isLegacyPagePath(pathname, "admin.html") || editorialEntryMode(pathname, search) === "embedded"
+  return /^\/admin\/?$/.test(pathname) || isLegacyPagePath(pathname, "admin.html") || editorialEntryMode(pathname, search) === "embedded"
     ? "admin_token" : "site_token";
 }
 

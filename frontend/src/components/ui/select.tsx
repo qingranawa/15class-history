@@ -71,7 +71,7 @@ export const SelectSeparator = SelectPrimitive.Separator;
 
 export function SelectItem({ className, children, ...props }: ComponentProps<typeof SelectPrimitive.Item>) {
   return (
-    <SelectPrimitive.Item className={clsx("ui-select__item", className)} {...props}>
+    <SelectPrimitive.Item className={clsx("ui-select__item", className)} data-value={props.value} {...props}>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
       <SelectPrimitive.ItemIndicator className="ui-select__item-indicator">
         <Check size={16} aria-hidden="true" />

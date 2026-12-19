@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { PersonCardContent } from "@/components/shared/PersonCardContent";
+import "@/features/records/people.css";
+import "./characters-admin.css";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/states";
 import {
@@ -58,24 +61,25 @@ function CharacterDetail({ row }: { row: Character }) {
       <h3>{row.name}</h3>
       <p>{row.nicknames.join(" · ")}</p><p>性别：{row.gender || "不详"} · 初龄：{firstAge(row) || "不详"}</p>
       {row.traits && <p>特征：{row.traits}</p>}
-      {row.description && <p className="editorial-prose">{row.description}</p>}
+      {(row.desc || row.description) && <p className="editorial-prose">{row.desc || row.description}</p>}
     </section>
   );
 }
 
-export function CharactersWorkspace() {
+export function CharactersWorkspace({ initialCreate = false }: { initialCreate?: boolean }) {
   const { identity, write } = useEditor();
   const allowed = roleAtLeast(identity.role, "SupervisorGeneral");
   const query = useEditorQuery(["admin-characters"], "/api/characters", characters, allowed);
   const rows = queryData(query);
-  const [editor, setEditor] = useState<{ mode: "new" } | { mode: "edit" | "view"; id: number } | null>(null);
+  const [editor, setEditor] = useState<{ mode: "new" } | { mode: "edit" | "view"; id: number } | null>(initialCreate ? { mode: "new" } : null);
   const [pending, setPending] = useState(false);
+  const [deleting, setDeleting] = useState<Character | null>(null);
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null);
   const [reset, setReset] = useState(0);
   const editable = editor && "id" in editor ? rows?.find(({ id }) => id === editor.id) : undefined;
   if (!allowed) return <EmptyState title="没有权限管理人物" />;
   return (
-    <section className="editorial-panel">
+    <section className="admin-characters">
       <h1>相关人物</h1>
       <p>查看和维护班史人物档案。</p>
       <div className="editorial-actions">
@@ -87,71 +91,36 @@ export function CharactersWorkspace() {
       {!rows ? (
         <EditorQueryState query={query} label="人物档案" />
       ) : rows.length ? (
-        <ul className="editorial-list">
-          {rows.map((row) => (
-            <li className="editorial-card" key={row.id}>
-              <h2>{row.name}</h2>
-              <p>
-                {row.nicknames.join(" · ")} · {row.gender || "不详"} ·{" "}
-                {firstAge(row) || "不详"}
-              </p>
-              <div className="editorial-actions">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEditor({ mode: "view", id: row.id })}
-                >
-                  查看
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEditor({ mode: "edit", id: row.id })}
-                >
-                  编辑
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={
-                    effectiveContentAccessLevel(identity) < 5 || pending
-                  }
-                  title={
-                    effectiveContentAccessLevel(identity) < 5
-                      ? "删除人物需要 Lv.5 或委员会最高权限"
-                      : undefined
-                  }
-                  onClick={() => {
-                    if (
-                      !window.confirm(
-                        "确认删除此人物？仍有关联的人物不会被删除。",
-                      )
-                    )
-                      return;
-                    setPending(true);
-                    void write(
-                      `/api/characters/${row.id}`,
-                      "DELETE",
-                      undefined,
-                      row.revision,
-                    )
-                      .then(
-                        () => setNotice({ error: false, text: "已删除人物。" }),
-                        (error: unknown) =>
-                          setNotice({ error: true, text: writeError(error) }),
-                      )
-                      .finally(() => setPending(false));
-                  }}
-                >
-                  删除
-                </Button>
+        <ul className="archive-person-grid admin-person-grid">
+          {rows.map((row) => <li key={row.id}>
+            <article className="archive-person-card">
+              <PersonCardContent person={row} management />
+              <div className="admin-person-actions">
+                <Button type="button" variant="outline" onClick={() => setEditor({ mode: "view", id: row.id })}>查看</Button>
+                <Button type="button" variant="outline" onClick={() => setEditor({ mode: "edit", id: row.id })}>编辑</Button>
+                <Button type="button" variant="destructive" disabled={effectiveContentAccessLevel(identity) < 5 || pending}
+                  title={effectiveContentAccessLevel(identity) < 5 ? "删除人物需要 Lv.5 或委员会最高权限" : undefined}
+                  onClick={() => setDeleting(row)}>删除</Button>
               </div>
-            </li>
-          ))}
+            </article>
+          </li>)}
         </ul>
       ) : (
         <EmptyState title="暂无人物档案" />
       )}
+      <Dialog open={!!deleting} title="删除人物" onOpenChange={(open) => { if (!open && !pending) setDeleting(null); }}>
+        {deleting && <div className="admin-person-confirm">
+          <p>确认删除“{deleting.name}”？仍有关联的人物不能删除。</p>
+          <Button type="button" variant="destructive" disabled={pending} onClick={() => {
+            setPending(true);
+            void write("/api/characters/" + deleting.id, "DELETE", undefined, deleting.revision)
+              .then(() => { setNotice({ error: false, text: "已删除人物。" }); setDeleting(null); },
+                (error: unknown) => { setNotice({ error: true, text: writeError(error) }); setDeleting(null); })
+              .finally(() => setPending(false));
+          }}>确认删除</Button>
+          <Button type="button" variant="ghost" disabled={pending} onClick={() => setDeleting(null)}>取消</Button>
+        </div>}
+      </Dialog>
       {editor && (
         <Dialog
           open

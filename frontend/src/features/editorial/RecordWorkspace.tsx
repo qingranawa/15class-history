@@ -1,4 +1,5 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
@@ -45,7 +46,7 @@ const bool = (data: FormData, key: string) => data.has(key);
 const RecordSelection = createContext<{ isCurrent(): boolean; retire(): void } | null>(null);
 
 function useSave(after: () => Promise<unknown>, retryable = false) {
-  const { confirmDiscard } = useEditor();
+  const { confirmDiscard, refreshQueries } = useEditor();
   const selection = useContext(RecordSelection);
   const [status, setStatus] = useState<"idle" | "busy" | "conflict" | "failed" | "saved">("idle");
   const [reason, setReason] = useState("");
@@ -70,7 +71,7 @@ function useSave(after: () => Promise<unknown>, retryable = false) {
     }
     // The server write and its cache invalidation already completed. Do not
     // clear another editor's dirty state or explicitly refresh for this view.
-    if (selection && !selection.isCurrent()) return;
+    if (selection && !selection.isCurrent()) { refreshQueries(); return; }
     setStatus("saved");
     try { await after(); }
     catch { setReason("保存已返回成功，但列表未能更新，请重新读取。"); setStatus("failed"); }
@@ -331,9 +332,10 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
   row: RecordRow; mode: Mode; refresh: () => Promise<unknown>; panelId: string;
   focusHeading: (node: HTMLHeadingElement | null) => void; close: () => void;
 }) {
-  const { identity, write, confirmDiscard, refreshQueries } = useEditor();
+  const { identity, write, confirmDiscard } = useEditor();
   const [target, setTarget] = useState<EditorTarget | null>(null);
-  const query = useEditorQuery(["record-lifecycle-versions", row.id], `/api/records/${row.id}/versions`, versionsSchema);
+  // Reading versions must recheck access each time a record is opened.
+  const query = useEditorQuery(["record-lifecycle-versions", row.id], `/api/records/${row.id}/versions`, versionsSchema, true, 0);
   const versions =
     query.isSuccess && !query.isFetching
       ? query.data.filter(
@@ -392,7 +394,7 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
                 onClick={() => { activate(target === "new-version" ? null : "new-version"); }}>新增阅读版本</Button>}
             </section>
             {target === "original" && original && editable && <Dialog open title="编辑史事" onOpenChange={(open) => {
-              if (!open && confirmDiscard()) { setTarget(null); refreshQueries(); }
+              if (!open && confirmDiscard()) setTarget(null);
             }}>
               <RecordRelationEditor recordId={row.id}>{(relation) =>
                 <RecordForm record={row} original={original} relation={relation} finish={async () => { setTarget(null); await finish(); }} />
@@ -444,7 +446,8 @@ function RelationOnlyForm({ saveRelations, editor, close }: {
 export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: {
   mode: Mode; initialCreate?: boolean; initialStatus?: "approved" | undefined;
 }) {
-  const { identity, confirmDiscard, clearDirty, refreshQueries } = useEditor();
+  const { identity, epoch, confirmDiscard, clearDirty, refreshQueries } = useEditor();
+  const queryClient = useQueryClient();
   const [unavailable, setUnavailable] = useState(false);
   // Each selection has its own lease, even when re-opening the same record.
   const [selection, setSelection] = useState<{ id: number } | null>(null);
@@ -509,6 +512,9 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
   }
   function retire() {
     if (!isCurrent()) return;
+    void queryClient.invalidateQueries({
+      queryKey: ["editor", identity.id, epoch, "record-lifecycle-versions", activeId], refetchType: "none",
+    });
     clearDirty();
     select(null);
     setUnavailable(true);
