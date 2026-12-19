@@ -5,7 +5,7 @@ test("supervisor all-records filters real lifecycle states and can return a pend
     id: index + 1, revision: 4, author_id: 20, access_level: 1, title: "合成稿件 " + status,
     grade: "八上", type: "zhengshi", status, date: "2026-09-01",
   }));
-  const restricted = { ...rows[0]!, id: 9, access_level: 5, title: "合成超权限稿件" };
+  const restricted = { ...rows[0]!, id: 9, access_level: 6, title: "合成六级稿件" };
   await page.addInitScript(() => localStorage.setItem("admin_token", "synthetic-admin"));
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -32,11 +32,11 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
   await expect(main.getByRole("heading", { name: "全部史事" })).toBeVisible();
-  for (const row of rows) await expect(main.getByRole("button", { name: row.title })).toBeVisible();
-  await expect(main.getByText(restricted.title)).toHaveCount(0);
+  for (const row of rows) await expect(main.getByRole("button", { name: row.title, exact: true })).toBeVisible();
+  await expect(main.getByText(restricted.title)).toBeVisible();
   await main.getByLabel("稿件状态").selectOption("pending_review");
-  await expect(main.getByRole("button", { name: rows[0]!.title })).toHaveCount(0);
-  await main.getByRole("button", { name: rows[2]!.title }).click();
+  await expect(main.getByRole("button", { name: rows[0]!.title, exact: true })).toHaveCount(0);
+  await main.getByRole("button", { name: rows[2]!.title, exact: true }).click();
   const body = main.getByText("合成正文").first();
   await expect(body).toBeVisible();
   await expect(body).toHaveCSS("white-space", "pre-wrap");
@@ -49,9 +49,9 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   expect(request.headers()["if-match"]).toBe('"4"');
   expect(request.headers()["idempotency-key"]).toBeTruthy();
   expect(request.postDataJSON()).toEqual({ action: "reject", comment: "合成修改意见" });
-  await expect(main.getByRole("button", { name: rows[2]!.title })).toHaveCount(0);
+  await expect(main.getByRole("button", { name: rows[2]!.title, exact: true })).toHaveCount(0);
   await main.getByLabel("稿件状态").selectOption("rejected");
-  await expect(main.getByRole("button", { name: rows[2]!.title })).toBeVisible();
+  await expect(main.getByRole("button", { name: rows[2]!.title, exact: true })).toBeVisible();
 });
 
 test("a long admin list opens inline details in view and returns keyboard focus safely", async ({ page, baseURL }) => {
@@ -79,6 +79,9 @@ test("a long admin list opens inline details in view and returns keyboard focus 
     if (url.pathname === "/api/records") {
       const status = url.searchParams.get("status");
       return route.fulfill({ json: rows.filter((row) => !status || row.status === status) });
+    }
+    if (url.pathname === "/api/records/101/relations" || url.pathname === "/api/characters") {
+      return route.fulfill({ json: [] });
     }
     if (url.pathname === "/api/records/101/versions") {
       versionReads++;
@@ -128,18 +131,20 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await page.keyboard.press("Enter");
   await expect(body).toBeInViewport();
   await main.getByRole("button", { name: "编辑原文" }).click();
-  const input = main.getByLabel("原文正文");
+  const dialog = page.getByRole("dialog", { name: "编辑史事" });
+  const input = dialog.getByLabel("原文正文");
   await input.fill("合成尚未保存正文");
   page.once("dialog", (dialog) => dialog.dismiss());
-  await back.click();
+  await dialog.getByRole("button", { name: "关闭对话框" }).click();
   await expect(input).toHaveValue("合成尚未保存正文");
   page.once("dialog", (dialog) => dialog.accept());
+  await dialog.getByRole("button", { name: "关闭对话框" }).click();
   await back.click();
   await expect(input).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-pressed", "false");
   await expect(filter).toHaveValue("approved");
   await expect(triggers).toHaveCount(24);
-  expect(versionReads).toBe(3);
+  expect(versionReads).toBe(5);
   expect(unexpected).toEqual([]);
 });

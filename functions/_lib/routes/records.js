@@ -1,6 +1,6 @@
 // ===================== 史事记录路由 =====================
 import { jsonResponse, errorResponse, parseBody, getQueryParams, matchRoute } from "../utils.js";
-import { withAuth, requireRole, requireAccessLevel, getAccessLevel, createAuditLog } from "../middleware.js";
+import { withAuth, requireRole, requireRecordAccessLevel, getRecordAccessLevel, createAuditLog } from "../middleware.js";
 import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
 
 function recordMutationResponse(message, status) {
@@ -34,8 +34,8 @@ async function authorizeRecordMutation(request, env, path) {
     const body = await request.clone().json().catch(() => null);
     if (body && body.accessLevel !== undefined) {
       const level = Number(body.accessLevel);
-      if (Number.isInteger(level) && level >= 0 && level <= 5) {
-        const accessError = requireAccessLevel(user, level);
+      if (Number.isInteger(level) && level >= 0 && level <= 6) {
+        const accessError = requireRecordAccessLevel(user, level, request);
         if (accessError) return { response: errorResponse(accessError.error, accessError.status) };
         if (level > 0 && requireRole(user, "SupervisorGeneral")) {
           return recordMutationResponse("无权设置访问等级", 403);
@@ -56,7 +56,7 @@ async function authorizeRecordMutation(request, env, path) {
     const roleError = requireRole(user, "SupervisorGeneral");
     if (roleError) return { response: errorResponse(roleError.error, roleError.status) };
     if (record) {
-      const accessError = requireAccessLevel(user, Number(record.access_level || 0));
+      const accessError = requireRecordAccessLevel(user, Number(record.access_level || 0), request);
       if (accessError) return { response: errorResponse(accessError.error, accessError.status) };
     }
     // A previously completed deletion can be replayed after the target is gone.
@@ -64,7 +64,7 @@ async function authorizeRecordMutation(request, env, path) {
   }
 
   if (!record) return recordMutationResponse("记录不存在", 404);
-  const accessError = requireAccessLevel(user, Number(record.access_level || 0));
+  const accessError = requireRecordAccessLevel(user, Number(record.access_level || 0), request);
   if (accessError) return { response: errorResponse(accessError.error, accessError.status) };
 
   if (action === "submit-review") {
@@ -85,14 +85,17 @@ async function authorizeRecordMutation(request, env, path) {
   }
   const isAuthor = record.author_id === user.id;
   const roleError = requireRole(user, "DraftWriter");
-  if (!isAuthor && roleError) return { response: errorResponse("无权修改此记录", 403) };
-  if (user.role === "DraftWriter" && !isAuthor) return recordMutationResponse("执笔委员只能修改本人稿件", 403);
+  if (roleError) return recordMutationResponse("无权修改此记录", 403);
+  if (requireRole(user, "SupervisorGeneral") &&
+      (user.role !== "DraftWriter" || !isAuthor || !["draft", "rejected"].includes(record.status))) {
+    return recordMutationResponse("只能修改本人草稿或退回稿件", 403);
+  }
 
   const body = await request.clone().json().catch(() => null);
   if (body && body.accessLevel !== undefined) {
     const level = Number(body.accessLevel);
-    if (Number.isInteger(level) && level >= 0 && level <= 5) {
-      const targetAccessError = requireAccessLevel(user, level);
+    if (Number.isInteger(level) && level >= 0 && level <= 6) {
+      const targetAccessError = requireRecordAccessLevel(user, level, request);
       if (targetAccessError) return { response: errorResponse(targetAccessError.error, targetAccessError.status) };
     }
   }
@@ -110,7 +113,7 @@ function restrictedRecordAccessError(env, accessLevel) {
     : null;
 }
 
-async function attachReadableVersions(db, records, user) {
+async function attachReadableVersions(db, records, user, request) {
   for (const record of records) {
     record.content = "";
     record.notes = "";
@@ -118,7 +121,7 @@ async function attachReadableVersions(db, records, user) {
   }
   if (!records.length) return records;
 
-  const level = getAccessLevel(user);
+  const level = getRecordAccessLevel(user, request);
   const canReadAllUnpublished = !requireRole(user, "Reviewer");
   const versionsByRecord = new Map();
   // Keep below SQLite/D1 bind limits while replacing the former per-record query.
@@ -149,8 +152,8 @@ async function attachReadableVersions(db, records, user) {
   return records;
 }
 
-async function attachReadableVersion(db, record, user) {
-  const [attached] = await attachReadableVersions(db, [record], user);
+async function attachReadableVersion(db, record, user, request) {
+  const [attached] = await attachReadableVersions(db, [record], user, request);
   return attached;
 }
 
@@ -176,7 +179,7 @@ export async function handleListRecords(request, env) {
 
   // 公开浏览：只看已审核通过的
   const auth = await withAuth(request, env);
-  const viewerLevel = getAccessLevel(auth.error ? null : auth.user);
+  const viewerLevel = getRecordAccessLevel(auth.error ? null : auth.user, request);
   sql += " AND r.access_level <= ?";
   binds.push(viewerLevel);
   const reviewer = !auth.error && !requireRole(auth.user, "Reviewer");
@@ -211,7 +214,7 @@ export async function handleListRecords(request, env) {
 
   if (!auth.error && !requireRole(auth.user, "SupervisorGeneral") && params.accessLevel !== undefined) {
     const filterLevel = Number(params.accessLevel);
-    if (!Number.isInteger(filterLevel) || filterLevel < 0 || filterLevel > 5) return errorResponse("访问等级筛选无效", 400);
+    if (!Number.isInteger(filterLevel) || filterLevel < 0 || filterLevel > 6) return errorResponse("访问等级筛选无效", 400);
     sql += " AND r.access_level = ?";
     binds.push(filterLevel);
   }
@@ -219,7 +222,7 @@ export async function handleListRecords(request, env) {
   sql += " ORDER BY r.date DESC, r.created_at DESC";
 
   const { results } = await env.DB.prepare(sql).bind(...binds).all();
-  await attachReadableVersions(env.DB, results, auth.error ? { access_level: 0, role: "user" } : auth.user);
+  await attachReadableVersions(env.DB, results, auth.error ? { access_level: 0, role: "user" } : auth.user, request);
   return jsonResponse(results);
 }
 
@@ -229,12 +232,12 @@ export async function handleGetRecord(request, env, recordId) {
   const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
   const record = await env.DB.prepare(`SELECT r.*, u.username AS author_name FROM records r
     LEFT JOIN users u ON u.id=r.author_id WHERE r.id=? AND r.access_level<=?`)
-    .bind(recordId, getAccessLevel(user)).first();
+    .bind(recordId, getRecordAccessLevel(user, request)).first();
   const reviewer = !requireRole(user, "Reviewer");
   if (!record || (record.status !== "approved" && !reviewer && record.author_id !== user.id)) {
     return errorResponse("记录不存在", 404);
   }
-  return jsonResponse(await attachReadableVersion(env.DB, record, user));
+  return jsonResponse(await attachReadableVersion(env.DB, record, user, request));
 }
 
 /** POST /api/records —— 创建史事 */
@@ -256,7 +259,7 @@ export async function handleCreateRecord(request, env) {
   }
 
   const accessLevel = body.accessLevel === undefined ? 0 : Number(body.accessLevel);
-  if (!Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 5) return errorResponse("访问等级无效", 400);
+  if (!Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 6) return errorResponse("访问等级无效", 400);
   const restrictedAccessError = restrictedRecordAccessError(env, accessLevel);
   if (restrictedAccessError) return restrictedAccessError;
   if (accessLevel > 0 && requireRole(auth.user, "SupervisorGeneral")) return errorResponse("无权设置访问等级", 403);
@@ -302,7 +305,7 @@ export async function handleUpdateRecord(request, env, recordId) {
 
   const record = await env.DB.prepare("SELECT * FROM records WHERE id = ?").bind(recordId).first();
   if (!record) return errorResponse("记录不存在", 404);
-  const accessError = requireAccessLevel(auth.user, Number(record.access_level || 0));
+  const accessError = requireRecordAccessLevel(auth.user, Number(record.access_level || 0), request);
   if (accessError) return errorResponse(accessError.error, accessError.status);
 
   // 已发布史事仅允许具有管理权限的委员直接修改。
@@ -315,11 +318,12 @@ export async function handleUpdateRecord(request, env, recordId) {
   const isAuthor = record.author_id === auth.user.id;
   const roleErr = requireRole(auth.user, "DraftWriter");
 
-  if (!isAuthor && roleErr) {
+  if (roleErr) {
     return errorResponse("无权修改此记录", 403);
   }
-  if (auth.user.role === "DraftWriter" && !isAuthor) {
-    return errorResponse("执笔委员只能修改本人稿件", 403);
+  if (requireRole(auth.user, "SupervisorGeneral") &&
+      (auth.user.role !== "DraftWriter" || !isAuthor || !["draft", "rejected"].includes(record.status))) {
+    return errorResponse("只能修改本人草稿或退回稿件", 403);
   }
 
   // DraftWriter 只能修改自己的草稿
@@ -353,17 +357,20 @@ export async function handleUpdateRecord(request, env, recordId) {
   const date = body.date !== undefined ? body.date : record.date;
   const type = body.type !== undefined ? body.type : record.type;
   const accessLevel = body.accessLevel !== undefined ? Number(body.accessLevel) : Number(record.access_level || 0);
-  if (!Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 5) return errorResponse("访问等级无效", 400);
+  if (!Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 6) return errorResponse("访问等级无效", 400);
   const restrictedAccessError = restrictedRecordAccessError(env, accessLevel);
   if (restrictedAccessError) return restrictedAccessError;
   if (accessLevel !== Number(record.access_level || 0) && requireRole(auth.user, "SupervisorGeneral")) return errorResponse("无权调整访问等级", 403);
-  const targetAccessError = requireAccessLevel(auth.user, accessLevel);
+  const targetAccessError = requireRecordAccessLevel(auth.user, accessLevel, request);
   if (targetAccessError) return errorResponse(targetAccessError.error, targetAccessError.status);
 
   const status = body.status !== undefined ? body.status : record.status;
 
   // 状态变更校验
   if (status !== record.status) {
+    if (status !== "pending_review" || !isAuthor || !["draft", "rejected"].includes(record.status)) {
+      return errorResponse("审核状态须通过对应的审核流程变更", 403);
+    }
     const allowedStatuses = ["draft", "pending_review", "approved", "rejected"];
     if (!allowedStatuses.includes(status)) {
       return errorResponse("状态值无效", 400);
@@ -375,42 +382,43 @@ export async function handleUpdateRecord(request, env, recordId) {
   }
 
   const fields = [title, grade, content, honorific, notes, date, type, status, accessLevel];
+  const mutationToken = crypto.randomUUID();
   let sql = "UPDATE records SET title=?, grade=?, content=?, honorific=?, notes=?, date=?, type=?, status=?, access_level=?";
   if (relation) {
     sql += ", related_character_ids=?";
     fields.push(relation.value);
   }
-  sql += `, revision=revision+1, updated_at=datetime('now') WHERE id=? AND revision=?
+  sql += `, revision=revision+1, last_mutation_token=?, updated_at=datetime('now') WHERE id=? AND revision=?
     AND EXISTS (SELECT 1 FROM record_versions WHERE record_id=? AND is_original=1)`;
   const originalChanged = content !== record.content || notes !== record.notes || honorific !== record.honorific ||
     accessLevel !== Number(record.access_level || 0) || status !== record.status;
   const updateStatements = [
-    env.DB.prepare(sql).bind(...fields, recordId, expected.value, recordId),
+    env.DB.prepare(sql).bind(...fields, mutationToken, recordId, expected.value, recordId),
   ];
   if (originalChanged) {
     updateStatements.push(env.DB.prepare(`UPDATE record_versions SET body=?, notes=?, commentary=?, access_level=?,
       status=?, revision=revision+1, updated_at=datetime('now') WHERE record_id=? AND is_original=1
-      AND EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)`)
+      AND EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`)
       .bind(content || "", notes || "", honorific || "", accessLevel, status === "approved" ? "published" : "draft",
-        recordId, recordId, expected.value + 1));
+        recordId, recordId, mutationToken));
   }
   if (accessLevel !== Number(record.access_level || 0)) {
     updateStatements.push(env.DB.prepare(`UPDATE record_versions SET access_level=MAX(access_level, ?)
-      WHERE record_id=? AND is_original=0 AND EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)`)
-      .bind(accessLevel, recordId, recordId, expected.value + 1));
+      WHERE record_id=? AND is_original=0 AND EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`)
+      .bind(accessLevel, recordId, recordId, mutationToken));
   }
   updateStatements.push(env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-    SELECT ?, 'update_record', 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)`)
-    .bind(auth.user.id, recordId, `更新史事「${title}」`, recordId, expected.value + 1));
+    SELECT ?, 'update_record', 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`)
+    .bind(auth.user.id, recordId, `更新史事「${title}」`, recordId, mutationToken));
   if (accessLevel !== Number(record.access_level || 0)) {
     updateStatements.push(env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-      SELECT ?, 'change_access_level', 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)`)
-      .bind(auth.user.id, recordId, `访问等级 ${Number(record.access_level || 0)} → ${accessLevel}`, recordId, expected.value + 1));
+      SELECT ?, 'change_access_level', 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`)
+      .bind(auth.user.id, recordId, `访问等级 ${Number(record.access_level || 0)} → ${accessLevel}`, recordId, mutationToken));
   }
   if (status === "pending_review" && status !== record.status) {
     updateStatements.push(env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-      SELECT ?, 'submit_review', 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)`)
-      .bind(auth.user.id, recordId, `提交审核「${title}」`, recordId, expected.value + 1));
+      SELECT ?, 'submit_review', 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`)
+      .bind(auth.user.id, recordId, `提交审核「${title}」`, recordId, mutationToken));
   }
 
   const results = await env.DB.batch(updateStatements);
@@ -432,7 +440,7 @@ export async function handleDeleteRecord(request, env, recordId) {
 
   const record = await env.DB.prepare("SELECT title, access_level, revision FROM records WHERE id = ?").bind(recordId).first();
   if (!record) return errorResponse("记录不存在", 404);
-  const accessError = requireAccessLevel(auth.user, Number(record.access_level || 0));
+  const accessError = requireRecordAccessLevel(auth.user, Number(record.access_level || 0), request);
   if (accessError) return errorResponse(accessError.error, accessError.status);
   const expected = recordExpectedRevision(request, record, auth.credentialType === "plugin" || request.headers.has("Idempotency-Key"));
   if (expected.response) return expected.response;
@@ -511,7 +519,7 @@ export async function handleSubmitReview(request, env, recordId) {
 
   const record = await env.DB.prepare("SELECT * FROM records WHERE id = ?").bind(recordId).first();
   if (!record) return errorResponse("记录不存在", 404);
-  const accessError = requireAccessLevel(auth.user, Number(record.access_level || 0));
+  const accessError = requireRecordAccessLevel(auth.user, Number(record.access_level || 0), request);
   if (accessError) return errorResponse(accessError.error, accessError.status);
   if (record.author_id !== auth.user.id) return errorResponse("只能提交自己的稿件", 403);
   if (record.status !== "draft" && record.status !== "rejected") {
@@ -545,7 +553,7 @@ export async function handleReview(request, env, recordId) {
 
   const record = await env.DB.prepare("SELECT * FROM records WHERE id = ?").bind(recordId).first();
   if (!record) return errorResponse("记录不存在", 404);
-  const accessError = requireAccessLevel(auth.user, Number(record.access_level || 0));
+  const accessError = requireRecordAccessLevel(auth.user, Number(record.access_level || 0), request);
   if (accessError) return errorResponse(accessError.error, accessError.status);
   if (record.status !== "pending_review") return errorResponse("该稿件不在待审核状态", 400);
 
@@ -598,20 +606,20 @@ export async function handleBulkAccessLevel(request, env) {
   const ids = body?.recordIds;
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > 250 ||
       ids.some(id => !Number.isSafeInteger(id) || id < 1) || new Set(ids).size !== ids.length ||
-      !Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 5) {
+      !Number.isInteger(accessLevel) || accessLevel < 0 || accessLevel > 6) {
     return errorResponse("批量访问等级参数无效", 400);
   }
   const restrictedAccessError = restrictedRecordAccessError(env, accessLevel);
   if (restrictedAccessError) return restrictedAccessError;
   const { results } = await env.DB.prepare(`SELECT id, title, access_level FROM records
     WHERE id IN (${ids.map(() => "?").join(",")}) AND access_level<=?`)
-    .bind(...ids, getAccessLevel(auth.user)).all();
+    .bind(...ids, getRecordAccessLevel(auth.user, request)).all();
   if (results.length !== ids.length) return errorResponse("部分史事不存在或当前不可访问", 404);
   const changes = results.filter(record => Number(record.access_level || 0) !== accessLevel);
   if (!changes.length) return jsonResponse({ updated: 0 });
   const statements = [env.DB.prepare(`UPDATE records SET access_level=?, updated_at=datetime('now')
     WHERE id IN (${changes.map(() => "?").join(",")}) AND access_level<=?`)
-    .bind(accessLevel, ...changes.map(record => record.id), getAccessLevel(auth.user))];
+    .bind(accessLevel, ...changes.map(record => record.id), getRecordAccessLevel(auth.user, request))];
   for (const record of changes) {
     statements.push(env.DB.prepare(`UPDATE record_versions SET access_level=CASE
       WHEN is_original=1 THEN ? ELSE MAX(access_level, ?) END WHERE record_id=?`)

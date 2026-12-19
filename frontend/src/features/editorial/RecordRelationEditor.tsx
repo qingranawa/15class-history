@@ -5,12 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { FieldSelect } from "@/components/ui/select";
-import { effectiveContentAccessLevel } from "@/session/committee-roles";
+import { recordManagementLevel } from "@/session/committee-roles";
 import { EditorQueryState, useEditor, useEditorQuery } from "./lifecycle";
 
 const category = { zhengshi: "正史", waishi: "外史", xishi: "戏史" };
 const recordChoice = z.object({ id: z.number().int().positive(), title: z.string(),
-  type: z.enum(["zhengshi", "waishi", "xishi"]), access_level: z.number().int().min(0).max(5) });
+  type: z.enum(["zhengshi", "waishi", "xishi"]), access_level: z.number().int().min(0).max(6) });
 const choicesSchema = z.array(recordChoice);
 const relationSchema = z.array(z.object({ id: z.number().int().positive(), revision: z.number().int().positive(),
   target_record_id: z.number().int().positive(), title: z.string(), type: recordChoice.shape.type,
@@ -40,7 +40,7 @@ export function RecordRelationChooser({ children }: { children: (controls: Edito
   const [term, setTerm] = useState("");
   const [selected, setSelected] = useState("");
   if (choices.isError || !choices.data) return <EditorQueryState query={choices} label="可关联史事" />;
-  const available = choices.data.filter((item) => item.access_level <= effectiveContentAccessLevel(identity) &&
+  const available = choices.data.filter((item) => item.access_level <= recordManagementLevel(identity) &&
     item.title.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
   return <div className="editorial-form">
     <label>搜索史事<Input type="search" value={term} onChange={(event) => setTerm(event.currentTarget.value)} /></label>
@@ -75,7 +75,7 @@ function LoadedRelationEditor({ recordId, initial, choices, children }: {
   const [preview, setPreview] = useState<number | null>(null);
   const nextId = useRef(-1);
   const completed = useRef(new Set<string>());
-  const level = effectiveContentAccessLevel(identity);
+  const level = recordManagementLevel(identity);
   const available = choices.filter((item) => item.id !== recordId && item.access_level <= level &&
     !rows.some((row) => row.target === item.id) && item.title.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
   function change(next: Relation[]) { setRows(next); markDirty(); }

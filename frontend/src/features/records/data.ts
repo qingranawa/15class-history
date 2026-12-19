@@ -2,6 +2,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import type { z } from "zod";
 import { createApiClient, type ApiClient } from "@/api/client";
 import { useSession } from "@/session/session-context";
+import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import { approvedList, metadata, publicList } from "./archive-contracts";
 import { RECORD_TYPES, type RecordSort, type RecordType } from "./model";
 
@@ -35,7 +36,7 @@ export function useReadSession() {
   return {
     ready: snapshot.status !== "restoring",
     signedIn,
-    level: snapshot.identity?.accessLevel ?? 0,
+    level: snapshot.identity ? effectiveContentAccessLevel(snapshot.identity) : 0,
     scopedRequest,
     key: ["archive", snapshot.identity?.id ?? null, snapshot.epoch] as const,
   };

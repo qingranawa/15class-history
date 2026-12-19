@@ -8,7 +8,7 @@ const versionList = z.array(z.object({
   name: z.string().min(1),
   record_id: idSchema,
   status: z.string(),
-  access_level: z.number().int().min(0).max(5),
+  access_level: z.number().int().min(0).max(6),
   is_default: z.union([z.boolean(), z.literal(0), z.literal(1)]),
   body: z.string().nullish(),
   notes: z.string().nullish(),
@@ -20,7 +20,7 @@ const relations = z.array(z.object({
   id: idSchema,
   target_record_id: idSchema,
   relation_type: z.string().min(1),
-  access_level: z.number().int().min(0).max(5),
+  access_level: z.number().int().min(0).max(6),
 }));
 export type ArchiveVersion = z.infer<typeof versionList>[number];
 export type ArchiveDetail = {

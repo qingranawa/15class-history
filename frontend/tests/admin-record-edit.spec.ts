@@ -1,0 +1,71 @@
+import { expect, test } from "@playwright/test";
+import { startAdminRecordFixture } from "../../tests/fixtures/admin-record-server.mjs";
+
+for (const [theme, width, height] of [
+  ["light", 1440, 900], ["dark", 390, 844],
+] as const) {
+  test(`已发布史事编辑、持久化与路由兼容 ${theme} ${width}px`, async ({ page }) => {
+    const fixture = await startAdminRecordFixture();
+    try {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.addInitScript((token) => localStorage.setItem("admin_token", token), fixture.tokens[0]);
+      await page.route("**/api/**", async (route) => {
+        const url = new URL(route.request().url());
+        if (!url.pathname.startsWith("/api/")) return route.continue();
+        const response = await route.fetch({ url: fixture.url + url.pathname + url.search });
+        await route.fulfill({ response });
+      });
+      await page.goto("/admin?tab=records");
+      await expect(page).toHaveURL(/\/admin\.html\?tab=records/);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      const edit = page.getByRole("button", { name: "编辑史事：合成已发布史事" });
+      await expect(edit).toBeVisible();
+      await edit.click();
+      const dialog = page.getByRole("dialog", { name: "编辑史事" });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByLabel("标题")).toHaveValue("合成已发布史事");
+      await expect(dialog.getByLabel("学期")).toHaveValue("八上");
+      await expect(dialog.getByLabel("日期")).toHaveValue("2026-04-02");
+      await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
+      await expect(dialog.getByLabel("史评及史称")).toHaveValue("合成史评");
+      await expect(dialog.getByLabel("注释及史料来源")).toHaveValue("合成史料");
+      await expect(dialog.getByLabel("访问等级")).toContainText("Lv.5");
+      await expect(dialog.getByLabel("取消关联合成人物甲")).toBeVisible();
+      await dialog.getByLabel("标题").fill("合成修订史事");
+      await dialog.getByLabel("学期").selectOption("九下");
+      await dialog.getByLabel("日期").fill("2026-05-03");
+      await dialog.getByLabel("原文正文").fill("修订正文");
+      await dialog.getByLabel("史评及史称").fill("修订史评");
+      await dialog.getByLabel("注释及史料来源").fill("修订史料");
+      await dialog.getByRole("combobox", { name: "史事栏目" }).click();
+      await page.getByRole("option", { name: "戏史" }).click();
+      await dialog.getByRole("combobox", { name: "访问等级" }).click();
+      await page.getByRole("option", { name: "Lv.6" }).click();
+      await dialog.getByLabel("取消关联合成人物甲").click();
+      await dialog.getByLabel("合成人物乙").check();
+      const bounds = await dialog.boundingBox();
+      expect(bounds?.width).toBeLessThanOrEqual(width);
+      await dialog.getByRole("button", { name: "保存史事原文" }).click();
+      await expect(dialog).toHaveCount(0);
+      const row = fixture.db.database.prepare("SELECT * FROM records WHERE id=10").get();
+      expect(row).toMatchObject({ title: "合成修订史事", grade: "九下", date: "2026-05-03", type: "xishi",
+        content: "修订正文", honorific: "修订史评", notes: "修订史料", access_level: 6, status: "approved",
+        related_character_ids: "[2]", revision: 1 });
+      expect(fixture.db.database.prepare("SELECT access_level,status,body FROM record_versions WHERE record_id=10 AND is_original=1").get())
+        .toMatchObject({ access_level: 6, status: "published", body: "修订正文" });
+      expect(fixture.db.database.prepare("SELECT count(*) AS n FROM audit_logs WHERE target_id=10 AND action='change_access_level'").get())
+        .toMatchObject({ n: 1 });
+      await page.reload();
+      await page.getByRole("button", { name: "编辑史事：合成修订史事" }).click();
+      await expect(dialog.getByLabel("标题")).toHaveValue("合成修订史事");
+      await expect(dialog.getByLabel("访问等级")).toContainText("Lv.6");
+      await dialog.getByRole("button", { name: "关闭对话框" }).click();
+      await page.goto("/admin.html?tab=drafts");
+      await expect(page.getByRole("button", { name: "编辑史事：合成草稿" })).toBeVisible();
+      await page.goto("/admin.html?tab=review");
+      await page.getByRole("button", { name: "合成待审", exact: true }).click();
+      await expect(page.getByLabel("审核意见")).toBeVisible();
+    } finally { await fixture.close(); }
+  });
+}

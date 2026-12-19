@@ -4,7 +4,7 @@ import { useReadSession } from "./data";
 import type { ChapterView } from "./model";
 
 const id = z.number().int().positive();
-const level = z.number().int().min(0).max(5);
+const level = z.number().int().min(0).max(6);
 const common = z.object({
   id,
   title: z.string().min(1),

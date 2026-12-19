@@ -235,26 +235,28 @@ test("switching record editors or changing version default never silently discar
     }
   } });
   await page.goto(origin + "/admin.html?tab=published");
-  await page.getByRole("button", { name: published.title }).click();
+  await page.getByRole("button", { name: published.title, exact: true }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
-  const editor = page.getByRole("region", { name: "当前编辑表单" });
+  const editor = page.getByRole("dialog", { name: "编辑史事" });
   await editor.getByLabel("原文正文").fill("未保存的合成原文");
-  await page.getByText(/^第二版本 · 已发布/).click();
-
   page.once("dialog", (dialog) => dialog.dismiss());
-  await page.getByRole("button", { name: "编辑阅读版本" }).click();
+  await editor.getByRole("button", { name: "关闭对话框" }).click();
   await expect(editor.getByLabel("原文正文")).toHaveValue("未保存的合成原文");
-  await expect(editor.getByLabel("版本名称")).toHaveCount(0);
-
+  page.once("dialog", (dialog) => dialog.accept());
+  await editor.getByRole("button", { name: "关闭对话框" }).click();
+  await page.getByText(/^第二版本 · 已发布/).click();
+  await page.getByRole("button", { name: "编辑阅读版本" }).click();
+  const versionEditor = page.getByRole("region", { name: "当前编辑表单" });
+  await versionEditor.getByLabel("正文").fill("未保存的合成版本");
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "设为默认阅读版本" }).click();
-  await expect(editor.getByLabel("原文正文")).toHaveValue("未保存的合成原文");
+  await expect(versionEditor.getByLabel("正文")).toHaveValue("未保存的合成版本");
   expect(seen.filter(({ method }) => method === "PUT")).toEqual([]);
 
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "设为默认阅读版本" }).click();
   await expect(page.getByText(/^第二版本 · 已发布 · Lv.1 · 默认版本$/)).toBeVisible();
-  await expect(editor).toHaveCount(0);
+  await expect(versionEditor).toHaveCount(0);
   expect(seen.filter(({ method }) => method === "PUT")).toMatchObject([
     { path: "/api/records/702/default-version", tag: '"1"', body: { versionId: 706, versionRevision: 4 } },
   ]);
@@ -417,7 +419,7 @@ for (const status of [403, 404]) {
       }
     } });
     await page.goto(origin + "/admin.html?tab=published");
-    const select = page.getByRole("button", { name: record.title });
+    const select = page.getByRole("button", { name: record.title, exact: true });
     await select.click();
     await page.getByText(/^合成撤下版本 · 已发布/).click();
     await page.getByRole("button", { name: "编辑阅读版本" }).click();
@@ -480,7 +482,7 @@ test("a late inaccessible save never clears a newer draft's unsaved guard", asyn
     await route.fallback();
   });
   await page.goto(origin + "/admin.html?tab=drafts");
-  await page.getByRole("button", { name: draft.title }).click();
+  await page.getByRole("button", { name: draft.title, exact: true }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
   const save = page.getByRole("button", { name: "保存史事原文" });
   const create = page.getByRole("button", { name: "新建稿件" });
@@ -532,9 +534,9 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
     await route.fallback();
   });
   await page.goto(origin + "/admin.html?tab=drafts");
-  await page.getByRole("button", { name: draft.title }).click();
+  await page.getByRole("button", { name: draft.title, exact: true }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
-  await page.getByRole("region", { name: "当前编辑表单" }).getByLabel("标题").fill(saved.title);
+  await page.getByRole("dialog", { name: "编辑史事" }).getByLabel("标题").fill(saved.title);
   const save = page.getByRole("button", { name: "保存史事原文" });
   const create = page.getByRole("button", { name: "新建稿件" });
   const response = page.waitForResponse(origin + "/api/records/702");
@@ -551,7 +553,7 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
   release();
   const result = await response;
   expect(result.status()).toBe(200);
-  await expect(page.getByRole("button", { name: saved.title })).toBeVisible();
+  await expect(page.getByRole("button", { name: saved.title, exact: true })).toBeVisible();
   const prompts: string[] = [];
   page.on("dialog", async (dialog) => { prompts.push(dialog.message()); await dialog.dismiss(); });
   await cancel.click();
