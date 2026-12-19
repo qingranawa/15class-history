@@ -36,7 +36,9 @@ export function useReadSession() {
   return {
     ready: snapshot.status !== "restoring",
     signedIn,
-    level: snapshot.identity ? effectiveContentAccessLevel(snapshot.identity) : 0,
+    level: snapshot.identity
+      ? effectiveContentAccessLevel(snapshot.identity)
+      : 0,
     scopedRequest,
     key: ["archive", snapshot.identity?.id ?? null, snapshot.epoch] as const,
   };
