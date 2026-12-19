@@ -30,8 +30,9 @@ for (const [name, load] of [
       const tokens = await Promise.all([1, 2, 3, 4, 5].map(userId => signJWT({ userId }, secret)));
       const env = { DB: db, JWT_SECRET: secret, ALLOW_RESTRICTED_RECORD_ACCESS: 'true', PUBLIC_ARTIFACT_RELEASE_APPROVED: 'true' };
       let operation = 0;
-      async function call(user, method, path, body, revision) {
-        const headers = { Authorization: `Bearer ${tokens[user - 1]}`, 'X-Record-Management': 'true' };
+      async function call(user, method, path, body, revision, management = true) {
+        const headers = { Authorization: `Bearer ${tokens[user - 1]}` };
+        if (management) headers['X-Record-Management'] = 'true';
         if (body) headers['Content-Type'] = 'application/json';
         if (revision !== undefined) headers['If-Match'] = `"${revision}"`;
         if (method !== 'GET') headers['Idempotency-Key'] = `synthetic-edit-operation-${++operation}`;
@@ -67,6 +68,10 @@ for (const [name, load] of [
       ]);
       assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
       assert.equal(db.database.prepare("SELECT count(*) AS n FROM audit_logs WHERE action='update_record' AND target_id=10").get().n, 2);
+      assert.equal((await call(3, 'PUT', '/records/access-level', { recordIds: [10], accessLevel: 6 }, undefined, false)).status, 403);
+      assert.equal((await call(1, 'PUT', '/records/access-level', { recordIds: [10], accessLevel: 4 })).status, 200);
+      assert.equal(db.database.prepare('SELECT revision,access_level,status FROM records WHERE id=10').get().revision, 3);
+      assert.equal(db.database.prepare('SELECT access_level FROM record_versions WHERE record_id=10 AND is_original=1').get().access_level, 4);
     } finally { db.close(); }
   });
 }
