@@ -96,7 +96,10 @@ export function PrinciplePage() {
 
   return (
     <section className="principle-page" aria-labelledby="principle-title">
-      <meta name="description" content="《15班史记》编纂宪章的站内存档与在线阅读。" />
+      <meta
+        name="description"
+        content="《15班史记》编纂宪章的站内存档与在线阅读。"
+      />
       <div className="principle-page__heading">
         <h1 id="principle-title">编纂宪章</h1>
         <a
