@@ -47,6 +47,10 @@ function routeArchive(page: Page, options: {
       case "/api/config/public": return respond({ defaultGrade: options.term ?? "八上" });
       case "/api/commemorations/today": return respond([]);
       case "/api/characters": return respond([{ id: 72, name: "松鼠", nicknames: ["小松"] }]);
+      case "/api/topics":
+      case "/api/biographies":
+      case "/api/committee-history":
+      case "/api/timeline": return respond([]);
       case "/api/records": {
         const type = url.searchParams.get("type") as Type;
         if (!["zhengshi", "waishi", "xishi"].includes(type) || url.searchParams.get("status") !== "approved") {
@@ -137,13 +141,67 @@ test("empty archive, search, filter, load failure and access restriction keep di
 
   failing = true;
   await page.reload();
-  await expect(page.getByRole("alert")).toContainText("史事加载失败");
+  const editorialError = page.locator(".ui-state--error-editorial");
+  await expect(editorialError).toContainText("史事加载失败");
+  await expect(editorialError.getByRole("button", { name: "重试" })).toBeVisible();
   failing = false;
   forbidden = true;
   await page.goto(baseURL + "/?view=waishi&readingRecord=3");
   const reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader.getByRole("alert")).toContainText("当前账户无权访问此史事");
   await expect(reader.getByRole("link", { name: "登录账户" })).toBeVisible();
+  expect(api.disallowed).toEqual([]);
+});
+
+test("topic archive empty state follows the centered editorial design", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  const api = routeArchive(page, { select: () => [] });
+  await api.attach;
+  await page.goto(baseURL + "/?view=topics");
+  const empty = page.locator(".ui-state--empty-editorial");
+  await expect(empty.getByText("专题史 · 卷帙待续")).toBeVisible();
+  await expect(empty.getByRole("heading", { name: "此卷尚无专题" })).toBeVisible();
+  await expect(empty.getByText("本栏目暂无可供阅读的专题史。")).toBeVisible();
+  await expect(empty.getByText("未载之事，亦待执笔。")).toBeVisible();
+  await expect(empty.getByRole("link", { name: "浏览正史" })).toBeVisible();
+  await expect(empty.getByRole("link", { name: "提交草稿" })).toBeVisible();
+  const desktopMetrics = await empty.evaluate((element) => {
+    const icon = element.querySelector<SVGElement>(".ui-state__empty-icon svg")!;
+    const title = element.querySelector("h2")!;
+    const rect = element.getBoundingClientRect();
+    return {
+      height: rect.height,
+      width: rect.width,
+      border: getComputedStyle(element).borderTopWidth,
+      background: getComputedStyle(element).backgroundColor,
+      align: getComputedStyle(element).textAlign,
+      iconWidth: icon.getBoundingClientRect().width,
+      titleSize: getComputedStyle(title).fontSize,
+    };
+  });
+  expect(desktopMetrics.height).toBeGreaterThanOrEqual(320);
+  expect(desktopMetrics.height).toBeLessThanOrEqual(360);
+  expect(desktopMetrics.border).toBe("0px");
+  expect(desktopMetrics.background).toBe("rgba(0, 0, 0, 0)");
+  expect(desktopMetrics.align).toBe("center");
+  expect(desktopMetrics.iconWidth).toBeGreaterThanOrEqual(72);
+  expect(desktopMetrics.iconWidth).toBeLessThanOrEqual(80);
+  expect(desktopMetrics.titleSize).toBe("24px");
+  await page.screenshot({ path: "test-results/topic-empty-after-desktop-dark.png", fullPage: true });
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.screenshot({ path: "test-results/topic-empty-after-desktop-light.png", fullPage: true });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(empty).toBeVisible();
+  expect(await page.locator("html").evaluate((element) => element.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "test-results/topic-empty-after-mobile-light.png", fullPage: true });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: "test-results/topic-empty-after-mobile-dark.png", fullPage: true });
   expect(api.disallowed).toEqual([]);
 });
 

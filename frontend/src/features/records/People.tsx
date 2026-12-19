@@ -223,12 +223,18 @@ export function PeopleDirectory({ search, reading }: { search: LegacySearch; rea
         </Button>
       </div>
       {failed ? (
-        <ErrorState title="人物加载失败" onRetry={() => { void failed.refetch(); }} />
+        <ErrorState variant="editorial" title="人物加载失败" onRetry={() => { void failed.refetch(); }} />
       ) : !sorted ? (
         <LoadingState label="正在加载人物" />
       ) : (
         <>
-          {sorted.length ? <PersonCards people={sorted} /> : <EmptyState title="暂无相关人物" />}
+          {sorted.length ? <PersonCards people={sorted} /> : <EmptyState
+            variant="editorial"
+            eyebrow="相关人物 · 档案待续"
+            title="尚无相关人物"
+            description="当前公开档案中暂无相关人物。"
+            action={<Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link>}
+          />}
           {!reading && <PersonOverlay name={search.readingPerson} candidates={sorted} />}
         </>
       )}

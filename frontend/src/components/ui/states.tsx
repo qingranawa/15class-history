@@ -34,7 +34,7 @@ export function EmptyState({
   note,
   icon,
   action,
-  variant = "default",
+  variant = "compact",
 }: {
   eyebrow?: string;
   title: string;
@@ -42,7 +42,7 @@ export function EmptyState({
   note?: string;
   icon?: ReactNode;
   action?: ReactNode;
-  variant?: "default" | "editorial";
+  variant?: "compact" | "default" | "editorial";
 }) {
   const titleId = useId();
   const emptyIcon = icon ?? (
@@ -69,15 +69,17 @@ export function ErrorState({
   retryLabel = "重试",
   onRetry,
   recovery,
+  variant = "default",
 }: {
   title?: string;
   description?: string;
   retryLabel?: string;
   onRetry?: () => void;
   recovery?: ReactNode;
+  variant?: "default" | "editorial";
 }) {
   return (
-    <section className="ui-state ui-state--error" role="alert">
+    <section className={`ui-state ui-state--error${variant === "editorial" ? " ui-state--error-editorial" : ""}`} role="alert">
       <svg className="ui-state__icon" aria-hidden="true" viewBox="0 0 24 24" fill="none">
         <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.7" />
         <path d="M12 7.5v5.25M12 16.5h.01" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
