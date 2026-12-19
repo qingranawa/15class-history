@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 
+test.use({
+  baseURL: process.env.REACT_TEST_BASE_URL ?? "http://127.0.0.1:4174",
+});
+
 test("development UI preview renders shared controls, states and theme variants", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/__ui-preview");

@@ -2,6 +2,7 @@ import { useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { LoadingState } from "@/components/ui/states";
+import { SessionNotice } from "@/components/shared/SessionNotice";
 import { useSession } from "@/session/session-context";
 import { accountError } from "./account-errors";
 import { accountReturnPath } from "./return-url";
@@ -105,105 +106,135 @@ export function LoginPage() {
 
   return (
     <AuthLayout home={home}>
-    <section className="login-page" aria-labelledby={`${id}-title`}>
-      <div className="login-card">
-        <header className="login-brand">
-          <p>2025级十五班 · 数字班史</p>
-          <h1 id={`${id}-title`}>15班史记</h1>
-          <p className="account-secondary">登录账户，继续你的班史之旅。</p>
-        </header>
-        {snapshot.status === "restoring" ? (
-          <LoadingState label="正在确认登录状态" />
-        ) : (
-          <>
-            {snapshot.status === "authenticated" && (
-              <p className="login-existing">
-                当前已登录为 {snapshot.identity?.username}。
-                <a href={target}>继续访问</a>
-              </p>
-            )}
-            <Tabs value={tab} onValueChange={(next) => choose(next as Tab)} ariaLabel="账户操作">
-              <TabsList className="login-tabs">
-                {tabs.map(([name, label]) => <TabsTrigger key={name} value={name} disabled={pending}>{label}</TabsTrigger>)}
-              </TabsList>
-              {tabs.map(([name]) => (
-              <TabsContent key={name} value={name} className="login-tab-panel" ref={tab === name ? panel : undefined}>
-                {tab === name && (
-                  <form
-                    className="account-form"
-                    method="post"
-                    onSubmit={(event) => {
-                      void submit(event);
-                    }}
+      <section className="login-page" aria-labelledby={`${id}-title`}>
+        <div className="login-card">
+          <header className="login-brand">
+            <p>2025级十五班 · 数字班史</p>
+            <h1 id={`${id}-title`}>15班史记</h1>
+            <p className="account-secondary">登录账户，继续你的班史之旅。</p>
+          </header>
+          <SessionNotice />
+          {snapshot.status === "restoring" ? (
+            <LoadingState label="正在确认登录状态" />
+          ) : (
+            <>
+              {snapshot.status === "authenticated" && (
+                <p className="login-existing">
+                  当前已登录为 {snapshot.identity?.username}。
+                  <a href={target}>继续访问</a>
+                </p>
+              )}
+              <Tabs
+                value={tab}
+                onValueChange={(next) => choose(next as Tab)}
+                ariaLabel="账户操作"
+              >
+                <TabsList className="login-tabs">
+                  {tabs.map(([name, label]) => (
+                    <TabsTrigger key={name} value={name} disabled={pending}>
+                      {label}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {tabs.map(([name]) => (
+                  <TabsContent
+                    key={name}
+                    value={name}
+                    className="login-tab-panel"
+                    ref={tab === name ? panel : undefined}
                   >
-                    <fieldset disabled={pending}>
-                      <label>
-                        用户名
-                        <Input
-                          name="username"
-                          type="text"
-                          placeholder="请输入用户名"
-                          autoComplete="username"
-                          autoCapitalize="none"
-                          spellCheck={false}
-                          minLength={tab === "login" ? undefined : 2}
-                          maxLength={50}
-                          defaultValue={tab === "login" ? prefill : ""}
-                          ref={tab === "login" ? loginUser : undefined}
-                          required
-                        />
-                      </label>
-                      <label>
-                        密码
-                        <span className="login-password">
-                        <Input
-                          name="password"
-                          type={showPassword ? "text" : "password"}
-                          placeholder="请输入密码"
-                          autoComplete={
-                            tab === "login"
-                              ? "current-password"
-                              : "new-password"
-                          }
-                          minLength={tab === "register" ? 6 : undefined}
-                          required
-                        />
-                        <Button type="button" variant="ghost" size="icon" className="login-password__toggle"
-                          aria-label={showPassword ? "隐藏密码" : "显示密码"} aria-pressed={showPassword}
-                          onClick={() => setShowPassword((shown) => !shown)}>
-                          {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                        </Button>
-                        </span>
-                      </label>
-                      <Button
-                        type="submit"
-                        className="login-submit"
+                    {tab === name && (
+                      <form
+                        className="account-form"
+                        method="post"
+                        onSubmit={(event) => {
+                          void submit(event);
+                        }}
                       >
-                        {pending
-                          ? "处理中…"
-                          : tab === "login"
-                            ? "登录"
-                            : "注册账户"}
-                      </Button>
-                    </fieldset>
-                    {tab === "register" && <p className="account-secondary">用户名不能包含中文，密码至少 6 位。注册后可在账户页激活班级身份。</p>}
-                    {notice && (
-                      <p
-                        className="account-notice"
-                        role={notice.error ? "alert" : "status"}
-                      >
-                        {notice.text}
-                      </p>
+                        <fieldset disabled={pending}>
+                          <label>
+                            用户名
+                            <Input
+                              name="username"
+                              type="text"
+                              placeholder="请输入用户名"
+                              autoComplete="username"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              minLength={tab === "login" ? undefined : 2}
+                              maxLength={50}
+                              defaultValue={tab === "login" ? prefill : ""}
+                              ref={tab === "login" ? loginUser : undefined}
+                              required
+                            />
+                          </label>
+                          <label>
+                            密码
+                            <span className="login-password">
+                              <Input
+                                name="password"
+                                type={showPassword ? "text" : "password"}
+                                placeholder="请输入密码"
+                                autoComplete={
+                                  tab === "login"
+                                    ? "current-password"
+                                    : "new-password"
+                                }
+                                minLength={tab === "register" ? 6 : undefined}
+                                required
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="login-password__toggle"
+                                aria-label={
+                                  showPassword ? "隐藏密码" : "显示密码"
+                                }
+                                aria-pressed={showPassword}
+                                onClick={() =>
+                                  setShowPassword((shown) => !shown)
+                                }
+                              >
+                                {showPassword ? (
+                                  <EyeOff size={18} />
+                                ) : (
+                                  <Eye size={18} />
+                                )}
+                              </Button>
+                            </span>
+                          </label>
+                          <Button type="submit" className="login-submit">
+                            {pending
+                              ? "处理中…"
+                              : tab === "login"
+                                ? "登录"
+                                : "注册账户"}
+                          </Button>
+                        </fieldset>
+                        {tab === "register" && (
+                          <p className="account-secondary">
+                            用户名不能包含中文，密码至少 6
+                            位。注册后可在账户页激活班级身份。
+                          </p>
+                        )}
+                        {notice && (
+                          <p
+                            className="account-notice"
+                            role={notice.error ? "alert" : "status"}
+                          >
+                            {notice.text}
+                          </p>
+                        )}
+                      </form>
                     )}
-                  </form>
-                )}
-              </TabsContent>
-            ))}
-            </Tabs>
-          </>
-        )}
-      </div>
-    </section>
+                  </TabsContent>
+                ))}
+              </Tabs>
+            </>
+          )}
+        </div>
+      </section>
     </AuthLayout>
   );
 }

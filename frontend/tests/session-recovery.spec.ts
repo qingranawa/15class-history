@@ -38,6 +38,7 @@ test("network interruption is not logout; explicit retry restores only verified 
   let offline = true;
   const requests = await mockSession(context, () => offline ? "network" : null);
   await page.goto(origin);
+  await page.locator(".site-session-notice--compact > summary").click();
   await expect(page.getByRole("alert")).toContainText("网络问题导致登录状态未能确认");
   await expect(page.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
   await expect(page.getByText(/当前账户：/)).toHaveCount(0);
@@ -56,6 +57,7 @@ test("failed runtime module stays closed and reloading can recover", async ({ pa
   let broken = true;
   await page.route("**/assets/session-manager-*.js", (route) => broken ? route.abort("failed") : route.continue());
   await page.goto(origin);
+  await page.locator(".site-session-notice--compact > summary").click();
   await expect(page.getByRole("alert")).toContainText("登录组件未能加载");
   await expect(page.getByRole("button", { name: "重试确认登录" })).toBeVisible();
   await expect(page.getByRole("link", { name: "登录", exact: true })).toHaveCount(0);
