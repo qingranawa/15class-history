@@ -1,5 +1,14 @@
 # Explicit complete-business budget candidate
 
+## 当前发布大小上限
+
+`performance-release-budget.json` 为完整站点提供现行大小上限。依据提交
+`5ccfce87b66714386073076d78197926cadc226f` 的 Node 24.24.0 实测，
+为自托管宪章阅读器、PDFium、样式和压缩后的启动资源保留约 5% 余量。
+浏览器匿名首页另按实际加载的脚本检查。历史候选和冻结基线仍由原校验器核对，
+发布检查使用完整测量结果逐项对照现行上限。制品来源、完整性、必需入口和运行时版本检查保持启用。
+修改上限时须记录实测来源并通过代码审查。大小检查通过不授予生产部署权限。
+
 ## Full business build profile (PR #26)
 
 The integration branch wires the separately reviewed `complete-business-v1`

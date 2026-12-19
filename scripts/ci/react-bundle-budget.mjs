@@ -45,11 +45,18 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
   const { performanceProfile } = JSON.parse(
     fs.readFileSync(path.join(frontendRoot, "package.json"), "utf8"),
   );
-  const maxTotalBytes = performanceProfile === undefined
-    ? budget.maxTotalBytes ?? artifactBudget.totalOutputBytes
-    : checkCompleteBusinessBudget(frontendRoot).maxTotalBytes;
+  const completeBudget =
+    performanceProfile === undefined
+      ? null
+      : checkCompleteBusinessBudget(frontendRoot);
+  const maxTotalBytes =
+    performanceProfile === undefined
+      ? (budget.maxTotalBytes ?? artifactBudget.totalOutputBytes)
+      : completeBudget.maxTotalBytes;
   const maxSingleAssetBytes =
-    budget.maxSingleAssetBytes ?? Math.max(0, ...singleAssetCandidates);
+    completeBudget?.maxSingleAssetBytes ??
+    budget.maxSingleAssetBytes ??
+    Math.max(0, ...singleAssetCandidates);
   assert.ok(
     Number.isSafeInteger(maxTotalBytes) && maxTotalBytes > 0,
     "maxTotalBytes or artifact.totalOutputBytes must be a positive integer",
