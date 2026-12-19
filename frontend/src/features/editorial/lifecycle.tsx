@@ -62,6 +62,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
       void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
     };
+    const recordManagement = (path: string) => roleAtLeast(identity.role, "SupervisorGeneral") &&
+      /^\/api\/(?:records(?:\/|\?|$)|record-versions\/|relations\/)/.test(path);
+    const read: ApiClient["request"] = (path, schema, init) => {
+      const headers = new Headers(init?.headers);
+      if (recordManagement(path)) headers.set("X-Record-Management", "true");
+      return request(path, schema, { ...init, headers });
+    };
     const write: Write = async (path, method, payload, revision, deferRefresh = false) => {
       const signal = abort.current.signal;
       if (signal.aborted) throw new Error("工作区会话已结束");
@@ -77,6 +84,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       writes.current.set(digest, state);
       state.busy = true;
       const headers = new Headers({ "Idempotency-Key": state.key });
+      if (recordManagement(path)) headers.set("X-Record-Management", "true");
       if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
       try {
         await request(path, response, { method, headers, signal, ...(body === undefined ? {} : { body }) });
@@ -98,7 +106,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }
     };
     return {
-      identity, epoch: snapshot.epoch, read: request, write, refreshQueries,
+      identity, epoch: snapshot.epoch, read, write, refreshQueries,
       markDirty: () => { dirty.current = true; },
       clearDirty: () => { dirty.current = false; },
       confirmDiscard: () => {
@@ -164,7 +172,7 @@ export function writeError(error: unknown) {
 }
 
 export const integerId = z.number().int().positive();
-export const accessLevel = z.number().int().min(0).max(5);
+export const accessLevel = z.number().int().min(0).max(6);
 export const revision = z.number().int().nonnegative();
 export const shortText = z.string().nullish();
 export const sourceChoices = z.array(z.object({ id: integerId, title: z.string(), access_level: accessLevel, status: z.string() }));

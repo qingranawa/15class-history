@@ -17,7 +17,7 @@ import {
 import { appBrowserCredentials } from "@/session/browser-credentials";
 import { isStaffRole } from "@/session/staff-roles";
 import {
-  effectiveContentAccessLevel,
+  recordManagementLevel,
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import { useSession } from "@/session/session-context";
@@ -40,7 +40,7 @@ const titles = new Map([
   ["Chairperson", "主任委员"], ["ExecutiveDeputyChair", "常务副主任委员"],
 ]);
 const counts = z.array(z.object({
-  status: z.string(), access_level: z.number().int().min(0).max(5),
+  status: z.string(), access_level: z.number().int().min(0).max(6),
 }));
 
 function AdminLogin() {
@@ -131,7 +131,7 @@ function Dashboard({ link }: { link: (tab: AdminEditableView, action?: string) =
   const rows = queryData(query);
   if (!rows) return <EditorQueryState query={query} label="工作台概览" />;
   const visible = rows.filter(
-    (row) => row.access_level <= effectiveContentAccessLevel(identity),
+    (row) => row.access_level <= recordManagementLevel(identity),
   );
   return (
     <section className="editorial-panel">
@@ -177,7 +177,7 @@ function AdminWorkspace() {
     queryData(review)?.filter(
       (row) =>
         row.status === "pending_review" &&
-        row.access_level <= effectiveContentAccessLevel(identity),
+        row.access_level <= recordManagementLevel(identity),
     ).length ?? 0;
   function nav(tab: NavigationId, action?: string) {
     const params = new URLSearchParams({ tab });

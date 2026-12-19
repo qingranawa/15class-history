@@ -27,6 +27,11 @@ function validateLegacyEntry({
 }) {
   const { legacyPath } = params;
 
+  if (location.pathname === "/admin") {
+    throw redirect({ to: "/$legacyPath", params: { legacyPath: "admin.html" },
+      search: () => search, hash: window.location.hash.slice(1), replace: true });
+  }
+
   if ((legacyPath === "admin.html" || legacyPath === "editorial.html") && search.tab === "relations") {
     const query = new URLSearchParams(location.searchStr);
     query.set("tab", "drafts");
