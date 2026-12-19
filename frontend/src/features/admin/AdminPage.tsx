@@ -25,6 +25,8 @@ import "@/features/editorial/editorial.css";
 import "./admin.css";
 
 import { Input } from "@/components/ui/controls";
+import { ArrowLeft, Menu, X } from "lucide-react";
+import { adminNavigation, type NavigationId } from "@/features/editorial/navigation";
 
 const LifecyclePanel = lazy(() => import("@/features/editorial/EditorialEntry").then((module) => ({ default: module.LifecyclePanel })));
 const AllRecords = lazy(() => import("@/features/editorial/RecordWorkspace").then((module) => ({ default: module.RecordWorkspace })));
@@ -32,23 +34,6 @@ const CharactersWorkspace = lazy(() => import("./CharactersWorkspace").then((mod
 const RosterWorkspace = lazy(() => import("./RosterWorkspace").then((module) => ({ default: module.RosterWorkspace })));
 const SystemWorkspace = lazy(() => import("./SystemWorkspace").then((module) => ({ default: module.SystemWorkspace })));
 
-const groups = [
-  ["概览", [["dashboard", "工作台", "📊", "MaterialCollector"]]],
-  ["史事管理", [
-    ["records", "全部史事", "📜", "SupervisorGeneral"], ["materials", "素材", "📁", "MaterialCollector"],
-    ["drafts", "草稿", "✍️", "DraftWriter"], ["review", "待审核", "🔍", "Reviewer"],
-    ["characters", "相关人物", "👥", "SupervisorGeneral"],
-  ]],
-  ["编纂管理", [
-    ["committee", "委员会史", "📚", "DraftWriter"], ["biography", "列传管理", "📚", "DraftWriter"],
-    ["timeline", "大事年表", "📚", "DraftWriter"], ["relations", "史事关联", "📚", "DraftWriter"],
-    ["topics", "专题史", "📚", "DraftWriter"], ["commemorations", "纪念日", "📚", "DraftWriter"],
-  ]],
-  ["组织与权限", [
-    ["roster", "班级名册", "👥", "SupervisorGeneral"], ["users", "职员管理", "👤", "SupervisorGeneral"],
-    ["access", "访问等级", "🔐", "SupervisorGeneral"], ["system", "系统设置", "⚙️", "directors"],
-  ]],
-] as const;
 const titles = new Map([
   ["MaterialCollector", "执书委员"], ["DraftWriter", "执笔委员"], ["Reviewer", "审定委员"],
   ["SupervisorGeneral", "总监制委员"], ["DeputySupervisor", "总副监制委员"],
@@ -107,7 +92,7 @@ function AdminLogin() {
   return (
     <div className="admin-login editorial-shell">
       <section className="editorial-panel" aria-labelledby="admin-login-title">
-        <a className="text-link" href="/">← 返回班史</a>
+        <a className="text-link" href="/"><ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" /> 返回班史</a>
         <h1 id="admin-login-title">15班史记管理系统</h1>
         <p>管理入口使用单独的登录会话。</p>
         <Tabs value={registration ? "register" : "login"} onValueChange={(value) => choose(value === "register")} ariaLabel="后台账户操作">
@@ -139,7 +124,7 @@ function AdminLogin() {
   );
 }
 
-type AdminEditableView = LifecycleTab | "records" | "dashboard" | "characters" | "users" | "roster" | "access" | "system";
+type AdminEditableView = Exclude<NavigationId, "published">;
 function Dashboard({ link }: { link: (tab: AdminEditableView, action?: string) => string }) {
   const { identity } = useEditor();
   const query = useEditorQuery(["dashboard"], "/api/records", counts);
@@ -182,11 +167,11 @@ function AdminWorkspace() {
   const [system, setSystem] = useState<"config" | "logs">("config");
   const [loggingOut, setLoggingOut] = useState(false);
   const directors = isHighestCommitteeRole(identity.role);
-  const permitted = groups.map(([label, links]) => ({
-    label, links: links.filter(([, , , role]) => role === "directors" ? directors : roleAtLeast(identity.role, role)),
+  const permitted = adminNavigation.map(({ label, items }) => ({
+    label, links: items.filter(({ role }) => role === "directors" ? directors : roleAtLeast(identity.role, role)),
   }));
-  const requested = search.tab === "published" ? "records" : search.tab === "logs" || search.tab === "config" ? "system" : search.tab;
-  const active = permitted.flatMap((group) => group.links).find(([key]) => key === requested)?.[0] ?? "dashboard";
+  const requested = search.tab === "published" ? "records" : search.tab === "relations" ? "drafts" : search.tab === "logs" || search.tab === "config" ? "system" : search.tab;
+  const active = permitted.flatMap((group) => group.links).find(({ id }) => id === requested)?.id ?? "dashboard";
   const review = useEditorQuery(["review-count"], "/api/records?status=pending_review", counts, roleAtLeast(identity.role, "Reviewer"));
   const pending =
     queryData(review)?.filter(
@@ -194,7 +179,7 @@ function AdminWorkspace() {
         row.status === "pending_review" &&
         row.access_level <= effectiveContentAccessLevel(identity),
     ).length ?? 0;
-  function nav(tab: AdminEditableView, action?: string) {
+  function nav(tab: NavigationId, action?: string) {
     const params = new URLSearchParams({ tab });
     if (action) params.set("action", action);
     return pathname + "?" + params.toString();
@@ -250,7 +235,8 @@ function AdminWorkspace() {
     <div className="admin-layout editorial-shell">
       <Button ref={toggle} type="button" variant="outline" className="admin-menu-toggle" aria-controls="admin-nav"
         aria-expanded={opened} onClick={() => setOpened((current) => !current)}>
-        {opened ? "× 关闭菜单" : "☰ 管理菜单"}
+        {opened ? <X size={20} strokeWidth={1.75} aria-hidden="true" /> : <Menu size={20} strokeWidth={1.75} aria-hidden="true" />}
+        {opened ? "关闭菜单" : "管理菜单"}
       </Button>
       {opened && <Button variant="unstyled" type="button" tabIndex={-1} className="admin-backdrop" aria-label="关闭管理菜单" onClick={() => {
         setOpened(false); toggle.current?.focus();
@@ -268,9 +254,9 @@ function AdminWorkspace() {
           {permitted.filter(({ links }) => links.length > 0).map(({ label, links }) => (
             <section key={label}>
               <h2>{label}</h2>
-              {links.map(([id, text, icon]) => (
+              {links.map(({ id, label: text, icon: Icon }) => (
                 <a key={id} href={nav(id)} aria-current={active === id ? "page" : undefined}>
-                  <span aria-hidden="true">{icon} </span>{text}
+                  <Icon size={20} strokeWidth={1.75} aria-hidden="true" />{text}
                   {id === "review" && pending > 0 && <span className="admin-badge">{pending}</span>}
                 </a>
               ))}
@@ -296,7 +282,7 @@ function AdminWorkspace() {
             </>
           ) : active === "records" ? <AllRecords key={search.tab === "published" ? "published" : active} mode="all"
               initialStatus={search.tab === "published" ? "approved" : undefined} />
-            : <LifecyclePanel key={active} tab={active} search={search} updateYear={updateYear} />}
+            : active !== "published" && <LifecyclePanel key={active} tab={active as LifecycleTab} search={search} updateYear={updateYear} />}
         </Suspense>
       </div>
     </div>

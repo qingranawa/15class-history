@@ -1,0 +1,41 @@
+import {
+  BarChart3, BookUser, CalendarDays, CalendarHeart, ClipboardCheck, ContactRound,
+  FilePenLine, FolderOpen, Landmark, LibraryBig, Settings, ShieldCheck,
+  Users, UserCog, type LucideIcon,
+} from "lucide-react";
+
+export type NavigationId = "dashboard" | "records" | "materials" | "drafts" | "review" | "published" |
+  "characters" | "committee" | "biography" | "timeline" | "topics" | "commemorations" |
+  "roster" | "users" | "access" | "system";
+type NavigationItem = { id: NavigationId; label: string; icon: LucideIcon; role: string };
+
+export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
+  { label: "概览", items: [{ id: "dashboard", label: "工作台", icon: BarChart3, role: "MaterialCollector" }] },
+  { label: "史事管理", items: [
+    { id: "records", label: "全部史事", icon: FilePenLine, role: "SupervisorGeneral" },
+    { id: "materials", label: "素材", icon: FolderOpen, role: "MaterialCollector" },
+    { id: "drafts", label: "草稿", icon: FilePenLine, role: "DraftWriter" },
+    { id: "review", label: "待审核", icon: ClipboardCheck, role: "Reviewer" },
+    { id: "characters", label: "相关人物", icon: Users, role: "SupervisorGeneral" },
+  ] },
+  { label: "编纂管理", items: [
+    { id: "committee", label: "委员会史", icon: Landmark, role: "DraftWriter" },
+    { id: "biography", label: "列传管理", icon: BookUser, role: "DraftWriter" },
+    { id: "timeline", label: "大事年表", icon: CalendarDays, role: "DraftWriter" },
+    { id: "topics", label: "专题史", icon: LibraryBig, role: "DraftWriter" },
+    { id: "commemorations", label: "纪念日", icon: CalendarHeart, role: "DraftWriter" },
+  ] },
+  { label: "组织与权限", items: [
+    { id: "roster", label: "班级名册", icon: ContactRound, role: "SupervisorGeneral" },
+    { id: "users", label: "职员管理", icon: UserCog, role: "SupervisorGeneral" },
+    { id: "access", label: "访问等级", icon: ShieldCheck, role: "SupervisorGeneral" },
+    { id: "system", label: "系统设置", icon: Settings, role: "directors" },
+  ] },
+];
+
+export const editorialExtras: NavigationItem[] = [
+  { id: "published", label: "已发布史事", icon: LibraryBig, role: "Reviewer" },
+];
+
+export const editorialNavigation = ["materials", "drafts", "review", "published", "committee", "biography", "timeline", "topics", "commemorations"]
+  .map((id) => [...adminNavigation.flatMap((group) => group.items), ...editorialExtras].find((item) => item.id === id)!);

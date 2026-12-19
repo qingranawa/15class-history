@@ -9,6 +9,8 @@ import { roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
 import { Checkbox, Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
 
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { RecordRelationChooser, RecordRelationEditor } from "./RecordRelationEditor";
 
 const id = z.number().int().positive();
 const revision = z.number().int().nonnegative();
@@ -42,7 +44,7 @@ const bool = (data: FormData, key: string) => data.has(key);
 // A new draft has no existing record to retire or refresh.
 const RecordSelection = createContext<{ isCurrent(): boolean; retire(): void } | null>(null);
 
-function useSave(after: () => Promise<unknown>) {
+function useSave(after: () => Promise<unknown>, retryable = false) {
   const { confirmDiscard } = useEditor();
   const selection = useContext(RecordSelection);
   const [status, setStatus] = useState<"idle" | "busy" | "conflict" | "failed" | "saved">("idle");
@@ -53,7 +55,7 @@ function useSave(after: () => Promise<unknown>) {
     try {
       await change();
     } catch (error) {
-      if (selection && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+      if (!retryable && selection && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
         selection.retire();
         return;
       }
@@ -78,7 +80,7 @@ function useSave(after: () => Promise<unknown>) {
     void after().then(() => { setStatus("idle"); }, () => undefined);
   }
   return {
-    run, blocked: status === "busy" || status === "conflict" || status === "failed",
+    run, busy: status === "busy", blocked: status === "busy" || status === "conflict" || (!retryable && status === "failed"),
     note: status === "conflict" || status === "failed"
       ? <p role="alert">{reason} <Button variant="unstyled" type="button" onClick={reload}>重新读取</Button></p>
       : status === "busy" ? <p role="status">正在保存…</p>
@@ -95,9 +97,12 @@ function Levels({ name = "level", min = 0, max, value }: { name?: string; min?: 
   );
 }
 
-function RecordForm({ record, original, finish }: { record?: RecordRow; original?: Version; finish: () => Promise<unknown> }) {
-  const { identity, write, clearDirty } = useEditor();
-  const save = useSave(async () => { clearDirty(); return finish(); });
+function RecordForm({ record, original, finish, relation }: { record?: RecordRow; original?: Version;
+  finish: () => Promise<unknown>; relation?: { editor: ReactNode; saveRelations: () => Promise<void> } }) {
+  const { identity, write, clearDirty, markDirty, refreshQueries } = useEditor();
+  const [recordSaved, setRecordSaved] = useState(false);
+  const savedRef = useRef(false);
+  const save = useSave(async () => { refreshQueries(); clearDirty(); return finish(); }, !!relation);
   const canSetLevel = roleAtLeast(identity.role, "SupervisorGeneral");
   const date = record?.date?.slice(0, 10) ?? "";
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -110,13 +115,19 @@ function RecordForm({ record, original, finish }: { record?: RecordRow; original
       ...(canSetLevel ? { accessLevel: Number(get(data, "level")) } : {}),
       ...(!record && bool(data, "submitReview") ? { status: "pending_review" } : {}),
     };
-    if (!payload.title || !payload.content.trim()) return;
-    void save.run(() => write(record ? `/api/records/${record.id}` : "/api/records",
-      record ? "PUT" : "POST", payload, record?.revision));
+    if (!savedRef.current && (!payload.title || !payload.content.trim())) return;
+    void save.run(async () => {
+      if (!savedRef.current) {
+        await write(record ? `/api/records/${record.id}` : "/api/records",
+          record ? "PUT" : "POST", payload, record?.revision, !!relation);
+        if (relation) { savedRef.current = true; setRecordSaved(true); markDirty(); }
+      }
+      if (relation) await relation.saveRelations();
+    });
   }
   return (
     <form className="editorial-form" onSubmit={submit}>
-      <fieldset disabled={save.blocked}>
+      <fieldset disabled={save.blocked || recordSaved}>
         <label>
           标题
           <Input name="title" required defaultValue={record?.title ?? ""} />
@@ -170,8 +181,10 @@ function RecordForm({ record, original, finish }: { record?: RecordRow; original
             创建后直接提交审核
           </label>
         )}
-        <Button variant="unstyled" type="submit">{record ? "保存史事原文" : "创建稿件"}</Button>
+        {relation?.editor}
       </fieldset>
+      {recordSaved && !save.busy && <p role="status">史事原文已保存。请确认关联操作结果后继续保存。</p>}
+      <Button variant="unstyled" type="submit" disabled={save.blocked}>{recordSaved ? "继续保存关联" : record ? "保存史事原文" : "创建稿件"}</Button>
       {save.note}
     </form>
   );
@@ -318,7 +331,7 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
   row: RecordRow; mode: Mode; refresh: () => Promise<unknown>; panelId: string;
   focusHeading: (node: HTMLHeadingElement | null) => void; close: () => void;
 }) {
-  const { identity, write, confirmDiscard } = useEditor();
+  const { identity, write, confirmDiscard, refreshQueries } = useEditor();
   const [target, setTarget] = useState<EditorTarget | null>(null);
   const query = useEditorQuery(["record-lifecycle-versions", row.id], `/api/records/${row.id}/versions`, versionsSchema);
   const versions =
@@ -378,10 +391,15 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
               {original && versionEditable && <Button variant="unstyled" type="button" aria-expanded={target === "new-version"}
                 onClick={() => { activate(target === "new-version" ? null : "new-version"); }}>新增阅读版本</Button>}
             </section>
-            {target && <section aria-label="当前编辑表单">
+            {target === "original" && original && editable && <Dialog open title="编辑史事" onOpenChange={(open) => {
+              if (!open && confirmDiscard()) { setTarget(null); refreshQueries(); }
+            }}>
+              <RecordRelationEditor recordId={row.id}>{(relation) =>
+                <RecordForm record={row} original={original} relation={relation} finish={async () => { setTarget(null); await finish(); }} />
+              }</RecordRelationEditor>
+            </Dialog>}
+            {target && target !== "original" && <section aria-label="当前编辑表单">
               <Button variant="unstyled" type="button" onClick={() => { activate(null); }}>关闭当前编辑</Button>
-              {target === "original" && original && editable &&
-                <RecordForm record={row} original={original} finish={finish} />}
               {target === "new-version" && original && versionEditable &&
                 <VersionForm parent={row} finish={finish} />}
               {versionTarget && versionEditable &&
@@ -408,10 +426,25 @@ function RecordDetails({ row, mode, refresh, panelId, focusHeading, close }: {
 
 const headings: Record<Mode, string> = { drafts: "草稿与退回稿件", review: "稿件审核", published: "已发布史事", all: "全部史事" };
 
+function RelationOnlyForm({ saveRelations, editor, close }: {
+  saveRelations: () => Promise<void>; editor: ReactNode; close: () => void;
+}) {
+  const { clearDirty, refreshQueries, markDirty } = useEditor();
+  const save = useSave(async () => { clearDirty(); refreshQueries(); close(); }, true);
+  return <form className="editorial-form" onSubmit={(event) => {
+    event.preventDefault(); markDirty(); void save.run(saveRelations);
+  }}>
+    <fieldset disabled={save.busy || save.blocked}>{editor}
+      <Button type="submit" variant="outline">保存关联</Button>
+    </fieldset>
+    {save.note}
+  </form>;
+}
+
 export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: {
   mode: Mode; initialCreate?: boolean; initialStatus?: "approved" | undefined;
 }) {
-  const { identity, confirmDiscard, clearDirty } = useEditor();
+  const { identity, confirmDiscard, clearDirty, refreshQueries } = useEditor();
   const [unavailable, setUnavailable] = useState(false);
   // Each selection has its own lease, even when re-opening the same record.
   const [selection, setSelection] = useState<{ id: number } | null>(null);
@@ -432,6 +465,7 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
     setUnavailable(false);
   }
   const [creating, setCreating] = useState(initialCreate && mode === "drafts");
+  const [choosingRelation, setChoosingRelation] = useState(false);
   const [filter, setFilter] = useState(mode === "all" ? initialStatus ?? "" : "");
   const allowed = roleAtLeast(identity.role, mode === "all" ? "SupervisorGeneral" : mode === "drafts" ? "DraftWriter" : "Reviewer");
   const status = mode === "review" ? "pending_review" : mode === "published" ? "approved" : filter;
@@ -509,6 +543,9 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
         <Button variant="unstyled" type="button" onClick={() => { if (confirmDiscard()) { setCreating(!creating); select(null); } }}>
           {creating ? "取消新建" : "新建稿件"}
         </Button>
+        <Button variant="outline" type="button" onClick={() => {
+          if (confirmDiscard()) { setCreating(false); select(null); setChoosingRelation(true); }
+        }}>编辑史事关联</Button>
         <label>稿件状态<Select value={filter} onChange={(event) => {
           if (!canRefreshList()) return;
           select(null);
@@ -527,6 +564,11 @@ export function RecordWorkspace({ mode, initialCreate = false, initialStatus }: 
         </Select></label>
       </div>}
       {creating && mode === "drafts" && <RecordForm finish={async () => { setCreating(false); await refresh(); }} />}
+      {choosingRelation && <Dialog open title="编辑史事关联" onOpenChange={(open) => {
+        if (!open && confirmDiscard()) { setChoosingRelation(false); refreshQueries(); }
+      }}>
+        <RecordRelationChooser>{(controls) => <RelationOnlyForm {...controls} close={() => setChoosingRelation(false)} />}</RecordRelationChooser>
+      </Dialog>}
       {unavailable && <p role="alert">记录或阅读版本已不可用，或当前操作未获授权。原表单已清除，请重新选择。</p>}
       {items}
     </div>

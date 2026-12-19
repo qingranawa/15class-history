@@ -27,6 +27,13 @@ function validateLegacyEntry({
 }) {
   const { legacyPath } = params;
 
+  if ((legacyPath === "admin.html" || legacyPath === "editorial.html") && search.tab === "relations") {
+    const query = new URLSearchParams(location.searchStr);
+    query.set("tab", "drafts");
+    query.delete("action");
+    throw redirect({ href: `${location.pathname}?${query}${window.location.hash}`, replace: true });
+  }
+
   if (legacyPath === "login.html") {
     throw redirect({ href: `/login${location.searchStr}${window.location.hash}`, replace: true });
   }
