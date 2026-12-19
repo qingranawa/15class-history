@@ -1,0 +1,646 @@
+version: 2.1
+
+parameters:
+  run_mode:
+    type: enum
+    enum: [ci, weekly, monthly, inspection, manual, smoke, provenance]
+    default: ci
+  inspection_suite:
+    type: enum
+    enum: [all, security, regression]
+    default: all
+  quality_level:
+    type: enum
+    enum: [L0, L1, L2, L3, L4, L5]
+    default: L5
+  quality_test_type:
+    type: enum
+    enum:
+      [
+        related,
+        unit,
+        integration,
+        browser,
+        layout,
+        visual,
+        full,
+        migration,
+        permission,
+        mcp,
+      ]
+    default: related
+  quality_module:
+    type: enum
+    enum:
+      [
+        all,
+        frontend,
+        backend,
+        records,
+        editorial,
+        authorization,
+        migrations,
+        mcp,
+      ]
+    default: all
+  quality_pages:
+    type: string
+    default: all
+  quality_browser:
+    type: enum
+    enum: [all, chromium, firefox, webkit]
+    default: chromium
+  quality_viewport:
+    type: enum
+    enum: [all, mobile, tablet, desktop, custom]
+    default: all
+  quality_custom_viewports:
+    type: string
+    default: ""
+  quality_theme:
+    type: enum
+    enum: [all, light, dark]
+    default: all
+  pages_url:
+    type: string
+    default: ""
+  api_url:
+    type: string
+    default: ""
+  expected_version:
+    type: string
+    default: ""
+  release_preflight:
+    type: boolean
+    default: false
+  base_sha:
+    type: string
+    default: ""
+
+executors:
+  node:
+    docker:
+      - image: node:24.24.0-bookworm@sha256:2eff7bfe375e165896a9398f15ec98647a1882909c9fb31fca16dd3e1dfe3624
+    working_directory: ~/15class-history
+  browser:
+    docker:
+      - image: node:24.24.0-trixie@sha256:a9ccfa0a937cdfbe4d6ffe4ed62802b88bdb2fcaf3d4ab7ac300e6d3f006c70d
+    working_directory: ~/15class-history
+  go:
+    docker:
+      - image: cimg/go:1.24.0
+    working_directory: ~/15class-history
+
+commands:
+  install_dependencies:
+    steps:
+      - restore_cache:
+          keys:
+            - history-npm-v1-{{ arch }}-{{ checksum "package-lock.json" }}-{{ checksum "frontend/package-lock.json" }}
+      - run:
+          name: 安装锁定依赖
+          command: |
+            npm ci
+            npm ci --prefix frontend
+      - save_cache:
+          key: history-npm-v1-{{ arch }}-{{ checksum "package-lock.json" }}-{{ checksum "frontend/package-lock.json" }}
+          paths:
+            - ~/.npm
+  set_range:
+    steps:
+      - run:
+          name: 确定并校验比较范围
+          environment:
+            REQUESTED_BASE_SHA: << pipeline.parameters.base_sha >>
+            CHECKOUT_BRANCH: << pipeline.git.branch >>
+          command: |
+            set -euo pipefail
+            head_sha="$(git rev-parse HEAD)"
+            if [ -n "$REQUESTED_BASE_SHA" ]; then
+              if ! [[ "$REQUESTED_BASE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+                echo 'base_sha 必须为完整的小写提交 SHA' >&2
+                exit 1
+              fi
+              base_sha="$(git rev-parse --verify "$REQUESTED_BASE_SHA^{commit}")"
+              git merge-base --is-ancestor "$base_sha" "$head_sha"
+            elif [ "$CHECKOUT_BRANCH" = "main" ]; then
+              base_sha="$(git rev-parse HEAD^)"
+            else
+              git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+              base_sha="$(git merge-base origin/main "$head_sha")"
+            fi
+            test "$base_sha" != "$head_sha"
+            printf 'export HISTORY_CI_BASE=%s\nexport HISTORY_CI_HEAD=%s\n' "$base_sha" "$head_sha" >> "$BASH_ENV"
+            printf 'CI 比较范围：%s...%s\n' "$base_sha" "$head_sha"
+
+jobs:
+  workflow_lint:
+    executor: go
+    steps:
+      - checkout
+      - run:
+          name: 校验保留的 GitHub 工作流语法
+          command: |
+            mkdir -p /tmp/history-ci-tools
+            GOBIN=/tmp/history-ci-tools go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+            /tmp/history-ci-tools/actionlint .github/workflows/*.yml
+
+  provenance_hold:
+    executor: node
+    steps:
+      - checkout
+      - run:
+          name: 阻止未配置的签名来源诊断
+          command: |
+            echo 'HOLD：尚未配置经独立核验的专用 macOS 执行器、签名审批和制品来源验证。保留原有工作流。' >&2
+            exit 1
+
+  legacy_frontend:
+    parameters:
+      suite:
+        type: enum
+        enum: [components, frontend, full]
+    executor: browser
+    environment:
+      UI_MATRIX_OUTPUT: /tmp/history-legacy/ui
+    steps:
+      - checkout:
+          method: full
+      - install_dependencies
+      - set_range
+      - run:
+          name: 旧版页面与视觉回归
+          environment:
+            LEGACY_SUITE: << parameters.suite >>
+          command: |
+            set -euo pipefail
+            if node scripts/ci/circle-scope.mjs "$HISTORY_CI_BASE" "$HISTORY_CI_HEAD" frontend; then
+              :
+            else
+              result=$?
+              if [ "$result" = 3 ]; then echo '前端检查不适用'; exit 0; fi
+              exit "$result"
+            fi
+            npx --no-install playwright install --with-deps chromium
+            if [ "$LEGACY_SUITE" = frontend ]; then
+              npm run test:unit --prefix frontend
+              npm run build --prefix frontend
+              npm run check:react-bundle-budget
+            fi
+            if [ "$LEGACY_SUITE" = full ]; then
+              npm run build --prefix frontend
+              npm run check:react-bundle-budget
+              npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
+              for browser in chromium firefox webkit; do
+                npm run test:e2e --prefix frontend -- --browser="$browser"
+              done
+            fi
+            bash scripts/ci/circle-browser.sh "$LEGACY_SUITE"
+      - store_artifacts:
+          path: visual-regression-artifacts
+          destination: legacy-visual
+      - store_artifacts:
+          path: /tmp/history-legacy
+          destination: legacy-browser
+
+  pr_acceptance:
+    executor: node
+    steps:
+      - checkout
+      - run:
+          name: 汇总必需作业
+          command: |
+            set -euo pipefail
+            git rev-parse HEAD
+            echo '所有列出的前置作业均已成功；任一失败都会阻止本作业通过。'
+
+  inspection:
+    parameters:
+      suite:
+        type: enum
+        enum:
+          [
+            dependencies,
+            links,
+            data,
+            regression,
+            visual,
+            browser,
+            maintenance,
+            lighthouse,
+          ]
+    executor: browser
+    environment:
+      UI_MATRIX_OUTPUT: /tmp/history-inspection/ui
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: 执行所选巡检
+          environment:
+            INSPECTION_SUITE: << parameters.suite >>
+          command: |
+            set -euo pipefail
+            case "$INSPECTION_SUITE" in
+              links)
+                mkdir -p /tmp/history-tools
+                curl --fail --silent --show-error --location https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz -o /tmp/history-tools/lychee.tar.gz
+                echo '1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  /tmp/history-tools/lychee.tar.gz' | sha256sum --check
+                tar -xzf /tmp/history-tools/lychee.tar.gz -C /tmp/history-tools
+                /tmp/history-tools/lychee --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs history README.md
+                ;;
+              browser|visual)
+                npx --no-install playwright install --with-deps chromium
+                bash scripts/ci/circle-browser.sh "$INSPECTION_SUITE"
+                ;;
+              lighthouse)
+                npx --no-install playwright install --with-deps chromium
+                npm run lhci -- autorun
+                ;;
+              maintenance)
+                mkdir -p /tmp/history-tools
+                curl --fail --silent --show-error --location https://github.com/github/codeql-action/releases/download/codeql-bundle-v2.27.7/codeql-bundle-linux64.tar.gz -o /tmp/history-tools/codeql.tar.gz
+                echo '3305b7323394d5a0e31b1804bdb6869ecb79417d14b8a7d1ae66e5fdc347ff60  /tmp/history-tools/codeql.tar.gz' | sha256sum --check
+                tar -xzf /tmp/history-tools/codeql.tar.gz -C /tmp/history-tools
+                mkdir -p /tmp/history-inspection
+                /tmp/history-tools/codeql/codeql database create /tmp/history-codeql --language=javascript-typescript --source-root=. --build-mode=none
+                /tmp/history-tools/codeql/codeql database analyze /tmp/history-codeql codeql/javascript-queries:codeql-suites/javascript-security-extended.qls --format=sarif-latest --output=/tmp/history-inspection/security-extended.sarif
+                /tmp/history-tools/codeql/codeql database analyze /tmp/history-codeql codeql/javascript-queries:codeql-suites/javascript-security-and-quality.qls --format=sarif-latest --output=/tmp/history-inspection/security-and-quality.sarif
+                bash scripts/ci/circle-inspection.sh maintenance
+                ;;
+              *)
+                bash scripts/ci/circle-inspection.sh "$INSPECTION_SUITE"
+                ;;
+            esac
+      - store_artifacts:
+          path: /tmp/history-inspection
+          destination: inspection
+      - store_artifacts:
+          path: visual-regression-artifacts
+          destination: visual-regression
+      - store_artifacts:
+          path: /tmp/lighthouse-reports
+          destination: lighthouse
+      - store_artifacts:
+          path: /tmp/quality-reports
+          destination: licenses
+
+  manual_validation:
+    executor: browser
+    environment:
+      QUALITY_LEVEL: << pipeline.parameters.quality_level >>
+      QUALITY_TEST_TYPE: << pipeline.parameters.quality_test_type >>
+      QUALITY_MODULE: << pipeline.parameters.quality_module >>
+      QUALITY_PAGES: << pipeline.parameters.quality_pages >>
+      QUALITY_BROWSER: << pipeline.parameters.quality_browser >>
+      QUALITY_VIEWPORT: << pipeline.parameters.quality_viewport >>
+      QUALITY_CUSTOM_VIEWPORTS: << pipeline.parameters.quality_custom_viewports >>
+      QUALITY_THEME: << pipeline.parameters.quality_theme >>
+    steps:
+      - checkout:
+          method: full
+      - install_dependencies
+      - run:
+          name: 按参数执行隔离验证
+          command: |
+            set -euo pipefail
+            if [ "$QUALITY_TEST_TYPE" = layout ] || [ "$QUALITY_TEST_TYPE" = visual ] || [ "$QUALITY_TEST_TYPE" = browser ] || [ "$QUALITY_TEST_TYPE" = full ] || [ "$QUALITY_TEST_TYPE" = related ] || [ "$QUALITY_LEVEL" = L2 ] || [ "$QUALITY_LEVEL" = L4 ]; then
+              npx --no-install playwright install --with-deps chromium firefox webkit
+              npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
+              bash scripts/ci/install-test-browser-runtime.sh
+              mkdir -p /tmp/history-deps
+              curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
+              curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
+              curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
+            fi
+            node scripts/ci/manual-runner.mjs
+      - store_artifacts:
+          path: visual-regression-artifacts
+          destination: visual-regression
+      - store_artifacts:
+          path: ui-matrix-artifacts
+          destination: ui-matrix
+      - store_artifacts:
+          path: test-results
+          destination: test-results
+
+  deployment_smoke:
+    executor: node
+    environment:
+      PAGES_URL: << pipeline.parameters.pages_url >>
+      API_URL: << pipeline.parameters.api_url >>
+      EXPECTED_VERSION: << pipeline.parameters.expected_version >>
+    steps:
+      - checkout
+      - run:
+          name: 只读验证已部署版本
+          command: node scripts/ci/deployment-smoke.mjs
+
+  core:
+    executor: node
+    steps:
+      - checkout:
+          method: full
+      - install_dependencies
+      - set_range
+      - run:
+          name: 变更范围、核心检查和发布制品
+          command: |
+            node scripts/ci/quality-scope.mjs "$HISTORY_CI_BASE" "$HISTORY_CI_HEAD"
+            npm run check:js
+            npm run check:css
+            npm run check:html
+            npm run format:check -- "$HISTORY_CI_BASE" "$HISTORY_CI_HEAD"
+            npm run check:type
+            npm run check:architecture
+            npm run test:unit
+            npm run build:pages:release
+            npm run check:public-artifact
+            npm run check:bundle-budget
+  secret_scan:
+    executor: go
+    steps:
+      - checkout:
+          method: full
+      - set_range
+      - run:
+          name: Git 变更扫描（遮盖匹配内容）
+          command: |
+            mkdir -p /tmp/history-ci-tools
+            GOBIN=/tmp/history-ci-tools go install github.com/zricethezav/gitleaks/v8@v8.28.0
+            /tmp/history-ci-tools/gitleaks git --log-opts="$HISTORY_CI_BASE...$HISTORY_CI_HEAD" --redact --no-banner --exit-code=1 .
+  backend:
+    executor: node
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: 后端、数据与 MCP 回归
+          command: |
+            npm run test:integration
+            node --test tests/performance-query.test.mjs
+  react:
+    executor: node
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: React 单测与部署构建
+          command: |
+            npm run test:unit --prefix frontend
+            npm run build:pages:deployment --prefix frontend
+      - run:
+          name: Chromium 端到端测试
+          command: |
+            cd frontend
+            npx --no-install playwright install --with-deps chromium
+            npm run test:e2e
+      - store_artifacts:
+          path: frontend/test-results
+          destination: react-test-results
+  react_budget:
+    executor: node
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: React 严格构建与性能门禁
+          command: npm run build --prefix frontend
+      - run:
+          name: 校验完整 React 制品预算
+          when: always
+          command: npm run check:react-bundle-budget
+      - run:
+          name: 收集 React 制品大小明细
+          when: always
+          command: |
+            if [ -f frontend/dist/.vite/manifest.json ]; then
+              node scripts/ci/report-react-bundle.mjs > /tmp/history-react-bundle.json
+            else
+              echo '{"status":"artifact-unavailable"}' > /tmp/history-react-bundle.json
+            fi
+      - store_artifacts:
+          path: /tmp/history-react-bundle.json
+          destination: react-bundle
+  editorial:
+    parameters:
+      browser:
+        type: enum
+        enum: [chromium, firefox, webkit]
+    executor: browser
+    environment:
+      PLAYWRIGHT_BROWSERS: << parameters.browser >>
+      PLAYWRIGHT_BROWSER: << parameters.browser >>
+      HISTORY_TEST_URL: http://127.0.0.1:8765
+      UI_MATRIX_OUTPUT: /tmp/history-editorial-artifacts
+      UI_MATRIX_WIDTH: all
+      UI_MATRIX_SCHEME: all
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: 旧版编纂流程与浏览器响应式验证
+          command: |
+            set -euo pipefail
+            npx --no-install playwright install --with-deps "$PLAYWRIGHT_BROWSER"
+            bash scripts/ci/install-test-browser-runtime.sh
+            python3 -m http.server 8765 --directory history --bind 127.0.0.1 >/tmp/history-pages.log 2>&1 &
+            server_pid=$!
+            trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+            for ((attempt=1; attempt<=20; attempt++)); do
+              if curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null; then break; fi
+              sleep 1
+            done
+            curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null
+            npm run test:editorial-cross-engine
+            node tests/ui-matrix.cjs
+      - store_artifacts:
+          path: /tmp/history-editorial-artifacts
+          destination: editorial-visual
+      - store_artifacts:
+          path: /tmp/history-pages.log
+          destination: editorial-server
+  release_checks:
+    executor: node
+    steps:
+      - checkout
+      - install_dependencies
+      - run:
+          name: 发布预检的 React 严格构建
+          command: npm run build --prefix frontend
+      - run:
+          name: 发布预检的 React 制品预算
+          when: always
+          command: npm run check:react-bundle-budget
+      - run:
+          name: 只读发布前验收与隔离迁移演练
+          when: always
+          command: |
+            npm run build:pages:release
+            npm run check:public-artifact
+            npm run check:bundle-budget
+            npm run test:integration
+            node --test tests/backup-recovery.test.mjs tests/api-plugin-auth.test.mjs
+            node scripts/ci/architecture-check.mjs
+
+workflows:
+  history-ci:
+    when: pipeline.parameters.run_mode == "ci" and (pipeline.event.name == "pull_request" or pipeline.event.name == "api" or (pipeline.event.name == "push" and pipeline.git.branch == "main"))
+    jobs:
+      - core
+      - workflow_lint
+      - secret_scan
+      - backend
+      - react
+      - react_budget
+      - release_checks
+      - editorial:
+          name: editorial-<< matrix.browser >>
+          matrix:
+            parameters:
+              browser: [chromium, firefox, webkit]
+      - inspection:
+          name: dependency-review
+          suite: dependencies
+      - legacy_frontend:
+          name: legacy-components
+          suite: components
+      - legacy_frontend:
+          name: legacy-frontend
+          suite: frontend
+          requires: [legacy-components]
+      - legacy_frontend:
+          name: ready-pr-full-frontend
+          suite: full
+          requires: [legacy-frontend]
+          filters: pipeline.event.name == "pull_request" and pipeline.event.github.pull_request.draft == false
+      - pr_acceptance:
+          requires:
+            - core
+            - workflow_lint
+            - secret_scan
+            - backend
+            - react
+            - react_budget
+            - release_checks
+            - dependency-review
+            - legacy-frontend
+            - editorial-chromium
+            - editorial-firefox
+            - editorial-webkit
+            - ready-pr-full-frontend
+  history-release-preflight:
+    when:
+      and:
+        - equal: [ci, << pipeline.parameters.run_mode >>]
+        - << pipeline.parameters.release_preflight >>
+    jobs:
+      - release_checks
+
+  weekly-inspection:
+    when:
+      equal: [weekly, << pipeline.parameters.run_mode >>]
+    jobs:
+      - inspection:
+          name: weekly-dependencies
+          suite: dependencies
+      - inspection:
+          name: weekly-links
+          suite: links
+
+  monthly-inspection:
+    when:
+      equal: [monthly, << pipeline.parameters.run_mode >>]
+    jobs:
+      - inspection:
+          name: monthly-data
+          suite: data
+      - inspection:
+          name: monthly-regression
+          suite: regression
+      - inspection:
+          name: monthly-visual
+          suite: visual
+      - inspection:
+          name: monthly-browser
+          suite: browser
+      - inspection:
+          name: monthly-lighthouse
+          suite: lighthouse
+      - inspection:
+          name: monthly-maintenance
+          suite: maintenance
+      - editorial:
+          name: monthly-editorial-<< matrix.browser >>
+          matrix:
+            parameters:
+              browser: [chromium, firefox, webkit]
+
+  requested-inspection:
+    when:
+      equal: [inspection, << pipeline.parameters.run_mode >>]
+    jobs:
+      - inspection:
+          name: requested-maintenance
+          suite: maintenance
+
+  requested-regression:
+    when:
+      and:
+        - equal: [inspection, << pipeline.parameters.run_mode >>]
+        - or:
+            - equal: [regression, << pipeline.parameters.inspection_suite >>]
+            - equal: [all, << pipeline.parameters.inspection_suite >>]
+    jobs:
+      - inspection:
+          name: requested-regression
+          suite: regression
+      - inspection:
+          name: requested-visual
+          suite: visual
+      - inspection:
+          name: requested-browser
+          suite: browser
+      - inspection:
+          name: requested-lighthouse
+          suite: lighthouse
+      - editorial:
+          name: requested-editorial-<< matrix.browser >>
+          matrix:
+            parameters:
+              browser: [chromium, firefox, webkit]
+
+  requested-security:
+    when:
+      and:
+        - equal: [inspection, << pipeline.parameters.run_mode >>]
+        - or:
+            - equal: [security, << pipeline.parameters.inspection_suite >>]
+            - equal: [all, << pipeline.parameters.inspection_suite >>]
+    jobs:
+      - inspection:
+          name: requested-dependencies
+          suite: dependencies
+      - inspection:
+          name: requested-links
+          suite: links
+
+  requested-manual:
+    when:
+      equal: [manual, << pipeline.parameters.run_mode >>]
+    jobs:
+      - manual_validation
+
+  requested-smoke:
+    when:
+      equal: [smoke, << pipeline.parameters.run_mode >>]
+    jobs:
+      - deployment_smoke
+
+  provenance-diagnostic:
+    when:
+      and:
+        - equal: [provenance, << pipeline.parameters.run_mode >>]
+        - equal: [phase4/public-startup, << pipeline.git.branch >>]
+    jobs:
+      - provenance_hold
