@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Dialog } from "@/components/ui/dialog";
 import { lazy, Suspense } from "react";
 import { useSession } from "@/session/session-context";
@@ -40,7 +41,7 @@ export function ArchiveReader({ id, close }: { id: number; close: () => void }) 
           )}
           <Suspense fallback={null}><LocalComments key={`${snapshot.epoch}:${id}:${query.dataUpdatedAt}`} detail={result} /></Suspense>
           <nav className="archive-reader-links" aria-label="阅读页辅助导航">
-            <a href="/disclaimer.html">免责声明</a>
+            <Link to="/principle">编纂宪章</Link>
             <a href="/joinus.html">加入我们</a>
           </nav>
         </>

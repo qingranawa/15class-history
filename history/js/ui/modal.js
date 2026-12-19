@@ -57,7 +57,7 @@ export function getRecordModal() {
                     </div>
                     <div id="modalCommentsContainer"></div>
                     <div class="footer-links">
-                        <a class="footer-link" href="${EXTERNAL_LINKS.disclaimer}" target="_blank" rel="noopener noreferrer">📜 免责声明</a>
+                        <a class="footer-link" href="${EXTERNAL_LINKS.principle}">编纂宪章</a>
                         <a class="footer-link" href="joinus.html">🤝 加入我们</a>
                     </div>
                 </div>

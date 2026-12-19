@@ -253,7 +253,7 @@ test("legacy header keeps its navigation groups and responsive row layout", asyn
   await expect(globalNavigation.getByRole("link")).toHaveText([
     "首页",
     "提交草稿",
-    "免责声明",
+    "编纂宪章",
     "指南",
   ]);
   await expect(
@@ -267,15 +267,12 @@ test("legacy header keeps its navigation groups and responsive row layout", asyn
   const login = page.getByRole("link", { name: "登录", exact: true });
   const shell = page.locator(".site-header");
   const breakpoints = [
-    { width: 1440, mobile: false, top: 0 },
-    { width: 801, mobile: false, top: 0 },
-    { width: 800, mobile: false, top: 0 },
-    { width: 769, mobile: false, top: 0 },
-    { width: 768, mobile: false, top: 32 },
-    { width: 701, mobile: false, top: 32 },
-    { width: 700, mobile: true, top: 32 },
-    { width: 390, mobile: true, top: 32 },
-    { width: 320, mobile: true, top: 32 },
+    { width: 1440, mobile: false },
+    { width: 1089, mobile: false },
+    { width: 1088, mobile: true },
+    { width: 768, mobile: true },
+    { width: 390, mobile: true },
+    { width: 320, mobile: true },
   ];
 
   for (const breakpoint of breakpoints) {
@@ -298,18 +295,26 @@ test("legacy header keeps its navigation groups and responsive row layout", asyn
         brand: rect(brandLink),
         login: rect(loginLink),
         position: getComputedStyle(header).position,
-        scrollWidth: document.documentElement.scrollWidth,
+        headerScrollWidth: header.scrollWidth,
       };
     });
 
     expect(metrics.position).toBe("sticky");
-    expect(metrics.scrollWidth).toBeLessThanOrEqual(breakpoint.width);
-    expect(metrics.header.y).toBe(breakpoint.top);
+    expect(metrics.headerScrollWidth).toBeLessThanOrEqual(breakpoint.width);
+    expect(metrics.header.y).toBe(0);
     if (breakpoint.mobile) {
       const brandCenter = metrics.brand.y + metrics.brand.height / 2;
       const loginCenter = metrics.login.y + metrics.login.height / 2;
       expect(Math.abs(brandCenter - loginCenter)).toBeLessThanOrEqual(1);
-      expect(metrics.primary.y).toBeGreaterThan(metrics.brand.y + 20);
+      await expect(globalNavigation).toBeHidden();
+      const menu = page.getByRole("button", { name: "打开导航菜单" });
+      await menu.click();
+      await expect(globalNavigation).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "关闭导航菜单" }),
+      ).toHaveAttribute("aria-expanded", "true");
+      await page.getByRole("button", { name: "关闭导航菜单" }).click();
+      await expect(globalNavigation).toBeHidden();
     } else {
       const brandCenter = metrics.brand.y + metrics.brand.height / 2;
       const primaryCenter = metrics.primary.y + metrics.primary.height / 2;

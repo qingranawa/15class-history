@@ -4,7 +4,7 @@
 
 // ==================== 外部链接配置（请在此修改） ====================
 export const EXTERNAL_LINKS = {
-    disclaimer: "https://docs.qq.com/pdf/DR1pmTnV1QVZvbmdH"
+  principle: "/principle",
 };
 
 // ==================== 人事负责人微信信息（请在此修改） ====================
