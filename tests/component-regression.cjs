@@ -122,6 +122,7 @@ async function handleComponentFailure(error) {
         : route.abort();
     });
     await page.goto(`${baseURL}/index.html`);
+    await page.waitForFunction(() => window._historyInitialized === true);
     await page.locator("#viewFilterToggle").click();
     await page.locator('[data-type="stats"]').click();
     await page.waitForFunction(() => typeof Chart !== "undefined");
@@ -162,6 +163,8 @@ async function handleComponentFailure(error) {
       }
     }
     await page.setViewportSize({ width: 320, height: 800 });
+    // 等待 matchMedia 的 change 回调收起桌面筛选栏，再执行移动端点击。
+    await page.locator("#viewFilter:not([open])").waitFor();
     await page.locator("#viewFilterToggle").click();
     await page.locator('[data-type="characters"]').click();
     await page.locator("#graphToggleBtn").click();

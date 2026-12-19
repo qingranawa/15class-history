@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const baseURL =
   process.env.REACT_TEST_DEV_SERVER === "1"
@@ -300,7 +300,7 @@ test("pending admin revoke cannot block or sign out the site account", async ({ 
   }
 });
 
-test("site header keeps three layout children across every session state", async ({ browser }) => {
+test.describe("site header keeps three layout children across every session state", () => {
   const viewportWidths = [
     320, 375, 390, 395, 430,
     699, 700, 701, 768, 799, 800, 801, 863, 864, 865,
@@ -334,6 +334,13 @@ test("site header keeps three layout children across every session state", async
   ];
 
   for (const state of states) {
+    test(state.name, async ({ browser }) => verifyHeader(browser, state));
+  }
+
+  async function verifyHeader(
+    browser: Browser,
+    state: (typeof states)[number],
+  ) {
     const context = await browser.newContext({
       viewport: { width: 1616, height: 980 },
       colorScheme: state.colorScheme,
