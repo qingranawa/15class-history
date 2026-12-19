@@ -524,6 +524,7 @@ test("mobile header menu opens, dismisses and follows navigation", async ({ page
   await page.goto(baseURL);
   const outsideClickTrigger = page.getByRole("button", { name: "打开导航菜单" });
   await outsideClickTrigger.click();
-  await page.locator(".main-content").click({ position: { x: 12, y: 12 }, force: true });
+  // 菜单覆盖主内容顶部，点击菜单下方的遮罩以验证外部关闭。
+  await page.mouse.click(12, 700);
   await expect(outsideClickTrigger).toHaveAttribute("aria-expanded", "false");
 });
