@@ -71,10 +71,6 @@ export const LEGACY_PAGES = {
     title: "使用指南",
     section: "信息页面",
   },
-  "disclaimer.html": {
-    title: "免责声明",
-    section: "信息页面",
-  },
 } as const;
 
 export type LegacyPagePath = keyof typeof LEGACY_PAGES;

@@ -27,6 +27,14 @@ function validateLegacyEntry({
 }) {
   const { legacyPath } = params;
 
+  if (
+    legacyPath === "disclaimer.html" &&
+    (location.pathname === "/disclaimer.html" ||
+      location.pathname === "/history/disclaimer.html")
+  ) {
+    throw redirect({ href: "/principle", replace: true, statusCode: 301 });
+  }
+
   if ((legacyPath === "admin.html" || legacyPath === "editorial.html") && search.tab === "relations") {
     const query = new URLSearchParams(location.searchStr);
     query.set("tab", "drafts");

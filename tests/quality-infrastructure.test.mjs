@@ -31,7 +31,6 @@ test("UI changes schedule front-end suites and formal PR acceptance", () => {
     "account",
     "admin",
     "contribute",
-    "disclaimer",
     "editorial",
     "guide",
     "home",
@@ -54,7 +53,7 @@ test("page, workflow, and quality-data changes include indirect test consumers",
     assert.equal(plan.frontend, true, `${path} must schedule frontend suites`);
     assert.equal(plan.backend, true, `${path} must schedule backend suites`);
     assert.equal(plan.infrastructure, true, `${path} must be high scope`);
-    assert.equal(plan.frontendPages.length, 10);
+    assert.equal(plan.frontendPages.length, 9);
     assert.equal(plan.docsOnly, false);
   }
 });
