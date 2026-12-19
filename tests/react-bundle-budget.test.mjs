@@ -129,5 +129,9 @@ test("complete budget requires the reviewed checker, policy and shell baselines"
     copy(file);
   }
   fs.writeFileSync(path.join(front, "package.json"), '{"performanceProfile":"unreviewed"}');
-  assert.throws(() => reviewedBusinessPolicy(front), /complete-business-v1/);
+  assert.throws(() => reviewedBusinessPolicy(front), {
+    code: "ERR_ASSERTION",
+    actual: "unreviewed",
+    expected: "complete-business-v1",
+  });
 });

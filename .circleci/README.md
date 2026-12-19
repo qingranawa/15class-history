@@ -4,7 +4,7 @@
 
 ## 试跑范围
 
-- `history-ci`：核心 lint、变更格式、类型、架构、单测、制品与预算、遮盖输出的 Gitleaks 差异扫描、后端与 MCP 回归、React Chromium、编纂三浏览器。
+- `history-ci`：核心 lint、变更格式、类型、架构、单测、制品与预算、遮盖输出的 Gitleaks 差异扫描、后端与 MCP 回归、React Chromium、独立且不允许失败的 React 性能预算、编纂三浏览器。浏览器与性能门禁分别报告，预算失败不会掩盖浏览器结果，也不会被视为通过。
 - `history-release-preflight`：设置布尔参数 `release_preflight=true` 才运行；只构建、校验和用隔离数据演练，不需要 Cloudflare 凭据，不发布。
 - 非 main 比较基线是与当前 origin/main 的共同祖先；main 默认比较上一提交。如需对齐 GitHub 的精确事件范围（例如多提交推送或以其他分支为目标），手工传入对应的完整 `base_sha`。未配置前，main 默认范围不能当作完整推送事件扫描。
 - 不移除或停用 GitHub Actions，不改变 PR 要求检查、CircleCI 组织权限或生产设置。
