@@ -23,6 +23,12 @@ const allowed = new Set([
   "Python-2.0",
   "Unlicense",
 ]);
+// 按包名、版本及声明精确批准 EmbedPDF 随附的字体和印章资源。
+// 字体许可见包内 NOTICE.md 和 licenses，印章许可见包内 LICENSE。
+const reviewedPackages = new Map([
+  ["@embedpdf/default-signature-fonts@1.0.1", "(Apache-2.0 AND OFL-1.1)"],
+  ["@embedpdf/default-stamps@1.0.0", "Apache-2.0*"],
+]);
 const roots = [
   ".",
   "worker",
@@ -32,8 +38,14 @@ const reports = {};
 const failures = [];
 const privatePackages = new Set();
 for (const root of roots) {
-  const manifest = JSON.parse(readFileSync(root === "." ? "package.json" : `${root}/package.json`, "utf8"));
-  if (manifest.private === true) privatePackages.add(`${root}:${manifest.name}@${manifest.version}`);
+  const manifest = JSON.parse(
+    readFileSync(
+      root === "." ? "package.json" : `${root}/package.json`,
+      "utf8",
+    ),
+  );
+  if (manifest.private === true)
+    privatePackages.add(`${root}:${manifest.name}@${manifest.version}`);
 }
 function expressionAllowed(expression) {
   return expression
@@ -60,11 +72,17 @@ for (const root of roots) {
       ? details.licenses.join(" AND ")
       : String(details.licenses || "UNKNOWN");
     const ownPrivatePackage = privatePackages.has(`${root}:${name}`);
+    const reviewedPackage = reviewedPackages.get(name) === license;
     const developmentTooling = root === "." || root === "worker";
     const toolingLicenseAllowed =
       developmentTooling &&
       expressionAllowed(license.replaceAll("LGPL-3.0-or-later", "MIT"));
-    if (!ownPrivatePackage && !expressionAllowed(license) && !toolingLicenseAllowed)
+    if (
+      !ownPrivatePackage &&
+      !reviewedPackage &&
+      !expressionAllowed(license) &&
+      !toolingLicenseAllowed
+    )
       failures.push(`${root}: ${name}: ${license}`);
   }
 }
