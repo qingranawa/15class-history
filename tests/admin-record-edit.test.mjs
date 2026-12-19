@@ -255,14 +255,40 @@ test("等级迁移保留史事、版本、默认版本、关系、专题和自�
     const before = tables.map((table) =>
       db.database.prepare(`SELECT * FROM ${table} ORDER BY 1`).all(),
     );
-    db.database.exec(
-      readFileSync(
-        new URL(
-          "../worker/migration-record-access-level-six.sql",
-          import.meta.url,
-        ),
-        "utf8",
+    const migration = readFileSync(
+      new URL(
+        "../worker/migration-record-access-level-six.sql",
+        import.meta.url,
       ),
+      "utf8",
+    );
+    // 在已重建表后模拟迁移事务失败，验证原有数据与结构都能恢复。
+    db.database.exec("BEGIN");
+    try {
+      db.database.exec(migration);
+      assert.throws(
+        () => db.database.exec("UPDATE records SET access_level=7 WHERE id=10"),
+        /CHECK constraint failed/,
+      );
+    } finally {
+      db.database.exec("ROLLBACK");
+    }
+    for (const [index, table] of tables.entries()) {
+      assert.deepEqual(
+        db.database.prepare(`SELECT * FROM ${table} ORDER BY 1`).all(),
+        before[index],
+      );
+    }
+    assert.throws(
+      () => db.database.exec("UPDATE records SET access_level=6 WHERE id=10"),
+      /CHECK constraint failed/,
+    );
+    db.database.exec("BEGIN");
+    db.database.exec(migration);
+    db.database.exec("COMMIT");
+    assert.equal(
+      db.database.prepare("PRAGMA integrity_check").get().integrity_check,
+      "ok",
     );
     for (let index = 0; index < tables.length; index++) {
       const after = db.database
