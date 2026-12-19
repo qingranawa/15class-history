@@ -17,7 +17,7 @@
 | 业务 | API 路由 | 写入权限与边界 |
 | --- | --- | --- |
 | 史事查询 | `GET /records[/:id]` | API 按角色、访问等级、作者、状态过滤；未登录仅可读公开已发布内容 |
-| 史事访问等级 | `PUT /records/:id`，请求体仅含 `accessLevel`（0–6） | 独立插件工具 `set_record_access_level` 使用当前 revision、幂等键和明确的史事管理请求头。API 重验 SupervisorGeneral 及以上角色，保留审核状态并写入审计和同步阅读版本。用户等级仍为 0–5。 |
+| 史事访问等级 | `PUT /records/:id`，请求体仅含 `accessLevel`（0–6） | 独立插件工具 `list_record_access_levels` 仅返回管理所需字段，`set_record_access_level` 使用当前 revision、幂等键和明确的史事管理请求头。API 重验 SupervisorGeneral 及以上角色，保留审核状态并写入审计和同步阅读版本。用户等级仍为 0–5。 |
 | 史事主记录 | `POST /records`、`PUT/DELETE /records/:id` | 创建/编辑/删除分别要求对应 `records:*` scope；继续由 API 校验角色、作者和等级 |
 | 投稿审核发布 | `POST /records/:id/submit-review`、`POST /records/:id/review` | 作者提交本人稿；Reviewer 及以上审核；通过同时发布原文版本，退回保留稿件供修改 |
 | 原文与阅读版本 | `GET/POST /records/:id/versions`、`GET/PUT/DELETE /record-versions/:id`、`PUT /records/:id/default-version` | 新增/管理版本由管理角色 API 校验；子版本等级不得低于母史事；原文不得删除或独立更新；默认指针只指向当前可读的已发布版本 |
