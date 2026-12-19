@@ -6,6 +6,30 @@ const documentPath = "**/documents/principle.pdf";
 const samplePath = process.env.PRINCIPLE_TEST_PDF;
 const captureDirectory = process.env.PRINCIPLE_CAPTURE_DIR;
 
+test("正式宪章 PDF 可从站内加载并翻页检索", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const document = await request.get("/documents/principle.pdf");
+  expect(document.ok()).toBe(true);
+  expect(document.headers()["content-type"]).toContain("application/pdf");
+  expect((await document.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/principle");
+  await expect(page.locator('[data-document-state="ready"]')).toBeVisible({
+    timeout: 60_000,
+  });
+  const pageNumber = page.getByRole("button", { name: /\d+ \/ \d+/ }).first();
+  await expect(pageNumber).toBeVisible();
+  await page
+    .getByRole("button", { name: "下一页", exact: true })
+    .first()
+    .click();
+  await page.getByRole("button", { name: "搜索", exact: true }).first().click();
+  const search = page.getByRole("textbox", { name: "搜索文档…" });
+  await search.fill("编纂");
+  await search.press("Enter");
+  await expect(page.getByRole("region", { name: "搜索" })).toBeVisible();
+});
+
 test("旧入口跳转并更新导航和页面标题", async ({ page }) => {
   await page.route(documentPath, (route) => route.fulfill({ status: 404 }));
   await page.goto("/disclaimer.html");
