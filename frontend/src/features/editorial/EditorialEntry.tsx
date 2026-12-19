@@ -1,5 +1,6 @@
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect } from "react";
+import { ArrowLeft } from "lucide-react";
 import { editorialEntryMode, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { appBrowserCredentials } from "@/session/browser-credentials";
@@ -7,6 +8,7 @@ import { permissionLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { EditorProvider, roleAtLeast, useEditor } from "./lifecycle";
 import "./editorial.css";
+import { editorialNavigation } from "./navigation";
 
 const Materials = lazy(() => import("./Materials").then((module) => ({ default: module.Materials })));
 const SubmitPage = lazy(() => import("./Materials").then((module) => ({ default: module.SubmitPage })));
@@ -14,21 +16,9 @@ const RecordWorkspace = lazy(() => import("./RecordWorkspace").then((module) => 
 const BiographyWorkspace = lazy(() => import("./SectionWorkspace").then((module) => ({ default: module.BiographyWorkspace })));
 const EditorialSection = lazy(() => import("./SectionWorkspace").then((module) => ({ default: module.EditorialSection })));
 const TimelineWorkspace = lazy(() => import("./HistoryWorkspace").then((module) => ({ default: module.TimelineWorkspace })));
-const RelationWorkspace = lazy(() => import("./HistoryWorkspace").then((module) => ({ default: module.RelationWorkspace })));
-
-const tabs = [
-  ["materials", "素材", "MaterialCollector"],
-  ["drafts", "草稿", "DraftWriter"],
-  ["review", "审核稿件", "Reviewer"],
-  ["published", "已发布史事", "Reviewer"],
-  ["committee", "委员会史", "DraftWriter"],
-  ["biography", "列传", "DraftWriter"],
-  ["timeline", "大事年表", "DraftWriter"],
-  ["relations", "史事关联", "DraftWriter"],
-  ["topics", "专题史", "DraftWriter"],
-  ["commemorations", "纪念日", "DraftWriter"],
-] as const;
-export type LifecycleTab = (typeof tabs)[number][0];
+export type LifecycleTab = "materials" | "drafts" | "review" | "published" | "committee" |
+  "biography" | "timeline" | "topics" | "commemorations";
+const tabs = editorialNavigation as (typeof editorialNavigation[number] & { id: LifecycleTab })[];
 const managementTabs = new Set(["roster", "access"]);
 
 function loginUrl(prefix: string) {
@@ -48,7 +38,7 @@ export function SubmitRoute() {
           <EditorProvider key={snapshot.epoch}><Suspense fallback={<LoadingState label="正在加载投稿表单" />}><SubmitPage /></Suspense></EditorProvider>
         ) : (
           <article className="editorial-panel">
-            <h1>📝 我要投稿</h1>
+            <h1>我要投稿</h1>
             <p>投稿需要登录。<a className="text-link" href={loginUrl(prefix)}>登录账户</a></p>
           </article>
         )}
@@ -65,14 +55,13 @@ export function LifecyclePanel({ tab, own = false, search, updateYear }: {
   if (own) return identity.rosterVerified && identity.accessLevel >= 1
     ? <BiographyWorkspace own {...guard} />
     : <EmptyState title="仅完成班级身份认证的用户可编辑本人列传。" />;
-  const entry = tabs.find(([value]) => value === tab);
-  if (!entry || !roleAtLeast(identity.role, entry[2])) return <EmptyState title="没有权限打开此工作区。" />;
+  const entry = tabs.find(({ id }) => id === tab);
+  if (!entry || !roleAtLeast(identity.role, entry.role)) return <EmptyState title="没有权限打开此工作区。" />;
   switch (tab) {
     case "materials": return <Materials initialCreate={search.action === "create"} />;
     case "drafts": case "review": case "published": return <RecordWorkspace mode={tab} initialCreate={search.action === "create"} />;
     case "biography": return <BiographyWorkspace own={false} {...guard} />;
     case "timeline": return <TimelineWorkspace search={search} update={updateYear} {...guard} />;
-    case "relations": return <RelationWorkspace {...guard} />;
     case "committee": case "topics": case "commemorations": return <EditorialSection mode={tab} {...guard} />;
   }
 }
@@ -80,10 +69,10 @@ export function LifecyclePanel({ tab, own = false, search, updateYear }: {
 function Workbench({ own, search, prefix }: { own: boolean; search: LegacySearch; prefix: string }) {
   const { identity } = useEditor();
   const navigate = useNavigate();
-  const available = tabs.filter((entry) => roleAtLeast(identity.role, entry[2]));
-  const selected = available.find(([tab]) => tab === search.tab);
-  const defaultTab = available.find(([tab]) => tab === "committee") ?? available[0];
-  const tab = own ? "biography" : selected?.[0] ?? defaultTab?.[0];
+  const available = tabs.filter((entry) => roleAtLeast(identity.role, entry.role));
+  const selected = available.find(({ id }) => id === (search.tab === "relations" ? "drafts" : search.tab));
+  const defaultTab = available.find(({ id }) => id === "committee") ?? available[0];
+  const tab = own ? "biography" : selected?.id ?? defaultTab?.id;
 
   function updateYear(filters: { year: string; semester: string; source: string }) {
     void navigate({
@@ -112,7 +101,7 @@ function Workbench({ own, search, prefix }: { own: boolean; search: LegacySearch
           className="text-link"
           href={own ? "/account" : `${prefix}admin.html`}
         >
-          ← {own ? "返回账户" : "返回管理工作台"}
+          <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" /> {own ? "返回账户" : "返回管理工作台"}
         </a>
         <h1>{own ? "本人列传" : "编纂工作台"}</h1>
         <p>
@@ -124,13 +113,13 @@ function Workbench({ own, search, prefix }: { own: boolean; search: LegacySearch
       </header>
       {!own && (
         <nav className="editorial-tabs" aria-label="编纂栏目">
-          {available.map(([value, title]) => (
+          {available.map(({ id: value, label: title, icon: Icon }) => (
             <a
               key={value}
               href={tabLink(value)}
               aria-current={value === tab ? "page" : undefined}
             >
-              {title}
+              <Icon size={20} strokeWidth={1.75} aria-hidden="true" /> {title}
             </a>
           ))}
         </nav>
