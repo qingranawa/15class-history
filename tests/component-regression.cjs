@@ -77,6 +77,8 @@ async function handleComponentFailure(error) {
     activeTrace = true;
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    // 使用 CI 安装的本地字体，避免远程字体请求阻塞组件测试的页面加载。
+    await page.route("https://fonts.googleapis.com/**", (route) => route.abort());
     const chars = Array.from({ length: count }, (_, i) => ({
       name: `人物${String(i).padStart(3, "0")}`,
       nicknames: [],
