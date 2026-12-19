@@ -12,18 +12,6 @@ const pages = {
           <p><strong>⭐ 提示：</strong>页面支持响应式，手机、平板均可流畅使用。</p>
     </>
   ),
-  "disclaimer.html": (
-    <>
-          <h1>⚖️ 免责声明</h1>
-          <p>本网站（2025级15班班级史记）为班级内部记录平台，仅供同学间娱乐、留念，不代表任何官方立场。</p>
-          <p>史事可能涉及真实人物姓名、昵称及相关经历。若当事人对记载内容有异议，或希望更正、删除相关记录，请通过<a href="joinus.html">联系页面</a>联系编纂委员会。</p>
-          <p>网站处理账户和投稿数据以提供登录及投稿功能；本地评注保存在当前设备的浏览器中。网站使用第三方组件，具体隐私与未成年人信息处理方式需由编纂委员会确认。</p>
-          <p>最终解释权归壹拾伍班班史编纂委员会所有。</p>
-          <p className="info-page__link-wrap">
-            <a className="info-page__link" href="https://docs.qq.com/pdf/DR1pmTnV1QVZvbmdH" target="_blank" rel="noopener noreferrer">📄 查看完整协议（PDF）</a>
-          </p>
-    </>
-  ),
   "contribute.html": (
     <>
           <h1>📝 如何投稿</h1>

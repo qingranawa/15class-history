@@ -28,8 +28,21 @@ function validateLegacyEntry({
   const { legacyPath } = params;
 
   if (location.pathname === "/admin") {
-    throw redirect({ to: "/$legacyPath", params: { legacyPath: "admin.html" },
-      search: () => search, hash: window.location.hash.slice(1), replace: true });
+    throw redirect({
+      to: "/$legacyPath",
+      params: { legacyPath: "admin.html" },
+      search: () => search,
+      hash: window.location.hash.slice(1),
+      replace: true,
+    });
+  }
+
+  if (
+    legacyPath === "disclaimer.html" &&
+    (location.pathname === "/disclaimer.html" ||
+      location.pathname === "/history/disclaimer.html")
+  ) {
+    throw redirect({ href: "/principle", replace: true, statusCode: 301 });
   }
 
   if ((legacyPath === "admin.html" || legacyPath === "editorial.html") && search.tab === "relations") {

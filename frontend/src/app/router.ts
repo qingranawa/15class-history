@@ -4,6 +4,7 @@ import { rootRoute } from "../routes/__root";
 import { indexRoute } from "../routes/index";
 import { accountRoute } from "../routes/account";
 import { loginRoute } from "../routes/login";
+import { principleRoute } from "../routes/principle";
 import {
   historyLegacyEntryRoute,
   legacyEntryRoute,
@@ -13,6 +14,7 @@ const routeTree = rootRoute.addChildren([
   indexRoute,
   accountRoute,
   loginRoute,
+  principleRoute,
   legacyEntryRoute,
   historyLegacyEntryRoute,
 ]);

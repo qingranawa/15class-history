@@ -15,7 +15,6 @@ const routes = {
   guide: "/guide.html",
   contribute: "/contribute.html",
   joinus: "/joinus.html",
-  disclaimer: "/disclaimer.html",
   login: "/login.html",
   account: "/account.html",
   submit: "/submit.html",

@@ -44,8 +44,11 @@ export function LegacyEntryPage() {
   if (legacyPath === "admin.html") {
     return <Suspense fallback={<LoadingState label="正在加载管理工作台" />}><AdminPage /></Suspense>;
   }
-  if (legacyPath === "guide.html" || legacyPath === "disclaimer.html" ||
-      legacyPath === "contribute.html" || legacyPath === "joinus.html") {
+  if (
+    legacyPath === "guide.html" ||
+    legacyPath === "contribute.html" ||
+    legacyPath === "joinus.html"
+  ) {
     return (
       <Suspense fallback={<LoadingState label="正在加载说明页" />}><InformationPage page={legacyPath} /></Suspense>
     );
