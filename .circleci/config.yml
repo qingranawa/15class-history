@@ -188,6 +188,7 @@ workflows:
       - backend
       - react
       - react_budget
+      - release_checks
       - editorial:
           name: editorial-<< matrix.browser >>
           matrix:
