@@ -142,7 +142,15 @@ test("each historical grade remains selectable through the URL router", async ({
 }) => {
   await page.goto(`${baseURL}/?view=grade&grade=%E5%85%AB%E4%B8%8A`);
   const choices = page.getByRole("group", { name: "选择学期" });
-  await expect(choices.getByRole("link")).toHaveText(["七上", "七下", "八上", "八下", "九上", "九下"]);
+  await expect(choices.getByRole("link")).toHaveText([
+    "全部",
+    "七上",
+    "七下",
+    "八上",
+    "八下",
+    "九上",
+    "九下",
+  ]);
   await expect(choices.getByRole("link", { name: "八上" })).toHaveAttribute("aria-current", "page");
   expect(urlOf(page).searchParams.get("grade")).toBe("八上");
 
@@ -231,14 +239,29 @@ test("shell navigation fits narrow viewports without document overflow", async (
       scrollWidth: document.documentElement.scrollWidth,
     }));
     expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
-    const filter = page.locator("summary").filter({ hasText: "筛选" });
-    if (await filter.isVisible() && !(await page.getByRole("navigation", { name: "史事与栏目" }).isVisible())) {
-      await filter.click();
+    const trigger = page.getByRole("button", { name: /打开浏览档案/ });
+    const navigation = page.getByRole("navigation", { name: "史事与栏目" });
+    await expect
+      .poll(
+        async () =>
+          (await trigger.isVisible()) || (await navigation.isVisible()),
+      )
+      .toBe(true);
+    if (await trigger.isVisible()) {
+      await trigger.click();
+      const sheet = page.getByRole("dialog", { name: "浏览档案" });
+      const person = sheet.getByRole("button", {
+        name: "相关人物",
+        exact: true,
+      });
+      expect((await person.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+      await sheet.getByRole("button", { name: "关闭对话框" }).click();
+    } else {
+      const person = page
+        .getByRole("navigation", { name: "史事与栏目" })
+        .getByRole("link", { name: "相关人物", exact: true });
+      expect((await person.boundingBox())?.height).toBeGreaterThanOrEqual(40);
     }
-    const personLink = await page
-      .getByRole("link", { name: "相关人物", exact: true })
-      .boundingBox();
-    expect(personLink?.height).toBeGreaterThanOrEqual(40);
   }
 });
 

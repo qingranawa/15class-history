@@ -193,7 +193,11 @@ test("standalone timeline bookmark is independent of a failed catalogue but stil
     denied = noAccess;
     const index = calls.length;
     await page.goto(bookmark);
-    await expect(reader.getByText("史事暂不可访问")).toBeVisible();
+    await expect(
+      reader.getByText(
+        noAccess === "metadata" ? "当前账户无权访问此史事" : "史事暂不可访问",
+      ),
+    ).toBeVisible();
     await expect(reader.getByText(/合成已发布阅读正文|合成不可见版本正文/)).toHaveCount(0);
     expect(calls.slice(index)).toContain("/api/records/41");
     expect(calls.slice(index).includes("/api/records/41/versions")).toBe(noAccess === "versions");

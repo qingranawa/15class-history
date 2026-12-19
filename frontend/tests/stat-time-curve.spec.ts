@@ -19,7 +19,7 @@ test("time statistics render a bounded curve through the same eighteen points", 
   });
   await page.goto("/?view=stats");
   const stats = page.getByRole("region", { name: "班史统计" });
-  await stats.getByRole("button", { name: "时间分布", exact: true }).click();
+  await stats.getByRole("tab", { name: "时间分布", exact: true }).click();
   const plot = stats.locator(".archive-stat-line-plot");
   const series = plot.locator(".archive-stat-series");
   await expect(series).toHaveAttribute("d", /^M.+C/);
