@@ -16,7 +16,8 @@ import { z } from "zod";
 import { ApiError, type ApiClient } from "@/api/client";
 import { useSession } from "@/session/session-context";
 import type { SessionIdentity } from "@/session/session-manager";
-import { ErrorState, LoadingState } from "@/components/ui/states";
+import { ErrorState } from "@/components/ui/states";
+import { TablePageSkeleton } from "@/components/ui/page-skeletons";
 import { roleAtLeast } from "@/session/committee-roles";
 
 export { roleAtLeast };
@@ -255,7 +256,10 @@ export function useEditorQuery<T>(
 }
 
 export function queryData<T>(query: UseQueryResult<T>) {
-  return query.isSuccess ? query.data : undefined;
+  const denied =
+    query.error instanceof ApiError &&
+    [401, 403, 404].includes(query.error.status);
+  return denied ? undefined : query.data;
 }
 
 export function EditorQueryState<T>({
@@ -273,7 +277,7 @@ export function EditorQueryState<T>({
       }}
     />
   ) : (
-    <LoadingState label={`正在加载${label}`} />
+    <TablePageSkeleton rows={3} />
   );
 }
 

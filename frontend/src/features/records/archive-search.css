@@ -37,6 +37,13 @@
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }
+.archive-search-skeleton { display: grid; gap: .6rem; }
+.archive-search-skeleton__count { width: 9rem; height: .85rem; margin-block-end: .25rem; }
+.archive-search-skeleton article { display: grid; gap: .55rem; padding: .9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.archive-search-skeleton__title { width: 60%; height: 1.1rem; }
+.archive-search-skeleton__meta { width: 5rem; height: .7rem; }
+.archive-search-skeleton article > span:nth-last-child(2) { width: 95%; height: .75rem; }
+.archive-search-skeleton__line--short { width: 68%; height: .75rem; }
 .archive-search-count, .archive-search-hint {
   color: var(--muted-foreground);
   font-size: .9rem;

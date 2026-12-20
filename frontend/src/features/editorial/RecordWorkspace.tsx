@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -13,10 +14,12 @@ import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { TablePageSkeleton } from "@/components/ui/page-skeletons";
 import { recordManagementLevel } from "@/session/committee-roles";
 import {
   EditorQueryState,
   personChoices,
+  queryData,
   roleAtLeast,
   useEditor,
   useEditorQuery,
@@ -24,7 +27,8 @@ import {
 import { AssociationPicker, formIds } from "./SectionForms";
 import { ids } from "./section-editor-data";
 import { FieldSelect } from "@/components/ui/select";
-import { Pencil } from "lucide-react";
+import { Pencil, Redo2, Undo2 } from "lucide-react";
+import { RecordText } from "@/features/records/RecordText";
 
 import {
   Checkbox,
@@ -216,19 +220,48 @@ function Levels({
   );
 }
 
+function formatChineseDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match
+    ? `${match[1]}年${Number(match[2])}月${Number(match[3])}日`
+    : "";
+}
+
+function parseChineseDate(value: string): string | null {
+  const normalized = value.trim();
+  if (!normalized) return "";
+  const match = /^(\d{4})年(\d{1,2})月(\d{1,2})日$/.exec(normalized);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(0);
+  parsed.setUTCFullYear(year, month - 1, day);
+  if (!year || parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export function RecordForm({
   record,
   original,
   finish,
   relation,
+  cancel,
 }: {
   record?: RecordRow;
   original?: Version;
   finish: () => Promise<unknown>;
   relation?: { editor: ReactNode; saveRelations: () => Promise<void> };
+  cancel?: () => void;
 }) {
-  const { identity, write, clearDirty, markDirty, refreshQueries } =
-    useEditor();
+  const {
+    identity,
+    write,
+    clearDirty,
+    markDirty,
+    refreshQueries,
+    confirmDiscard,
+  } = useEditor();
   const [recordSaved, setRecordSaved] = useState(false);
   const savedRef = useRef(false);
   const save = useSave(async () => {
@@ -248,15 +281,67 @@ export function RecordForm({
       (typeof rawPeople === "string" && rawPeople.trim().startsWith("[")),
   );
   const [category, setCategory] = useState(record?.type ?? "zhengshi");
+  const [body, setBody] = useState(original?.body ?? "");
+  const [pastBodies, setPastBodies] = useState<string[]>([]);
+  const [futureBodies, setFutureBodies] = useState<string[]>([]);
   const date = record?.date?.slice(0, 10) ?? "";
+  const [dateLabel, setDateLabel] = useState(() => formatChineseDate(date));
+  const formRef = useRef<HTMLFormElement>(null);
+  const parsedDate = parseChineseDate(dateLabel);
+
+  useEffect(() => {
+    const dialog = formRef.current?.closest("dialog");
+    const viewport = window.visualViewport;
+    if (!dialog || !viewport) return;
+    const updateViewport = () => {
+      dialog.style.setProperty("--editor-visual-height", `${viewport.height}px`);
+      dialog.style.setProperty("--editor-visual-top", `${viewport.offsetTop}px`);
+    };
+    updateViewport();
+    viewport.addEventListener("resize", updateViewport);
+    return () => {
+      viewport.removeEventListener("resize", updateViewport);
+      dialog.style.removeProperty("--editor-visual-height");
+      dialog.style.removeProperty("--editor-visual-top");
+    };
+  }, []);
+  function changeBody(next: string) {
+    if (next === body) return;
+    setPastBodies((past) => [...past.slice(-49), body]);
+    setFutureBodies([]);
+    setBody(next);
+    markDirty();
+  }
+  function undoBody() {
+    const previous = pastBodies.at(-1);
+    if (previous === undefined) return;
+    setFutureBodies((future) => [...future, body]);
+    setPastBodies((past) => past.slice(0, -1));
+    setBody(previous);
+    markDirty();
+  }
+  function redoBody() {
+    const next = futureBodies.at(-1);
+    if (next === undefined) return;
+    setPastBodies((past) => [...past, body]);
+    setFutureBodies((future) => future.slice(0, -1));
+    setBody(next);
+    markDirty();
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    if (parsedDate === null) {
+      const field = event.currentTarget.querySelector<HTMLInputElement>("[name=date]");
+      field?.setCustomValidity("请输入有效日期，格式为 YYYY年M月D日。");
+      field?.reportValidity();
+      return;
+    }
     const payload = {
       title: get(data, "title").trim(),
       grade: get(data, "grade"),
       type: category,
-      date: get(data, "date"),
+      date: parsedDate,
       content: get(data, "body"),
       notes: get(data, "notes"),
       honorific: get(data, "commentary"),
@@ -293,51 +378,113 @@ export function RecordForm({
     });
   }
   return (
-    <form className="editorial-form" onSubmit={submit}>
+    <form ref={formRef} className="editorial-form" onSubmit={submit}>
       <fieldset disabled={save.blocked || recordSaved}>
-        <label>
-          标题
-          <Input name="title" required defaultValue={record?.title ?? ""} />
-        </label>
-        <label>
-          学期
-          <Select name="grade" defaultValue={record?.grade ?? "七下"}>
-            {LEGACY_GRADES.map((grade) => (
-              <option key={grade}>{grade}</option>
-            ))}
-          </Select>
-        </label>
-        <div className="ui-form-field">
-          <span>史事栏目</span>
-          <FieldSelect
-            label="史事栏目"
-            value={category}
-            onChange={(value) => {
-              setCategory(value as RecordRow["type"]);
-              markDirty();
-            }}
-            options={Object.entries(typeNames)}
-          />
-        </div>
-        <label>
-          日期
-          <Input name="date" type="date" defaultValue={date} />
-        </label>
-        <label>
-          原文正文
-          <Textarea name="body" required defaultValue={original?.body ?? ""} />
-        </label>
-        <label>
-          史评及史称
-          <Textarea
-            name="commentary"
-            defaultValue={original?.commentary ?? ""}
-          />
-        </label>
-        <label>
-          注释及史料来源
-          <Textarea name="notes" defaultValue={original?.notes ?? ""} />
-        </label>
+        <section className="editorial-form__section">
+          <h3>基本信息</h3>
+          <label>
+            标题
+            <Input name="title" required defaultValue={record?.title ?? ""} />
+          </label>
+          <label>
+            学期
+            <Select name="grade" defaultValue={record?.grade ?? "七下"}>
+              {LEGACY_GRADES.map((grade) => (
+                <option key={grade}>{grade}</option>
+              ))}
+            </Select>
+          </label>
+          <div className="ui-form-field">
+            <span>史事栏目</span>
+            <FieldSelect
+              label="史事栏目"
+              value={category}
+              onChange={(value) => {
+                setCategory(value as RecordRow["type"]);
+                markDirty();
+              }}
+              options={Object.entries(typeNames)}
+            />
+          </div>
+          <label>
+            日期
+            <Input
+                name="date"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="2026年5月3日"
+                value={dateLabel}
+                onChange={(event) => {
+                  event.currentTarget.setCustomValidity("");
+                  setDateLabel(event.currentTarget.value);
+                  markDirty();
+                }}
+              />
+          </label>
+        </section>
+        <section className="editorial-form__section">
+          <h3>正文与史评</h3>
+          <label>
+            原文正文
+            <Textarea
+              name="body"
+              required
+              value={body}
+              onChange={(event) => changeBody(event.currentTarget.value)}
+            />
+          </label>
+          <div className="editorial-record-tools">
+            <span>{Array.from(body).length.toLocaleString("zh-CN")} 字</span>
+            <span className="editorial-record-tools__spacer" />
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={!pastBodies.length || save.blocked || recordSaved}
+              onClick={undoBody}
+              aria-label="撤销正文修改"
+            >
+              <Undo2 size={16} aria-hidden="true" />
+              撤销
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={!futureBodies.length || save.blocked || recordSaved}
+              onClick={redoBody}
+              aria-label="重做正文修改"
+            >
+              <Redo2 size={16} aria-hidden="true" />
+              重做
+            </Button>
+          </div>
+          <section
+            className="editorial-record-preview"
+            aria-label="正文实时预览"
+          >
+            <h4>实时预览</h4>
+            {body ? (
+              <RecordText value={body} />
+            ) : (
+              <p className="editorial-record-preview__empty">
+                正文内容将在这里显示。
+              </p>
+            )}
+          </section>
+          <label>
+            史评及史称
+            <Textarea
+              name="commentary"
+              defaultValue={original?.commentary ?? ""}
+            />
+          </label>
+          <label>
+            注释及史料来源
+            <Textarea name="notes" defaultValue={original?.notes ?? ""} />
+          </label>
+        </section>
         {canSetLevel && (
           <Levels
             max={recordManagementLevel(identity)}
@@ -345,7 +492,8 @@ export function RecordForm({
           />
         )}
         {record && (
-          <>
+          <section className="editorial-form__section">
+            <h3>关联人物</h3>
             <div className="ui-form-field">
               <span>人物关联方式</span>
               <FieldSelect
@@ -375,7 +523,7 @@ export function RecordForm({
               ) : (
                 <EditorQueryState query={people} label="相关人物" />
               ))}
-          </>
+          </section>
         )}
         {!record && (
           <label>
@@ -388,16 +536,30 @@ export function RecordForm({
       {recordSaved && !save.busy && (
         <p role="status">史事原文已保存。请确认关联操作结果后继续保存。</p>
       )}
-      <Button
-        variant="unstyled"
-        type="submit"
-        disabled={
-          save.blocked || (manual && (!people.isSuccess || people.isFetching))
-        }
-      >
-        {recordSaved ? "继续保存关联" : record ? "保存史事原文" : "创建稿件"}
-      </Button>
-      {save.note}
+      <div className="editorial-form__actions">
+        {save.note}
+        {cancel && (
+          <Button
+            variant="outline"
+            type="button"
+            disabled={save.busy}
+            onClick={() => {
+              if (confirmDiscard()) cancel();
+            }}
+          >
+            取消
+          </Button>
+        )}
+        <Button
+          variant="default"
+          type="submit"
+          disabled={
+            save.blocked || (manual && (!people.isSuccess || people.isFetching))
+          }
+        >
+          {recordSaved ? "继续保存关联" : record ? "保存史事原文" : "创建稿件"}
+        </Button>
+      </div>
     </form>
   );
 }
@@ -690,15 +852,15 @@ function RecordDetails({
     true,
     0,
   );
-  const versions =
-    query.isSuccess && !query.isFetching
-      ? query.data.filter(
-          (version) =>
-            version.record_id === row.id &&
-            version.access_level >= row.access_level &&
-            version.access_level <= recordManagementLevel(identity),
-        )
-      : undefined;
+  const versionRows = queryData(query);
+  const versions = versionRows
+    ? versionRows.filter(
+        (version) =>
+          version.record_id === row.id &&
+          version.access_level >= row.access_level &&
+          version.access_level <= recordManagementLevel(identity),
+      )
+    : undefined;
   const original = versions?.find((version) => version.is_original);
   const defaultRevision =
     versions?.find((version) => version.is_default)?.default_revision ??
@@ -830,6 +992,7 @@ function RecordDetails({
                     record={row}
                     original={original}
                     relation={relation}
+                    cancel={() => setTarget(null)}
                     finish={async () => {
                       onSaved();
                       setTarget(null);
@@ -972,10 +1135,12 @@ export function RecordWorkspace({
   mode,
   initialCreate = false,
   initialStatus,
+  initialRecordId,
 }: {
   mode: Mode;
   initialCreate?: boolean;
   initialStatus?: "approved" | undefined;
+  initialRecordId?: number | undefined;
 }) {
   const { identity, epoch, confirmDiscard, clearDirty, refreshQueries } =
     useEditor();
@@ -985,10 +1150,14 @@ export function RecordWorkspace({
   const [selection, setSelection] = useState<{
     id: number;
     edit: boolean;
-  } | null>(null);
-  const current = useRef<typeof selection>(null);
+  } | null>(
+    initialRecordId && initialRecordId > 0
+      ? { id: initialRecordId, edit: true }
+      : null,
+  );
+  const current = useRef<typeof selection>(selection);
   const list = useRef<HTMLUListElement>(null);
-  const focusOnOpen = useRef(false);
+  const focusOnOpen = useRef(selection !== null);
   const panelId = useId();
   const activeId = selection?.id;
   useLayoutEffect(() => {
@@ -1029,23 +1198,23 @@ export function RecordWorkspace({
     recordsSchema,
     allowed,
   );
-  const rows =
-    query.isSuccess && !query.isFetching
-      ? query.data.filter(
-          (row) =>
-            row.access_level <= recordManagementLevel(identity) &&
-            (status
-              ? row.status === status
-              : mode === "all"
-                ? ["draft", "rejected", "pending_review", "approved"].includes(
-                    row.status,
-                  )
-                : row.status === "draft" || row.status === "rejected") &&
-            (mode !== "drafts" ||
-              identity.role !== "DraftWriter" ||
-              row.author_id === identity.id),
-        )
-      : undefined;
+  const recordRows = queryData(query);
+  const rows = recordRows
+    ? recordRows.filter(
+        (row) =>
+          row.access_level <= recordManagementLevel(identity) &&
+          (status
+            ? row.status === status
+            : mode === "all"
+              ? ["draft", "rejected", "pending_review", "approved"].includes(
+                  row.status,
+                )
+              : row.status === "draft" || row.status === "rejected") &&
+          (mode !== "drafts" ||
+            identity.role !== "DraftWriter" ||
+            row.author_id === identity.id),
+      )
+    : undefined;
   const refresh = () => query.refetch({ throwOnError: true });
   if (!allowed) return <p role="status">当前账户不能进入此工作区。</p>;
   // Filtering or retrying replaces a selected record, but leaves the separate new draft mounted.
@@ -1095,7 +1264,7 @@ export function RecordWorkspace({
         }}
       />
     );
-  else if (!rows) items = <LoadingState label="正在读取稿件" />;
+  else if (!rows) items = <TablePageSkeleton rows={5} label="正在读取稿件" className="page-skeleton--editorial-records" />;
   else if (!rows.length) items = <p>暂无稿件。</p>;
   else
     items = (

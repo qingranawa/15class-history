@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const origin = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173";
+const origin = process.env.REACT_TEST_BASE_URL ?? (process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173");
 const records = [
   { id: 181, type: "zhengshi", grade: "八上", title: "公开合成史事", date: "2026-11-02",
     status: "approved", access_level: 0, content: "甲乙复核", honorific: "合成史评", related_character_ids: "[21,22]" },
@@ -17,33 +17,52 @@ async function setup(page: Page, options: {
   revokePublic?: () => boolean;
   emptyGraph?: () => boolean;
   holdPublicRecords?: () => Promise<void> | undefined;
+  holdDetail?: () => Promise<void> | undefined;
+  holdPeople?: () => Promise<void> | undefined;
+  holdSections?: () => Promise<void> | undefined;
+  holdAuth?: () => Promise<void> | undefined;
+  authenticated?: boolean;
+  listRecords?: typeof records[number][];
 } = {}) {
   const calls: Array<{ path: string; bearer: string }> = [];
-  await page.addInitScript((value) => localStorage.setItem("site_token", value), fixtureToken);
+  if (options.authenticated !== false)
+    await page.addInitScript((value) => localStorage.setItem("site_token", value), fixtureToken);
   await page.route((url) => url.origin !== origin, (route) => route.abort());
   await page.route((url) => url.origin === origin && url.pathname.startsWith("/api/"), async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const bearer = request.headers().authorization ?? "";
     calls.push({ path: url.pathname, bearer });
-    if (url.pathname === "/api/auth/me") return route.fulfill({ json: {
-      id: 5001, username: "parity-fixture", role: "Reviewer", accessLevel: 2, rosterVerified: false,
-    } });
+    if (url.pathname === "/api/auth/me") {
+      await options.holdAuth?.();
+      return route.fulfill({ json: {
+        id: 5001, username: "parity-fixture", role: "Reviewer", accessLevel: 2, rosterVerified: false,
+      } });
+    }
     if (url.pathname === "/api/config/public") return route.fulfill({ json: { defaultGrade: "八上" } });
-    if (url.pathname === "/api/characters") return route.fulfill({ json: persons });
+    if (url.pathname === "/api/characters") {
+      await options.holdPeople?.();
+      return route.fulfill({ json: persons });
+    }
+    if (["/api/topics", "/api/biographies", "/api/committee-history", "/api/timeline"].includes(url.pathname)) {
+      await options.holdSections?.();
+      return route.fulfill({ json: [] });
+    }
     if (url.pathname === "/api/records") {
       if (!bearer) await options.holdPublicRecords?.();
+      const source = options.listRecords ?? records;
       if (!bearer && options.emptyGraph?.()) {
-        return route.fulfill({ json: records.filter((item) => item.type === url.searchParams.get("type"))
+        return route.fulfill({ json: source.filter((item) => item.type === url.searchParams.get("type"))
           .map((item) => ({ ...item, access_level: 2 })) });
       }
       if (!bearer && options.failPublic?.() && url.searchParams.get("type") === "xishi") {
         return route.fulfill({ status: 503, json: { error: "synthetic unavailable" } });
       }
       // Consciously return leaked synthetic rows to exercise frontend fail-closed filters too.
-      return route.fulfill({ json: records.filter((item) => item.type === url.searchParams.get("type")) });
+      return route.fulfill({ json: source.filter((item) => item.type === url.searchParams.get("type")) });
     }
     if (url.pathname === "/api/records/181") {
+      await options.holdDetail?.();
       return route.fulfill({ json: !bearer && options.revokePublic?.()
         ? { ...records[0], access_level: 2 } : records[0] });
     }
@@ -58,6 +77,178 @@ async function setup(page: Page, options: {
   });
   return calls;
 }
+
+test("慢速网络下史事列表骨架与最终列表保持同列结构及主题适配", async ({ page }) => {
+  let release!: () => void;
+  let hold = new Promise<void>((resolve) => { release = resolve; });
+  const rows = Array.from({ length: 4 }, (_, index) => ({
+    id: 210 + index,
+    type: "zhengshi",
+    grade: "八上",
+    title: `慢速网络合成史事${index + 1}`,
+    date: `2026-11-0${index + 1}`,
+    status: "approved",
+    access_level: 0,
+    content: `这是第${index + 1}条合成公开史事正文。`,
+    honorific: "合成史评。",
+    related_character_ids: null,
+  })) as typeof records[number][];
+  await setup(page, {
+    authenticated: false,
+    holdPublicRecords: () => hold,
+    listRecords: rows,
+  });
+  await page.addInitScript(() => {
+    const shifts: number[] = [];
+    Object.defineProperty(window, "__uiuxLayoutShifts", { value: shifts });
+    if (PerformanceObserver.supportedEntryTypes.includes("layout-shift")) {
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const shift = entry as PerformanceEntry & { value: number; hadRecentInput: boolean };
+          if (!shift.hadRecentInput) shifts.push(shift.value);
+        }
+      }).observe({ type: "layout-shift", buffered: true });
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(origin + "/?view=zhengshi");
+  const skeleton = page.getByRole("status", { name: "正在加载史事" });
+  await expect(skeleton.locator(".archive-listing-skeleton__card")).toHaveCount(4);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: "test-results/uiux-skeleton-list-desktop-dark.png" });
+  release();
+  await expect(page.getByRole("link", { name: "慢速网络合成史事1：阅读全文" })).toBeVisible();
+  await expect(page.locator(".archive-record")).toHaveCount(4);
+  const cls = await page.evaluate(() =>
+    ((window as Window & { __uiuxLayoutShifts?: number[] }).__uiuxLayoutShifts ?? [])
+      .reduce((total, shift) => total + shift, 0),
+  );
+  expect(cls).toBeLessThan(0.2);
+
+  hold = new Promise<void>((resolve) => { release = resolve; });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByRole("status", { name: "正在加载史事" })).toBeVisible();
+  await expect(page.locator(".archive-listing-skeleton__card")).toHaveCount(4);
+  await page.screenshot({ path: "test-results/uiux-skeleton-list-mobile-light.png" });
+  release();
+  await expect(page.getByRole("link", { name: "慢速网络合成史事1：阅读全文" })).toBeVisible();
+});
+
+test("慢速网络下阅读骨架切换为单一原文且不显示单标签栏", async ({ page }) => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await setup(page, { authenticated: false, holdDetail: () => hold });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(origin + "/?view=zhengshi&readingRecord=181");
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(reader.locator(".archive-reader-skeleton")).toBeVisible();
+  await page.screenshot({ path: "test-results/uiux-reader-skeleton-desktop-dark.png" });
+  release();
+  await expect(reader.getByRole("heading", { name: "公开合成史事" })).toBeVisible();
+  await expect(reader.getByRole("tablist")).toHaveCount(0);
+  await expect(reader.getByText("合成公开可阅读正文")).toBeVisible();
+  await page.screenshot({ path: "test-results/uiux-reader-desktop-dark-after.png" });
+});
+
+test("多个有权访问的阅读版本仍可切换", async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(origin + "/?view=zhengshi&readingRecord=181");
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(reader.getByRole("tablist")).toBeVisible();
+  await expect(reader.getByText("合成受限正文")).toBeVisible();
+  await reader.getByRole("tab", { name: "原文" }).click();
+  await expect(reader.getByText("合成公开可阅读正文")).toBeVisible();
+});
+
+test("搜索重置筛选保留关键词，搜索结果截图呈现高亮", async ({ page }) => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await setup(page, { authenticated: false, holdPublicRecords: () => hold });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(origin + "/?view=zhengshi");
+  await page.getByRole("button", { name: "搜索全部史事" }).click();
+  const search = page.getByRole("dialog", { name: "史海钩沉" });
+  await expect(search.getByRole("status", { name: "正在加载搜索资料" })).toBeVisible();
+  await page.screenshot({ path: "test-results/uiux-search-skeleton-desktop-light.png" });
+  release();
+  await expect(search.locator(".archive-search-skeleton")).toHaveCount(0);
+  const input = search.getByRole("searchbox", { name: "搜索史事关键词" });
+  await input.fill("甲乙复核");
+  const hit = search.getByRole("link", { name: /公开合成史事/ });
+  await expect(hit.locator("mark")).toHaveText("甲乙复核");
+  await search.getByRole("radio", { name: "年级", exact: true }).click();
+  await expect(search.getByRole("combobox", { name: "筛选学期" })).toBeVisible();
+  await search.getByRole("button", { name: "重置筛选", exact: true }).click();
+  await expect(input).toHaveValue("甲乙复核");
+  await expect(search.getByRole("radio", { name: "全部", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(hit.locator("mark")).toHaveText("甲乙复核");
+  await page.screenshot({ path: "test-results/uiux-search-desktop-light-after.png" });
+});
+
+test("人物、栏目与统计页在慢速网络中显示匹配骨架并切换到真实内容", async ({ page }) => {
+  const deferred = () => {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => { release = resolve; });
+    return { promise, release };
+  };
+  let gate = deferred();
+  await setup(page, {
+    authenticated: false,
+    holdPublicRecords: () => gate.promise,
+    holdPeople: () => gate.promise,
+    holdSections: () => gate.promise,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+
+  await page.goto(origin + "/?view=characters&sort=alphabet");
+  const people = page.getByRole("status", { name: "正在加载人物" });
+  await expect(people.locator("article")).toHaveCount(6);
+  await page.screenshot({ path: "test-results/uiux-skeleton-people-mobile-dark.png" });
+  gate.release();
+  await expect(page.getByText("合成甲", { exact: true }).first()).toBeVisible();
+
+  gate = deferred();
+  await page.goto(origin + "/?view=biographies");
+  await expect(page.getByRole("status", { name: "正在加载栏目内容" })).toBeVisible();
+  await page.screenshot({ path: "test-results/uiux-skeleton-biographies-mobile-dark.png" });
+  gate.release();
+  await expect(page.locator(".page-skeleton--chapters")).toHaveCount(0);
+
+  gate = deferred();
+  await page.goto(origin + "/?view=timeline");
+  await expect(page.getByRole("status", { name: "正在加载栏目内容" })).toBeVisible();
+  await page.screenshot({ path: "test-results/uiux-skeleton-timeline-mobile-dark.png" });
+  gate.release();
+  await expect(page.locator(".page-skeleton--chapters")).toHaveCount(0);
+
+  gate = deferred();
+  await page.goto(origin + "/?view=stats");
+  await expect(page.getByRole("status", { name: "正在统计公开史事" })).toBeVisible();
+  await page.screenshot({ path: "test-results/uiux-skeleton-stats-mobile-dark.png" });
+  gate.release();
+  await expect(page.locator(".page-skeleton--stats")).toHaveCount(0);
+});
+
+test("账户会话恢复时使用账户骨架，恢复后展示真实账户页面", async ({ page }) => {
+  let release!: () => void;
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await setup(page, { holdAuth: () => hold });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto(origin + "/account.html");
+  await expect(page.getByRole("status", { name: "正在加载账户资料" })).toBeVisible();
+  await page.screenshot({ path: "test-results/uiux-skeleton-account-desktop-light.png" });
+  release();
+  await expect(page.getByRole("heading", { name: "账户设置" })).toBeVisible();
+});
 
 test("three public statistics views count only approved level-zero records, even when signed in", async ({ page }) => {
   const calls = await setup(page);

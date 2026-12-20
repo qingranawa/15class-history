@@ -7,6 +7,10 @@ import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { type LegacySearch } from "@/app/legacy-routing";
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/states";
+import {
+  DashboardPageSkeleton,
+  TablePageSkeleton,
+} from "@/components/ui/page-skeletons";
 
 import type { LifecycleTab } from "@/features/editorial/EditorialEntry";
 import {
@@ -104,6 +108,15 @@ function AdminWorkspace() {
     (search.tab === "published" && roleAtLeast(identity.role, "Reviewer")
       ? "published"
       : "dashboard");
+  const requestedEditId =
+    typeof search.editRecord === "number" ||
+    typeof search.editRecord === "string"
+      ? Number(search.editRecord)
+      : NaN;
+  const initialRecordId =
+    Number.isSafeInteger(requestedEditId) && requestedEditId > 0
+      ? requestedEditId
+      : undefined;
   const review = useEditorQuery(
     ["review-count"],
     "/api/records?status=pending_review",
@@ -219,7 +232,15 @@ function AdminWorkspace() {
       </Dialog>
 
       <main className="admin-main" aria-label="管理工作区">
-        <Suspense fallback={<LoadingState label="正在加载管理栏目" />}>
+        <Suspense
+          fallback={
+            active === "dashboard" ? (
+              <DashboardPageSkeleton />
+            ) : (
+              <TablePageSkeleton rows={4} />
+            )
+          }
+        >
           {active === "dashboard" ? (
             <Dashboard />
           ) : active === "characters" ? (
@@ -260,6 +281,7 @@ function AdminWorkspace() {
             <AllRecords
               key={search.tab === "published" ? "published" : active}
               mode="all"
+              initialRecordId={initialRecordId}
               initialStatus={
                 search.tab === "published" ? "approved" : undefined
               }

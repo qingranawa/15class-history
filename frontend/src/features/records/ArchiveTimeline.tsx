@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
-import { useLayoutEffect, useRef } from "react";
 import { CalendarDays } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import type { ArchiveRecord } from "./data";
 import { calendarDateLabel, previewText, withoutRecordReader } from "./model";
 
@@ -68,10 +68,14 @@ export function ArchiveTimeline({
     };
   }, [records, grid]);
 
+  const sequence = records.map(({ id }) => id);
+
   return (
     <ul ref={list} aria-label="史事时间轴" className="archive-records">
-      {records.map((record) => {
+      {records.map((record, index) => {
         const date = calendarDateLabel(record.date ?? "") ?? "日期未录";
+        const previousId = records[index - 1]?.id;
+        const nextId = records[index + 1]?.id;
         return (
           <li key={record.id} className="archive-record" data-column="0">
             <span className="archive-timeline-node" aria-hidden="true" />
@@ -85,7 +89,14 @@ export function ArchiveTimeline({
                 ...withoutRecordReader(previous),
                 readingRecord: record.id,
               })}
-              state={{ archiveReaderEntry: record.id }}
+              state={{
+                archiveReaderEntry: record.id,
+                archiveReaderNeighbors: {
+                  sequence,
+                  ...(previousId ? { previousId } : {}),
+                  ...(nextId ? { nextId } : {}),
+                },
+              }}
             >
               <span className="archive-date">
                 <CalendarDays aria-hidden="true" />
