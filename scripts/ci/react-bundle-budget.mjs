@@ -45,11 +45,18 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
   const { performanceProfile } = JSON.parse(
     fs.readFileSync(path.join(frontendRoot, "package.json"), "utf8"),
   );
-  const maxTotalBytes = performanceProfile === undefined
-    ? budget.maxTotalBytes ?? artifactBudget.totalOutputBytes
-    : checkCompleteBusinessBudget(frontendRoot).maxTotalBytes;
+  const completeBudget =
+    performanceProfile === undefined
+      ? null
+      : checkCompleteBusinessBudget(frontendRoot);
+  const maxTotalBytes =
+    performanceProfile === undefined
+      ? (budget.maxTotalBytes ?? artifactBudget.totalOutputBytes)
+      : completeBudget.maxTotalBytes;
   const maxSingleAssetBytes =
-    budget.maxSingleAssetBytes ?? Math.max(0, ...singleAssetCandidates);
+    completeBudget?.maxSingleAssetBytes ??
+    budget.maxSingleAssetBytes ??
+    Math.max(0, ...singleAssetCandidates);
   assert.ok(
     Number.isSafeInteger(maxTotalBytes) && maxTotalBytes > 0,
     "maxTotalBytes or artifact.totalOutputBytes must be a positive integer",
@@ -92,8 +99,20 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
   walk(artifactRoot);
   assert.ok(assets.length, "React build contains no budgeted assets");
   const totalBytes = assets.reduce((sum, asset) => sum + asset.bytes, 0);
+  const byFile = new Map();
+  if (completeBudget) {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(artifactRoot, ".vite/manifest.json"), "utf8"),
+    );
+    for (const [key, limit] of Object.entries(
+      completeBudget.singleAssetLimits,
+    )) {
+      if (manifest[key])
+        byFile.set(path.resolve(artifactRoot, manifest[key].file), limit);
+    }
+  }
   const oversizedAssets = assets.filter(
-    (asset) => asset.bytes > maxSingleAssetBytes,
+    (asset) => asset.bytes > (byFile.get(asset.file) ?? maxSingleAssetBytes),
   );
   assert.ok(
     totalBytes <= maxTotalBytes,

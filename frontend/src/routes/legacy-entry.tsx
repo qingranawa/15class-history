@@ -35,15 +35,35 @@ function validateLegacyEntry({
     throw redirect({ href: "/principle", replace: true, statusCode: 301 });
   }
 
+  if (legacyPath === "admin.html") {
+    if (!isLegacyPagePath(location.pathname, legacyPath)) throw notFound();
+    const query = new URLSearchParams(location.searchStr);
+    if (query.get("tab") === "relations") {
+      query.set("tab", "drafts");
+      query.delete("action");
+    }
+    const searchString = query.toString();
+    throw redirect({
+      href: `/admin${searchString ? `?${searchString}` : ""}${window.location.hash}`,
+      replace: true,
+    });
+  }
+
   if ((legacyPath === "admin.html" || legacyPath === "editorial.html") && search.tab === "relations") {
     const query = new URLSearchParams(location.searchStr);
     query.set("tab", "drafts");
     query.delete("action");
-    throw redirect({ href: `${location.pathname}?${query}${window.location.hash}`, replace: true });
+    throw redirect({
+      href: `${location.pathname}?${query}${window.location.hash}`,
+      replace: true,
+    });
   }
 
   if (legacyPath === "login.html") {
-    throw redirect({ href: `/login${location.searchStr}${window.location.hash}`, replace: true });
+    throw redirect({
+      href: `/login${location.searchStr}${window.location.hash}`,
+      replace: true,
+    });
   }
 
   if (legacyPath === "account.html") {

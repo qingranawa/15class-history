@@ -47,24 +47,32 @@ for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
     await page.goto(baseURL + "/?view=zhengshi&source=matrix");
     await expect(page.getByRole("heading", { name: "15班史记", level: 1 })).toBeVisible();
     await expect(page.getByRole("link", { name: "合成正史甲：阅读全文", exact: true })).toBeVisible();
-    const summary = page.locator("summary").filter({ hasText: "筛选" });
+    const trigger = page.getByRole("button", { name: /打开浏览档案/ });
     const filters = page.getByRole("navigation", { name: "史事与栏目" });
-    if (await summary.isVisible()) {
-      const box = await summary.boundingBox();
-      expect(box).not.toBeNull();
+    await expect
+      .poll(
+        async () => (await trigger.isVisible()) || (await filters.isVisible()),
+      )
+      .toBe(true);
+    if (await trigger.isVisible()) {
+      const box = await trigger.boundingBox();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(width + 0.5);
-      await summary.click();
-      await expect(filters).toBeVisible();
-      await expect(filters.getByRole("link", { name: "正史", exact: true })).toBeVisible();
+      await trigger.click();
+      const sheet = page.getByRole("dialog", { name: "浏览档案" });
+      await expect(
+        sheet.getByRole("button", { name: "正史", exact: true }),
+      ).toBeVisible();
+      await sheet.getByRole("button", { name: "关闭对话框" }).click();
     } else {
       await expect(filters).toBeVisible();
-      await expect(filters.getByRole("link", { name: "正史", exact: true })).toBeInViewport();
+      await expect(
+        filters.getByRole("link", { name: "正史", exact: true }),
+      ).toBeInViewport();
+      const box = await filters.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width + 0.5);
     }
-    const filterBox = await filters.boundingBox();
-    expect(filterBox).not.toBeNull();
-    expect(filterBox!.x).toBeGreaterThanOrEqual(0);
-    expect(filterBox!.x + filterBox!.width).toBeLessThanOrEqual(width + 0.5);
     await expectNoHorizontalOverflow(page);
   });
 

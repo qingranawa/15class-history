@@ -1,6 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { z } from "zod";
-import { ApiError, ApiNetworkError, createApiClient, type ApiClient } from "../api/client.ts";
+import { z } from "zod/mini";
+import {
+  ApiError,
+  ApiNetworkError,
+  createApiClient,
+  type ApiClient,
+} from "../api/client.ts";
 import { appQueryClient, clearSessionQueries } from "../api/query-client.ts";
 import { isStaffRole } from "./staff-roles.ts";
 import {
@@ -16,22 +21,23 @@ export {
 } from "./browser-credentials.ts";
 
 export const sessionIdentitySchema = z.object({
-  id: z.number().int().positive(),
-  username: z.string().min(1),
-  role: z.string().min(1),
-  accessLevel: z.number().int().min(0).max(5),
+  id: z.int().check(z.positive()),
+  username: z.string().check(z.minLength(1)),
+  role: z.string().check(z.minLength(1)),
+  accessLevel: z.int().check(z.gte(0), z.lte(5)),
   rosterVerified: z.boolean(),
 });
 
 export type SessionIdentity = z.infer<typeof sessionIdentitySchema>;
 
 const loginResult = z.object({
-  token: z.string().trim().min(1),
-  user: z.object({ id: z.number().int().positive() }),
+  token: z.string().check(z.trim(), z.minLength(1)),
+  user: z.object({ id: z.int().check(z.positive()) }),
 });
 
 export type SessionStatus = "anonymous" | "restoring" | "authenticated";
-export type SessionFault = "module" | "network" | "service" | "expired" | "scope";
+export type SessionFault =
+  "module" | "network" | "service" | "expired" | "scope";
 
 export interface SessionSnapshot {
   readonly epoch: number;
@@ -90,6 +96,16 @@ export class SessionManager {
   private stopCredentialSubscription: (() => void) | undefined;
   private initialRestoreStarted = false;
   private observedScopeEpoch: number;
+  private restoring:
+    | {
+        token: string | null;
+        scope: number | undefined;
+        snapshot: SessionSnapshot;
+        promise: Promise<SessionSnapshot>;
+      }
+    | undefined;
+  private refusalCheck:
+    { snapshot: SessionSnapshot; promise: Promise<void> } | undefined;
 
   constructor(options: SessionManagerOptions) {
     this.queryClient = options.queryClient;
@@ -157,7 +173,7 @@ export class SessionManager {
   async request<T>(
     snapshot: SessionSnapshot,
     path: string,
-    responseSchema: z.ZodType<T>,
+    responseSchema: z.ZodMiniType<T>,
     init: RequestInit = {},
   ): Promise<T> {
     if (!this.isCurrent(snapshot)) throw abortError();
@@ -216,7 +232,7 @@ export class SessionManager {
           path !== "/api/auth/me" &&
           path !== "/api/auth/revoke-session"
         ) {
-          await this.revalidateAfterRefusal(snapshot, controller.signal);
+          await this.revalidateAfterRefusal(snapshot);
         }
       }
       throw error;
@@ -227,7 +243,24 @@ export class SessionManager {
     }
   }
 
-  private async revalidateAfterRefusal(
+  private async revalidateAfterRefusal(snapshot: SessionSnapshot) {
+    if (this.refusalCheck?.snapshot === snapshot)
+      return this.refusalCheck.promise;
+    // 多个接口同时拒绝访问时共用一次身份核验，生命周期绑定到当前会话。
+    const promise = this.checkIdentityAfterRefusal(
+      snapshot,
+      this.epochController.signal,
+    );
+    const check = { snapshot, promise };
+    this.refusalCheck = check;
+    try {
+      await promise;
+    } finally {
+      if (this.refusalCheck === check) this.refusalCheck = undefined;
+    }
+  }
+
+  private async checkIdentityAfterRefusal(
     snapshot: SessionSnapshot,
     signal: AbortSignal,
   ) {
@@ -326,6 +359,27 @@ export class SessionManager {
   }
 
   async restoreSession(): Promise<SessionSnapshot> {
+    const token = this.credentials.getAccessToken();
+    const scope = this.credentials.scopeEpoch;
+    const previous = this.restoring;
+    if (
+      previous &&
+      previous.token === token &&
+      previous.scope === scope &&
+      previous.snapshot === this.currentSnapshot
+    )
+      return previous.promise;
+    const promise = this.restoreCurrentSession();
+    const restore = { token, scope, snapshot: this.currentSnapshot, promise };
+    this.restoring = restore;
+    try {
+      return await promise;
+    } finally {
+      if (this.restoring === restore) this.restoring = undefined;
+    }
+  }
+
+  private async restoreCurrentSession(): Promise<SessionSnapshot> {
     this.observedScopeEpoch = this.credentials.scopeEpoch ?? 0;
     const token = this.credentials.getAccessToken();
     if (!token) return this.invalidate();

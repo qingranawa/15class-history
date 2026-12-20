@@ -65,9 +65,9 @@ test("three public statistics views count only approved level-zero records, even
   const summary = page.getByRole("region", { name: "统计文字摘要" });
   await expect(summary.getByText("合成甲：1 条")).toBeVisible();
   await expect(summary.getByText("合成乙：1 条")).toBeVisible();
-  await page.getByRole("button", { name: "字数分布" }).click();
+  await page.getByRole("tab", { name: "字数分布" }).click();
   await expect(summary.getByText("八上：1 条，平均 4 字")).toBeVisible();
-  await page.getByRole("button", { name: "时间分布" }).click();
+  await page.getByRole("tab", { name: "时间分布" }).click();
   await expect(summary.getByText("2026-11：1 条")).toBeVisible();
   await expect(summary.getByText(/2026-12/)).toHaveCount(0);
   expect(calls.filter((call) => call.path === "/api/records" || call.path === "/api/characters")
