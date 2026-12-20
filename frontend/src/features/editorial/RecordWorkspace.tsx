@@ -679,7 +679,7 @@ function RecordDetails({
   startEditing: boolean;
   onSaved: () => void;
 }) {
-  const { identity, write, confirmDiscard, refreshQueries } = useEditor();
+  const { identity, write, confirmDiscard } = useEditor();
   const [target, setTarget] = useState<EditorTarget | null>(
     startEditing ? "original" : null,
   );
@@ -821,7 +821,6 @@ function RecordDetails({
               onOpenChange={(open) => {
                 if (!open && confirmDiscard()) {
                   setTarget(null);
-                  refreshQueries();
                 }
               }}
             >
