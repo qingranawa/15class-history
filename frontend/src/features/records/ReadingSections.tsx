@@ -236,14 +236,24 @@ export function ReadingSections({ view, search, recordOverlay }: {
     : recordOverlay;
 
   return (
-    <div className="chapter-section" ref={chapterRoot} onClickCapture={rememberChapterReturn}>
+    <div
+      className="chapter-section"
+      ref={chapterRoot}
+      onClickCapture={rememberChapterReturn}
+    >
       <h2 tabIndex={view === "timeline" ? -1 : undefined}>{titles[view]}</h2>
       {view === "timeline" && <YearControls apply={setFilters} />}
       {failure ? (
         <ErrorState
           variant="editorial"
-          title={view === "timeline" ? "年表暂时无法加载。" : "栏目暂时无法加载，请稍后重试。"}
-          onRetry={() => { void failure.refetch(); }}
+          title={
+            view === "timeline"
+              ? "年表暂时无法加载。"
+              : "栏目暂时无法加载，请稍后重试。"
+          }
+          onRetry={() => {
+            void failure.refetch();
+          }}
         />
       ) : !ready || !data ? (
         <ChapterPageSkeleton rows={view === "timeline" ? 5 : 3} />
@@ -252,17 +262,32 @@ export function ReadingSections({ view, search, recordOverlay }: {
       ) : view === "topics" ? (
         <TopicList items={data.chapters} records={records} />
       ) : view === "committee" ? (
-        data.chapters.length ? <ReadingTimeline cards={committeeCards(data.chapters)} />
-          : <EmptyState
+        data.chapters.length ? (
+          <ReadingTimeline cards={committeeCards(data.chapters)} />
+        ) : (
+          <EmptyState
             variant="editorial"
             eyebrow="委员会史 · 卷帙待续"
             title="此卷尚无记载"
             description="本栏目暂无可供阅读的委员会史。"
             note="未载之事，亦待执笔。"
-            action={<><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>}
+            action={
+              <>
+                <Link to="/" search={{ view: "zhengshi" }}>
+                  浏览正史
+                </Link>
+                <a href="/submit.html">提交草稿</a>
+              </>
+            }
           />
+        )
       ) : (
-        <Chronology items={data.chapters} events={data.events} filters={filters} records={records} />
+        <Chronology
+          items={data.chapters}
+          events={data.events}
+          filters={filters}
+          records={records}
+        />
       )}
       {((ready && !failure) || independentBookmark) && overlay}
     </div>

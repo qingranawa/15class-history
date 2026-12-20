@@ -103,7 +103,8 @@ function QuickDialog({ id, close }: { id: number; close: () => void }) {
       if (!confirmDiscard()) event.preventDefault();
     };
     window.addEventListener("archive-reader-before-change", beforeChange);
-    return () => window.removeEventListener("archive-reader-before-change", beforeChange);
+    return () =>
+      window.removeEventListener("archive-reader-before-change", beforeChange);
   }, [confirmDiscard]);
   return (
     <Dialog

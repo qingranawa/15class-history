@@ -232,8 +232,14 @@ export function RecordForm({
   relation?: { editor: ReactNode; saveRelations: () => Promise<void> };
   cancel?: () => void;
 }) {
-  const { identity, write, clearDirty, markDirty, refreshQueries, confirmDiscard } =
-    useEditor();
+  const {
+    identity,
+    write,
+    clearDirty,
+    markDirty,
+    refreshQueries,
+    confirmDiscard,
+  } = useEditor();
   const [recordSaved, setRecordSaved] = useState(false);
   const savedRef = useRef(false);
   const save = useSave(async () => {
@@ -328,62 +334,96 @@ export function RecordForm({
       <fieldset disabled={save.blocked || recordSaved}>
         <section className="editorial-form__section">
           <h3>基本信息</h3>
-        <label>
-          标题
-          <Input name="title" required defaultValue={record?.title ?? ""} />
-        </label>
-        <label>
-          学期
-          <Select name="grade" defaultValue={record?.grade ?? "七下"}>
-            {LEGACY_GRADES.map((grade) => (
-              <option key={grade}>{grade}</option>
-            ))}
-          </Select>
-        </label>
-        <div className="ui-form-field">
-          <span>史事栏目</span>
-          <FieldSelect
-            label="史事栏目"
-            value={category}
-            onChange={(value) => {
-              setCategory(value as RecordRow["type"]);
-              markDirty();
-            }}
-            options={Object.entries(typeNames)}
-          />
-        </div>
-        <label>
-          日期
-          <Input name="date" type="date" defaultValue={date} />
-        </label>
+          <label>
+            标题
+            <Input name="title" required defaultValue={record?.title ?? ""} />
+          </label>
+          <label>
+            学期
+            <Select name="grade" defaultValue={record?.grade ?? "七下"}>
+              {LEGACY_GRADES.map((grade) => (
+                <option key={grade}>{grade}</option>
+              ))}
+            </Select>
+          </label>
+          <div className="ui-form-field">
+            <span>史事栏目</span>
+            <FieldSelect
+              label="史事栏目"
+              value={category}
+              onChange={(value) => {
+                setCategory(value as RecordRow["type"]);
+                markDirty();
+              }}
+              options={Object.entries(typeNames)}
+            />
+          </div>
+          <label>
+            日期
+            <Input name="date" type="date" defaultValue={date} />
+          </label>
         </section>
         <section className="editorial-form__section">
           <h3>正文与史评</h3>
-        <label>
-          原文正文
-          <Textarea name="body" required value={body} onChange={(event) => changeBody(event.currentTarget.value)} />
-        </label>
-        <div className="editorial-record-tools">
-          <span>{Array.from(body).length.toLocaleString("zh-CN")} 字</span>
-          <span className="editorial-record-tools__spacer" />
-          <Button variant="outline" size="sm" type="button" disabled={!pastBodies.length || save.blocked || recordSaved} onClick={undoBody} aria-label="撤销正文修改"><Undo2 size={16} aria-hidden="true" />撤销</Button>
-          <Button variant="outline" size="sm" type="button" disabled={!futureBodies.length || save.blocked || recordSaved} onClick={redoBody} aria-label="重做正文修改"><Redo2 size={16} aria-hidden="true" />重做</Button>
-        </div>
-        <section className="editorial-record-preview" aria-label="正文实时预览">
-          <h4>实时预览</h4>
-          {body ? <RecordText value={body} /> : <p className="editorial-record-preview__empty">正文内容将在这里显示。</p>}
-        </section>
-        <label>
-          史评及史称
-          <Textarea
-            name="commentary"
-            defaultValue={original?.commentary ?? ""}
-          />
-        </label>
-        <label>
-          注释及史料来源
-          <Textarea name="notes" defaultValue={original?.notes ?? ""} />
-        </label>
+          <label>
+            原文正文
+            <Textarea
+              name="body"
+              required
+              value={body}
+              onChange={(event) => changeBody(event.currentTarget.value)}
+            />
+          </label>
+          <div className="editorial-record-tools">
+            <span>{Array.from(body).length.toLocaleString("zh-CN")} 字</span>
+            <span className="editorial-record-tools__spacer" />
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={!pastBodies.length || save.blocked || recordSaved}
+              onClick={undoBody}
+              aria-label="撤销正文修改"
+            >
+              <Undo2 size={16} aria-hidden="true" />
+              撤销
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={!futureBodies.length || save.blocked || recordSaved}
+              onClick={redoBody}
+              aria-label="重做正文修改"
+            >
+              <Redo2 size={16} aria-hidden="true" />
+              重做
+            </Button>
+          </div>
+          <section
+            className="editorial-record-preview"
+            aria-label="正文实时预览"
+          >
+            <h4>实时预览</h4>
+            {body ? (
+              <RecordText value={body} />
+            ) : (
+              <p className="editorial-record-preview__empty">
+                正文内容将在这里显示。
+              </p>
+            )}
+          </section>
+          <label>
+            史评及史称
+            <Textarea
+              name="commentary"
+              defaultValue={original?.commentary ?? ""}
+            />
+          </label>
+          <label>
+            注释及史料来源
+            <Textarea name="notes" defaultValue={original?.notes ?? ""} />
+          </label>
         </section>
         {canSetLevel && (
           <Levels
@@ -438,7 +478,18 @@ export function RecordForm({
       )}
       <div className="editorial-form__actions">
         {save.note}
-        {cancel && <Button variant="outline" type="button" disabled={save.busy} onClick={() => { if (confirmDiscard()) cancel(); }}>取消</Button>}
+        {cancel && (
+          <Button
+            variant="outline"
+            type="button"
+            disabled={save.busy}
+            onClick={() => {
+              if (confirmDiscard()) cancel();
+            }}
+          >
+            取消
+          </Button>
+        )}
         <Button
           variant="unstyled"
           type="submit"
@@ -742,15 +793,14 @@ function RecordDetails({
     0,
   );
   const versionRows = queryData(query);
-  const versions =
-    versionRows
-      ? versionRows.filter(
-          (version) =>
-            version.record_id === row.id &&
-            version.access_level >= row.access_level &&
-            version.access_level <= recordManagementLevel(identity),
-        )
-      : undefined;
+  const versions = versionRows
+    ? versionRows.filter(
+        (version) =>
+          version.record_id === row.id &&
+          version.access_level >= row.access_level &&
+          version.access_level <= recordManagementLevel(identity),
+      )
+    : undefined;
   const original = versions?.find((version) => version.is_original);
   const defaultRevision =
     versions?.find((version) => version.is_default)?.default_revision ??
@@ -1083,23 +1133,22 @@ export function RecordWorkspace({
     allowed,
   );
   const recordRows = queryData(query);
-  const rows =
-    recordRows
-      ? recordRows.filter(
-          (row) =>
-            row.access_level <= recordManagementLevel(identity) &&
-            (status
-              ? row.status === status
-              : mode === "all"
-                ? ["draft", "rejected", "pending_review", "approved"].includes(
-                    row.status,
-                  )
-                : row.status === "draft" || row.status === "rejected") &&
-            (mode !== "drafts" ||
-              identity.role !== "DraftWriter" ||
-              row.author_id === identity.id),
-        )
-      : undefined;
+  const rows = recordRows
+    ? recordRows.filter(
+        (row) =>
+          row.access_level <= recordManagementLevel(identity) &&
+          (status
+            ? row.status === status
+            : mode === "all"
+              ? ["draft", "rejected", "pending_review", "approved"].includes(
+                  row.status,
+                )
+              : row.status === "draft" || row.status === "rejected") &&
+          (mode !== "drafts" ||
+            identity.role !== "DraftWriter" ||
+            row.author_id === identity.id),
+      )
+    : undefined;
   const refresh = () => query.refetch({ throwOnError: true });
   if (!allowed) return <p role="status">当前账户不能进入此工作区。</p>;
   // Filtering or retrying replaces a selected record, but leaves the separate new draft mounted.

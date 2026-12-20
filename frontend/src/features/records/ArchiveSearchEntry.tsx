@@ -17,7 +17,10 @@ export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
   const [keyword, setKeyword] = useState<string | null>(null);
   const [filter, setFilter] = useState<SearchFilter | null>(null);
   const returningFromResult = useRef(false);
-  const restoreResultScroll = useRef<{ list: number; dialog: number }>({ list: 0, dialog: 0 });
+  const restoreResultScroll = useRef<{ list: number; dialog: number }>({
+    list: 0,
+    dialog: 0,
+  });
 
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -33,9 +36,13 @@ export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
 
   return (
     <>
-      <Button variant="unstyled"
-        type="button" className="archive-search-trigger" aria-haspopup="dialog"
-        aria-keyshortcuts="Control+k Meta+k" onClick={() => setOpen(true)}
+      <Button
+        variant="unstyled"
+        type="button"
+        className="archive-search-trigger"
+        aria-haspopup="dialog"
+        aria-keyshortcuts="Control+k Meta+k"
+        onClick={() => setOpen(true)}
       >
         <SearchIcon size={16} aria-hidden="true" />
         <span>搜索全部史事</span>
@@ -43,20 +50,34 @@ export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
       </Button>
       {open && (
         <Suspense fallback={<LoadingState label="正在打开搜索" />}>
-          <Search close={() => setOpen(false)} value={value} setValue={setValue}
-            keyword={keyword} setKeyword={setKeyword} savedFilter={filter} setFilter={setFilter}
+          <Search
+            close={() => setOpen(false)}
+            value={value}
+            setValue={setValue}
+            keyword={keyword}
+            setKeyword={setKeyword}
+            savedFilter={filter}
+            setFilter={setFilter}
             {...(returningFromResult.current && {
               restoreListScroll: restoreResultScroll.current.list,
               restoreDialogScroll: restoreResultScroll.current.dialog,
             })}
-            onRestored={() => { returningFromResult.current = false; }}
+            onRestored={() => {
+              returningFromResult.current = false;
+            }}
             onResultNavigate={() => {
               returningFromResult.current = true;
               restoreResultScroll.current = {
-                list: document.querySelector<HTMLElement>(".archive-hits")?.scrollTop ?? 0,
-                dialog: document.querySelector<HTMLDialogElement>("dialog.ui-dialog:has(.archive-search-form)")?.scrollTop ?? 0,
+                list:
+                  document.querySelector<HTMLElement>(".archive-hits")
+                    ?.scrollTop ?? 0,
+                dialog:
+                  document.querySelector<HTMLDialogElement>(
+                    "dialog.ui-dialog:has(.archive-search-form)",
+                  )?.scrollTop ?? 0,
               };
-            }} />
+            }}
+          />
         </Suspense>
       )}
     </>

@@ -256,7 +256,9 @@ export function useEditorQuery<T>(
 }
 
 export function queryData<T>(query: UseQueryResult<T>) {
-  const denied = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
+  const denied =
+    query.error instanceof ApiError &&
+    [401, 403, 404].includes(query.error.status);
   return denied ? undefined : query.data;
 }
 

@@ -7,7 +7,10 @@ import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { type LegacySearch } from "@/app/legacy-routing";
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/states";
-import { DashboardPageSkeleton, TablePageSkeleton } from "@/components/ui/page-skeletons";
+import {
+  DashboardPageSkeleton,
+  TablePageSkeleton,
+} from "@/components/ui/page-skeletons";
 
 import type { LifecycleTab } from "@/features/editorial/EditorialEntry";
 import {
@@ -220,7 +223,15 @@ function AdminWorkspace() {
       </Dialog>
 
       <main className="admin-main" aria-label="管理工作区">
-        <Suspense fallback={active === "dashboard" ? <DashboardPageSkeleton /> : <TablePageSkeleton rows={4} />}>
+        <Suspense
+          fallback={
+            active === "dashboard" ? (
+              <DashboardPageSkeleton />
+            ) : (
+              <TablePageSkeleton rows={4} />
+            )
+          }
+        >
           {active === "dashboard" ? (
             <Dashboard />
           ) : active === "characters" ? (
