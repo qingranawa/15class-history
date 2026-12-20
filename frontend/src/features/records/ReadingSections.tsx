@@ -1,7 +1,8 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { ChapterPageSkeleton } from "@/components/ui/page-skeletons";
 import { useSession } from "@/session/session-context";
 import {
   allYears, useReadingSections, type Chapter, type YearEntry, type YearFilter,
@@ -245,7 +246,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
           onRetry={() => { void failure.refetch(); }}
         />
       ) : !ready || !data ? (
-        <LoadingState label="正在加载栏目" />
+        <ChapterPageSkeleton rows={view === "timeline" ? 5 : 3} />
       ) : view === "biographies" ? (
         <BiographyList key={snapshot.epoch} items={data.chapters} />
       ) : view === "topics" ? (

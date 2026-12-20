@@ -1,19 +1,29 @@
 import { Link } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/states";
 import {
   currentResult, useArchiveCatalogue, type ArchiveRecord,
 } from "./data";
 import { useArchivePeople } from "./archive-people-data";
-import { withoutRecordReader } from "./model";
+import { calendarDateLabel, withoutRecordReader } from "./model";
 import { defaultFilter, findRecords, resultSnippet, type SearchFilter } from "./search-records";
 import { SearchModeSelector } from "./SearchModeSelector";
 import "./archive-search.css";
 
 import { Input } from "@/components/ui/controls";
 import { FieldSelect } from "@/components/ui/select";
+
+function SearchSkeleton() {
+  return <div className="archive-search-skeleton" role="status" aria-label="正在加载搜索资料" aria-busy="true">
+    <Skeleton className="archive-search-skeleton__count" />
+    {Array.from({ length: 3 }, (_, index) => <article key={index}>
+      <Skeleton className="archive-search-skeleton__title" /><Skeleton className="archive-search-skeleton__meta" />
+      <Skeleton /><Skeleton className="archive-search-skeleton__line--short" />
+    </article>)}
+  </div>;
+}
 
 const typeLabels = { zhengshi: "正史", waishi: "外史", xishi: "戏史" };
 
@@ -23,7 +33,9 @@ function Highlight({ text, pattern }: { text: string; pattern: RegExp | null }) 
     index % 2 ? <mark key={index}>{part}</mark> : part)}</>;
 }
 
-function SearchResults({ rows, keyword }: { rows: ArchiveRecord[]; keyword: string }) {
+function SearchResults({ rows, keyword, onResultNavigate }: {
+  rows: ArchiveRecord[]; keyword: string; onResultNavigate: () => void;
+}) {
   const pattern = keyword ? new RegExp(`(${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi") : null;
   return (
     <>
@@ -31,18 +43,34 @@ function SearchResults({ rows, keyword }: { rows: ArchiveRecord[]; keyword: stri
         {rows.length ? `共找到 ${rows.length} 条结果` : "未找到匹配记录"}
       </p>
       {rows.length > 0 && (
-        <ul className="archive-hits" aria-label="搜索结果">
-          {rows.map((row) => {
+        <ul className="archive-hits" aria-label="搜索结果" onKeyDown={(event) => {
+          if (!(event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Home" || event.key === "End")) return;
+          const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>("a[href]"));
+          const index = links.indexOf(document.activeElement as HTMLAnchorElement);
+          const targetIndex = event.key === "Home" ? 0 : event.key === "End" ? links.length - 1
+            : event.key === "ArrowDown" ? Math.min(links.length - 1, index + 1) : Math.max(0, index < 0 ? 0 : index - 1);
+          if (!links.length) return;
+          event.preventDefault();
+          links[targetIndex]?.focus();
+        }}>
+          {rows.map((row, index) => {
             const preview = resultSnippet(row, keyword);
+            const previousId = rows[index - 1]?.id;
+            const nextId = rows[index + 1]?.id;
             return (
               <li key={row.id}>
                 <Link
+                  id={`archive-search-result-${row.id}`}
                   to="/" preload={false} resetScroll={false}
+                  onClick={onResultNavigate}
                   search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: row.id })}
-                  state={{ archiveReaderEntry: row.id }}
+                  state={{ archiveReaderEntry: row.id, archiveReaderNeighbors: {
+                    sequence: rows.map(({ id }) => id),
+                    ...(previousId ? { previousId } : {}), ...(nextId ? { nextId } : {}),
+                  } }}
                 >
                   <strong><Highlight text={row.title} pattern={pattern} /></strong>
-                  <span className="archive-hit-meta">{typeLabels[row.type]}{row.grade && ` · ${row.grade}`}</span>
+                  <span className="archive-hit-meta">{calendarDateLabel(row.date ?? "")}{row.date && " · "}{typeLabels[row.type]}{row.grade && ` · ${row.grade}`}</span>
                   {preview && <span className="archive-hit-preview"><Highlight text={preview} pattern={pattern} /></span>}
                 </Link>
               </li>
@@ -54,7 +82,7 @@ function SearchResults({ rows, keyword }: { rows: ArchiveRecord[]; keyword: stri
   );
 }
 
-export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, savedFilter, setFilter }: {
+export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, savedFilter, setFilter, onResultNavigate, restoreListScroll, restoreDialogScroll, onRestored }: {
   close: () => void;
   value: string;
   setValue: (value: string) => void;
@@ -62,6 +90,10 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
   setKeyword: (keyword: string | null) => void;
   savedFilter: SearchFilter | null;
   setFilter: Dispatch<SetStateAction<SearchFilter | null>>;
+  onResultNavigate: () => void;
+  restoreListScroll?: number;
+  restoreDialogScroll?: number;
+  onRestored: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [composing, setComposing] = useState(false);
@@ -101,6 +133,16 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
     return findRecords(records, people ?? [], keyword, filter);
   }, [keyword, records, filter, people, byPerson, reversed]);
 
+  useLayoutEffect(() => {
+    if (restoreListScroll === undefined && restoreDialogScroll === undefined) return;
+    const dialog = document.querySelector<HTMLDialogElement>("dialog.ui-dialog:has(.archive-search-form)");
+    const list = dialog?.querySelector<HTMLElement>(".archive-hits");
+    if (!dialog || results === undefined) return;
+    if (restoreDialogScroll !== undefined) dialog.scrollTop = restoreDialogScroll;
+    if (list && restoreListScroll !== undefined) list.scrollTop = restoreListScroll;
+    onRestored();
+  }, [results, restoreListScroll, restoreDialogScroll, onRestored]);
+
   return (
     <Dialog
       open title="史海钩沉" description="搜索全部正史、外史与戏史；可按人物、时间或学期筛选。"
@@ -119,6 +161,10 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
             placeholder="输入关键词..." value={value}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !composing) { event.preventDefault(); close(); }
+              if (event.key === "ArrowDown" && !composing) {
+                const first = document.querySelector<HTMLAnchorElement>(".archive-hits a[href]");
+                if (first) { event.preventDefault(); first.focus(); }
+              }
             }}
             onCompositionStart={() => setComposing(true)}
             onCompositionEnd={() => setComposing(false)}
@@ -163,7 +209,7 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
         ) : byPerson && peopleQuery.isError ? (
           <ErrorState title="人物加载失败" onRetry={() => { void peopleQuery.refetch(); }} />
         ) : !records || (byPerson && !people) ? (
-          <LoadingState label="正在加载搜索资料" />
+          <SearchSkeleton />
         ) : reversed ? (
           <p role="alert">开始日期不能晚于结束日期。</p>
         ) : !records.length ? (
@@ -172,7 +218,7 @@ export function ArchiveSearch({ close, value, setValue, keyword, setKeyword, sav
             description={filter.mode === "all" ? "试试更换关键词，或浏览全部史事。" : "调整筛选条件后再试。"}
           />
         ) : results ? (
-          <SearchResults rows={results} keyword={keyword ?? ""} />
+          <SearchResults rows={results} keyword={keyword ?? ""} onResultNavigate={onResultNavigate} />
         ) : (
           <p className="archive-search-hint">可搜索 {records.length} 条史事，输入关键词或选择筛选条件。</p>
         )}

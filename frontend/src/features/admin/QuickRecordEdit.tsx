@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/session/session-context";
 import { appBrowserCredentials } from "@/session/browser-credentials";
 import { recordManagementLevel } from "@/session/committee-roles";
+import { useToast } from "@/components/shared/ToastProvider";
 import {
   EditorProvider,
   EditorQueryState,
@@ -76,20 +77,34 @@ function QuickRecordDraft({
   original: NonNullable<Parameters<typeof RecordForm>[0]["original"]>;
   close: () => void;
 }) {
+  const { showToast } = useToast();
   // Keep the write revision paired with the values originally loaded into
   // the form. Background refresh must not silently advance an open draft.
   const [draft] = useState(() => ({ record, original }));
   return (
-    <RecordForm
-      record={draft.record}
-      original={draft.original}
-      finish={async () => close()}
-    />
+    <div className="quick-record-edit">
+      <RecordForm
+        record={draft.record}
+        original={draft.original}
+        finish={async () => {
+          showToast({ title: "史事已保存", variant: "success" });
+          close();
+        }}
+        cancel={() => close()}
+      />
+    </div>
   );
 }
 
 function QuickDialog({ id, close }: { id: number; close: () => void }) {
   const { confirmDiscard } = useEditor();
+  useEffect(() => {
+    const beforeChange = (event: Event) => {
+      if (!confirmDiscard()) event.preventDefault();
+    };
+    window.addEventListener("archive-reader-before-change", beforeChange);
+    return () => window.removeEventListener("archive-reader-before-change", beforeChange);
+  }, [confirmDiscard]);
   return (
     <Dialog
       open

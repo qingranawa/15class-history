@@ -23,6 +23,7 @@ export function ScopedCommemoration() {
 export function ScopedArchiveListing({ state }: { state: ReturnType<typeof getArchiveView> }) {
   const query = useArchiveView(state.type, state.view === "latest" ? "date" : state.sort);
   const data = currentResult(query);
-  return <ArchiveRecordListing state={state} loading={query.isPending || query.isFetching}
-    error={query.isError} retry={() => { void query.refetch(); }} data={data} />;
+  return <ArchiveRecordListing state={state} loading={!data && (query.isPending || query.isFetching)}
+    error={!data && query.isError} refreshError={!!data && query.isError}
+    retry={() => { void query.refetch(); }} data={data} />;
 }

@@ -40,10 +40,28 @@ for (const [theme, width, height] of [
       ).toContainText("八上");
       await expect(dialog.getByLabel("日期")).toHaveValue("2026-04-02");
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
+      const preview = dialog.locator(".editorial-record-preview");
+      await expect(preview).toContainText("合成正文");
+      await dialog.getByLabel("原文正文").fill("[b]修订正文[/b]\n[poem]诗句[/poem]");
+      await expect(preview.locator("strong")).toHaveText("修订正文");
+      await expect(preview.locator(".archive-poem")).toHaveText("诗句");
+      await expect(dialog.locator(".editorial-record-tools")).toContainText(/\d+ 字/);
+      await dialog.getByRole("button", { name: "撤销正文修改" }).click();
+      await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
+      await dialog.getByRole("button", { name: "重做正文修改" }).click();
+      await expect(preview.locator("strong")).toHaveText("修订正文");
       await expect(dialog.getByLabel("史评及史称")).toHaveValue("合成史评");
       await expect(dialog.getByLabel("注释及史料来源")).toHaveValue("合成史料");
       await expect(dialog.getByLabel("访问等级")).toContainText("Lv.5");
       await expect(dialog.getByLabel("取消关联合成人物甲")).toBeVisible();
+      await dialog.getByLabel("标题").fill("未保存标题");
+      page.once("dialog", async (confirmation) => {
+        expect(confirmation.message()).toContain("尚未保存");
+        await confirmation.dismiss();
+      });
+      await dialog.getByRole("button", { name: "关闭对话框" }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByLabel("标题")).toHaveValue("未保存标题");
       await dialog.getByLabel("标题").fill("合成修订史事");
       await dialog.getByRole("combobox", { name: "学期" }).click();
       await page.getByRole("option", { name: "九下", exact: true }).click();
@@ -59,6 +77,12 @@ for (const [theme, width, height] of [
       await dialog.getByLabel("合成人物乙").check();
       const bounds = await dialog.boundingBox();
       expect(bounds?.width).toBeLessThanOrEqual(width);
+      if (theme === "dark") {
+        await dialog.evaluate((element) => { element.scrollTop = 0; });
+        await expect(dialog.getByRole("heading", { name: "基本信息" })).toBeInViewport();
+        await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeVisible();
+        await page.screenshot({ path: "test-results/uiux-editor-mobile-dark.png", fullPage: false });
+      }
       await dialog.getByRole("button", { name: "保存史事原文" }).click();
       await expect(dialog).toHaveCount(0);
       const row = fixture.db.database
@@ -114,6 +138,33 @@ for (const [theme, width, height] of [
     }
   });
 }
+
+test("record edit preserves the draft after a revision conflict", async ({ page }) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript((token) => localStorage.setItem("admin_token", token), fixture.tokens[0]);
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname === "/api/records/10" && route.request().method() === "PUT") {
+        return route.fulfill({ status: 409, json: { error: "revision_conflict", currentRevision: 7 } });
+      }
+      return route.fulfill({ response: await route.fetch({ url: fixture.url + url.pathname + url.search }) });
+    });
+    await page.goto("/admin.html?tab=records");
+    await page.getByRole("button", { name: "编辑史事：合成已发布史事" }).click();
+    const dialog = page.getByRole("dialog", { name: "编辑史事" });
+    const body = dialog.getByLabel("原文正文");
+    await body.fill("版本冲突后仍保留的正文");
+    await dialog.getByRole("button", { name: "保存史事原文" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("服务器的数据可能已变化");
+    await expect(body).toHaveValue("版本冲突后仍保留的正文");
+    await expect(body).toBeDisabled();
+  } finally {
+    await fixture.close();
+  }
+});
 
 test("访问等级表支持单条、批量、冲突和刷新持久化", async ({ page }) => {
   const fixture = await startAdminRecordFixture();
