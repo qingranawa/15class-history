@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
+import { CalendarDays } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { ArchiveRecord } from "./data";
 import { calendarDateLabel, previewText, withoutRecordReader } from "./model";
-import { CalendarDays } from "lucide-react";
 
 export function ArchiveTimeline({ records, grid }: { records: ArchiveRecord[]; grid: boolean }) {
   const list = useRef<HTMLUListElement>(null);
@@ -23,6 +23,8 @@ export function ArchiveTimeline({ records, grid }: { records: ArchiveRecord[]; g
     return () => observer?.disconnect();
   }, [records, grid]);
 
+  const sequence = records.map(({ id }) => id);
+
   return (
     <ul
       ref={list}
@@ -32,7 +34,7 @@ export function ArchiveTimeline({ records, grid }: { records: ArchiveRecord[]; g
       }
     >
       {records.map((record, index) => {
-        const date = calendarDateLabel(record.date ?? "");
+        const date = calendarDateLabel(record.date ?? "") ?? "日期未录";
         const previousId = records[index - 1]?.id;
         const nextId = records[index + 1]?.id;
         return (
@@ -50,17 +52,16 @@ export function ArchiveTimeline({ records, grid }: { records: ArchiveRecord[]; g
               state={{
                 archiveReaderEntry: record.id,
                 archiveReaderNeighbors: {
-                  sequence: records.map(({ id }) => id),
+                  sequence,
                   ...(previousId ? { previousId } : {}),
                   ...(nextId ? { nextId } : {}),
                 },
               }}
             >
-              {date && (
-                <span className="archive-date">
-                  <CalendarDays size={14} aria-hidden="true" /> {date}
-                </span>
-              )}
+              <span className="archive-date">
+                <CalendarDays aria-hidden="true" />
+                {date}
+              </span>
               <h2>{record.title}</h2>
               {record.content && (
                 <p className="archive-preview">

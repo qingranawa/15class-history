@@ -6,7 +6,7 @@ import { type getArchiveView } from "./model";
 const OrderSortSelect = lazy(() => import("./OrderSortSelect").then(({ OrderSortSelect }) => ({ default: OrderSortSelect })));
 const OrderToggles = lazy(() => import("./OrderToggles").then(({ OrderToggles }) => ({ default: OrderToggles })));
 
-export function RecordOrdering({ state }: { state: ReturnType<typeof getArchiveView> }) {
+export function RecordOrdering({ state, layoutOnly = false }: { state: ReturnType<typeof getArchiveView>; layoutOnly?: boolean }) {
   const navigate = useNavigate({ from: "/" });
 
   function updateSearch(edit: (next: LegacySearch) => void) {
@@ -27,15 +27,17 @@ export function RecordOrdering({ state }: { state: ReturnType<typeof getArchiveV
   return (
     <div className="archive-sort" aria-label="史事排序与布局">
       <div className="archive-sort__criteria">
+        {!layoutOnly && <>
         <label htmlFor="archive-record-sort">排序</label>
         <Suspense fallback={<span className="archive-order-control-loading" />}>
           <OrderSortSelect value={state.sort} onChange={(value) => updateSearch((next) => { next.recordSort = value; })} />
         </Suspense>
+        </>}
         <Suspense fallback={<span className="archive-order-control-loading" />}>
           <OrderToggles
-            descending={state.descending}
+            descending={layoutOnly ? undefined : state.descending}
             grid={state.grid}
-            onDirectionChange={() => updateSearch((next) => { next.recordOrder = state.descending ? "asc" : "desc"; })}
+            onDirectionChange={layoutOnly ? undefined : () => updateSearch((next) => { next.recordOrder = state.descending ? "asc" : "desc"; })}
             onLayoutChange={(value) => updateSearch((next) => { if (value === "grid") next.layout = "grid"; else delete next.layout; })}
           />
         </Suspense>

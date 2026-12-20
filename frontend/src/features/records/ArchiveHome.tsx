@@ -197,13 +197,13 @@ export function ArchiveHome() {
       >
         <ArchiveFilters state={state} />
       </Suspense>
-      {hasSorting && !needsGrade && (
+      {(hasSorting || state.view === "latest") && !needsGrade && (
         <Suspense
           fallback={
             <div className="archive-ordering-loading" aria-hidden="true" />
           }
         >
-          <RecordOrdering state={state} />
+          <RecordOrdering state={state} layoutOnly={state.view === "latest"} />
         </Suspense>
       )}
       <section
