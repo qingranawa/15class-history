@@ -1,32 +1,61 @@
-import { ArrowDown, ArrowUp, Grid2X2, Rows3 } from "lucide-react";
-import { Toggle, ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle";
+import { ArrowUp, Grid2X2, Rows3 } from "lucide-react";
+import { Toggle } from "@/components/ui/toggle";
 
-export function OrderToggles({ descending, grid, onDirectionChange, onLayoutChange }: {
+export function OrderToggles({
+  descending,
+  grid,
+  onDirectionChange,
+  onLayoutChange,
+}: {
   descending?: boolean | undefined;
   grid: boolean;
   onDirectionChange?: (() => void) | undefined;
   onLayoutChange: (layout: "grid" | "list") => void;
 }) {
-  return <>
-    {descending !== undefined && onDirectionChange && <Toggle
-      type="button"
-      className="archive-sort__direction"
-      aria-label={descending ? "当前降序，切换为升序" : "当前升序，切换为降序"}
-      pressed={descending}
-      onPressedChange={onDirectionChange}
-    >
-      {descending ? <ArrowDown aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
-      <span>{descending ? "降序" : "升序"}</span>
-    </Toggle>}
-    <ToggleGroup
-      type="single"
-      value={grid ? "grid" : "list"}
-      aria-label="史事排列方式"
-      className="archive-sort__layout"
-      onValueChange={(value) => { if (value) onLayoutChange(value as "grid" | "list"); }}
-    >
-      <ToggleGroupItem value="list" aria-label="单排" title="单排"><Rows3 aria-hidden="true" /><span>单排</span></ToggleGroupItem>
-      <ToggleGroupItem value="grid" aria-label="双排" title="双排"><Grid2X2 aria-hidden="true" /><span>双排</span></ToggleGroupItem>
-    </ToggleGroup>
-  </>;
+  return (
+    <>
+      {descending !== undefined && onDirectionChange && (
+        <Toggle
+          type="button"
+          className="archive-sort__direction"
+          aria-label={
+            descending ? "当前降序，切换为升序" : "当前升序，切换为降序"
+          }
+          pressed={descending}
+          onPressedChange={onDirectionChange}
+        >
+          <ArrowUp aria-hidden="true" />
+          <span>{descending ? "降序" : "升序"}</span>
+        </Toggle>
+      )}
+      <div
+        role="group"
+        aria-label="史事排列方式"
+        className="archive-sort__layout"
+      >
+        <Toggle
+          type="button"
+          aria-label="单列布局"
+          title="单列布局"
+          pressed={!grid}
+          onPressedChange={(pressed) => {
+            if (pressed) onLayoutChange("list");
+          }}
+        >
+          <Rows3 aria-hidden="true" />
+        </Toggle>
+        <Toggle
+          type="button"
+          aria-label="双列瀑布流布局"
+          title="双列瀑布流布局"
+          pressed={grid}
+          onPressedChange={(pressed) => {
+            if (pressed) onLayoutChange("grid");
+          }}
+        >
+          <Grid2X2 aria-hidden="true" />
+        </Toggle>
+      </div>
+    </>
+  );
 }
