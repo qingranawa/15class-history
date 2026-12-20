@@ -1,16 +1,14 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Dialog } from "@/components/ui/dialog";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useSession } from "@/session/session-context";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/states";
 import { ApiError } from "@/api/client";
-import { currentResult, useArchiveView } from "./data";
+import { currentResult } from "./data";
 import { useRecordDetail } from "./record-detail-data";
 import { RecordPeople } from "./People";
 import { RecordRelations } from "./RecordRelations";
 import { RecordVersions } from "./RecordVersions";
-import { orderRecords } from "./order-records";
-import type { getArchiveView } from "./model";
 import "./archive-reader.css";
 
 const ShareRecord = lazy(() => import("./ShareRecord").then(({ ShareRecord }) => ({ default: ShareRecord })));
@@ -194,17 +192,19 @@ function NeighborNavigation({
   sequence?: number[] | undefined;
 }) {
   const index = sequence?.indexOf(currentId) ?? -1;
+  const resolvedPreviousId = index >= 0 ? sequence?.[index - 1] : previousId;
+  const resolvedNextId = index >= 0 ? sequence?.[index + 1] : nextId;
   return (
     <nav className="archive-reader-neighbors" aria-label="连续阅读">
       <NeighborLink
-        id={previousId}
+        id={resolvedPreviousId}
         direction="previous"
         previousId={index > 1 ? sequence?.[index - 2] : undefined}
         nextId={currentId}
         sequence={sequence}
       />
       <NeighborLink
-        id={nextId}
+        id={resolvedNextId}
         direction="next"
         previousId={currentId}
         nextId={index >= 0 ? sequence?.[index + 2] : undefined}
@@ -217,11 +217,9 @@ function NeighborNavigation({
 export function ArchiveReader({
   id,
   close,
-  archiveState,
 }: {
   id: number;
   close: () => void;
-  archiveState: ReturnType<typeof getArchiveView>;
 }) {
   const { snapshot } = useSession();
   const supervisor = [
@@ -235,32 +233,12 @@ export function ArchiveReader({
   const routeNeighbors = useRouterState({
     select: (state) => state.location.state.archiveReaderNeighbors,
   });
-  const sort = archiveState.view === "latest" ? "date" : archiveState.sort;
-  const listing = useArchiveView(archiveState.type, sort);
-  const ordered = useMemo(
-    () =>
-      listing.data
-        ? orderRecords(
-            listing.data.records,
-            listing.data.characters,
-            archiveState,
-          )
-        : [],
-    [listing.data, archiveState],
-  );
-  const index = ordered.findIndex((record) => record.id === id);
   const sequence = routeNeighbors?.sequence;
   const routeIndex = sequence?.indexOf(id) ?? -1;
   const previousId =
-    routeIndex >= 0
-      ? sequence?.[routeIndex - 1]
-      : (routeNeighbors?.previousId ??
-        (index > 0 ? ordered[index - 1]?.id : undefined));
+    routeIndex >= 0 ? sequence?.[routeIndex - 1] : routeNeighbors?.previousId;
   const nextId =
-    routeIndex >= 0
-      ? sequence?.[routeIndex + 1]
-      : (routeNeighbors?.nextId ??
-        (index >= 0 ? ordered[index + 1]?.id : undefined));
+    routeIndex >= 0 ? sequence?.[routeIndex + 1] : routeNeighbors?.nextId;
   const restricted =
     query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const missing = query.error instanceof ApiError && query.error.status === 404;

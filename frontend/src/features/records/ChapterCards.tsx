@@ -35,15 +35,32 @@ export function ChapterLink({ item, className, children }: {
   );
 }
 
-export function ReaderRecordLink({ id, children, className }: {
-  id: number; children: ReactNode; className?: string;
+export function ReaderRecordLink({
+  id,
+  children,
+  className,
+  sequence,
+}: {
+  id: number;
+  children: ReactNode;
+  className?: string;
+  sequence?: number[];
 }) {
   return (
     <Link
       data-archive-record-id={id}
-      to="/" className={className ?? ""} preload={false} resetScroll={false}
-      state={{ archiveReaderEntry: id }}
-      search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: id })}
+      to="/"
+      className={className ?? ""}
+      preload={false}
+      resetScroll={false}
+      state={{
+        archiveReaderEntry: id,
+        ...(sequence ? { archiveReaderNeighbors: { sequence } } : {}),
+      }}
+      search={(previous) => ({
+        ...withoutRecordReader(previous),
+        readingRecord: id,
+      })}
     >
       {children}
     </Link>
@@ -179,17 +196,34 @@ export type ReadingCard = {
   eventId?: number;
 };
 
-export function ReadingTimeline({ cards }: { cards: ReadingCard[] }) {
+export function ReadingTimeline({
+  cards,
+  sequence: orderedSequence,
+}: {
+  cards: ReadingCard[];
+  sequence?: number[];
+}) {
   const list = useRef<HTMLUListElement>(null);
+  const sequence =
+    orderedSequence ??
+    cards.flatMap(({ target }) => ("kind" in target ? [] : [target.id]));
   useLayoutEffect(() => {
     const nodes = list.current?.querySelectorAll(".archive-preview > span");
     if (!nodes?.length) return;
     const mark = (text: Element) => {
       const box = text.parentElement;
-      if (box) box.classList.toggle("is-overflowing", text.scrollHeight > box.clientHeight + 1);
+      if (box)
+        box.classList.toggle(
+          "is-overflowing",
+          text.scrollHeight > box.clientHeight + 1,
+        );
     };
-    const observer = typeof ResizeObserver === "undefined" ? undefined
-      : new ResizeObserver((entries) => entries.forEach(({ target }) => mark(target)));
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver((entries) =>
+            entries.forEach(({ target }) => mark(target)),
+          );
     nodes.forEach((node) => {
       mark(node);
       observer?.observe(node);
@@ -200,22 +234,39 @@ export function ReadingTimeline({ cards }: { cards: ReadingCard[] }) {
     <ul className="archive-records chapter-timeline" ref={list}>
       {cards.map(({ target, source, summary, eventId }) => {
         const isChapter = "kind" in target;
-        const text = summary || (isChapter ? target.body : searchableText(target).content) || "";
+        const text =
+          summary ||
+          (isChapter ? target.body : searchableText(target).content) ||
+          "";
         const content = (
           <>
-            <span className="archive-date">{calendarDateLabel(target.date ?? "") ?? "日期未录"}</span>
+            <span className="archive-date">
+              {calendarDateLabel(target.date ?? "") ?? "日期未录"}
+            </span>
             {source && <span className="chapter-source">来源：{source}</span>}
             <h3>{target.title}</h3>
-            <span className="archive-preview"><span>{previewText(text.replace(/\s+/g, " "))}</span></span>
-            <span className="archive-more">{isChapter ? "阅读全文" : "阅读史事"} →</span>
+            <span className="archive-preview">
+              <span>{previewText(text.replace(/\s+/g, " "))}</span>
+            </span>
+            <span className="archive-more">
+              {isChapter ? "阅读全文" : "阅读史事"} →
+            </span>
           </>
         );
         return (
           <li className="archive-record" key={eventId ?? target.id}>
             {isChapter ? (
-              <ChapterLink className="archive-record-link" item={target}>{content}</ChapterLink>
+              <ChapterLink className="archive-record-link" item={target}>
+                {content}
+              </ChapterLink>
             ) : (
-              <ReaderRecordLink className="archive-record-link" id={target.id}>{content}</ReaderRecordLink>
+              <ReaderRecordLink
+                className="archive-record-link"
+                id={target.id}
+                sequence={sequence}
+              >
+                {content}
+              </ReaderRecordLink>
             )}
           </li>
         );

@@ -150,7 +150,6 @@ export function ArchiveHome() {
         key={state.readingId}
         id={state.readingId}
         close={close}
-        archiveState={state}
       />
     </Suspense>
   );

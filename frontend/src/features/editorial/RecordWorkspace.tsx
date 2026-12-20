@@ -1075,10 +1075,12 @@ export function RecordWorkspace({
   mode,
   initialCreate = false,
   initialStatus,
+  initialRecordId,
 }: {
   mode: Mode;
   initialCreate?: boolean;
   initialStatus?: "approved" | undefined;
+  initialRecordId?: number | undefined;
 }) {
   const { identity, epoch, confirmDiscard, clearDirty, refreshQueries } =
     useEditor();
@@ -1088,10 +1090,14 @@ export function RecordWorkspace({
   const [selection, setSelection] = useState<{
     id: number;
     edit: boolean;
-  } | null>(null);
-  const current = useRef<typeof selection>(null);
+  } | null>(
+    initialRecordId && initialRecordId > 0
+      ? { id: initialRecordId, edit: true }
+      : null,
+  );
+  const current = useRef<typeof selection>(selection);
   const list = useRef<HTMLUListElement>(null);
-  const focusOnOpen = useRef(false);
+  const focusOnOpen = useRef(selection !== null);
   const panelId = useId();
   const activeId = selection?.id;
   useLayoutEffect(() => {

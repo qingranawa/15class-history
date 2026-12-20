@@ -17,6 +17,7 @@ export function RecordRelations({ id }: { id: number }) {
     );
   }
   if (!records?.length) return null;
+  const sequence = records.map(({ targetId }) => targetId);
   return (
     <section className="archive-relations" aria-label="相关史事">
       <h4>
@@ -33,7 +34,10 @@ export function RecordRelations({ id }: { id: number }) {
                 ...withoutRecordReader(previous),
                 readingRecord: targetId,
               })}
-              state={{ archiveReaderEntry: targetId }}
+              state={{
+                archiveReaderEntry: targetId,
+                archiveReaderNeighbors: { sequence },
+              }}
             >
               <span>{relation} · </span>
               {title}

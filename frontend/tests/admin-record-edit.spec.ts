@@ -198,6 +198,44 @@ test("record edit preserves the draft after a revision conflict", async ({
   }
 });
 
+test("reader edit action opens the same authorized record in the admin editor", async ({
+  page,
+}) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript((token) => {
+      localStorage.setItem("site_token", token);
+      localStorage.setItem("admin_token", token);
+    }, fixture.tokens[0]);
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      return route.fulfill({
+        response: await route.fetch({
+          url: fixture.url + url.pathname + url.search,
+        }),
+      });
+    });
+    await page.goto("/");
+    const story = page.getByRole("link", { name: "合成已发布史事：阅读全文" });
+    await expect(story).toBeVisible();
+    await story.click();
+    const reader = page.getByRole("dialog", { name: "史事详情" });
+    await expect(
+      reader.getByRole("link", { name: "在后台编辑史事" }),
+    ).toBeVisible();
+    await reader.getByRole("link", { name: "在后台编辑史事" }).click();
+    await expect(page).toHaveURL(/\/admin\?tab=records.*editRecord=10/);
+    const dialog = page.getByRole("dialog", { name: "编辑史事" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("标题")).toHaveValue("合成已发布史事");
+    await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test("访问等级表支持单条、批量、冲突和刷新持久化", async ({ page }) => {
   const fixture = await startAdminRecordFixture();
   try {
