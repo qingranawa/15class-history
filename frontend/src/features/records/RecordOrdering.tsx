@@ -36,7 +36,10 @@ export function RecordOrdering({ state }: { state: ReturnType<typeof getArchiveV
             descending={state.descending}
             grid={state.grid}
             onDirectionChange={() => updateSearch((next) => { next.recordOrder = state.descending ? "asc" : "desc"; })}
-            onLayoutChange={(value) => updateSearch((next) => { if (value === "grid") next.layout = "grid"; else delete next.layout; })}
+            onLayoutChange={(value) => {
+              try { window.localStorage.setItem("15class-history-layout", value); } catch { /* storage can be disabled */ }
+              updateSearch((next) => { next.layout = value; });
+            }}
           />
         </Suspense>
       </div>

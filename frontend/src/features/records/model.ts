@@ -40,10 +40,14 @@ export function getArchiveView(search: LegacySearch, defaultGrade: LegacyGrade) 
     topics: "专题史",
     stats: "统计",
   }[view];
+  let savedLayout: string | null = null;
+  if (search.layout === undefined && typeof window !== "undefined") {
+    try { savedLayout = window.localStorage.getItem("15class-history-layout"); } catch { /* storage can be disabled */ }
+  }
   return {
     view, grade, type, sort, label,
     descending: search.recordOrder === "desc",
-    grid: search.layout === "grid",
+    grid: search.layout === "grid" || (search.layout === undefined && savedLayout === "grid"),
     readingId: parseRecordId(search.readingRecord),
   };
 }
