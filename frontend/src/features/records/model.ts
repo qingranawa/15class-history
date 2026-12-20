@@ -41,7 +41,11 @@ export function getArchiveView(search: LegacySearch, defaultGrade: LegacyGrade) 
     stats: "统计",
   }[view];
   return {
-    view, grade, type, sort, label,
+    view,
+    grade,
+    type,
+    sort,
+    label,
     descending: search.recordOrder === "desc",
     grid: search.layout === "grid",
     readingId: parseRecordId(search.readingRecord),

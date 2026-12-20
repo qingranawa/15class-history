@@ -1,44 +1,105 @@
 import { Link } from "@tanstack/react-router";
 import { useLayoutEffect, useRef } from "react";
+import { CalendarDays } from "lucide-react";
 import type { ArchiveRecord } from "./data";
 import { calendarDateLabel, previewText, withoutRecordReader } from "./model";
-import { CalendarDays } from "lucide-react";
 
-export function ArchiveTimeline({ records, grid }: { records: ArchiveRecord[]; grid: boolean }) {
+const CARD_GAP = 24;
+const NODE_CLEARANCE = 14;
+
+/** 按实际卡片高度将史事放入较短列，并保持每篇史事独有的日期节点。 */
+export function ArchiveTimeline({
+  records,
+  grid,
+}: {
+  records: ArchiveRecord[];
+  grid: boolean;
+}) {
   const list = useRef<HTMLUListElement>(null);
+
   useLayoutEffect(() => {
-    const previews = list.current?.querySelectorAll<HTMLElement>(".archive-preview > span");
-    if (!previews?.length) return;
-    const update = (span: Element) => {
-      const viewport = span.parentElement;
-      if (!viewport) return;
-      viewport.classList.toggle("is-overflowing", span.scrollHeight > viewport.clientHeight + 1);
+    const element = list.current;
+    if (!element) return;
+    let frame = 0;
+    const measure = () => {
+      const cards = element.children as HTMLCollectionOf<HTMLElement>;
+      const effectiveGrid = grid && window.innerWidth > 767;
+      element.classList.toggle("archive-records--masonry", effectiveGrid);
+      const heights: [number, number] = [0, effectiveGrid ? CARD_GAP : 0];
+      let previousNode = -NODE_CLEARANCE;
+      for (const item of cards) {
+        const card = item.children[1] as HTMLElement;
+        const preview = card.querySelector<HTMLElement>(".archive-preview");
+        const height = card.getBoundingClientRect().height;
+        const column: 0 | 1 = effectiveGrid && heights[0] > heights[1] ? 1 : 0;
+        let top = heights[column];
+        if (top - previousNode < NODE_CLEARANCE)
+          top = previousNode + NODE_CLEARANCE;
+        previousNode = top;
+        preview?.classList.toggle(
+          "is-overflowing",
+          preview.scrollHeight > preview.clientHeight + 1,
+        );
+        item.dataset.column = String(column);
+        item.style.top = `${top}px`;
+        heights[column] = top + height + CARD_GAP;
+      }
+      element.style.minHeight = `${Math.max(...heights) - (cards.length ? CARD_GAP : 0)}px`;
     };
-    const observer = typeof ResizeObserver === "undefined" ? undefined
-      : new ResizeObserver((entries) => entries.forEach(({ target }) => update(target)));
-    previews.forEach((preview) => {
-      update(preview);
-      observer?.observe(preview);
-    });
-    return () => observer?.disconnect();
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", schedule);
+      return () => {
+        window.removeEventListener("resize", schedule);
+        cancelAnimationFrame(frame);
+      };
+    }
+    const observer = new ResizeObserver(schedule);
+    element
+      .querySelectorAll<HTMLElement>(".archive-record-link")
+      .forEach((target) => observer.observe(target));
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [records, grid]);
 
   return (
-    <ul ref={list} aria-label={grid ? "史事双排" : "史事时间轴"} className={grid ? "archive-records archive-records--grid" : "archive-records"}>
+    <ul ref={list} aria-label="史事时间轴" className="archive-records">
       {records.map((record) => {
         const date = calendarDateLabel(record.date ?? "") ?? "日期未录";
         return (
-          <li key={record.id} className="archive-record">
+          <li key={record.id} className="archive-record" data-column="0">
+            <span className="archive-timeline-node" aria-hidden="true" />
             <Link
-              className="archive-record-link" to="/" preload={false} resetScroll={false}
+              className="archive-record-link"
+              to="/"
+              preload={false}
+              resetScroll={false}
               aria-label={`${record.title}：阅读全文`}
-              search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: record.id })}
+              search={(previous) => ({
+                ...withoutRecordReader(previous),
+                readingRecord: record.id,
+              })}
               state={{ archiveReaderEntry: record.id }}
             >
-              <span className="archive-date"><CalendarDays aria-hidden="true" />{date}</span>
+              <span className="archive-date">
+                <CalendarDays aria-hidden="true" />
+                {date}
+              </span>
               <h2>{record.title}</h2>
-              {record.content && <p className="archive-preview"><span>{previewText(record.content)}</span></p>}
-              {record.honorific && <p className="archive-commentary">{record.honorific}</p>}
+              {record.content && (
+                <p className="archive-preview">
+                  <span>{previewText(record.content)}</span>
+                </p>
+              )}
+              {record.honorific && (
+                <p className="archive-commentary">{record.honorific}</p>
+              )}
               <span className="archive-more">阅读全文 →</span>
             </Link>
           </li>
