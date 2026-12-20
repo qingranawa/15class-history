@@ -27,13 +27,15 @@ export function RecordVersions({ detail }: { detail: ArchiveDetail }) {
       onValueChange={(value) => setSelectedId(Number(value))}
       ariaLabel="史事阅读版本"
     >
-      <TabsList ref={tabsRef} className="archive-versions">
-        {versions.map((version) => (
-          <TabsTrigger key={version.id} value={String(version.id)}>
-            {version.name}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+      {versions.length > 1 && (
+        <TabsList ref={tabsRef} className="archive-versions">
+          {versions.map((version) => (
+            <TabsTrigger key={version.id} value={String(version.id)}>
+              {version.name}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      )}
       <TabsContent value={String(selected.id)}>
         <article className="archive-reader-article">
           <header>

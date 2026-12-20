@@ -209,11 +209,9 @@ export function ArchiveSearch({
     return () => window.clearTimeout(timer);
   }, [composing, value, keyword, setKeyword]);
 
-  function clear() {
-    setValue("");
-    setKeyword(null);
+  function resetFilters() {
     setFilter(null);
-    input.current?.focus();
+    setKeyword(value.trim() || null);
   }
   function apply(next: Partial<SearchFilter>) {
     setFilter((current) => ({ ...(current ?? defaultFilter), ...next }));
@@ -286,8 +284,8 @@ export function ArchiveSearch({
             onChange={(event) => setValue(event.currentTarget.value)}
           />
           <Button type="submit">搜索</Button>
-          <Button type="button" variant="outline" onClick={clear}>
-            清除
+          <Button type="button" variant="outline" onClick={resetFilters}>
+            重置筛选
           </Button>
         </div>
         <SearchModeSelector

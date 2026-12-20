@@ -51,7 +51,7 @@ dialog.archive-reader {
 }
 .archive-reader .ui-dialog__content {
   max-width: 900px;
-  padding-block: 40px max(40px, calc(env(safe-area-inset-bottom, 0px) + 24px));
+  padding-block: 22px max(40px, calc(env(safe-area-inset-bottom, 0px) + 24px));
   padding-inline-start: max(32px, env(safe-area-inset-left, 0px));
   padding-inline-end: max(32px, env(safe-area-inset-right, 0px));
   margin: 0 auto;
@@ -71,8 +71,8 @@ dialog.archive-reader {
 .archive-versions {
   display: flex;
   gap: 8px;
-  margin: 0 -4px 14px;
-  padding: 8px 6px 14px;
+  margin: 0 -4px 7px;
+  padding: 4px 6px 8px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
@@ -80,16 +80,16 @@ dialog.archive-reader {
 /* A tighter measure keeps the long-form record closer to a printed archive page.
    Keep version controls and annotations aligned with the same column. */
 .archive-reader .archive-versions,
-.archive-reader .archive-versions + [role="tabpanel"] {
+.archive-reader [role="tabpanel"] {
   max-inline-size: 42rem;
   margin-inline: auto;
 }
-.archive-reader .archive-versions + [role="tabpanel"] .archive-reader-article > .archive-text {
+.archive-reader [role="tabpanel"] .archive-reader-article > .archive-text {
   font-size: clamp(1.0625rem, 1rem + .2vw, 1.125rem);
   line-height: 1.9;
   line-break: strict;
 }
-.archive-reader .archive-versions + [role="tabpanel"] .archive-text a {
+.archive-reader [role="tabpanel"] .archive-text a {
   text-underline-offset: .16em;
   scroll-margin-block-start: calc(4rem + env(safe-area-inset-top, 0px));
 }
@@ -103,7 +103,7 @@ dialog.archive-reader {
 .archive-reader-article h3 {
   color: var(--primary);
   font: 700 2rem/1.35 var(--font-display);
-  margin-bottom: 16px;
+  margin-bottom: 8px;
 }
 .archive-reader [role="tabpanel"] > .archive-reader-article > header > h3 {
   font-family: "Noto Serif SC", "Songti SC", SimSun, serif;

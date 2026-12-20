@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -13,6 +14,7 @@ import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { TablePageSkeleton } from "@/components/ui/page-skeletons";
 import { recordManagementLevel } from "@/session/committee-roles";
 import {
   EditorQueryState,
@@ -25,8 +27,7 @@ import {
 import { AssociationPicker, formIds } from "./SectionForms";
 import { ids } from "./section-editor-data";
 import { FieldSelect } from "@/components/ui/select";
-import { Pencil } from "lucide-react";
-import { Redo2, Undo2 } from "lucide-react";
+import { Pencil, Redo2, Undo2 } from "lucide-react";
 import { RecordText } from "@/features/records/RecordText";
 
 import {
@@ -219,6 +220,27 @@ function Levels({
   );
 }
 
+function formatChineseDate(value: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match
+    ? `${match[1]}年${Number(match[2])}月${Number(match[3])}日`
+    : "";
+}
+
+function parseChineseDate(value: string): string | null {
+  const normalized = value.trim();
+  if (!normalized) return "";
+  const match = /^(\d{4})年(\d{1,2})月(\d{1,2})日$/.exec(normalized);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(0);
+  parsed.setUTCFullYear(year, month - 1, day);
+  if (!year || parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) return null;
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export function RecordForm({
   record,
   original,
@@ -263,6 +285,26 @@ export function RecordForm({
   const [pastBodies, setPastBodies] = useState<string[]>([]);
   const [futureBodies, setFutureBodies] = useState<string[]>([]);
   const date = record?.date?.slice(0, 10) ?? "";
+  const [dateLabel, setDateLabel] = useState(() => formatChineseDate(date));
+  const formRef = useRef<HTMLFormElement>(null);
+  const parsedDate = parseChineseDate(dateLabel);
+
+  useEffect(() => {
+    const dialog = formRef.current?.closest("dialog");
+    const viewport = window.visualViewport;
+    if (!dialog || !viewport) return;
+    const updateViewport = () => {
+      dialog.style.setProperty("--editor-visual-height", `${viewport.height}px`);
+      dialog.style.setProperty("--editor-visual-top", `${viewport.offsetTop}px`);
+    };
+    updateViewport();
+    viewport.addEventListener("resize", updateViewport);
+    return () => {
+      viewport.removeEventListener("resize", updateViewport);
+      dialog.style.removeProperty("--editor-visual-height");
+      dialog.style.removeProperty("--editor-visual-top");
+    };
+  }, []);
   function changeBody(next: string) {
     if (next === body) return;
     setPastBodies((past) => [...past.slice(-49), body]);
@@ -289,11 +331,17 @@ export function RecordForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    if (parsedDate === null) {
+      const field = event.currentTarget.querySelector<HTMLInputElement>("[name=date]");
+      field?.setCustomValidity("请输入有效日期，格式为 YYYY年M月D日。");
+      field?.reportValidity();
+      return;
+    }
     const payload = {
       title: get(data, "title").trim(),
       grade: get(data, "grade"),
       type: category,
-      date: get(data, "date"),
+      date: parsedDate,
       content: get(data, "body"),
       notes: get(data, "notes"),
       honorific: get(data, "commentary"),
@@ -330,7 +378,7 @@ export function RecordForm({
     });
   }
   return (
-    <form className="editorial-form" onSubmit={submit}>
+    <form ref={formRef} className="editorial-form" onSubmit={submit}>
       <fieldset disabled={save.blocked || recordSaved}>
         <section className="editorial-form__section">
           <h3>基本信息</h3>
@@ -360,7 +408,19 @@ export function RecordForm({
           </div>
           <label>
             日期
-            <Input name="date" type="date" defaultValue={date} />
+            <Input
+                name="date"
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="2026年5月3日"
+                value={dateLabel}
+                onChange={(event) => {
+                  event.currentTarget.setCustomValidity("");
+                  setDateLabel(event.currentTarget.value);
+                  markDirty();
+                }}
+              />
           </label>
         </section>
         <section className="editorial-form__section">
@@ -491,7 +551,7 @@ export function RecordForm({
           </Button>
         )}
         <Button
-          variant="unstyled"
+          variant="default"
           type="submit"
           disabled={
             save.blocked || (manual && (!people.isSuccess || people.isFetching))
@@ -1204,7 +1264,7 @@ export function RecordWorkspace({
         }}
       />
     );
-  else if (!rows) items = <LoadingState label="正在读取稿件" />;
+  else if (!rows) items = <TablePageSkeleton rows={5} label="正在读取稿件" className="page-skeleton--editorial-records" />;
   else if (!rows.length) items = <p>暂无稿件。</p>;
   else
     items = (

@@ -38,7 +38,7 @@ for (const [theme, width, height] of [
       await expect(
         dialog.getByRole("combobox", { name: "学期" }),
       ).toContainText("八上");
-      await expect(dialog.getByLabel("日期")).toHaveValue("2026-04-02");
+      await expect(dialog.getByLabel("日期")).toHaveValue("2026年4月2日");
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
       const preview = dialog.locator(".editorial-record-preview");
       await expect(preview).toContainText("合成正文");
@@ -69,7 +69,7 @@ for (const [theme, width, height] of [
       await dialog.getByLabel("标题").fill("合成修订史事");
       await dialog.getByRole("combobox", { name: "学期" }).click();
       await page.getByRole("option", { name: "九下", exact: true }).click();
-      await dialog.getByLabel("日期").fill("2026-05-03");
+      await dialog.getByLabel("日期").fill("2026年5月3日");
       await dialog.getByLabel("原文正文").fill("修订正文");
       await dialog.getByLabel("史评及史称").fill("修订史评");
       await dialog.getByLabel("注释及史料来源").fill("修订史料");
@@ -82,8 +82,43 @@ for (const [theme, width, height] of [
       const bounds = await dialog.boundingBox();
       expect(bounds?.width).toBeLessThanOrEqual(width);
       if (theme === "dark") {
+        const mobileDialog = page.getByRole("dialog", { name: "编辑史事" });
+        const date = mobileDialog.getByLabel("日期");
+        const bodyInput = mobileDialog.getByLabel("原文正文");
+        await bodyInput.focus();
+        await page.setViewportSize({ width: 390, height: 520 });
+        await expect
+          .poll(() =>
+            mobileDialog.evaluate((element) =>
+              Number.parseFloat(
+                (element as HTMLDialogElement).style.getPropertyValue(
+                  "--editor-visual-height",
+                ),
+              ),
+            ),
+          )
+          .toBeLessThanOrEqual(520);
+        await date.focus();
+        await bodyInput.focus();
+        const tools = mobileDialog.locator(".editorial-record-tools");
+        await tools.scrollIntoViewIfNeeded();
+        const toolsBox = await tools.boundingBox();
+        const actions = mobileDialog.locator(".editorial-form__actions");
+        const actionsBox = await actions.boundingBox();
+        expect(toolsBox).not.toBeNull();
+        expect(actionsBox).not.toBeNull();
+        expect(toolsBox!.y + toolsBox!.height).toBeLessThanOrEqual(actionsBox!.y);
+        await expect(actions).toBeInViewport();
+        const save = mobileDialog.getByRole("button", { name: "保存史事原文" });
+        const cancel = mobileDialog.getByRole("button", { name: "取消", exact: true });
+        expect(
+          await save.evaluate((element) => getComputedStyle(element).backgroundColor),
+        ).not.toBe(
+          await cancel.evaluate((element) => getComputedStyle(element).backgroundColor),
+        );
+        await page.setViewportSize({ width: 390, height: 844 });
         await dialog.evaluate((element) => {
-          element.scrollTop = 0;
+          element.querySelector("fieldset")!.scrollTop = 0;
         });
         await expect(
           dialog.getByRole("heading", { name: "基本信息" }),
@@ -193,6 +228,65 @@ test("record edit preserves the draft after a revision conflict", async ({
     );
     await expect(body).toHaveValue("版本冲突后仍保留的正文");
     await expect(body).toBeDisabled();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("慢速后台请求保留侧栏并显示仪表盘及数据工作区骨架", async ({ page }) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    let release!: () => void;
+    let hold = new Promise<void>((resolve) => { release = resolve; });
+    let delayRecords = true;
+    let delayUsers = false;
+    await page.addInitScript(
+      (token) => localStorage.setItem("admin_token", token),
+      fixture.tokens[0],
+    );
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if ((delayRecords && url.pathname.startsWith("/api/records") || delayUsers && url.pathname === "/api/users") && route.request().method() === "GET")
+        await hold;
+      return route.fulfill({
+        response: await route.fetch({
+          url: fixture.url + url.pathname + url.search,
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/admin.html?tab=dashboard");
+    await expect(page.getByRole("navigation", { name: "管理栏目" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "正在加载工作台" })).toBeVisible();
+    await page.screenshot({ path: "test-results/uiux-skeleton-admin-dashboard-desktop-dark.png" });
+    release();
+    delayRecords = false;
+    await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    delayRecords = true;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/admin.html?tab=records");
+    await expect(page.getByRole("status", { name: "正在读取稿件" })).toBeVisible();
+    await expect(page.locator(".page-skeleton--editorial-records .page-skeleton__table-row")).toHaveCount(5);
+    await page.screenshot({ path: "test-results/uiux-skeleton-admin-records-mobile-light.png" });
+    release();
+    delayRecords = false;
+    await expect(page.getByRole("heading", { name: "全部史事" })).toBeVisible();
+
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    delayRecords = true;
+    delayUsers = true;
+    await page.goto("/admin.html?tab=access");
+    await expect(page.getByRole("status", { name: "正在加载数据表格" }).first()).toBeVisible();
+    await page.screenshot({ path: "test-results/uiux-skeleton-admin-table-mobile-light.png" });
+    release();
+    delayRecords = false;
+    delayUsers = false;
+    await expect(page.locator(".access-workspace__scroll table").first()).toBeVisible();
   } finally {
     await fixture.close();
   }
