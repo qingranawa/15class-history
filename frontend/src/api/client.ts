@@ -1,19 +1,17 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 import { ApiError, ApiResponseValidationError, createApiTransport, type ApiClientOptions } from "./transport.ts";
 export { ApiError, ApiNetworkError, ApiProtocolError, ApiResponseValidationError } from "./transport.ts";
 export type { ApiClientOptions, ApiValidationIssue } from "./transport.ts";
 
-const apiErrorSchema = z
-  .object({
-    error: z.string().optional(),
-    currentRevision: z.number().int().nonnegative().optional(),
-  })
-  .passthrough();
+const apiErrorSchema = z.looseObject({
+  error: z.optional(z.string()),
+  currentRevision: z.optional(z.int().check(z.nonnegative())),
+});
 
 export interface ApiClient {
   request<T>(
     path: string,
-    responseSchema: z.ZodType<T>,
+    responseSchema: z.ZodMiniType<T>,
     init?: RequestInit,
   ): Promise<T>;
 }
@@ -35,7 +33,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
   return {
     async request<T>(
       path: string,
-      responseSchema: z.ZodType<T>,
+      responseSchema: z.ZodMiniType<T>,
       init: RequestInit = {},
     ): Promise<T> {
       const { status, payload } = await requestPayload(path, init);

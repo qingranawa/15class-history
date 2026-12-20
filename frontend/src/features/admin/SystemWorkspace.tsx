@@ -8,6 +8,7 @@ import {
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import { permissionLabel } from "@/session/staff-roles";
+import { auditActionLabel } from "./audit-labels";
 import { EditorQueryState, queryData, roleAtLeast, useEditor, useEditorQuery, writeError } from "@/features/editorial/lifecycle";
 
 import { Input, Select } from "@/components/ui/controls";
@@ -19,14 +20,6 @@ const labels: Record<(typeof roles)[number], string> = {
   user: "普通用户", MaterialCollector: "执书委员", DraftWriter: "执笔委员", Reviewer: "审定委员",
   SupervisorGeneral: "总监制委员", DeputySupervisor: "副总监制委员", Chairperson: "主任委员", ExecutiveDeputyChair: "常务副主任委员",
 };
-const labelsAction = new Map([
-  ["login", "登录"], ["create_user", "创建用户"], ["delete_user", "停用用户"], ["change_role", "修改角色"],
-  ["create_record", "创建史事"], ["update_record", "更新史事"], ["delete_record", "删除史事"],
-  ["submit_review", "提交审核"], ["approve_record", "审核通过"], ["reject_record", "审核驳回"],
-  ["create_character", "创建人物"], ["update_character", "更新人物"], ["delete_character", "删除人物"],
-  ["create_material", "上传素材"], ["update_material", "修改素材"], ["delete_material", "删除素材"],
-  ["update_material_decision", "更新投稿采纳结果"], ["update_config", "更新系统配置"],
-]);
 const userRole = z.enum(roles);
 const count = z.number().int().nonnegative();
 const users = z.array(z.object({
@@ -278,7 +271,7 @@ function LogsWorkspace() {
         <ul className="editorial-list">
           {list.map((row) => (
             <li key={row.id} className="editorial-card">
-              <h3>{labelsAction.get(row.action) ?? "未知操作"}</h3>
+              <h3>{auditActionLabel(row.action)}</h3>
               <p>{row.username || "系统"} · {row.created_at || "未记录时间"}</p>
               {row.target_type && <p>{row.target_type}{row.target_id ? " #" + row.target_id : ""}</p>}
               {row.details && <p className="editorial-prose">{row.details}</p>}
@@ -293,7 +286,7 @@ function LogsWorkspace() {
 
 function ConfigWorkspace() {
   const query = useEditorQuery(["system-config"], "/api/config", config);
-  const { write } = useEditor();
+  const { write, clearDirty } = useEditor();
   const queryClient = useQueryClient();
   const data = queryData(query);
   const action = useAction();
@@ -315,6 +308,7 @@ function ConfigWorkspace() {
             if (!value.success) return;
             void action.run(async () => {
               await write("/api/config", "PUT", { defaultGrade: value.data }, data.configRevision);
+              clearDirty();
               void queryClient.invalidateQueries({ queryKey: ["archive-public-config"] });
             }, "首页默认学期已更新。");
           }}>

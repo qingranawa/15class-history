@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { PersonCardContent } from "@/components/shared/PersonCardContent";
 import type { ArchivePerson } from "./archive-people-data";
 
 export function personDescription(person: ArchivePerson) {
@@ -13,14 +14,7 @@ export function PersonCard({ person, directory = false }: { person: ArchivePerso
       state={{ archivePersonEntry: person.id }}
       search={(previous) => ({ ...previous, readingPerson: person.name })}
     >
-      <strong>{person.name}</strong>
-      {!!person.nicknames?.length && (
-        <span className="archive-aliases">
-          {!directory && <span aria-hidden="true">🏷️ </span>}
-          {person.nicknames.join(" · ")}
-        </span>
-      )}
-      {personDescription(person) && <span className={directory ? "people-directory-card__bio" : "archive-person-bio"}>{personDescription(person)}</span>}
+      <PersonCardContent person={person} directory={directory} />
     </Link>
   );
 }

@@ -53,7 +53,7 @@
 
 .ui-dialog .ui-state--error { min-height: 8rem; padding: 1rem .5rem; }
 @media (max-width: 40rem) {
-  .ui-dialog { width: calc(100% - 1.5rem); max-height: 90dvh; }
+  .ui-dialog { width: calc(100% - 2rem); max-height: 90dvh; }
   .ui-dialog__panel { padding: 1rem; }
   .ui-dialog__content { margin-top: 1rem; }
 }

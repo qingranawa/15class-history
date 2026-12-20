@@ -6,6 +6,7 @@ import {
   BrowserSessionCredentialStore,
   selectLegacyTokenKey,
   SessionManager,
+  sessionIdentitySchema,
   sessionQueryKey,
 } from "../src/session/session-manager.ts";
 
@@ -532,4 +533,30 @@ test("disposing a browser credential subscription detaches local and resume obse
     { afterRestart, calls, epochAfterDispose: credentials.credentialEpoch },
     { afterRestart: ["old", "current"], calls: ["old", "current"], epochAfterDispose: disposedEpoch },
   );
+});
+
+test("精简会话校验保留身份、等级与类型边界，剔除额外字段", () => {
+  for (const accessLevel of [0, 5]) {
+    const user = identity({ accessLevel });
+    assert.deepEqual(
+      sessionIdentitySchema.parse({ ...user, extra: true }),
+      user,
+    );
+  }
+  for (const invalid of [
+    { id: 0 },
+    { id: Number.MAX_SAFE_INTEGER + 1 },
+    { username: "" },
+    { role: "" },
+    { accessLevel: -1 },
+    { accessLevel: 6 },
+    { accessLevel: 1.5 },
+    { accessLevel: "5" },
+    { rosterVerified: 1 },
+  ]) {
+    assert.equal(
+      sessionIdentitySchema.safeParse(identity(invalid)).success,
+      false,
+    );
+  }
 });

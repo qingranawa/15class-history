@@ -58,7 +58,10 @@ test("后台菜单与史事编辑在桌面和移动端保持一致，取消不�
   await expect(page.getByRole("navigation", { name: "管理栏目" })).toBeVisible();
   await expect(page.getByRole("link", { name: "史事关联", exact: true })).toHaveCount(0);
   await page.screenshot({ path: resolve(screenshots, "mobile-navigation.png") });
-  await page.getByRole("button", { name: "关闭菜单" }).click();
+  await page
+    .getByRole("dialog", { name: "管理菜单" })
+    .getByRole("button", { name: "关闭对话框" })
+    .click();
   await page.getByRole("button", { name: "编辑原文" }).click();
   await expect(dialog.getByLabel("说明")).toHaveValue("原说明");
   await dialog.locator(".record-relation-editor").scrollIntoViewIfNeeded();
