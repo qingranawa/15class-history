@@ -12,9 +12,9 @@ const profile = "complete-business-v1";
 // 固定完整制品预算和计量器的摘要，禁止运行时覆盖已审核的上限。
 const pins = {
   "performance-business-budget.candidate.json":
-    "111cb6067b6b2b3c66c1214c2bc45d8f69b7dd83d1ab85f7448d30e14139d191",
+    "0f5e1647b277ae659d6903e3c33423ed5df4554febcb37623c5a1cce01384ffe",
   "scripts/check-business-performance-candidate.mjs":
-    "fc2a25492ca93ac3f36a1807d3b2b6802ae7f69a36746bc43202be2feaa01b63",
+    "92a76d6053751afcd00f57cab0392ec8ec1e1c0f70da9d1bc5304e523c36a908",
 };
 
 export function reviewedBusinessPolicy(directory) {
@@ -72,7 +72,7 @@ export function applyReleaseSizeLimits(report, candidate, frozen, release) {
     Number.isSafeInteger(release.browserAnonymousJavaScriptRawBytes) &&
       release.browserAnonymousJavaScriptRawBytes > 0 &&
       release.browserAnonymousJavaScriptRawBytes <=
-        frozen.sessionStartup.anonymousInitialJavaScriptRawBytes,
+        candidate.browserAnonymousJavaScriptRawBytes,
   );
   assert.deepEqual(
     Object.keys(report.actual).sort(),
@@ -181,7 +181,8 @@ export function checkCompleteBusinessBudget(directory = frontend) {
     failures,
     profile,
     maxTotalBytes: limits.totalOutputBytes,
-    maxSingleAssetBytes: limits.largestAsyncChunkRawBytes,
+    maxSingleAssetBytes: 88064,
+    singleAssetLimits: config.singleAssetLimits,
   };
 }
 

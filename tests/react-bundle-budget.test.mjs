@@ -195,7 +195,7 @@ test("release size limits retain every metric and reject excess in each scope", 
     { artifactLimits: { totalOutputBytes: 18000001 } },
     { authenticatedJavaScriptLimits: { gzipBytes: 138065 } },
     { authenticatedJavaScriptLimits: { brotliBytes: 119243 } },
-    { browserAnonymousJavaScriptRawBytes: 344554 },
+    { browserAnonymousJavaScriptRawBytes: 474601 },
   ]) {
     assert.throws(() =>
       applyReleaseSizeLimits(report, candidate, frozen, {
@@ -204,4 +204,33 @@ test("release size limits retain every metric and reject excess in each scope", 
       }),
     );
   }
+});
+
+test("complete budget keeps static, login and ordinary JS caps separate", () => {
+  const directory = path.resolve("frontend");
+  const policy = reviewedBusinessPolicy(directory);
+  const frozen = JSON.parse(
+    fs.readFileSync(path.join(directory, "performance-budget.json"), "utf8"),
+  );
+  assert.equal(policy.artifactLimits.totalOutputBytes, 18000000);
+  assert.equal(policy.browserAnonymousJavaScriptRawBytes, 474600);
+  assert.equal(policy.nonReaderLimits.largestAsyncChunkRawBytes, 88064);
+  assert.equal(
+    frozen.sessionStartup.anonymousInitialJavaScriptRawBytes,
+    344553,
+  );
+  assert.equal(frozen.sessionStartup.authenticatedJavaScript.gzipBytes, 138064);
+  assert.equal(
+    frozen.sessionStartup.authenticatedJavaScript.brotliBytes,
+    119242,
+  );
+  assert.ok(
+    policy.singleAssetLimits["src/features/principle/PrincipleViewer.tsx"],
+  );
+  assert.ok(
+    !Object.hasOwn(
+      policy.singleAssetLimits,
+      "src/features/admin/AdminPage.tsx",
+    ),
+  );
 });

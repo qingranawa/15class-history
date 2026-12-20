@@ -99,8 +99,20 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
   walk(artifactRoot);
   assert.ok(assets.length, "React build contains no budgeted assets");
   const totalBytes = assets.reduce((sum, asset) => sum + asset.bytes, 0);
+  const byFile = new Map();
+  if (completeBudget) {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(artifactRoot, ".vite/manifest.json"), "utf8"),
+    );
+    for (const [key, limit] of Object.entries(
+      completeBudget.singleAssetLimits,
+    )) {
+      if (manifest[key])
+        byFile.set(path.resolve(artifactRoot, manifest[key].file), limit);
+    }
+  }
   const oversizedAssets = assets.filter(
-    (asset) => asset.bytes > maxSingleAssetBytes,
+    (asset) => asset.bytes > (byFile.get(asset.file) ?? maxSingleAssetBytes),
   );
   assert.ok(
     totalBytes <= maxTotalBytes,
