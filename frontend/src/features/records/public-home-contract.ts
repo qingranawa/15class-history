@@ -14,16 +14,20 @@ function integer(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value);
 }
 function level(value: unknown): value is number {
-  return integer(value) && value >= 0 && value <= 5;
+  return integer(value) && value >= 0 && value <= 6;
 }
 function text(value: unknown): value is string | null | undefined {
   return value == null || typeof value === "string";
 }
-function related(value: unknown): value is string | number[] | null | undefined {
+function related(
+  value: unknown,
+): value is string | number[] | null | undefined {
   return text(value) || (Array.isArray(value) && value.every(integer));
 }
 function archiveType(value: unknown): value is RecordType {
-  return typeof value === "string" && RECORD_TYPES.some((type) => type === value);
+  return (
+    typeof value === "string" && RECORD_TYPES.some((type) => type === value)
+  );
 }
 function flag(value: unknown): value is boolean | 0 | 1 {
   return typeof value === "boolean" || value === 0 || value === 1;
@@ -43,21 +47,53 @@ function array<T>(read: Decode<T>): Decode<T[]> {
 
 function publicRecord(input: unknown): ArchiveRecord | undefined {
   if (!object(input)) return undefined;
-  const { id, type, title, grade, status, access_level, date, content, honorific, notes, related_character_ids } = input;
-  if (!integer(id) || id <= 0 || !archiveType(type) || !nonempty(title) ||
-      typeof grade !== "string" || typeof status !== "string" || !level(access_level) ||
-      !text(date) || !text(content) || !text(honorific) || !text(notes) || !related(related_character_ids)) {
+  const {
+    id,
+    type,
+    title,
+    grade,
+    status,
+    access_level,
+    date,
+    content,
+    honorific,
+    notes,
+    related_character_ids,
+  } = input;
+  if (
+    !integer(id) ||
+    id <= 0 ||
+    !archiveType(type) ||
+    !nonempty(title) ||
+    typeof grade !== "string" ||
+    typeof status !== "string" ||
+    !level(access_level) ||
+    !text(date) ||
+    !text(content) ||
+    !text(honorific) ||
+    !text(notes) ||
+    !related(related_character_ids)
+  ) {
     return undefined;
   }
   return {
-    id, type, title, grade, status, access_level,
+    id,
+    type,
+    title,
+    grade,
+    status,
+    access_level,
     ...("date" in input ? { date } : {}),
     ...("content" in input ? { content } : {}),
     ...("honorific" in input ? { honorific } : {}),
     ...("notes" in input ? { notes } : {}),
-    ...("related_character_ids" in input ? {
-      related_character_ids: Array.isArray(related_character_ids) ? [...related_character_ids] : related_character_ids,
-    } : {}),
+    ...("related_character_ids" in input
+      ? {
+          related_character_ids: Array.isArray(related_character_ids)
+            ? [...related_character_ids]
+            : related_character_ids,
+        }
+      : {}),
   };
 }
 
@@ -71,11 +107,22 @@ export type PublicCommemoration = {
 function commemoration(input: unknown): PublicCommemoration | undefined {
   if (!object(input)) return undefined;
   const { title, enabled, description, yearsSince, access_level } = input;
-  if (!nonempty(title) || !flag(enabled) || !text(description) ||
-      (yearsSince !== null && (!integer(yearsSince) || yearsSince < 0)) || !level(access_level)) {
+  if (
+    !nonempty(title) ||
+    !flag(enabled) ||
+    !text(description) ||
+    (yearsSince !== null && (!integer(yearsSince) || yearsSince < 0)) ||
+    !level(access_level)
+  ) {
     return undefined;
   }
-  return { title, enabled, yearsSince, access_level, ...("description" in input ? { description } : {}) };
+  return {
+    title,
+    enabled,
+    yearsSince,
+    access_level,
+    ...("description" in input ? { description } : {}),
+  };
 }
 
 // These startup-only contracts accept JSON; protect equivalence to the

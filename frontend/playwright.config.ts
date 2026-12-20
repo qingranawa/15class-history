@@ -23,13 +23,27 @@ export default defineConfig({
       : {},
     trace: "retain-on-failure",
   },
-  webServer: externalBaseURL ? undefined : {
-    command: devServer
-      ? `npm run dev -- --port ${previewPort}`
-      : `npm run preview -- --port ${previewPort}`,
-    url: baseURL,
-    reuseExistingServer:
-      process.env.REACT_TEST_REUSE_PREVIEW === "1" || !process.env.CI,
-    timeout: 30_000,
-  },
+  webServer: externalBaseURL
+    ? undefined
+    : [
+        {
+          command: devServer
+            ? `npm run dev -- --port ${previewPort}`
+            : `npm run preview -- --port ${previewPort}`,
+          url: baseURL,
+          reuseExistingServer:
+            process.env.REACT_TEST_REUSE_PREVIEW === "1" || !process.env.CI,
+          timeout: 30_000,
+        },
+        ...(!devServer
+          ? [
+              {
+                command: "npm run dev -- --port 4174",
+                url: "http://127.0.0.1:4174",
+                reuseExistingServer: !process.env.CI,
+                timeout: 30_000,
+              },
+            ]
+          : []),
+      ],
 });

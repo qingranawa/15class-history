@@ -156,7 +156,7 @@ test("published alternate versions carry version and default revisions through t
 }) => {
   const writes = await harness(page);
   await page.goto("/admin.html?tab=records");
-  await page.getByRole("button", { name: record.title }).click();
+  await page.getByRole("button", { name: record.title, exact: true }).click();
   const editor = page.getByRole("region", { name: "当前编辑表单" });
   const versions = page.getByRole("region", { name: "阅读版本", exact: true });
   await versions.getByRole("button", { name: "新增阅读版本" }).click();
@@ -261,7 +261,7 @@ test("review-only identities cannot edit another author's versions or see mismat
 }) => {
   const writes = await harness(page, true);
   await page.goto("/admin.html?tab=review");
-  await page.getByRole("button", { name: record.title }).click();
+  await page.getByRole("button", { name: record.title, exact: true }).click();
   const versions = page.getByRole("region", { name: "阅读版本", exact: true });
   await versions.getByText(/^合成版本乙/).click();
   await expect(versions.getByText("合成异文")).toBeVisible();
