@@ -108,6 +108,15 @@ function AdminWorkspace() {
     (search.tab === "published" && roleAtLeast(identity.role, "Reviewer")
       ? "published"
       : "dashboard");
+  const requestedEditId =
+    typeof search.editRecord === "number" ||
+    typeof search.editRecord === "string"
+      ? Number(search.editRecord)
+      : NaN;
+  const initialRecordId =
+    Number.isSafeInteger(requestedEditId) && requestedEditId > 0
+      ? requestedEditId
+      : undefined;
   const review = useEditorQuery(
     ["review-count"],
     "/api/records?status=pending_review",
@@ -272,6 +281,7 @@ function AdminWorkspace() {
             <AllRecords
               key={search.tab === "published" ? "published" : active}
               mode="all"
+              initialRecordId={initialRecordId}
               initialStatus={
                 search.tab === "published" ? "approved" : undefined
               }

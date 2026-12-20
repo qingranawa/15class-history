@@ -60,14 +60,23 @@ function PersonRecords({ person }: { person: ArchivePerson }) {
   }
   if (!records) return <LoadingState label="正在读取相关史事" />;
   if (!records.length) return <p>未发现相关史事。</p>;
+  const sequence = records.map(({ id }) => id);
   return (
     <ul className="archive-person-records">
       {records.map((row) => (
         <li key={row.id}>
           <Link
-            to="/" resetScroll={false} preload={false}
-            search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: row.id })}
-            state={{ archiveReaderEntry: row.id }}
+            to="/"
+            resetScroll={false}
+            preload={false}
+            search={(previous) => ({
+              ...withoutRecordReader(previous),
+              readingRecord: row.id,
+            })}
+            state={{
+              archiveReaderEntry: row.id,
+              archiveReaderNeighbors: { sequence },
+            }}
           >
             {row.title}
           </Link>

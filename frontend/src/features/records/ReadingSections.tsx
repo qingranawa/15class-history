@@ -64,23 +64,53 @@ function Chronology({ items, events, records, filters }: {
     });
     years.set(year, group);
   }
+  const sequence = [
+    ...new Set(
+      [...years.values()].flatMap((cards) =>
+        cards.flatMap(({ target }) => ("kind" in target ? [] : [target.id])),
+      ),
+    ),
+  ];
   return (
     <>
-      {unconfirmed && filters.source !== "record" && <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>}
-      {years.size ? [...years].map(([year, cards]) => (
-        <section key={year} className="chapter-year" aria-label={year}>
-          <h3>{year}</h3>
-          <ReadingTimeline cards={cards} />
-        </section>
-      )) : (
+      {unconfirmed && filters.source !== "record" && (
+        <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>
+      )}
+      {years.size ? (
+        [...years].map(([year, cards]) => (
+          <section key={year} className="chapter-year" aria-label={year}>
+            <h3>{year}</h3>
+            <ReadingTimeline cards={cards} sequence={sequence} />
+          </section>
+        ))
+      ) : (
         <EmptyState
           variant="editorial"
-          eyebrow={filters.year || filters.semester || filters.source ? "大事年表 · 筛选结果" : "大事年表 · 卷帙待续"}
-          title={filters.year || filters.semester || filters.source ? "当前筛选条件下暂无史事" : "此卷尚无记载"}
-          description={filters.year || filters.semester || filters.source ? "调整年份、学期或来源条件后再试。" : "本栏目暂无可供阅读的年表记载。"}
+          eyebrow={
+            filters.year || filters.semester || filters.source
+              ? "大事年表 · 筛选结果"
+              : "大事年表 · 卷帙待续"
+          }
+          title={
+            filters.year || filters.semester || filters.source
+              ? "当前筛选条件下暂无史事"
+              : "此卷尚无记载"
+          }
+          description={
+            filters.year || filters.semester || filters.source
+              ? "调整年份、学期或来源条件后再试。"
+              : "本栏目暂无可供阅读的年表记载。"
+          }
           {...(!(filters.year || filters.semester || filters.source) && {
             note: "未载之事，亦待执笔。",
-            action: <><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>,
+            action: (
+              <>
+                <Link to="/" search={{ view: "zhengshi" }}>
+                  浏览正史
+                </Link>
+                <a href="/submit.html">提交草稿</a>
+              </>
+            ),
           })}
         />
       )}
