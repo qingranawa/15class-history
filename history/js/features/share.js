@@ -71,7 +71,7 @@ export async function shareRecord(record) {
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `${record.title}_史记分享.png`;
+            a.download = "history-share.png";
             a.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         });
