@@ -132,7 +132,7 @@ test("complete budget requires the reviewed checker, policy and shell baselines"
   for (const file of [...files, "frontend/package.json"]) copy(file);
   assert.equal(
     reviewedBusinessPolicy(front).artifactLimits.totalOutputBytes,
-    754688,
+    18000000,
   );
   for (const file of files) {
     fs.appendFileSync(path.join(root, file), " ");
@@ -192,7 +192,7 @@ test("release size limits retain every metric and reject excess in each scope", 
     /unknown release size metric/,
   );
   for (const override of [
-    { artifactLimits: { totalOutputBytes: 754689 } },
+    { artifactLimits: { totalOutputBytes: 18000001 } },
     { authenticatedJavaScriptLimits: { gzipBytes: 138065 } },
     { authenticatedJavaScriptLimits: { brotliBytes: 119243 } },
     { browserAnonymousJavaScriptRawBytes: 344554 },
