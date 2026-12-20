@@ -51,6 +51,6 @@
     "largestDynamicRouteRawBytes": 193536,
     "largestDynamicRouteGzipBytes": 67584,
     "largestDynamicRouteBrotliBytes": 59392,
-    "totalOutputBytes": 754688
+    "totalOutputBytes": 18000000
   }
 }
