@@ -221,9 +221,12 @@ test("a long admin list opens inline details in view and returns keyboard focus 
     .getByRole("region", { name: "史事原文" })
     .getByText("合成首篇已发布正文");
   const back = main.getByRole("button", { name: "返回史事列表", exact: true });
+  // Three detail opens each read versions once. Confirming discard refreshes
+  // the editor cache once; closing the unchanged detail adds no read.
   await expect(trigger).toBeInViewport();
   await trigger.press("Enter");
   await expect(body).toBeInViewport();
+  await expect.poll(() => versionReads).toBe(1);
   await expect(title).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press("Tab");
@@ -231,9 +234,7 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await page.keyboard.press("Enter");
   await expect(title).toHaveCount(0);
   await expect(trigger).toBeFocused();
-
-  const firstReads = versionReads;
-  expect(firstReads).toBeGreaterThan(0);
+  expect(versionReads).toBe(1);
   fail = true;
   await page.keyboard.press("Enter");
   await expect(main.getByText("阅读版本加载失败")).toBeInViewport();
@@ -244,12 +245,11 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await page.keyboard.press("Enter");
   await expect(title).toHaveCount(0);
   await expect(trigger).toBeFocused();
-
-  const failedReads = versionReads;
-  expect(failedReads).toBeGreaterThan(firstReads);
+  expect(versionReads).toBe(2);
   fail = false;
   await page.keyboard.press("Enter");
   await expect(body).toBeInViewport();
+  await expect.poll(() => versionReads).toBe(3);
   await main.getByRole("button", { name: "编辑原文" }).click();
   const dialog = page.getByRole("dialog", { name: "编辑史事" });
   const input = dialog.getByLabel("原文正文");
@@ -257,14 +257,16 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   page.once("dialog", (dialog) => dialog.dismiss());
   await dialog.getByRole("button", { name: "关闭对话框" }).click();
   await expect(input).toHaveValue("合成尚未保存正文");
+  expect(versionReads).toBe(3);
   page.once("dialog", (dialog) => dialog.accept());
   await dialog.getByRole("button", { name: "关闭对话框" }).click();
+  await expect.poll(() => versionReads).toBe(4);
   await back.click();
   await expect(input).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-pressed", "false");
   await expect(filter).toContainText("已发布");
   await expect(triggers).toHaveCount(24);
-  expect(versionReads).toBe(5);
+  expect(versionReads).toBe(4);
   expect(unexpected).toEqual([]);
 });
