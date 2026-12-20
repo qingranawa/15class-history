@@ -42,10 +42,14 @@ for (const [theme, width, height] of [
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
       const preview = dialog.locator(".editorial-record-preview");
       await expect(preview).toContainText("合成正文");
-      await dialog.getByLabel("原文正文").fill("[b]修订正文[/b]\n[poem]诗句[/poem]");
+      await dialog
+        .getByLabel("原文正文")
+        .fill("[b]修订正文[/b]\n[poem]诗句[/poem]");
       await expect(preview.locator("strong")).toHaveText("修订正文");
       await expect(preview.locator(".archive-poem")).toHaveText("诗句");
-      await expect(dialog.locator(".editorial-record-tools")).toContainText(/\d+ 字/);
+      await expect(dialog.locator(".editorial-record-tools")).toContainText(
+        /\d+ 字/,
+      );
       await dialog.getByRole("button", { name: "撤销正文修改" }).click();
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
       await dialog.getByRole("button", { name: "重做正文修改" }).click();
@@ -78,10 +82,19 @@ for (const [theme, width, height] of [
       const bounds = await dialog.boundingBox();
       expect(bounds?.width).toBeLessThanOrEqual(width);
       if (theme === "dark") {
-        await dialog.evaluate((element) => { element.scrollTop = 0; });
-        await expect(dialog.getByRole("heading", { name: "基本信息" })).toBeInViewport();
-        await expect(dialog.getByRole("button", { name: "取消", exact: true })).toBeVisible();
-        await page.screenshot({ path: "test-results/uiux-editor-mobile-dark.png", fullPage: false });
+        await dialog.evaluate((element) => {
+          element.scrollTop = 0;
+        });
+        await expect(
+          dialog.getByRole("heading", { name: "基本信息" }),
+        ).toBeInViewport();
+        await expect(
+          dialog.getByRole("button", { name: "取消", exact: true }),
+        ).toBeVisible();
+        await page.screenshot({
+          path: "test-results/uiux-editor-mobile-dark.png",
+          fullPage: false,
+        });
       }
       await dialog.getByRole("button", { name: "保存史事原文" }).click();
       await expect(dialog).toHaveCount(0);
@@ -139,26 +152,45 @@ for (const [theme, width, height] of [
   });
 }
 
-test("record edit preserves the draft after a revision conflict", async ({ page }) => {
+test("record edit preserves the draft after a revision conflict", async ({
+  page,
+}) => {
   const fixture = await startAdminRecordFixture();
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.addInitScript((token) => localStorage.setItem("admin_token", token), fixture.tokens[0]);
+    await page.addInitScript(
+      (token) => localStorage.setItem("admin_token", token),
+      fixture.tokens[0],
+    );
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       if (!url.pathname.startsWith("/api/")) return route.continue();
-      if (url.pathname === "/api/records/10" && route.request().method() === "PUT") {
-        return route.fulfill({ status: 409, json: { error: "revision_conflict", currentRevision: 7 } });
+      if (
+        url.pathname === "/api/records/10" &&
+        route.request().method() === "PUT"
+      ) {
+        return route.fulfill({
+          status: 409,
+          json: { error: "revision_conflict", currentRevision: 7 },
+        });
       }
-      return route.fulfill({ response: await route.fetch({ url: fixture.url + url.pathname + url.search }) });
+      return route.fulfill({
+        response: await route.fetch({
+          url: fixture.url + url.pathname + url.search,
+        }),
+      });
     });
     await page.goto("/admin.html?tab=records");
-    await page.getByRole("button", { name: "编辑史事：合成已发布史事" }).click();
+    await page
+      .getByRole("button", { name: "编辑史事：合成已发布史事" })
+      .click();
     const dialog = page.getByRole("dialog", { name: "编辑史事" });
     const body = dialog.getByLabel("原文正文");
     await body.fill("版本冲突后仍保留的正文");
     await dialog.getByRole("button", { name: "保存史事原文" }).click();
-    await expect(dialog.getByRole("alert")).toContainText("服务器的数据可能已变化");
+    await expect(dialog.getByRole("alert")).toContainText(
+      "服务器的数据可能已变化",
+    );
     await expect(body).toHaveValue("版本冲突后仍保留的正文");
     await expect(body).toBeDisabled();
   } finally {

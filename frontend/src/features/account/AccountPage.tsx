@@ -13,7 +13,10 @@ import {
 } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { EmptyState, ErrorState } from "@/components/ui/states";
-import { AccountPageSkeleton, TablePageSkeleton } from "@/components/ui/page-skeletons";
+import {
+  AccountPageSkeleton,
+  TablePageSkeleton,
+} from "@/components/ui/page-skeletons";
 import { isStaffRole, permissionLabel, roleLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
@@ -85,8 +88,11 @@ function Panel({
 
 function OwnSubmissions() {
   const query = useMySubmissions();
-  const rows = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status)
-    ? undefined : query.data;
+  const rows =
+    query.error instanceof ApiError &&
+    [401, 403, 404].includes(query.error.status)
+      ? undefined
+      : query.data;
   return (
     <Panel
       heading="我的投稿"
@@ -175,7 +181,7 @@ function OwnBiography() {
           }}
         />
       ) : query.isLoading ? (
-            <TablePageSkeleton rows={3} />
+        <TablePageSkeleton rows={3} />
       ) : (
         <div className="account-setting-row">
           <span>

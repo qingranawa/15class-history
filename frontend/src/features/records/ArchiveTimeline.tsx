@@ -24,7 +24,13 @@ export function ArchiveTimeline({ records, grid }: { records: ArchiveRecord[]; g
   }, [records, grid]);
 
   return (
-    <ul ref={list} aria-label={grid ? "史事双排" : "史事时间轴"} className={grid ? "archive-records archive-records--grid" : "archive-records"}>
+    <ul
+      ref={list}
+      aria-label={grid ? "史事双排" : "史事时间轴"}
+      className={
+        grid ? "archive-records archive-records--grid" : "archive-records"
+      }
+    >
       {records.map((record, index) => {
         const date = calendarDateLabel(record.date ?? "");
         const previousId = records[index - 1]?.id;
@@ -32,18 +38,38 @@ export function ArchiveTimeline({ records, grid }: { records: ArchiveRecord[]; g
         return (
           <li key={record.id} className="archive-record">
             <Link
-              className="archive-record-link" to="/" preload={false} resetScroll={false}
+              className="archive-record-link"
+              to="/"
+              preload={false}
+              resetScroll={false}
               aria-label={`${record.title}：阅读全文`}
-              search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: record.id })}
-              state={{ archiveReaderEntry: record.id, archiveReaderNeighbors: {
-                sequence: records.map(({ id }) => id),
-                ...(previousId ? { previousId } : {}), ...(nextId ? { nextId } : {}),
-              } }}
+              search={(previous) => ({
+                ...withoutRecordReader(previous),
+                readingRecord: record.id,
+              })}
+              state={{
+                archiveReaderEntry: record.id,
+                archiveReaderNeighbors: {
+                  sequence: records.map(({ id }) => id),
+                  ...(previousId ? { previousId } : {}),
+                  ...(nextId ? { nextId } : {}),
+                },
+              }}
             >
-              {date && <span className="archive-date"><CalendarDays size={14} aria-hidden="true" /> {date}</span>}
+              {date && (
+                <span className="archive-date">
+                  <CalendarDays size={14} aria-hidden="true" /> {date}
+                </span>
+              )}
               <h2>{record.title}</h2>
-              {record.content && <p className="archive-preview"><span>{previewText(record.content)}</span></p>}
-              {record.honorific && <p className="archive-commentary">{record.honorific}</p>}
+              {record.content && (
+                <p className="archive-preview">
+                  <span>{previewText(record.content)}</span>
+                </p>
+              )}
+              {record.honorific && (
+                <p className="archive-commentary">{record.honorific}</p>
+              )}
               <span className="archive-more">阅读全文 →</span>
             </Link>
           </li>

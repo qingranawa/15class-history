@@ -2,7 +2,12 @@ import { useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/rea
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { isKnownLegacyView, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
-import { ArchiveListSkeleton, ArchiveStatsSkeleton, ChapterPageSkeleton, PeoplePageSkeleton } from "@/components/ui/page-skeletons";
+import {
+  ArchiveListSkeleton,
+  ArchiveStatsSkeleton,
+  ChapterPageSkeleton,
+  PeoplePageSkeleton,
+} from "@/components/ui/page-skeletons";
 import { useSession } from "@/session/session-context";
 import { CommemorationBanner } from "./CommemorationBanner";
 import { chapterView } from "./model";
@@ -32,7 +37,11 @@ const RecordOrdering = lazy(() => import("./RecordOrdering").then((module) => ({
 declare module "@tanstack/history" {
   interface HistoryState {
     archiveReaderEntry?: number;
-    archiveReaderNeighbors?: { previousId?: number; nextId?: number; sequence?: number[] };
+    archiveReaderNeighbors?: {
+      previousId?: number;
+      nextId?: number;
+      sequence?: number[];
+    };
   }
 }
 
@@ -137,7 +146,12 @@ export function ArchiveHome() {
 
   const recordOverlay = state.readingId && (
     <Suspense fallback={<LoadingState label="正在打开阅读页" />}>
-      <Reader key={state.readingId} id={state.readingId} close={close} archiveState={state} />
+      <Reader
+        key={state.readingId}
+        id={state.readingId}
+        close={close}
+        archiveState={state}
+      />
     </Suspense>
   );
 
@@ -152,45 +166,92 @@ export function ArchiveHome() {
         <div className="archive-hero-aside">
           <span>{chapter ? "当前栏目" : "当前卷"}</span>
           <strong>{state.grade ?? state.label}</strong>
-          <p>从教室里的第一声喧闹开始，记录每一个名字、每一次事件，以及它们在时间里的位置。</p>
+          <p>
+            从教室里的第一声喧闹开始，记录每一个名字、每一次事件，以及它们在时间里的位置。
+          </p>
         </div>
       </header>
-      {signedIn ? <Suspense fallback={null}><ScopedBanner /></Suspense>
-        : <CommemorationBanner item={commemoration.phase === "ready" ? commemoration.data : null} />}
+      {signedIn ? (
+        <Suspense fallback={null}>
+          <ScopedBanner />
+        </Suspense>
+      ) : (
+        <CommemorationBanner
+          item={commemoration.phase === "ready" ? commemoration.data : null}
+        />
+      )}
       <div className="archive-actions">
         <ArchiveSearchEntry
           key={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
-          reading={!!state.readingId || !!search.reading || !!search.readingPerson}
+          reading={
+            !!state.readingId || !!search.reading || !!search.readingPerson
+          }
         />
-        <RandomEntry key={scope} reading={!!state.readingId} visible={state.view !== "characters" && !chapter} />
+        <RandomEntry
+          key={scope}
+          reading={!!state.readingId}
+          visible={state.view !== "characters" && !chapter}
+        />
       </div>
-      <Suspense fallback={<div className="archive-filter-loading" aria-hidden="true" />}>
+      <Suspense
+        fallback={<div className="archive-filter-loading" aria-hidden="true" />}
+      >
         <ArchiveFilters state={state} />
       </Suspense>
-      {hasSorting && !needsGrade && <Suspense fallback={<div className="archive-ordering-loading" aria-hidden="true" />}>
-        <RecordOrdering state={state} />
-      </Suspense>}
-      <section ref={archiveBrowser} aria-label={state.label} className="archive-browser">
+      {hasSorting && !needsGrade && (
+        <Suspense
+          fallback={
+            <div className="archive-ordering-loading" aria-hidden="true" />
+          }
+        >
+          <RecordOrdering state={state} />
+        </Suspense>
+      )}
+      <section
+        ref={archiveBrowser}
+        aria-label={state.label}
+        className="archive-browser"
+      >
         {chapter ? (
           <Suspense fallback={<ChapterPageSkeleton />}>
-            <Sections key={chapter} view={chapter} search={search} recordOverlay={recordOverlay} />
+            <Sections
+              key={chapter}
+              view={chapter}
+              search={search}
+              recordOverlay={recordOverlay}
+            />
           </Suspense>
         ) : state.view === "stats" ? (
-          <Suspense fallback={<ArchiveStatsSkeleton />}><Stats /></Suspense>
+          <Suspense fallback={<ArchiveStatsSkeleton />}>
+            <Stats />
+          </Suspense>
         ) : state.view === "characters" ? (
           <Suspense fallback={<PeoplePageSkeleton />}>
             <People search={search} reading={!!state.readingId} />
           </Suspense>
         ) : !state.type ? (
-          <EmptyState title={state.label} description="这部分仍由旧版班史提供，尚未迁入此版。" />
+          <EmptyState
+            title={state.label}
+            description="这部分仍由旧版班史提供，尚未迁入此版。"
+          />
         ) : needsGrade || (!guest && !signedIn) ? (
           <ArchiveListSkeleton grid={state.grid} />
         ) : guestListing ? (
-          <ArchiveRecordListing state={state} loading={listing.result.phase === "loading"}
-            error={listing.result.phase === "error"} retry={listing.retry}
-            data={listing.result.phase === "ready" ? { records: listing.result.data, characters: [] } : undefined} />
+          <ArchiveRecordListing
+            state={state}
+            loading={listing.result.phase === "loading"}
+            error={listing.result.phase === "error"}
+            retry={listing.retry}
+            data={
+              listing.result.phase === "ready"
+                ? { records: listing.result.data, characters: [] }
+                : undefined
+            }
+          />
         ) : (
-          <Suspense fallback={<ArchiveListSkeleton grid={state.grid} />}><ScopedListing state={state} /></Suspense>
+          <Suspense fallback={<ArchiveListSkeleton grid={state.grid} />}>
+            <ScopedListing state={state} />
+          </Suspense>
         )}
       </section>
       {!chapter && recordOverlay}

@@ -103,22 +103,49 @@ function PersonOverlay({ name, candidates }: { name: unknown; candidates: Archiv
   }
 
   return (
-    <Dialog open title="人物详情" onOpenChange={(open) => { if (!open) close(); }}>
+    <Dialog
+      open
+      title="人物详情"
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
       {person ? (
         <article className="archive-person-detail">
           <h3>{person.name}</h3>
-          {supervisor && <Suspense fallback={null}><QuickPersonEdit id={person.id} /></Suspense>}
-          {!!person.nicknames?.length && <p className="archive-aliases">{person.nicknames.join(" · ")}</p>}
-          <p><strong>性别：</strong>{person.gender || "未知"}</p>
-          <p><strong>第一次入史年龄：</strong>{person.firstAge || person.first_age || "不详"}</p>
-          <p><strong>特征：</strong>{person.traits || "无"}</p>
-          {description(person) && <p className="archive-person-description">{description(person)}</p>}
+          {supervisor && (
+            <Suspense fallback={null}>
+              <QuickPersonEdit id={person.id} />
+            </Suspense>
+          )}
+          {!!person.nicknames?.length && (
+            <p className="archive-aliases">{person.nicknames.join(" · ")}</p>
+          )}
+          <p>
+            <strong>性别：</strong>
+            {person.gender || "未知"}
+          </p>
+          <p>
+            <strong>第一次入史年龄：</strong>
+            {person.firstAge || person.first_age || "不详"}
+          </p>
+          <p>
+            <strong>特征：</strong>
+            {person.traits || "无"}
+          </p>
+          {description(person) && (
+            <p className="archive-person-description">{description(person)}</p>
+          )}
           <section aria-label="出现的史事">
-            <h4><BookOpen size={16} aria-hidden="true" /> 出现的史事</h4>
+            <h4>
+              <BookOpen size={16} aria-hidden="true" /> 出现的史事
+            </h4>
             <PersonRecords person={person} />
           </section>
         </article>
-      ) : <EmptyState title="人物暂不可访问" />}
+      ) : (
+        <EmptyState title="人物暂不可访问" />
+      )}
     </Dialog>
   );
 }
@@ -132,14 +159,25 @@ export function RecordPeople({ detail }: { detail: ArchiveDetail }) {
   })), [detail, people]);
   return (
     <section className="archive-record-people" aria-label="本卷相关人物">
-      <h4><Users size={16} aria-hidden="true" /> 本卷相关人物</h4>
+      <h4>
+        <Users size={16} aria-hidden="true" /> 本卷相关人物
+      </h4>
       {query.isError ? (
-        <ErrorState title="人物加载失败" onRetry={() => { void query.refetch(); }} />
+        <ErrorState
+          title="人物加载失败"
+          onRetry={() => {
+            void query.refetch();
+          }}
+        />
       ) : !linked ? (
         <LoadingState label="正在加载人物" />
       ) : (
         <>
-          {linked.length ? <PersonCards people={linked} /> : <p>未识别到相关人物。</p>}
+          {linked.length ? (
+            <PersonCards people={linked} />
+          ) : (
+            <p>未识别到相关人物。</p>
+          )}
           <PersonOverlay candidates={linked} name={search.readingPerson} />
         </>
       )}
@@ -208,29 +246,67 @@ export function PeopleDirectory({ search, reading }: { search: LegacySearch; rea
   return (
     <>
       <div className="archive-sort" role="group" aria-label="人物排序">
-        <div className="people-sort__controls"><span>排序：</span>
-        <FieldSelect label="人物排序方式" value={sort} onChange={(next) => change(next, descending)}
-          options={[["popularity", "最热门（涉及史事）"], ["alphabet", "首字母"], ["descLength", "详情字数"]]} />
-        <Button variant="outline" type="button" onClick={() => change(sort, !descending)}>
-          {descending ? <ArrowDown size={16} /> : <ArrowUp size={16} />}{descending ? "降序" : "升序"}
-        </Button>
+        <div className="people-sort__controls">
+          <span>排序：</span>
+          <FieldSelect
+            label="人物排序方式"
+            value={sort}
+            onChange={(next) => change(next, descending)}
+            options={[
+              ["popularity", "最热门（涉及史事）"],
+              ["alphabet", "首字母"],
+              ["descLength", "详情字数"],
+            ]}
+          />
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => change(sort, !descending)}
+          >
+            {descending ? <ArrowDown size={16} /> : <ArrowUp size={16} />}
+            {descending ? "降序" : "升序"}
+          </Button>
         </div>
-        <Button variant="outline" type="button" aria-haspopup="dialog" onClick={() => setChart(true)}><Network size={16} />关系图谱</Button>
+        <Button
+          variant="outline"
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setChart(true)}
+        >
+          <Network size={16} />
+          关系图谱
+        </Button>
       </div>
       {failed ? (
-        <ErrorState variant="editorial" title="人物加载失败" onRetry={() => { void failed.refetch(); }} />
+        <ErrorState
+          variant="editorial"
+          title="人物加载失败"
+          onRetry={() => {
+            void failed.refetch();
+          }}
+        />
       ) : !sorted ? (
         <PeoplePageSkeleton />
       ) : (
         <>
-          {sorted.length ? <PersonCards people={sorted} directory /> : <EmptyState
-            variant="editorial"
-            eyebrow="相关人物 · 档案待续"
-            title="尚无相关人物"
-            description="当前公开档案中暂无相关人物。"
-            action={<Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link>}
-          />}
-          {!reading && <PersonOverlay name={search.readingPerson} candidates={sorted} />}
+          {sorted.length ? (
+            <PersonCards people={sorted} directory />
+          ) : (
+            <EmptyState
+              variant="editorial"
+              eyebrow="相关人物 · 档案待续"
+              title="尚无相关人物"
+              description="当前公开档案中暂无相关人物。"
+              action={
+                <Link to="/" search={{ view: "zhengshi" }}>
+                  浏览正史
+                </Link>
+              }
+            />
+          )}
+          {!reading && (
+            <PersonOverlay name={search.readingPerson} candidates={sorted} />
+          )}
         </>
       )}
       {chart && !reading && !search.readingPerson && (

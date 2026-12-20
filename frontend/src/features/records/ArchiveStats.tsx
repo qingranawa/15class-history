@@ -192,25 +192,54 @@ export function ArchiveStats() {
     <section className="archive-stats" aria-label="班史统计">
       <h2>班史统计</h2>
       <p>统计对象仅含公开的正史、外史与戏史。</p>
-      <Tabs value={mode} onValueChange={(value) => setMode(value as Mode)} ariaLabel="统计类型">
+      <Tabs
+        value={mode}
+        onValueChange={(value) => setMode(value as Mode)}
+        ariaLabel="统计类型"
+      >
         <TabsList className="archive-stat-tabs">
-          {tabs.map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
+          {tabs.map(([key, label]) => (
+            <TabsTrigger key={key} value={key}>
+              {label}
+            </TabsTrigger>
+          ))}
         </TabsList>
-        {query.isError ? <ErrorState variant="editorial" title="统计加载失败" onRetry={() => { void query.refetch(); }} />
-        : !data ? <ArchiveStatsSkeleton />
-          : tabs.map(([key]) => {
+        {query.isError ? (
+          <ErrorState
+            variant="editorial"
+            title="统计加载失败"
+            onRetry={() => {
+              void query.refetch();
+            }}
+          />
+        ) : !data ? (
+          <ArchiveStatsSkeleton />
+        ) : (
+          tabs.map(([key]) => {
             const rows = rowsByMode[key];
             return (
               <TabsContent key={key} value={key}>
-                {!rows.length ? <EmptyState title="暂无统计数据" /> : <>
-                  <StatPlot rows={rows} mode={key} />
-                  <section className="archive-stat-summary" aria-label="统计文字摘要">
-                    <ul>{rows.map((row) => <li key={row.key}>{row.summary}</li>)}</ul>
-                  </section>
-                </>}
+                {!rows.length ? (
+                  <EmptyState title="暂无统计数据" />
+                ) : (
+                  <>
+                    <StatPlot rows={rows} mode={key} />
+                    <section
+                      className="archive-stat-summary"
+                      aria-label="统计文字摘要"
+                    >
+                      <ul>
+                        {rows.map((row) => (
+                          <li key={row.key}>{row.summary}</li>
+                        ))}
+                      </ul>
+                    </section>
+                  </>
+                )}
               </TabsContent>
             );
-          })}
+          })
+        )}
       </Tabs>
     </section>
   );

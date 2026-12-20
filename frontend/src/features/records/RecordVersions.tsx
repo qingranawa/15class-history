@@ -22,21 +22,42 @@ export function RecordVersions({ detail }: { detail: ArchiveDetail }) {
   }, [versions, selected.id]);
 
   return (
-    <Tabs value={String(selected.id)} onValueChange={(value) => setSelectedId(Number(value))} ariaLabel="史事阅读版本">
+    <Tabs
+      value={String(selected.id)}
+      onValueChange={(value) => setSelectedId(Number(value))}
+      ariaLabel="史事阅读版本"
+    >
       <TabsList ref={tabsRef} className="archive-versions">
-        {versions.map((version) => <TabsTrigger key={version.id} value={String(version.id)}>{version.name}</TabsTrigger>)}
+        {versions.map((version) => (
+          <TabsTrigger key={version.id} value={String(version.id)}>
+            {version.name}
+          </TabsTrigger>
+        ))}
       </TabsList>
       <TabsContent value={String(selected.id)}>
         <article className="archive-reader-article">
           <header>
-            <h3>{record.title}{selected.name === "原文" ? "" : ` · ${selected.name}`}</h3>
+            <h3>
+              {record.title}
+              {selected.name === "原文" ? "" : ` · ${selected.name}`}
+            </h3>
             <div className="archive-reader-meta">
               {date && <span>{date}</span>}
               {record.grade && <span>{record.grade}</span>}
-              <span>{record.type === "zhengshi" ? "正史" : record.type === "waishi" ? "外史" : "戏史"}</span>
+              <span>
+                {record.type === "zhengshi"
+                  ? "正史"
+                  : record.type === "waishi"
+                    ? "外史"
+                    : "戏史"}
+              </span>
             </div>
           </header>
-          {selected.body ? <RecordText value={selected.body} /> : <p>本版本暂无正文。</p>}
+          {selected.body ? (
+            <RecordText value={selected.body} />
+          ) : (
+            <p>本版本暂无正文。</p>
+          )}
           {selected.commentary && (
             <section aria-label="史评" className="archive-commentary">
               <p>{selected.commentary}</p>
@@ -44,7 +65,9 @@ export function RecordVersions({ detail }: { detail: ArchiveDetail }) {
           )}
         </article>
         <section className="archive-notes" aria-label="史官注释">
-          <h4><Bookmark size={16} aria-hidden="true" /> 史官注释</h4>
+          <h4>
+            <Bookmark size={16} aria-hidden="true" /> 史官注释
+          </h4>
           <p>{annotationLines(selected.notes)}</p>
         </section>
       </TabsContent>

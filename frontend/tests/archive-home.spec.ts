@@ -502,12 +502,16 @@ test("legacy search, random reading and private-browser annotations are interact
   await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill(a.title);
   await expect(search.getByRole("link", { name: new RegExp(a.title) })).toBeVisible();
   await expect(search.getByRole("link", { name: new RegExp(b.title) })).toHaveCount(0);
-  await search.getByRole("searchbox", { name: "搜索史事关键词" }).press("ArrowDown");
+  await search
+    .getByRole("searchbox", { name: "搜索史事关键词" })
+    .press("ArrowDown");
   const hit = search.getByRole("link", { name: new RegExp(a.title) });
   await expect(hit).toBeFocused();
   await page.keyboard.press("Enter");
   const searchReader = page.getByRole("dialog", { name: "史事详情" });
-  await expect(searchReader.getByRole("heading", { name: a.title })).toBeVisible();
+  await expect(
+    searchReader.getByRole("heading", { name: a.title }),
+  ).toBeVisible();
   await searchReader.getByRole("button", { name: "返回" }).click();
   await expect(search).toBeVisible();
   await page.keyboard.press("Escape");
@@ -668,46 +672,76 @@ test("archive back to top preserves people sorting and stays out of open dialogs
   expect(api.disallowed).toEqual([]);
 });
 
-test("reader progress resets across authorized adjacent entries and return restores list position", async ({ page }) => {
+test("reader progress resets across authorized adjacent entries and return restores list position", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
-  const longBody = Array.from({ length: 90 }, (_, index) => `第${index + 1}段：这是一段用于浏览器验收的合成正文。`).join("\n\n");
-  const api = routeArchive(page, { versions: (id) => [makeVersion(id, "published", longBody)] });
+  const longBody = Array.from(
+    { length: 90 },
+    (_, index) => `第${index + 1}段：这是一段用于浏览器验收的合成正文。`,
+  ).join("\n\n");
+  const api = routeArchive(page, {
+    versions: (id) => [makeVersion(id, "published", longBody)],
+  });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi&recordOrder=desc");
   await expect(article(page, a.title)).toBeVisible();
-  await article(page, a.title).evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await article(page, a.title).evaluate((element) =>
+    element.scrollIntoView({ block: "center" }),
+  );
   const listScroll = await page.evaluate(() => window.scrollY);
   await article(page, a.title).click();
   let reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
-  await expect(reader.getByRole("link", { name: /下一篇.*合成正史乙/ })).toBeVisible();
+  await expect(
+    reader.getByRole("link", { name: /下一篇.*合成正史乙/ }),
+  ).toBeVisible();
   await expect(reader.getByText("已到篇首")).toBeVisible();
   const progress = reader.getByRole("progressbar", { name: "阅读进度" });
-  await page.screenshot({ path: "test-results/uiux-reader-desktop-dark.png", fullPage: false });
+  await page.screenshot({
+    path: "test-results/uiux-reader-desktop-dark.png",
+    fullPage: false,
+  });
   await reader.evaluate((dialog) => dialog.scrollTo(0, dialog.scrollHeight));
-  await expect.poll(async () => Number(await progress.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
+  await expect
+    .poll(async () => Number(await progress.getAttribute("aria-valuenow")))
+    .toBeGreaterThan(0);
   await reader.getByRole("link", { name: /下一篇.*合成正史乙/ }).click();
   await expect(reader.getByRole("heading", { name: b.title })).toBeVisible();
-  await expect(reader.getByRole("link", { name: /上一篇.*合成正史甲/ })).toBeVisible();
+  await expect(
+    reader.getByRole("link", { name: /上一篇.*合成正史甲/ }),
+  ).toBeVisible();
   await expect(reader.getByText("已到篇末")).toBeVisible();
-  await expect.poll(async () => Number(await progress.getAttribute("aria-valuenow"))).toBe(0);
+  await expect
+    .poll(async () => Number(await progress.getAttribute("aria-valuenow")))
+    .toBe(0);
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(reader).toHaveCount(0);
   await expect(page).not.toHaveURL(/readingRecord=/);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThanOrEqual(listScroll - 2);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThanOrEqual(listScroll - 2);
   expect(api.disallowed).toEqual([]);
 });
 
-test("search ranks a matching body excerpt and restores the result list scroll after reading", async ({ page }) => {
+test("search ranks a matching body excerpt and restores the result list scroll after reading", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   const matches = Array.from({ length: 20 }, (_, index) => ({
-    ...makeRecord(200 + index, "zhengshi", `合成检索事件 ${index + 1}`, "八上", `2026-08-${String((index % 28) + 1).padStart(2, "0")}`),
+    ...makeRecord(
+      200 + index,
+      "zhengshi",
+      `合成检索事件 ${index + 1}`,
+      "八上",
+      `2026-08-${String((index % 28) + 1).padStart(2, "0")}`,
+    ),
     content: `开篇无关内容 ${"仍然无关".repeat(20)} 特别命中词第${index + 1}次 后续史事正文。`,
   }));
   const api = routeArchive(page, {
-    select: (type) => type === "zhengshi" ? matches : [],
+    select: (type) => (type === "zhengshi" ? matches : []),
     detail: (id) => matches.find((row) => row.id === id),
     versions: (id) => [makeVersion(id, "published", "合成检索正文")],
   });
@@ -721,17 +755,28 @@ test("search ranks a matching body excerpt and restores the result list scroll a
   await expect(results.getByRole("link")).toHaveCount(20);
   const last = results.getByRole("link").last();
   await expect(last.locator("mark")).toHaveText("特别命中词");
-  await expect(last.locator(".archive-hit-preview")).not.toContainText("开篇无关内容");
+  await expect(last.locator(".archive-hit-preview")).not.toContainText(
+    "开篇无关内容",
+  );
   await expect(last.locator(".archive-hit-meta")).toContainText("正史");
-  await results.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await results.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
   const savedScroll = await results.evaluate((element) => element.scrollTop);
-  await page.screenshot({ path: "test-results/uiux-search-desktop-light.png", fullPage: false });
+  await page.screenshot({
+    path: "test-results/uiux-search-desktop-light.png",
+    fullPage: false,
+  });
   await last.click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
-  await expect(reader.getByRole("heading", { name: matches.at(-1)!.title })).toBeVisible();
+  await expect(
+    reader.getByRole("heading", { name: matches.at(-1)!.title }),
+  ).toBeVisible();
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(search).toBeVisible();
   await expect(input).toHaveValue("特别命中词");
-  await expect.poll(() => results.evaluate((element) => element.scrollTop)).toBeGreaterThanOrEqual(savedScroll - 2);
+  await expect
+    .poll(() => results.evaluate((element) => element.scrollTop))
+    .toBeGreaterThanOrEqual(savedScroll - 2);
   expect(api.disallowed).toEqual([]);
 });

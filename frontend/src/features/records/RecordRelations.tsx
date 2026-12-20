@@ -19,16 +19,24 @@ export function RecordRelations({ id }: { id: number }) {
   if (!records?.length) return null;
   return (
     <section className="archive-relations" aria-label="相关史事">
-      <h4><Link2 size={16} aria-hidden="true" /> 相关史事</h4>
+      <h4>
+        <Link2 size={16} aria-hidden="true" /> 相关史事
+      </h4>
       <ul>
         {records.map(({ id: relationId, relation, targetId, title }) => (
           <li key={relationId}>
             <Link
-              to="/" preload={false} resetScroll={false}
-              search={(previous) => ({ ...withoutRecordReader(previous), readingRecord: targetId })}
+              to="/"
+              preload={false}
+              resetScroll={false}
+              search={(previous) => ({
+                ...withoutRecordReader(previous),
+                readingRecord: targetId,
+              })}
               state={{ archiveReaderEntry: targetId }}
             >
-              <span>{relation} · </span>{title}
+              <span>{relation} · </span>
+              {title}
             </Link>
           </li>
         ))}
