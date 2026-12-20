@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Columns2, Rows3 } from "lucide-react";
+import { ArrowUp, Grid2X2, Rows3 } from "lucide-react";
 import { Toggle } from "@/components/ui/toggle";
 
 export function OrderToggles({
@@ -7,29 +7,27 @@ export function OrderToggles({
   onDirectionChange,
   onLayoutChange,
 }: {
-  descending: boolean;
+  descending?: boolean | undefined;
   grid: boolean;
-  onDirectionChange: () => void;
+  onDirectionChange?: (() => void) | undefined;
   onLayoutChange: (layout: "grid" | "list") => void;
 }) {
   return (
     <>
-      <Toggle
-        type="button"
-        className="archive-sort__direction"
-        aria-label={
-          descending ? "当前降序，切换为升序" : "当前升序，切换为降序"
-        }
-        pressed={descending}
-        onPressedChange={onDirectionChange}
-      >
-        {descending ? (
-          <ArrowDown aria-hidden="true" />
-        ) : (
+      {descending !== undefined && onDirectionChange && (
+        <Toggle
+          type="button"
+          className="archive-sort__direction"
+          aria-label={
+            descending ? "当前降序，切换为升序" : "当前升序，切换为降序"
+          }
+          pressed={descending}
+          onPressedChange={onDirectionChange}
+        >
           <ArrowUp aria-hidden="true" />
-        )}
-        <span>{descending ? "降序" : "升序"}</span>
-      </Toggle>
+          <span>{descending ? "降序" : "升序"}</span>
+        </Toggle>
+      )}
       <div
         role="group"
         aria-label="史事排列方式"
@@ -55,7 +53,7 @@ export function OrderToggles({
             if (pressed) onLayoutChange("grid");
           }}
         >
-          <Columns2 aria-hidden="true" />
+          <Grid2X2 aria-hidden="true" />
         </Toggle>
       </div>
     </>
