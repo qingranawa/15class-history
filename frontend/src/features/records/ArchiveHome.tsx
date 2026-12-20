@@ -2,6 +2,7 @@ import { useNavigate, useRouter, useRouterState, useSearch } from "@tanstack/rea
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { isKnownLegacyView, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
+import { ArchiveListSkeleton, ArchiveStatsSkeleton, ChapterPageSkeleton, PeoplePageSkeleton } from "@/components/ui/page-skeletons";
 import { useSession } from "@/session/session-context";
 import { CommemorationBanner } from "./CommemorationBanner";
 import { chapterView } from "./model";
@@ -31,6 +32,7 @@ const RecordOrdering = lazy(() => import("./RecordOrdering").then((module) => ({
 declare module "@tanstack/history" {
   interface HistoryState {
     archiveReaderEntry?: number;
+    archiveReaderNeighbors?: { previousId?: number; nextId?: number; sequence?: number[] };
   }
 }
 
@@ -135,7 +137,7 @@ export function ArchiveHome() {
 
   const recordOverlay = state.readingId && (
     <Suspense fallback={<LoadingState label="正在打开阅读页" />}>
-      <Reader key={state.readingId} id={state.readingId} close={close} />
+      <Reader key={state.readingId} id={state.readingId} close={close} archiveState={state} />
     </Suspense>
   );
 
@@ -170,25 +172,25 @@ export function ArchiveHome() {
       </Suspense>}
       <section ref={archiveBrowser} aria-label={state.label} className="archive-browser">
         {chapter ? (
-          <Suspense fallback={<LoadingState label="正在加载栏目" />}>
+          <Suspense fallback={<ChapterPageSkeleton />}>
             <Sections key={chapter} view={chapter} search={search} recordOverlay={recordOverlay} />
           </Suspense>
         ) : state.view === "stats" ? (
-          <Suspense fallback={<LoadingState label="正在打开统计" />}><Stats /></Suspense>
+          <Suspense fallback={<ArchiveStatsSkeleton />}><Stats /></Suspense>
         ) : state.view === "characters" ? (
-          <Suspense fallback={<LoadingState label="正在加载人物" />}>
+          <Suspense fallback={<PeoplePageSkeleton />}>
             <People search={search} reading={!!state.readingId} />
           </Suspense>
         ) : !state.type ? (
           <EmptyState title={state.label} description="这部分仍由旧版班史提供，尚未迁入此版。" />
         ) : needsGrade || (!guest && !signedIn) ? (
-          <LoadingState label="正在加载史事" />
+          <ArchiveListSkeleton grid={state.grid} />
         ) : guestListing ? (
           <ArchiveRecordListing state={state} loading={listing.result.phase === "loading"}
             error={listing.result.phase === "error"} retry={listing.retry}
             data={listing.result.phase === "ready" ? { records: listing.result.data, characters: [] } : undefined} />
         ) : (
-          <Suspense fallback={<LoadingState label="正在加载史事" />}><ScopedListing state={state} /></Suspense>
+          <Suspense fallback={<ArchiveListSkeleton grid={state.grid} />}><ScopedListing state={state} /></Suspense>
         )}
       </section>
       {!chapter && recordOverlay}

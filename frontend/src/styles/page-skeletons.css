@@ -1,0 +1,51 @@
+.page-skeleton { display: grid; gap: 1rem; min-width: 0; }
+.page-skeleton > article, .page-skeleton__dashboard-columns > section {
+  display: grid; align-content: start; gap: .75rem; min-width: 0; padding: 1rem;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--card);
+}
+.page-skeleton--people { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.page-skeleton__person-name { width: 58%; height: 1.2rem; }
+.page-skeleton__person-meta { width: 38%; height: .75rem; }
+.page-skeleton__person-line { height: .8rem; }
+.page-skeleton__person-line--short { width: 72%; }
+.page-skeleton--chapters { max-width: 56rem; margin-inline: auto; }
+.page-skeleton--chapters > article { min-height: 9rem; }
+.page-skeleton__chapter-heading { width: 44%; height: 1.1rem; margin-block-end: .25rem; }
+.page-skeleton__chapter-line { width: 91%; height: .8rem; }
+.page-skeleton__chapter-line--short { width: 65%; }
+.page-skeleton--dashboard { gap: 1.5rem; }
+.page-skeleton--dashboard header { display: grid; gap: .5rem; }
+.page-skeleton__dashboard-title { width: 12rem; height: 2.2rem; }
+.page-skeleton__dashboard-subtitle { width: 9rem; height: .9rem; }
+.page-skeleton__metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .8rem; }
+.page-skeleton__metrics article { display: grid; gap: .7rem; min-height: 7rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.page-skeleton__metrics article span:first-child { width: 1.5rem; height: 1.5rem; border-radius: 50%; }
+.page-skeleton__metrics article span:nth-child(2) { width: 58%; height: .8rem; }
+.page-skeleton__metrics article span:last-child { width: 38%; height: 1.5rem; }
+.page-skeleton__dashboard-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .8rem; }
+.page-skeleton__dashboard-columns > section { min-height: 13rem; }
+.page-skeleton--table { gap: 0; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.page-skeleton__table-head, .page-skeleton__table-row { display: grid; grid-template-columns: 1.2fr 1fr 1fr .7fr; gap: .75rem; padding: .8rem 1rem; border-bottom: 1px solid var(--border); }
+.page-skeleton__table-head { background: var(--muted); }
+.page-skeleton__table-head span { height: .85rem; }
+.page-skeleton__table-row span { height: .9rem; }
+.page-skeleton__table-row span:nth-child(2) { width: 78%; }
+.page-skeleton__table-row span:nth-child(4) { width: 70%; }
+.page-skeleton--account { max-width: 52rem; margin-inline: auto; }
+.page-skeleton__account-title { width: 12rem; height: 2rem; margin-block-end: .5rem; }
+.page-skeleton--account article { min-height: 7rem; }
+.page-skeleton--stats { gap: 1rem; }
+.page-skeleton__stats-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: .75rem; }
+.page-skeleton__stats-metrics article { display: grid; gap: .7rem; min-height: 5.5rem; padding: .9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.page-skeleton__stats-metrics article span:first-child { width: 45%; height: .8rem; }
+.page-skeleton__stats-metrics article span:last-child { width: 55%; height: 1.4rem; }
+.page-skeleton--stats > section { display: grid; gap: 1rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.page-skeleton--stats > section > span { width: 9rem; height: 1.2rem; }
+.page-skeleton--stats > section > div { display: flex; align-items: end; gap: .5rem; min-height: 16rem; border-block-end: 1px solid var(--border); }
+.page-skeleton--stats > section > div span { flex: 1; height: var(--bar-height, 35%); }
+.page-skeleton--stats > section > div span:nth-child(3n) { height: 65%; }
+.page-skeleton--stats > section > div span:nth-child(3n + 1) { height: 82%; }
+@media (max-width: 600px) {
+  .page-skeleton__table-head, .page-skeleton__table-row { grid-template-columns: 1.2fr .8fr; }
+  .page-skeleton__table-head span:nth-child(n+3), .page-skeleton__table-row span:nth-child(n+3) { display: none; }
+}

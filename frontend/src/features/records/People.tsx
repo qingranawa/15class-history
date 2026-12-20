@@ -4,6 +4,7 @@ import { updateLegacyViewSearch, type LegacySearch } from "@/app/legacy-routing"
 import { useSession } from "@/session/session-context";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { PeoplePageSkeleton } from "@/components/ui/page-skeletons";
 import {
   currentResult, useArchiveCatalogue, type ArchiveRecord,
 } from "./data";
@@ -16,7 +17,7 @@ import { PersonCard, personDescription as description } from "./PersonCard";
 import "./people.css";
 
 import { FieldSelect } from "@/components/ui/select";
-import { ArrowDown, ArrowUp, Network } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Network, Users } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -113,7 +114,7 @@ function PersonOverlay({ name, candidates }: { name: unknown; candidates: Archiv
           <p><strong>特征：</strong>{person.traits || "无"}</p>
           {description(person) && <p className="archive-person-description">{description(person)}</p>}
           <section aria-label="出现的史事">
-            <h4><span aria-hidden="true">📖 </span>出现的史事</h4>
+            <h4><BookOpen size={16} aria-hidden="true" /> 出现的史事</h4>
             <PersonRecords person={person} />
           </section>
         </article>
@@ -131,7 +132,7 @@ export function RecordPeople({ detail }: { detail: ArchiveDetail }) {
   })), [detail, people]);
   return (
     <section className="archive-record-people" aria-label="本卷相关人物">
-      <h4><span aria-hidden="true">👥 </span>本卷相关人物</h4>
+      <h4><Users size={16} aria-hidden="true" /> 本卷相关人物</h4>
       {query.isError ? (
         <ErrorState title="人物加载失败" onRetry={() => { void query.refetch(); }} />
       ) : !linked ? (
@@ -219,7 +220,7 @@ export function PeopleDirectory({ search, reading }: { search: LegacySearch; rea
       {failed ? (
         <ErrorState variant="editorial" title="人物加载失败" onRetry={() => { void failed.refetch(); }} />
       ) : !sorted ? (
-        <LoadingState label="正在加载人物" />
+        <PeoplePageSkeleton />
       ) : (
         <>
           {sorted.length ? <PersonCards people={sorted} directory /> : <EmptyState

@@ -4,6 +4,7 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { currentResult } from "./data";
 import { useRecordRelations } from "./record-detail-data";
 import { withoutRecordReader } from "./model";
+import { Link2 } from "lucide-react";
 
 export function RecordRelations({ id }: { id: number }) {
   const query = useRecordRelations(id);
@@ -18,7 +19,7 @@ export function RecordRelations({ id }: { id: number }) {
   if (!records?.length) return null;
   return (
     <section className="archive-relations" aria-label="相关史事">
-      <h4><span aria-hidden="true">🔗 </span>相关史事</h4>
+      <h4><Link2 size={16} aria-hidden="true" /> 相关史事</h4>
       <ul>
         {records.map(({ id: relationId, relation, targetId, title }) => (
           <li key={relationId}>

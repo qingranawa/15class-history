@@ -1,5 +1,6 @@
 import { useMemo, useState, type FocusEvent, type PointerEvent } from "react";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { ArchiveStatsSkeleton } from "@/components/ui/page-skeletons";
 import { currentResult, type ArchiveRecord } from "./data";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ArchivePerson } from "./archive-people-data";
@@ -196,7 +197,7 @@ export function ArchiveStats() {
           {tabs.map(([key, label]) => <TabsTrigger key={key} value={key}>{label}</TabsTrigger>)}
         </TabsList>
         {query.isError ? <ErrorState variant="editorial" title="统计加载失败" onRetry={() => { void query.refetch(); }} />
-        : !data ? <LoadingState label="正在统计公开史事" />
+        : !data ? <ArchiveStatsSkeleton />
           : tabs.map(([key]) => {
             const rows = rowsByMode[key];
             return (

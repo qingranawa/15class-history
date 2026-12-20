@@ -17,6 +17,7 @@ import { recordManagementLevel } from "@/session/committee-roles";
 import {
   EditorQueryState,
   personChoices,
+  queryData,
   roleAtLeast,
   useEditor,
   useEditorQuery,
@@ -25,6 +26,8 @@ import { AssociationPicker, formIds } from "./SectionForms";
 import { ids } from "./section-editor-data";
 import { FieldSelect } from "@/components/ui/select";
 import { Pencil } from "lucide-react";
+import { Redo2, Undo2 } from "lucide-react";
+import { RecordText } from "@/features/records/RecordText";
 
 import {
   Checkbox,
@@ -221,13 +224,15 @@ export function RecordForm({
   original,
   finish,
   relation,
+  cancel,
 }: {
   record?: RecordRow;
   original?: Version;
   finish: () => Promise<unknown>;
   relation?: { editor: ReactNode; saveRelations: () => Promise<void> };
+  cancel?: () => void;
 }) {
-  const { identity, write, clearDirty, markDirty, refreshQueries } =
+  const { identity, write, clearDirty, markDirty, refreshQueries, confirmDiscard } =
     useEditor();
   const [recordSaved, setRecordSaved] = useState(false);
   const savedRef = useRef(false);
@@ -248,7 +253,33 @@ export function RecordForm({
       (typeof rawPeople === "string" && rawPeople.trim().startsWith("[")),
   );
   const [category, setCategory] = useState(record?.type ?? "zhengshi");
+  const [body, setBody] = useState(original?.body ?? "");
+  const [pastBodies, setPastBodies] = useState<string[]>([]);
+  const [futureBodies, setFutureBodies] = useState<string[]>([]);
   const date = record?.date?.slice(0, 10) ?? "";
+  function changeBody(next: string) {
+    if (next === body) return;
+    setPastBodies((past) => [...past.slice(-49), body]);
+    setFutureBodies([]);
+    setBody(next);
+    markDirty();
+  }
+  function undoBody() {
+    const previous = pastBodies.at(-1);
+    if (previous === undefined) return;
+    setFutureBodies((future) => [...future, body]);
+    setPastBodies((past) => past.slice(0, -1));
+    setBody(previous);
+    markDirty();
+  }
+  function redoBody() {
+    const next = futureBodies.at(-1);
+    if (next === undefined) return;
+    setPastBodies((past) => [...past, body]);
+    setFutureBodies((future) => future.slice(0, -1));
+    setBody(next);
+    markDirty();
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -295,6 +326,8 @@ export function RecordForm({
   return (
     <form className="editorial-form" onSubmit={submit}>
       <fieldset disabled={save.blocked || recordSaved}>
+        <section className="editorial-form__section">
+          <h3>基本信息</h3>
         <label>
           标题
           <Input name="title" required defaultValue={record?.title ?? ""} />
@@ -323,10 +356,23 @@ export function RecordForm({
           日期
           <Input name="date" type="date" defaultValue={date} />
         </label>
+        </section>
+        <section className="editorial-form__section">
+          <h3>正文与史评</h3>
         <label>
           原文正文
-          <Textarea name="body" required defaultValue={original?.body ?? ""} />
+          <Textarea name="body" required value={body} onChange={(event) => changeBody(event.currentTarget.value)} />
         </label>
+        <div className="editorial-record-tools">
+          <span>{Array.from(body).length.toLocaleString("zh-CN")} 字</span>
+          <span className="editorial-record-tools__spacer" />
+          <Button variant="outline" size="sm" type="button" disabled={!pastBodies.length || save.blocked || recordSaved} onClick={undoBody} aria-label="撤销正文修改"><Undo2 size={16} aria-hidden="true" />撤销</Button>
+          <Button variant="outline" size="sm" type="button" disabled={!futureBodies.length || save.blocked || recordSaved} onClick={redoBody} aria-label="重做正文修改"><Redo2 size={16} aria-hidden="true" />重做</Button>
+        </div>
+        <section className="editorial-record-preview" aria-label="正文实时预览">
+          <h4>实时预览</h4>
+          {body ? <RecordText value={body} /> : <p className="editorial-record-preview__empty">正文内容将在这里显示。</p>}
+        </section>
         <label>
           史评及史称
           <Textarea
@@ -338,6 +384,7 @@ export function RecordForm({
           注释及史料来源
           <Textarea name="notes" defaultValue={original?.notes ?? ""} />
         </label>
+        </section>
         {canSetLevel && (
           <Levels
             max={recordManagementLevel(identity)}
@@ -345,7 +392,8 @@ export function RecordForm({
           />
         )}
         {record && (
-          <>
+          <section className="editorial-form__section">
+            <h3>关联人物</h3>
             <div className="ui-form-field">
               <span>人物关联方式</span>
               <FieldSelect
@@ -375,7 +423,7 @@ export function RecordForm({
               ) : (
                 <EditorQueryState query={people} label="相关人物" />
               ))}
-          </>
+          </section>
         )}
         {!record && (
           <label>
@@ -388,16 +436,19 @@ export function RecordForm({
       {recordSaved && !save.busy && (
         <p role="status">史事原文已保存。请确认关联操作结果后继续保存。</p>
       )}
-      <Button
-        variant="unstyled"
-        type="submit"
-        disabled={
-          save.blocked || (manual && (!people.isSuccess || people.isFetching))
-        }
-      >
-        {recordSaved ? "继续保存关联" : record ? "保存史事原文" : "创建稿件"}
-      </Button>
-      {save.note}
+      <div className="editorial-form__actions">
+        {save.note}
+        {cancel && <Button variant="outline" type="button" disabled={save.busy} onClick={() => { if (confirmDiscard()) cancel(); }}>取消</Button>}
+        <Button
+          variant="unstyled"
+          type="submit"
+          disabled={
+            save.blocked || (manual && (!people.isSuccess || people.isFetching))
+          }
+        >
+          {recordSaved ? "继续保存关联" : record ? "保存史事原文" : "创建稿件"}
+        </Button>
+      </div>
     </form>
   );
 }
@@ -690,9 +741,10 @@ function RecordDetails({
     true,
     0,
   );
+  const versionRows = queryData(query);
   const versions =
-    query.isSuccess && !query.isFetching
-      ? query.data.filter(
+    versionRows
+      ? versionRows.filter(
           (version) =>
             version.record_id === row.id &&
             version.access_level >= row.access_level &&
@@ -830,6 +882,7 @@ function RecordDetails({
                     record={row}
                     original={original}
                     relation={relation}
+                    cancel={() => setTarget(null)}
                     finish={async () => {
                       onSaved();
                       setTarget(null);
@@ -1029,9 +1082,10 @@ export function RecordWorkspace({
     recordsSchema,
     allowed,
   );
+  const recordRows = queryData(query);
   const rows =
-    query.isSuccess && !query.isFetching
-      ? query.data.filter(
+    recordRows
+      ? recordRows.filter(
           (row) =>
             row.access_level <= recordManagementLevel(identity) &&
             (status

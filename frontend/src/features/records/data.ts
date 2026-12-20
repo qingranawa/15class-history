@@ -155,5 +155,7 @@ export function useArchiveView(type: RecordType | undefined, sort: RecordSort) {
 }
 
 export function currentResult<T>(result: UseQueryResult<T>) {
-  return result.isSuccess && !result.isFetching ? result.data : undefined;
+  // A successful query remains successful during background refreshes, so
+  // keeping it avoids loading flashes while a failed request still clears it.
+  return result.isSuccess ? result.data : undefined;
 }
