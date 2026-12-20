@@ -3,6 +3,11 @@
 完整 React 生产制品总量上限为 18,000,000 字节。计入整个最终输出目录，包括 PDF、WASM、Worker、清单和按需加载的资源。
 登录启动脚本的 gzip 和 Brotli 上限分别为 138,064 和 119,242 字节。[子预算实测与调整范围](../../docs/operations/react-sub-budgets.md)。
 
+## 当前发布大小上限
+
+完整制品仍须通过原校验器的总量、gzip、Brotli 和启动预算检查。
+`performance-release-budget.json` 仅允许收紧限制。匿名静态入口仍限 344553 字节。
+
 ## Full business build profile (PR #26)
 
 The integration branch wires the separately reviewed `complete-business-v1`

@@ -15,6 +15,7 @@ html {
   color: var(--foreground);
   font-family: var(--font-family-sans);
   text-rendering: optimizeLegibility;
+  font-variant-numeric: lining-nums proportional-nums;
 }
 
 body {
@@ -597,7 +598,8 @@ a {
   .site-account-status > .site-account-status__button { display: none; }
   .site-account-menu { display: block; flex: none; }
   .site-session-status { max-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; }
-  .site-session-notice__popover { inset-inline-end: 0; }
+    .site-session-notice--compact { position: static; }
+    .site-session-notice__popover { inset-inline-end: 1rem; inset-block-start: calc(100% + .5rem); }
   .main-content,
   .site-footer { width: min(100% - 1.25rem, 76rem); }
 }

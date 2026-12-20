@@ -239,25 +239,28 @@ test("shell navigation fits narrow viewports without document overflow", async (
       scrollWidth: document.documentElement.scrollWidth,
     }));
     expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
-    await expect(
-      page.locator(
-        ".archive-desktop-navigation:visible, .archive-mobile-trigger:visible",
-      ),
-    ).toHaveCount(1);
+    const trigger = page.getByRole("button", { name: /打开浏览档案/ });
     const navigation = page.getByRole("navigation", { name: "史事与栏目" });
-    if (await navigation.isVisible()) {
-      const personLink = await navigation
-        .getByRole("link", { name: "相关人物", exact: true })
-        .boundingBox();
-      expect(personLink?.height).toBeGreaterThanOrEqual(40);
+    await expect
+      .poll(
+        async () =>
+          (await trigger.isVisible()) || (await navigation.isVisible()),
+      )
+      .toBe(true);
+    if (await trigger.isVisible()) {
+      await trigger.click();
+      const sheet = page.getByRole("dialog", { name: "浏览档案" });
+      const person = sheet.getByRole("button", {
+        name: "相关人物",
+        exact: true,
+      });
+      expect((await person.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+      await sheet.getByRole("button", { name: "关闭对话框" }).click();
     } else {
-      await page.getByRole("button", { name: /打开浏览档案/ }).click();
-      const browser = page.getByRole("dialog", { name: "浏览档案" });
-      const personChoice = await browser
-        .getByRole("button", { name: "相关人物" })
-        .boundingBox();
-      expect(personChoice?.height).toBeGreaterThanOrEqual(40);
-      await browser.getByRole("button", { name: "关闭对话框" }).click();
+      const person = page
+        .getByRole("navigation", { name: "史事与栏目" })
+        .getByRole("link", { name: "相关人物", exact: true });
+      expect((await person.boundingBox())?.height).toBeGreaterThanOrEqual(40);
     }
   }
 });

@@ -27,26 +27,26 @@
 .account-form > p { margin-top: 1rem; }
 .account-notice { color: var(--primary); font-weight: 600; }
 .account-notice[role="alert"] { color: var(--destructive); }
-.account-page { max-width: 1050px; min-width: 0; margin-inline: auto; overflow-wrap: anywhere; }
-.account-header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem; }
-.account-kicker { color: var(--primary); font-size: .8rem; letter-spacing: .12em; margin-bottom: .35rem; }
-.account-identity {
-  display: grid;
-  gap: .25rem;
-  min-width: min(100%, 12rem);
-  padding: 12px 18px;
-}
-.account-identity span, .account-identity small { color: var(--muted-foreground); }
-.account-guard { max-width: 38rem; padding: 1.25rem; margin: 1rem auto; }
-.account-biography { margin: 0 0 1.25rem; }
-.account-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr); gap: 16px; align-items: start; }
-.account-panel { min-width: 0; padding: clamp(1rem, 3vw, 1.75rem); }
-.account-panel > header { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; margin-bottom: 1.25rem; }
-.account-panel > header h2 { color: var(--primary); font: 700 1.45rem var(--font-display); }
-.account-panel > header .account-decision { margin-inline-start: auto; }
-.account-panel-number { color: var(--primary); font-size: .85rem; background: var(--muted); padding: .2rem .5rem; border-radius: .35rem; }
+
+.auth-layout__back { gap: .4rem; text-decoration: none; }
+.password-input { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.password-input > input { flex: 1; min-width: 0; }
+.password-input > button { flex: none; color: var(--muted-foreground); }
+.account-page { max-width: 52rem; min-width: 0; margin-inline: auto; overflow-wrap: anywhere; }
+.account-header { display: grid; gap: .2rem; margin-bottom: 1.75rem; }
+.account-kicker { color: var(--primary); font-size: .8rem; letter-spacing: .12em; }
+.account-grid { display: grid; gap: 1rem; }
+.account-panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); min-width: 0; padding: clamp(1rem, 3vw, 1.5rem); }
+.account-panel > header { display: flex; align-items: start; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; padding-bottom: .85rem; border-bottom: 1px solid var(--border); }
+.account-panel > header h2 { color: var(--foreground); font: 700 1.35rem var(--font-display); }
+.account-info { display: grid; gap: .6rem; margin-bottom: .75rem; }
+.account-info > div, .account-panel dl > div, .account-setting-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.account-info dt, .account-panel dt { color: var(--muted-foreground); }
+.account-info dt, .account-setting-row > span { display: inline-flex; align-items: center; gap: .45rem; }
+.account-info dd, .account-panel dd { margin: 0; }
+.account-status { display: inline-flex; align-items: center; gap: .4rem; color: var(--primary); margin-bottom: .75rem; }
 .account-submission-list { display: grid; gap: 12px; }
-.account-submission { border: 1px solid var(--border); border-radius: .5rem; padding: 12px 14px; }
+.account-submission { border-bottom: 1px solid var(--border); padding: 12px 0; }
 .account-submission h3 { font-weight: 650; margin-block: .35rem; }
 .account-submission-top { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 .account-submission time, .account-submission small { color: var(--muted-foreground); font-size: .8rem; }
@@ -54,9 +54,6 @@
 .account-decision[data-decision="accepted"] { color: var(--primary); }
 .account-decision[data-decision="rejected"] { color: var(--destructive); }
 .account-form fieldset button { max-width: 100%; }
-@media (max-width: 760px) {
-  .account-grid { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 375px) {
   .login-tabs { gap: 3px; }
   .login-tabs .ui-tabs-trigger { padding-inline: .5rem; }

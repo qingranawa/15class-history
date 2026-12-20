@@ -24,15 +24,20 @@ function QuickRecordForm({ id, close }: { id: number; close: () => void }) {
     ["quick-record", id],
     `/api/records/${id}`,
     recordSchema,
+    true,
+    0,
   );
-  const record = queryData(recordQuery);
+  const record = recordQuery.isFetchedAfterMount
+    ? queryData(recordQuery)
+    : undefined;
   const versions = useEditorQuery(
     ["quick-versions", id],
     `/api/records/${id}/versions`,
     versionsSchema,
     !!record,
+    0,
   );
-  const rows = queryData(versions);
+  const rows = versions.isFetchedAfterMount ? queryData(versions) : undefined;
   if (!record) return <EditorQueryState query={recordQuery} label="史事" />;
   if (
     record.id !== id ||
@@ -53,12 +58,32 @@ function QuickRecordForm({ id, close }: { id: number; close: () => void }) {
   if (originals.length !== 1 || !originals[0])
     return <p role="alert">无法确认可编辑的已发布原文。</p>;
   return (
-    <RecordForm
+    <QuickRecordDraft
+      key={id}
       record={record}
       original={originals[0]}
-      finish={async () => {
-        close();
-      }}
+      close={close}
+    />
+  );
+}
+
+function QuickRecordDraft({
+  record,
+  original,
+  close,
+}: {
+  record: NonNullable<Parameters<typeof RecordForm>[0]["record"]>;
+  original: NonNullable<Parameters<typeof RecordForm>[0]["original"]>;
+  close: () => void;
+}) {
+  // Keep the write revision paired with the values originally loaded into
+  // the form. Background refresh must not silently advance an open draft.
+  const [draft] = useState(() => ({ record, original }));
+  return (
+    <RecordForm
+      record={draft.record}
+      original={draft.original}
+      finish={async () => close()}
     />
   );
 }
@@ -81,8 +106,13 @@ function QuickDialog({ id, close }: { id: number; close: () => void }) {
 export function QuickRecordEdit({ id }: { id: number }) {
   const { snapshot } = useSession();
   const [open, setOpen] = useState(false);
-  if (!appBrowserCredentials.isSiteScope() || snapshot.status !== "authenticated" ||
-      !snapshot.identity || !roleAtLeast(snapshot.identity.role, "SupervisorGeneral")) return null;
+  if (
+    !appBrowserCredentials.isSiteScope() ||
+    snapshot.status !== "authenticated" ||
+    !snapshot.identity ||
+    !roleAtLeast(snapshot.identity.role, "SupervisorGeneral")
+  )
+    return null;
   return (
     <>
       <Button

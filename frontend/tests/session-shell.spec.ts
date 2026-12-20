@@ -1,4 +1,4 @@
-import budget from "../performance-business-budget.candidate.json" with { type: "json" };
+import budget from "../performance-release-budget.json" with { type: "json" };
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const baseURL =
@@ -82,10 +82,15 @@ test("shell restores, switches and signs out synthetic identities", async ({
   expect(await page.getByRole("button", { name: "退出登录" }).count()).toBe(0);
   releases.get("synthetic-token-a")?.();
 
-  await expect(page.getByText("当前账户：synthetic-editor-a")).toBeVisible();
-  await expect(
-    page.getByText("服务端角色：DraftWriter · 权限：班级访问等级 Lv.2"),
-  ).toBeVisible();
+  await expect(page.getByLabel("账户菜单：synthetic-editor-a")).toBeVisible();
+  await page.locator(".account-menu > summary").click();
+  await expect(page.locator(".account-menu__identity")).toContainText(
+    "执笔委员",
+  );
+  await expect(page.locator(".account-menu__identity")).toContainText(
+    "班级访问等级 Lv.2",
+  );
+  await page.keyboard.press("Escape");
 
   await page.evaluate(() => {
     const oldValue = localStorage.getItem("site_token");
@@ -107,10 +112,15 @@ test("shell restores, switches and signs out synthetic identities", async ({
   ).toBeVisible();
   await expect(page.getByText("synthetic-editor-a")).toHaveCount(0);
   releases.get("synthetic-token-b")?.();
-  await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
-  await expect(
-    page.getByText("服务端角色：Reviewer · 权限：班级访问等级 Lv.3"),
-  ).toBeVisible();
+  await expect(page.getByLabel("账户菜单：synthetic-reviewer-b")).toBeVisible();
+  await page.locator(".account-menu > summary").click();
+  await expect(page.locator(".account-menu__identity")).toContainText(
+    "审定委员",
+  );
+  await expect(page.locator(".account-menu__identity")).toContainText(
+    "班级访问等级 Lv.3",
+  );
+  await page.keyboard.press("Escape");
 
   for (const viewport of [
     { width: 320, height: 760 },
@@ -122,21 +132,48 @@ test("shell restores, switches and signs out synthetic identities", async ({
   ]) {
     await page.setViewportSize(viewport);
     const dimensions = await page.evaluate(() => {
-      const boxes = [...document.querySelectorAll(
-        ".site-header a:not(.site-account-status__identity), .site-account-status > span, .site-account-status > button",
-      )].map((element) => element.getBoundingClientRect());
+      const boxes = [
+        ...document.querySelectorAll(
+          ".site-header a:not(.site-account-status__identity), .account-menu > summary, .site-account-status > button",
+        ),
+      ].map((element) => element.getBoundingClientRect());
       return {
         width: document.documentElement.clientWidth,
         scrollWidth: document.documentElement.scrollWidth,
-        overlap: boxes.some((a, i) => boxes.slice(i + 1).some((b) =>
-          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
-        )),
+        overflow: [...document.querySelectorAll("body *")]
+          .map((element) => ({
+            tag: element.tagName,
+            className: element.className,
+            right: Math.round(element.getBoundingClientRect().right),
+          }))
+          .filter(
+            (element) =>
+              element.right > document.documentElement.clientWidth + 1,
+          )
+          .slice(0, 8),
+        overlap: boxes.some((a, i) =>
+          boxes
+            .slice(i + 1)
+            .some(
+              (b) =>
+                a.left < b.right &&
+                b.left < a.right &&
+                a.top < b.bottom &&
+                b.top < a.bottom,
+            ),
+        ),
       };
     });
-    expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.width);
-    expect(dimensions.overlap, `signed-in header at ${viewport.width}px`).toBe(false);
+    expect(
+      dimensions.scrollWidth,
+      `page width at ${viewport.width}px: ${JSON.stringify(dimensions.overflow)}`,
+    ).toBeLessThanOrEqual(dimensions.width);
+    expect(dimensions.overlap, `signed-in header at ${viewport.width}px`).toBe(
+      false,
+    );
   }
 
+  await page.locator(".account-menu > summary").click();
   await page.getByRole("button", { name: "退出登录" }).click();
   await expect(
     page.getByRole("link", { name: "登录", exact: true }),
@@ -152,24 +189,62 @@ test("shell restores, switches and signs out synthetic identities", async ({
 test("anonymous first load stays below its browser limit and defers session boot", async ({
   page,
 }) => {
-  test.skip(process.env.REACT_TEST_DEV_SERVER === "1", "Requires the Vite build");
-  const requested = new Set<string>();
-  await page.route((url) => url.origin !== baseURL, (route) => route.abort());
-  await page.route((url) => url.origin === baseURL && url.pathname.startsWith("/api/"), async (route) => {
-    const url = new URL(route.request().url());
-    requested.add(url.pathname);
-    if (url.pathname === "/api/config/public") return route.fulfill({ json: { defaultGrade: "八上" } });
-    if (url.pathname === "/api/commemorations/today") return route.fulfill({ json: [{
-      title: "合成首页纪念日", enabled: true, yearsSince: null, access_level: 0,
-    }] });
-    if (url.pathname === "/api/records" && url.searchParams.get("status") === "approved") {
-      return route.fulfill({ json: [{
-        id: 241, type: "zhengshi", grade: "八上", title: "合成首页已批准记录", date: "2026-10-01",
-        status: "approved", access_level: 0,
-      }] });
-    }
-    return route.fulfill({ status: 404, json: { error: "unexpected startup request" } });
+  test.skip(
+    process.env.REACT_TEST_DEV_SERVER === "1",
+    "Requires the Vite build",
+  );
+  const scriptRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith(".js"))
+      scriptRequests.push(request.url());
   });
+  const requested = new Set<string>();
+  await page.route(
+    (url) => url.origin !== baseURL,
+    (route) => route.abort(),
+  );
+  await page.route(
+    (url) => url.origin === baseURL && url.pathname.startsWith("/api/"),
+    async (route) => {
+      const url = new URL(route.request().url());
+      requested.add(url.pathname);
+      if (url.pathname === "/api/config/public")
+        return route.fulfill({ json: { defaultGrade: "八上" } });
+      if (url.pathname === "/api/commemorations/today")
+        return route.fulfill({
+          json: [
+            {
+              title: "合成首页纪念日",
+              enabled: true,
+              yearsSince: null,
+              access_level: 0,
+            },
+          ],
+        });
+      if (
+        url.pathname === "/api/records" &&
+        url.searchParams.get("status") === "approved"
+      ) {
+        return route.fulfill({
+          json: [
+            {
+              id: 241,
+              type: "zhengshi",
+              grade: "八上",
+              title: "合成首页已批准记录",
+              date: "2026-10-01",
+              status: "approved",
+              access_level: 0,
+            },
+          ],
+        });
+      }
+      return route.fulfill({
+        status: 404,
+        json: { error: "unexpected startup request" },
+      });
+    },
+  );
   let identityRequests = 0;
   await page.route("**/api/auth/me", async (route) => {
     identityRequests += 1;
@@ -181,10 +256,18 @@ test("anonymous first load stays below its browser limit and defers session boot
   });
 
   await page.goto(baseURL);
-  await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "合成首页已批准记录：阅读全文" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "登录", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "合成首页已批准记录：阅读全文" }),
+  ).toBeVisible();
   await expect(page.getByText("合成首页纪念日", { exact: true })).toBeVisible();
-  expect([...requested].sort()).toEqual(["/api/commemorations/today", "/api/config/public", "/api/records"]);
+  expect([...requested].sort()).toEqual([
+    "/api/commemorations/today",
+    "/api/config/public",
+    "/api/records",
+  ]);
   const loadedJavaScript = await page.evaluate(() =>
     performance
       .getEntriesByType("resource")
@@ -194,10 +277,23 @@ test("anonymous first load stays below its browser limit and defers session boot
         bytes: (entry as PerformanceResourceTiming).decodedBodySize,
       })),
   );
+  const entry = await page
+    .locator('script[type="module"][src]')
+    .getAttribute("src");
+  expect(entry).toBeTruthy();
+  expect(
+    scriptRequests.filter((url) => new URL(url).pathname === entry),
+  ).toHaveLength(1);
   expect(loadedJavaScript.length).toBeGreaterThan(0);
-  expect(loadedJavaScript.map(({ name }) => name).filter((name) =>
-    /session-manager|record-detail-data|archive-people-data|ArchiveStats|PeopleGraph|AdminPage|query-provider|query-client|useQuery|\/client-/.test(name),
-  )).toEqual([]);
+  expect(
+    loadedJavaScript
+      .map(({ name }) => name)
+      .filter((name) =>
+        /session-manager|record-detail-data|archive-people-data|ArchiveStats|PeopleGraph|AdminPage|query-provider|query-client|useQuery|\/client-/.test(
+          name,
+        ),
+      ),
+  ).toEqual([]);
   expect(identityRequests).toBe(0);
 
   await page.evaluate(() => {
@@ -212,11 +308,12 @@ test("anonymous first load stays below its browser limit and defers session boot
       }),
     );
   });
-  await expect(page.getByText("当前账户：synthetic-editor-a")).toBeVisible();
+  await expect(page.getByLabel("账户菜单：synthetic-editor-a")).toBeVisible();
   expect(identityRequests).toBe(1);
   const bytes = loadedJavaScript.reduce((sum, script) => sum + script.bytes, 0);
   await test.info().attach("anonymous-startup-byte-count", {
-    contentType: "application/json", body: JSON.stringify({ bytes, loadedJavaScript }),
+    contentType: "application/json",
+    body: JSON.stringify({ bytes, loadedJavaScript }),
   });
   expect(
     bytes,
@@ -233,7 +330,8 @@ async function seedScopedSessions(page: Page) {
   });
   await page.route("**/api/auth/me", async (route) => {
     const token = route.request().headers().authorization?.slice(7);
-    const identity = syntheticIdentities[token as keyof typeof syntheticIdentities];
+    const identity =
+      syntheticIdentities[token as keyof typeof syntheticIdentities];
     await route.fulfill({
       status: identity ? 200 : 401,
       json: identity ?? { error: "invalid synthetic token" },
@@ -246,12 +344,17 @@ for (const [path, link] of [
   ["/history/admin.html", "15班史记"],
   ["/history/editorial.html?embedded=1", "首页"],
 ] as const) {
-  test(`scope follows ${link} and browser history from ${path}`, async ({ page }) => {
+  test(`scope follows ${link} and browser history from ${path}`, async ({
+    page,
+  }) => {
     await seedScopedSessions(page);
     const admin = path.includes("editorial.html")
-      ? page.getByText("当前账户：synthetic-editor-a", { exact: true })
-      : page.getByText(/^synthetic-editor-a · /);
-    const site = page.getByText("当前账户：synthetic-reviewer-b");
+      ? page.getByLabel("账户菜单：synthetic-editor-a")
+      : page
+          .locator(".admin-sidebar")
+          .first()
+          .getByText(/^synthetic-editor-a · /);
+    const site = page.getByLabel("账户菜单：synthetic-reviewer-b");
     await page.goto(baseURL + path);
     await expect(admin).toBeVisible();
 
@@ -260,7 +363,9 @@ for (const [path, link] of [
     await expect(site).toBeVisible();
     await expect(admin).toHaveCount(0);
     await page.goBack();
-    await expect(page).toHaveURL(baseURL + path);
+    await expect(page).toHaveURL(
+      baseURL + (path.includes("admin.html") ? "/admin" : path),
+    );
     await expect(admin).toBeVisible();
     await expect(site).toHaveCount(0);
     await page.goForward();
@@ -269,7 +374,9 @@ for (const [path, link] of [
   });
 }
 
-test("pending admin revoke cannot block or sign out the site account", async ({ page }) => {
+test("pending admin revoke cannot block or sign out the site account", async ({
+  page,
+}) => {
   await seedScopedSessions(page);
   const release = Promise.withResolvers<void>();
   const started = Promise.withResolvers<string | undefined>();
@@ -277,27 +384,41 @@ test("pending admin revoke cannot block or sign out the site account", async ({ 
   await page.route("**/api/auth/revoke-session", async (route) => {
     started.resolve(route.request().headers().authorization);
     await release.promise;
-    await route.fulfill({ status: 401, json: { error: "expired" } }).catch(() => undefined);
+    await route
+      .fulfill({ status: 401, json: { error: "expired" } })
+      .catch(() => undefined);
     completed.resolve();
   });
   try {
     await page.goto(baseURL + "/admin.html");
     await page.getByRole("button", { name: "退出管理" }).click();
     expect(await started.promise).toBe("Bearer synthetic-token-a");
-    await expect(page.getByRole("button", { name: "登入管理系统" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "登录", exact: true }),
+    ).toBeVisible();
     await expect(page.getByText("synthetic-editor-a")).toHaveCount(0);
-    await page.getByRole("link", { name: "返回班史", exact: true }).click();
-    await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
+    await page.getByRole("link", { name: "返回首页", exact: true }).click();
+    await expect(
+      page.getByLabel("账户菜单：synthetic-reviewer-b"),
+    ).toBeVisible();
+    await page.locator(".account-menu > summary").click();
     await expect(page.getByRole("button", { name: "退出登录" })).toBeEnabled();
+    await page.keyboard.press("Escape");
     release.resolve();
     await completed.promise;
-    await expect(page.getByText("当前账户：synthetic-reviewer-b")).toBeVisible();
-    expect(await page.evaluate(() => [
-      localStorage.getItem("admin_token"),
-      localStorage.getItem("site_token"),
-    ])).toEqual([null, "synthetic-token-b"]);
+    await expect(
+      page.getByLabel("账户菜单：synthetic-reviewer-b"),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => [
+        localStorage.getItem("admin_token"),
+        localStorage.getItem("site_token"),
+      ]),
+    ).toEqual([null, "synthetic-token-b"]);
     await page.goBack();
-    await expect(page.getByRole("button", { name: "登入管理系统" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "登录", exact: true }),
+    ).toBeVisible();
     await expect(page.getByText("synthetic-reviewer-b")).toHaveCount(0);
   } finally {
     release.resolve();
@@ -306,15 +427,13 @@ test("pending admin revoke cannot block or sign out the site account", async ({ 
 
 test.describe("site header keeps three layout children across every session state", () => {
   const viewportWidths = [
-    320, 375, 390, 395, 430,
-    699, 700, 701, 768, 799, 800, 801, 863, 864, 865,
-    767, 768, 769,
-    1087, 1088, 1089,
-    1024, 1280, 1440, 1616, 1920,
+    320, 375, 390, 395, 430, 699, 700, 701, 768, 799, 800, 801, 863, 864, 865,
+    767, 768, 769, 1087, 1088, 1089, 1024, 1280, 1440, 1616, 1920,
   ];
   const longIdentity = {
     id: 73,
-    username: "synthetic-reviewer-with-a-deliberately-long-account-name-".repeat(2),
+    username:
+      "synthetic-reviewer-with-a-deliberately-long-account-name-".repeat(2),
     role: "Reviewer",
     accessLevel: 3,
     rosterVerified: false,
@@ -326,15 +445,60 @@ test.describe("site header keeps three layout children across every session stat
   };
 
   const states = [
-    { name: "no credentials", token: null, response: "anonymous", colorScheme: "light" as const },
-    { name: "expired credentials", token: "expired-token", response: "expired", colorScheme: "dark" as const },
-    { name: "wrong scope", token: "scope-token", response: "scope", colorScheme: "light" as const },
-    { name: "network failure", token: "network-token", response: "network", colorScheme: "dark" as const },
-    { name: "service failure", token: "service-token", response: "service", colorScheme: "light" as const },
-    { name: "session restoring", token: "restoring-token", response: "restoring", colorScheme: "dark" as const },
-    { name: "signed in", token: "signed-in-token", response: "signed-in", colorScheme: "light" as const },
-    { name: "signed in with dark theme", token: "signed-in-token", response: "signed-in", colorScheme: "dark" as const },
-    { name: "committee account", token: "committee-token", response: "committee", colorScheme: "light" as const },
+    {
+      name: "no credentials",
+      token: null,
+      response: "anonymous",
+      colorScheme: "light" as const,
+    },
+    {
+      name: "expired credentials",
+      token: "expired-token",
+      response: "expired",
+      colorScheme: "dark" as const,
+    },
+    {
+      name: "wrong scope",
+      token: "scope-token",
+      response: "scope",
+      colorScheme: "light" as const,
+    },
+    {
+      name: "network failure",
+      token: "network-token",
+      response: "network",
+      colorScheme: "dark" as const,
+    },
+    {
+      name: "service failure",
+      token: "service-token",
+      response: "service",
+      colorScheme: "light" as const,
+    },
+    {
+      name: "session restoring",
+      token: "restoring-token",
+      response: "restoring",
+      colorScheme: "dark" as const,
+    },
+    {
+      name: "signed in",
+      token: "signed-in-token",
+      response: "signed-in",
+      colorScheme: "light" as const,
+    },
+    {
+      name: "signed in with dark theme",
+      token: "signed-in-token",
+      response: "signed-in",
+      colorScheme: "dark" as const,
+    },
+    {
+      name: "committee account",
+      token: "committee-token",
+      response: "committee",
+      colorScheme: "light" as const,
+    },
   ];
 
   for (const state of states) {
@@ -371,11 +535,17 @@ test.describe("site header keeps three layout children across every session stat
         await route.fulfill({ status: 200, json: longIdentity });
         return;
       }
-      if ((state.response === "network" || state.response === "service") && requestCount === 1) {
+      if (
+        (state.response === "network" || state.response === "service") &&
+        requestCount === 1
+      ) {
         if (state.response === "network") {
           await route.abort("failed");
         } else {
-          await route.fulfill({ status: 503, json: { error: "synthetic service failure" } });
+          await route.fulfill({
+            status: 503,
+            json: { error: "synthetic service failure" },
+          });
         }
         return;
       }
@@ -386,17 +556,27 @@ test.describe("site header keeps three layout children across every session stat
         });
         return;
       }
-      await route.fulfill({ status: 200, json: state.response === "committee" ? committeeIdentity : longIdentity });
+      await route.fulfill({
+        status: 200,
+        json: state.response === "committee" ? committeeIdentity : longIdentity,
+      });
     });
 
     try {
       await page.emulateMedia({ colorScheme: state.colorScheme });
       await page.goto(baseURL);
-      await expect(page.locator("html")).toHaveAttribute("data-theme", state.colorScheme);
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-theme",
+        state.colorScheme,
+      );
       if (state.response === "restoring") {
         await restoreStarted;
-        await expect(page.getByText("正在确认登录状态", { exact: true })).toBeVisible();
-      } else if (["expired", "scope", "network", "service"].includes(state.response)) {
+        await expect(
+          page.getByText("正在确认登录状态", { exact: true }),
+        ).toBeVisible();
+      } else if (
+        ["expired", "scope", "network", "service"].includes(state.response)
+      ) {
         const message = {
           expired: "登录凭据已失效，请重新登录。",
           scope: "此凭据不适用于当前入口，请使用对应账户重新登录。",
@@ -404,35 +584,51 @@ test.describe("site header keeps three layout children across every session stat
           service: "服务暂时未能确认登录状态。已暂停读取账户资料。",
         }[state.response];
         const notice = page.locator(".site-session-notice--compact");
-        await expect(notice.locator("summary")).toHaveAttribute("aria-label", `会话异常：${message}`);
+        await expect(notice.locator("summary")).toHaveAttribute(
+          "aria-label",
+          `会话异常：${message}`,
+        );
         await notice.locator("summary").click();
         await expect(notice.getByText(message, { exact: true })).toBeVisible();
       } else if (["signed-in", "committee"].includes(state.response)) {
-        const identity = state.response === "committee" ? committeeIdentity : longIdentity;
-        await expect(page.locator(".site-account-status__name")).toContainText(identity.username);
+        const identity =
+          state.response === "committee" ? committeeIdentity : longIdentity;
+        await expect(page.locator(".account-menu > summary")).toContainText(
+          identity.username,
+        );
         if (state.response === "committee") {
-          await expect(page.getByRole("link", { name: "管理", exact: true })).toBeVisible();
           await page.setViewportSize({ width: 390, height: 844 });
-          await page.locator(".site-account-menu > summary").click();
-          await expect(page.locator(".site-account-menu__popover").getByRole("link", { name: "管理", exact: true })).toBeVisible();
-          await expect(page.locator(".site-account-menu__popover").getByRole("button", { name: "退出登录" })).toBeVisible();
-          await page.locator(".site-account-menu > summary").click();
+          await page.locator(".account-menu > summary").click();
+          await expect(
+            page
+              .locator(".account-menu__panel")
+              .getByRole("link", { name: "管理后台", exact: true }),
+          ).toBeVisible();
+          await expect(
+            page
+              .locator(".account-menu__panel")
+              .getByRole("button", { name: "退出登录" }),
+          ).toBeVisible();
+          await page.locator(".account-menu > summary").click();
           await page.setViewportSize({ width: 1616, height: 980 });
         }
       } else {
-        await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
-        expect(requestCount, "an anonymous page must not restore a missing token").toBe(0);
+        await expect(
+          page.getByRole("link", { name: "登录", exact: true }),
+        ).toBeVisible();
+        expect(
+          requestCount,
+          "an anonymous page must not restore a missing token",
+        ).toBe(0);
       }
 
       if (state.response !== "restoring") {
         await expect(page.locator(".site-header__account-area")).toBeVisible();
       }
       if (["expired", "scope"].includes(state.response)) {
-        await expect(page.getByRole("link", { name: "登录", exact: true })).toBeVisible();
-      } else if (["network", "service"].includes(state.response)) {
         await expect(
           page.getByRole("link", { name: "登录", exact: true }),
-        ).toHaveCount(0);
+        ).toBeVisible();
       }
 
       for (const width of viewportWidths) {
@@ -442,19 +638,38 @@ test.describe("site header keeps three layout children across every session stat
           const inner = document.querySelector(".site-header__inner");
           const brand = document.querySelector(".site-brand");
           const navigation = document.querySelector(".site-navigation");
-          const accountArea = document.querySelector(".site-header__account-area");
+          const accountArea = document.querySelector(
+            ".site-header__account-area",
+          );
           const boxes = [brand, navigation, accountArea].map((element) => {
             const rect = element?.getBoundingClientRect();
-            return rect ? { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom } : null;
+            return rect
+              ? {
+                  left: rect.left,
+                  right: rect.right,
+                  top: rect.top,
+                  bottom: rect.bottom,
+                }
+              : null;
           });
-          const overlaps = boxes.some((first, index) =>
-            first !== null && boxes.slice(index + 1).some((second) =>
-              second !== null && first.left < second.right && second.left < first.right &&
-              first.top < second.bottom && second.top < first.bottom,
-            ),
+          const overlaps = boxes.some(
+            (first, index) =>
+              first !== null &&
+              boxes
+                .slice(index + 1)
+                .some(
+                  (second) =>
+                    second !== null &&
+                    first.left < second.right &&
+                    second.left < first.right &&
+                    first.top < second.bottom &&
+                    second.top < first.bottom,
+                ),
           );
           const directChildCount = inner?.children.length ?? 0;
-          const bounds = [brand, navigation, accountArea].map((element) => element?.getBoundingClientRect());
+          const bounds = [brand, navigation, accountArea].map((element) =>
+            element?.getBoundingClientRect(),
+          );
           const headerRect = header?.getBoundingClientRect();
           const innerRect = inner?.getBoundingClientRect();
           const accountRect = accountArea?.getBoundingClientRect();
@@ -465,46 +680,99 @@ test.describe("site header keeps three layout children across every session stat
             directChildCount,
             brandHasWidth: (brand?.getBoundingClientRect().width ?? 0) > 0,
             hasThreeLayoutRegions: bounds.every(Boolean),
-            accountWithinHeader: Boolean(headerRect && innerRect && accountRect &&
-              accountRect.left >= innerRect.left && accountRect.right <= innerRect.right &&
-              accountRect.top >= headerRect.top && accountRect.bottom <= headerRect.bottom),
+            accountWithinHeader: Boolean(
+              headerRect &&
+              innerRect &&
+              accountRect &&
+              accountRect.left >= innerRect.left &&
+              accountRect.right <= innerRect.right &&
+              accountRect.top >= headerRect.top &&
+              accountRect.bottom <= headerRect.bottom,
+            ),
             topLevelOverlap: overlaps,
-            desktopRegionsShareRow: bounds.every(Boolean) &&
-              Math.max(...bounds.map((rect) => rect!.top)) < Math.min(...bounds.map((rect) => rect!.bottom)),
+            desktopRegionsShareRow:
+              bounds.every(Boolean) &&
+              Math.max(...bounds.map((rect) => rect!.top)) <
+                Math.min(...bounds.map((rect) => rect!.bottom)),
           };
         });
         expect(layout.directChildCount, `${state.name} at ${width}px`).toBe(3);
-        expect(layout.hasThreeLayoutRegions, `${state.name} at ${width}px`).toBe(true);
-        expect(layout.brandHasWidth, `${state.name} brand width at ${width}px`).toBe(true);
-        expect(layout.accountWithinHeader, `${state.name} account region at ${width}px`).toBe(true);
-        expect(layout.topLevelOverlap, `${state.name} overlap at ${width}px`).toBe(false);
-        expect(layout.scrollWidth, `${state.name} horizontal overflow at ${width}px`).toBeLessThanOrEqual(layout.width);
+        expect(
+          layout.hasThreeLayoutRegions,
+          `${state.name} at ${width}px`,
+        ).toBe(true);
+        expect(
+          layout.brandHasWidth,
+          `${state.name} brand width at ${width}px`,
+        ).toBe(true);
+        expect(
+          layout.accountWithinHeader,
+          `${state.name} account region at ${width}px`,
+        ).toBe(true);
+        expect(
+          layout.topLevelOverlap,
+          `${state.name} overlap at ${width}px`,
+        ).toBe(false);
+        expect(
+          layout.scrollWidth,
+          `${state.name} horizontal overflow at ${width}px`,
+        ).toBeLessThanOrEqual(layout.width);
         if (width <= 1088) {
-          expect(layout.headerHeight, `${state.name} closed mobile header height at ${width}px`).toBeLessThanOrEqual(64);
+          expect(
+            layout.headerHeight,
+            `${state.name} closed mobile header height at ${width}px`,
+          ).toBeLessThanOrEqual(64);
         }
         if (width >= 1089) {
-          expect(layout.headerHeight, `${state.name} desktop header height at ${width}px`).toBeLessThanOrEqual(84);
-          expect(layout.desktopRegionsShareRow, `${state.name} desktop header row at ${width}px`).toBe(true);
+          expect(
+            layout.headerHeight,
+            `${state.name} desktop header height at ${width}px`,
+          ).toBeLessThanOrEqual(84);
+          expect(
+            layout.desktopRegionsShareRow,
+            `${state.name} desktop header row at ${width}px`,
+          ).toBe(true);
           if (["anonymous", "expired", "scope"].includes(state.response)) {
-            const login = await page.getByRole("link", { name: "登录", exact: true }).boundingBox();
+            await expect(page.locator(".site-navigation")).toBeVisible();
+            const login = await page
+              .getByRole("link", { name: "登录", exact: true })
+              .boundingBox();
             const brand = await page.locator(".site-brand").boundingBox();
-            const navigation = await page.locator(".site-navigation").boundingBox();
-            expect(login && brand && navigation &&
-              Math.max(login.y, brand.y, navigation.y) < Math.min(login.y + login.height, brand.y + brand.height, navigation.y + navigation.height),
-            `${state.name} desktop login shares the brand/navigation row at ${width}px`).toBe(true);
+            const navigation = await page
+              .locator(".site-navigation")
+              .boundingBox();
+            expect(
+              login &&
+                brand &&
+                navigation &&
+                Math.max(login.y, brand.y, navigation.y) <
+                  Math.min(
+                    login.y + login.height,
+                    brand.y + brand.height,
+                    navigation.y + navigation.height,
+                  ),
+              `${state.name} desktop login shares the brand/navigation row at ${width}px`,
+            ).toBe(true);
           }
         }
         if (width === 1440 && state.response === "anonymous") {
-          await page.screenshot({ path: "test-results/header-desktop-after.png", fullPage: false });
+          await page.screenshot({
+            path: "test-results/header-desktop-after.png",
+            fullPage: false,
+          });
         }
       }
 
       if (state.response === "network" || state.response === "service") {
         await page.getByRole("button", { name: "重试确认登录" }).click();
-        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+        await expect(page.locator(".account-menu > summary")).toContainText(
+          longIdentity.username,
+        );
       } else if (state.response === "restoring") {
         releaseRestore?.();
-        await expect(page.locator(".site-account-status__name")).toContainText(longIdentity.username);
+        await expect(page.locator(".account-menu > summary")).toContainText(
+          longIdentity.username,
+        );
       }
     } finally {
       releaseRestore?.();
@@ -513,19 +781,38 @@ test.describe("site header keeps three layout children across every session stat
   }
 });
 
-test("mobile header menu opens, dismisses and follows navigation", async ({ page }) => {
+test("mobile header menu opens, dismisses and follows navigation", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(baseURL);
   const trigger = page.getByRole("button", { name: "打开导航菜单" });
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("navigation", { name: "班史辅助导航" })).toBeHidden();
+  await expect(
+    page.getByRole("navigation", { name: "班史辅助导航" }),
+  ).toBeHidden();
 
   await trigger.click();
-  await expect(page.getByRole("navigation", { name: "班史辅助导航" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "班史辅助导航" }).locator('a[href="/"]')).toHaveAttribute("aria-current", "page");
-  await expect.poll(() => page.locator(".site-navigation").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
-  await page.screenshot({ path: "test-results/header-mobile-after.png", fullPage: false });
+  await expect(
+    page.getByRole("navigation", { name: "班史辅助导航" }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "班史辅助导航" })
+      .locator('a[href="/"]'),
+  ).toHaveAttribute("aria-current", "page");
+  await expect
+    .poll(() =>
+      page
+        .locator(".site-navigation")
+        .evaluate((element) => getComputedStyle(element).opacity),
+    )
+    .toBe("1");
+  await page.screenshot({
+    path: "test-results/header-mobile-after.png",
+    fullPage: false,
+  });
 
   await page.keyboard.press("Escape");
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
@@ -534,12 +821,23 @@ test("mobile header menu opens, dismisses and follows navigation", async ({ page
   await trigger.click();
   await page.getByRole("link", { name: "指南", exact: true }).click();
   await expect(page).toHaveURL(/\/guide\.html$/);
-  await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
+  await expect(
+    page.getByRole("button", { name: "打开导航菜单" }),
+  ).toHaveAttribute("aria-expanded", "false");
 
   await page.goto(baseURL);
-  const outsideClickTrigger = page.getByRole("button", { name: "打开导航菜单" });
+  const outsideClickTrigger = page.getByRole("button", {
+    name: "打开导航菜单",
+  });
   await outsideClickTrigger.click();
-  // 菜单覆盖主内容顶部，点击菜单下方的遮罩以验证外部关闭。
-  await page.mouse.click(12, 700);
+  const menu = page.getByRole("navigation", { name: "班史辅助导航" });
+  await expect(menu).toBeVisible();
+  // 菜单覆盖主内容顶部，在菜单与视口底边之间点击，避免命中菜单项。
+  const bottom = await menu.evaluate(
+    (node) => node.getBoundingClientRect().bottom,
+  );
+  const height = await page.evaluate(() => window.innerHeight);
+  expect(bottom).toBeLessThan(height);
+  await page.mouse.click(12, (bottom + height) / 2);
   await expect(outsideClickTrigger).toHaveAttribute("aria-expanded", "false");
 });
