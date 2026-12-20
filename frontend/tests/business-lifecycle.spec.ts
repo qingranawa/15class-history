@@ -1142,3 +1142,119 @@ test("submission guards dirty and pending work on same-document navigation", asy
     },
   ]);
 });
+
+test("admin tab navigation guards an unsaved draft", async ({ page }) => {
+  await fakeApi(page, { seed: true });
+  await page.goto(origin + "/admin.html?tab=drafts");
+  await page.getByRole("button", { name: "新建稿件" }).click();
+  const body = page.getByLabel("原文正文");
+  await body.fill("未保存的合成草稿");
+  const otherTab = page
+    .getByRole("navigation", { name: "管理栏目" })
+    .locator('a[href*="tab=review"]');
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await otherTab.click();
+  await expect(body).toHaveValue("未保存的合成草稿");
+  expect(new URL(page.url()).searchParams.get("tab")).toBe("drafts");
+  page.once("dialog", (dialog) => dialog.accept());
+  await otherTab.click();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("tab"))
+    .toBe("review");
+});
+
+test("quick editor waits for fresh record before showing cached form", async ({
+  page,
+}) => {
+  let offset = 0;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let delayed = false;
+  let recordReads = 0;
+  const published = { ...sample, status: "approved", title: "合成公开原稿" };
+  const updated = { ...published, title: "合成更新稿", revision: 4 };
+  await page.addInitScript(() => {
+    const original = Date.now;
+    Date.now = () =>
+      original() +
+      (Number((window as unknown as { __testOffset?: number }).__testOffset) ||
+        0);
+  });
+  await fakeApi(page, {
+    seed: true,
+    custom(req) {
+      if (
+        req.path === "/api/auth/me" &&
+        req.bearer === `Bearer ${token("site")}`
+      )
+        return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 4 }];
+      if (req.path === "/api/records/702") {
+        recordReads++;
+        return [200, delayed ? updated : published];
+      }
+      if (req.path === "/api/records/702/versions")
+        return [
+          200,
+          [
+            {
+              id: 705,
+              record_id: 702,
+              is_original: 1,
+              is_default: 1,
+              revision: 2,
+              access_level: 1,
+              status: "published",
+              name: "原文",
+              body: "合成原文",
+              notes: "",
+              commentary: "",
+            },
+          ],
+        ];
+    },
+  });
+  await page.route(origin + "/api/records/702", async (route) => {
+    if (delayed) await pending;
+    await route.fallback();
+  });
+  await page.goto(origin + "/?view=zhengshi&readingRecord=702");
+  await page.getByRole("button", { name: "编辑史事", exact: true }).click();
+  let dialog = page.getByRole("dialog", { name: "编辑史事" });
+  await expect(dialog.getByLabel("标题")).toHaveValue(published.title);
+  await dialog.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(dialog).toHaveCount(0);
+  delayed = true;
+  offset = 31_000;
+  await page.evaluate((value) => {
+    (window as unknown as { __testOffset: number }).__testOffset = value;
+  }, offset);
+  await page.getByRole("button", { name: "编辑史事", exact: true }).click();
+  dialog = page.getByRole("dialog", { name: "编辑史事" });
+  await expect(dialog.getByLabel("标题")).toHaveCount(0);
+  release();
+  await expect(dialog.getByLabel("标题")).toHaveValue(updated.title);
+  expect(recordReads).toBeGreaterThanOrEqual(2);
+});
+
+test("admin history navigation guards an unsaved draft", async ({ page }) => {
+  await fakeApi(page, { seed: true });
+  await page.goto(origin + "/admin.html?tab=review");
+  await page
+    .getByRole("navigation", { name: "管理栏目" })
+    .locator('a[href*="tab=drafts"]')
+    .click();
+  await page.getByRole("button", { name: "新建稿件" }).click();
+  const body = page.getByLabel("原文正文");
+  await body.fill("未保存的合成草稿");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.goBack();
+  await expect(body).toHaveValue("未保存的合成草稿");
+  expect(new URL(page.url()).searchParams.get("tab")).toBe("drafts");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.goBack();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("tab"))
+    .toBe("review");
+});
