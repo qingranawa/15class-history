@@ -121,7 +121,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       if (recordManagement(path)) headers.set("X-Record-Management", "true");
       return request(path, schema, { ...init, headers });
     };
-    const write: Write = async (path, method, payload, revision, deferRefresh = false) => {
+    const write: Write = async (
+      path,
+      method,
+      payload,
+      revision,
+      deferRefresh = false,
+    ) => {
       const signal = abort.current.signal;
       if (signal.aborted) throw new Error("工作区会话已结束");
       if (
