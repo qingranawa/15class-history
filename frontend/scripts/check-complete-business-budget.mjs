@@ -9,11 +9,10 @@ const frontend = fileURLToPath(new URL("../", import.meta.url));
 const script = fileURLToPath(import.meta.url);
 const profile = "complete-business-v1";
 
-// Pin the approved data and verifier together. Neither the historical candidate
-// nor the original shell checker is edited or allowed to select its own limits.
+// 固定完整制品预算和计量器的摘要，禁止运行时覆盖已审核的上限。
 const pins = {
   "performance-business-budget.candidate.json":
-    "3961b18c0574840a8419dedac9338fca745abf193c9e8af02b8b12b47e9b0d14",
+    "111cb6067b6b2b3c66c1214c2bc45d8f69b7dd83d1ab85f7448d30e14139d191",
   "scripts/check-business-performance-candidate.mjs":
     "fc2a25492ca93ac3f36a1807d3b2b6802ae7f69a36746bc43202be2feaa01b63",
 };

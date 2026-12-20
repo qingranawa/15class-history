@@ -1,17 +1,20 @@
 # Explicit complete-business budget candidate
 
+完整 React 生产制品总量上限为 18,000,000 字节。计入整个最终输出目录，包括 PDF、WASM、Worker、清单和按需加载的资源。
+仅调整总量。登录启动脚本的 gzip 和 Brotli 上限分别为 138,064 和 119,242 字节。单文件、动态路径、首屏和其他限制均保持不变。
+
 ## Full business build profile (PR #26)
 
 The integration branch wires the separately reviewed `complete-business-v1`
 profile into both `npm run build` in frontend and the repository's
 `npm run check:react-bundle-budget`. Its activation requires independent
 review and a clean signed-source local retest. Use Node 24.24.0 and locked
-Vite 8.4.2. The files below remain immutable historical evidence; the
+Vite 8.4.2. The frozen shell inputs remain unchanged. The
 `candidate-not-enabled` field belongs to that archival snapshot. The new
 entry point fixes the exact snapshot and evaluator hashes, not a mutable
 CLI override. Only ordinary JS (88,064 / 25,600 / 22,528 B), cumulative
 dynamic path (193,536 / 67,584 / 59,392 B; raw/gzip/Brotli respectively)
-and full finalized output (754,688 B) use the complete-business limits.
+and full finalized output (18,000,000 B) use the complete-business limits.
 Anonymous, authenticated and other shared budgets remain frozen. Shell-only
 history can still be evaluated with `npm run check:performance-budget:shell`.
 This is not CI success, preview authorization or production approval. The

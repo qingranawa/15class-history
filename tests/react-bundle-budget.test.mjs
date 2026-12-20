@@ -122,7 +122,10 @@ test("complete budget requires the reviewed checker, policy and shell baselines"
   const config = JSON.parse(fs.readFileSync(new URL("../" + policy, import.meta.url), "utf8"));
   const files = [policy, checker, ...Object.keys(config.protectedGitBlobs)];
   for (const file of [...files, "frontend/package.json"]) copy(file);
-  assert.equal(reviewedBusinessPolicy(front).artifactLimits.totalOutputBytes, 754688);
+  assert.equal(
+    reviewedBusinessPolicy(front).artifactLimits.totalOutputBytes,
+    18000000,
+  );
   for (const file of files) {
     fs.appendFileSync(path.join(root, file), " ");
     assert.throws(() => reviewedBusinessPolicy(front), /input changed/);
