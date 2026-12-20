@@ -6,9 +6,11 @@ CREATE TABLE _record_edit_versions AS SELECT * FROM record_versions;
 CREATE TABLE _record_edit_defaults AS SELECT * FROM record_default_versions;
 CREATE TABLE _record_edit_relations AS SELECT * FROM record_relations;
 CREATE TABLE _record_edit_topics AS SELECT * FROM topic_records;
+CREATE TABLE _record_edit_comments AS SELECT * FROM comments;
 CREATE TABLE _record_edit_sequences AS SELECT name, seq FROM sqlite_sequence
-  WHERE name IN ('records', 'record_versions', 'record_relations');
+  WHERE name IN ('records', 'record_versions', 'record_relations', 'comments');
 
+DROP TABLE comments;
 DROP TABLE record_default_versions;
 DROP TABLE record_versions;
 DROP TABLE record_relations;
@@ -39,6 +41,25 @@ INSERT INTO records (id,title,grade,content,honorific,notes,related_character_id
   access_level,author_id,reviewer_id,review_comment,created_at,updated_at)
 SELECT id,title,grade,content,honorific,notes,related_character_ids,revision,date,type,status,
   access_level,author_id,reviewer_id,review_comment,created_at,updated_at FROM _record_edit_records;
+CREATE TRIGGER records_revision_after_update AFTER UPDATE ON records
+WHEN NEW.revision = OLD.revision BEGIN
+  UPDATE records SET revision = OLD.revision + 1 WHERE id = NEW.id;
+END;
+
+CREATE TABLE comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id INTEGER NOT NULL REFERENCES records(id) ON DELETE CASCADE,
+    author_id INTEGER NOT NULL REFERENCES users(id),
+    author TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    client_key TEXT NOT NULL,
+    deleted_at TEXT,
+    UNIQUE(author_id, client_key)
+);
+INSERT INTO comments (id,record_id,author_id,author,content,created_at,client_key,deleted_at)
+SELECT id,record_id,author_id,author,content,created_at,client_key,deleted_at
+FROM _record_edit_comments;
 
 CREATE TABLE record_versions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -100,12 +121,21 @@ CREATE INDEX idx_records_grade ON records(grade);
 CREATE INDEX idx_records_status ON records(status);
 CREATE INDEX idx_records_author ON records(author_id);
 CREATE INDEX idx_records_visibility ON records(status, access_level, date);
+CREATE INDEX idx_comments_record ON comments(record_id, deleted_at, id);
+-- An AUTOINCREMENT table with no surviving rows has no sqlite_sequence row after rebuild.
+-- Reinsert the snapshotted row before taking the maximum so deleted IDs remain reserved.
+INSERT INTO sqlite_sequence(name, seq)
+SELECT saved.name, saved.seq FROM _record_edit_sequences saved
+WHERE NOT EXISTS (
+  SELECT 1 FROM sqlite_sequence current WHERE current.name=saved.name
+);
 UPDATE sqlite_sequence SET seq=MAX(seq, COALESCE(
   (SELECT s.seq FROM _record_edit_sequences s WHERE s.name=sqlite_sequence.name), 0))
-  WHERE name IN ('records', 'record_versions', 'record_relations');
+  WHERE name IN ('records', 'record_versions', 'record_relations', 'comments');
 DROP TABLE _record_edit_records;
 DROP TABLE _record_edit_versions;
 DROP TABLE _record_edit_defaults;
 DROP TABLE _record_edit_relations;
 DROP TABLE _record_edit_topics;
+DROP TABLE _record_edit_comments;
 DROP TABLE _record_edit_sequences;

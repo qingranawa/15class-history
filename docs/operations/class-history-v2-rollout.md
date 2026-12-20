@@ -70,6 +70,10 @@ MCP 必须使用现行受授权的 POST /api/records（在同一批处理中建�
 
 管理工作台的批量等级调整逐条提交修订号和幂等键。遇到冲突或响应未确认时停止后续写入，重新读取并核对已保存的条目。旧批量接口同步递增修订号，并仅为实际更新的记录写入审计。
 
-发布前须备份 D1，并在隔离副本执行 `worker/migration-record-access-level-six.sql`。迁移重建史事及其关联表，保留记录、版本、默认版本、关系、专题和自增序列。核对行数、内容、默认指针、`PRAGMA foreign_key_check` 及应用读写结果后，才能安排正式迁移。新接口依赖 `records.last_mutation_token`，须先完成数据库迁移再发布接口。失败时停止发布并使用已验证的备份恢复。
+发布前须建立并验证可恢复的 D1 迁移前备份，在隔离副本将 `worker/migration-record-access-level-six.sql` 整份作为一个 D1 migration 演练。生产操作也必须通过 Wrangler 的 D1 migration runner 将该 SQL 作为单个 migration 执行；Wrangler 会在任一语句失败时回滚该 migration，且应用后会捕获备份。此仓库当前未配置 `migrations_dir`，因此维护人执行前须将已审核的整份 SQL 放入该 D1 数据库实际使用的迁移目录并确认它是唯一待应用的 migration；不得将它拆成多个调用或直接用 `d1 execute` 冒充 migration transaction。迁移前已验证的恢复点仍不可省略。
+
+迁移重建史事及其依赖表，保留记录、版本、默认版本、关系、专题及其自增序列；同时完整搬迁外部 `comments` 表（包括软删除字段和唯一键），保留其自增高水位、`idx_comments_record` 与 `ON DELETE CASCADE`。重建 `records_revision_after_update`，确保未显式改修订号时只递增一次；重建原文默认版本触发器。隔离演练必须用精确生产评论 DDL、非零评论与已软删除评论，核对评论内容、约束、索引、序列、两种修订更新、默认原文触发器、删史事级联、行数和 `PRAGMA foreign_key_check`。这些检查通过后，旧应用可继续访问保留的旧字段；新接口依赖 `records.last_mutation_token`，所以必须先完成整份数据库迁移并验收，再发布新接口。
+
+迁移文件失败时依赖 Wrangler 的单 migration 回滚，随后核验原表、触发器和 `PRAGMA integrity_check`。若迁移成功但验收失败，在新接口发布前停止发布，并使用迁移前已验证的备份恢复；不得用手写逆向 SQL 重建旧 schema。新接口已接收写入后，恢复备份会丢弃迁移后的写入，必须先停写并核对这些写入，再由维护人批准恢复方案。
 
 非公开等级写入仍受前述发布门槛控制。启用前须完成公开产物和数据隔离核验，由维护人按既有流程授权配置。此项代码变更不修改生产配置。
