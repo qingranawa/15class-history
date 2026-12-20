@@ -410,6 +410,9 @@ test("主任委员保存正式设置并按操作审计列表展示文本", async
   );
   await page.goto("/admin.html?tab=config");
   await selectSharedOption(main.getByLabel("首页默认学期"), "七下");
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await main.getByRole("button", { name: "操作日志" }).click();
+  await expect(main.getByLabel("首页默认学期")).toHaveText("七下");
   await main.getByRole("button", { name: "保存默认学期" }).click();
   await expect(main.getByText("首页默认学期已更新。")).toBeVisible();
   mutation(writes[0], "PUT", "/api/config", 9, { defaultGrade: "七下" });

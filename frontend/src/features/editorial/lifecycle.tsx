@@ -71,8 +71,15 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     // history traversal. Same-page fields and filters keep their own guard.
     const unblock = history.block({
       enableBeforeUnload: false,
-      blockerFn: ({ currentLocation, nextLocation }) =>
-        currentLocation.pathname !== nextLocation.pathname && shouldBlockExit(),
+      blockerFn: ({ currentLocation, nextLocation }) => {
+        const changedPage = currentLocation.pathname !== nextLocation.pathname;
+        const changedAdminTab =
+          currentLocation.pathname === "/admin" &&
+          nextLocation.pathname === "/admin" &&
+          new URLSearchParams(currentLocation.search).get("tab") !==
+            new URLSearchParams(nextLocation.search).get("tab");
+        return (changedPage || changedAdminTab) && shouldBlockExit();
+      },
     });
     const selectChanged = (event: Event) => {
       if (

@@ -286,7 +286,7 @@ function LogsWorkspace() {
 
 function ConfigWorkspace() {
   const query = useEditorQuery(["system-config"], "/api/config", config);
-  const { write } = useEditor();
+  const { write, clearDirty } = useEditor();
   const queryClient = useQueryClient();
   const data = queryData(query);
   const action = useAction();
@@ -308,6 +308,7 @@ function ConfigWorkspace() {
             if (!value.success) return;
             void action.run(async () => {
               await write("/api/config", "PUT", { defaultGrade: value.data }, data.configRevision);
+              clearDirty();
               void queryClient.invalidateQueries({ queryKey: ["archive-public-config"] });
             }, "首页默认学期已更新。");
           }}>
