@@ -1,7 +1,8 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { ChapterPageSkeleton } from "@/components/ui/page-skeletons";
 import { useSession } from "@/session/session-context";
 import {
   allYears, useReadingSections, type Chapter, type YearEntry, type YearFilter,
@@ -63,23 +64,53 @@ function Chronology({ items, events, records, filters }: {
     });
     years.set(year, group);
   }
+  const sequence = [
+    ...new Set(
+      [...years.values()].flatMap((cards) =>
+        cards.flatMap(({ target }) => ("kind" in target ? [] : [target.id])),
+      ),
+    ),
+  ];
   return (
     <>
-      {unconfirmed && filters.source !== "record" && <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>}
-      {years.size ? [...years].map(([year, cards]) => (
-        <section key={year} className="chapter-year" aria-label={year}>
-          <h3>{year}</h3>
-          <ReadingTimeline cards={cards} />
-        </section>
-      )) : (
+      {unconfirmed && filters.source !== "record" && (
+        <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>
+      )}
+      {years.size ? (
+        [...years].map(([year, cards]) => (
+          <section key={year} className="chapter-year" aria-label={year}>
+            <h3>{year}</h3>
+            <ReadingTimeline cards={cards} sequence={sequence} />
+          </section>
+        ))
+      ) : (
         <EmptyState
           variant="editorial"
-          eyebrow={filters.year || filters.semester || filters.source ? "大事年表 · 筛选结果" : "大事年表 · 卷帙待续"}
-          title={filters.year || filters.semester || filters.source ? "当前筛选条件下暂无史事" : "此卷尚无记载"}
-          description={filters.year || filters.semester || filters.source ? "调整年份、学期或来源条件后再试。" : "本栏目暂无可供阅读的年表记载。"}
+          eyebrow={
+            filters.year || filters.semester || filters.source
+              ? "大事年表 · 筛选结果"
+              : "大事年表 · 卷帙待续"
+          }
+          title={
+            filters.year || filters.semester || filters.source
+              ? "当前筛选条件下暂无史事"
+              : "此卷尚无记载"
+          }
+          description={
+            filters.year || filters.semester || filters.source
+              ? "调整年份、学期或来源条件后再试。"
+              : "本栏目暂无可供阅读的年表记载。"
+          }
           {...(!(filters.year || filters.semester || filters.source) && {
             note: "未载之事，亦待执笔。",
-            action: <><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>,
+            action: (
+              <>
+                <Link to="/" search={{ view: "zhengshi" }}>
+                  浏览正史
+                </Link>
+                <a href="/submit.html">提交草稿</a>
+              </>
+            ),
           })}
         />
       )}
@@ -235,33 +266,58 @@ export function ReadingSections({ view, search, recordOverlay }: {
     : recordOverlay;
 
   return (
-    <div className="chapter-section" ref={chapterRoot} onClickCapture={rememberChapterReturn}>
+    <div
+      className="chapter-section"
+      ref={chapterRoot}
+      onClickCapture={rememberChapterReturn}
+    >
       <h2 tabIndex={view === "timeline" ? -1 : undefined}>{titles[view]}</h2>
       {view === "timeline" && <YearControls apply={setFilters} />}
       {failure ? (
         <ErrorState
           variant="editorial"
-          title={view === "timeline" ? "年表暂时无法加载。" : "栏目暂时无法加载，请稍后重试。"}
-          onRetry={() => { void failure.refetch(); }}
+          title={
+            view === "timeline"
+              ? "年表暂时无法加载。"
+              : "栏目暂时无法加载，请稍后重试。"
+          }
+          onRetry={() => {
+            void failure.refetch();
+          }}
         />
       ) : !ready || !data ? (
-        <LoadingState label="正在加载栏目" />
+        <ChapterPageSkeleton rows={view === "timeline" ? 5 : 3} />
       ) : view === "biographies" ? (
         <BiographyList key={snapshot.epoch} items={data.chapters} />
       ) : view === "topics" ? (
         <TopicList items={data.chapters} records={records} />
       ) : view === "committee" ? (
-        data.chapters.length ? <ReadingTimeline cards={committeeCards(data.chapters)} />
-          : <EmptyState
+        data.chapters.length ? (
+          <ReadingTimeline cards={committeeCards(data.chapters)} />
+        ) : (
+          <EmptyState
             variant="editorial"
             eyebrow="委员会史 · 卷帙待续"
             title="此卷尚无记载"
             description="本栏目暂无可供阅读的委员会史。"
             note="未载之事，亦待执笔。"
-            action={<><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>}
+            action={
+              <>
+                <Link to="/" search={{ view: "zhengshi" }}>
+                  浏览正史
+                </Link>
+                <a href="/submit.html">提交草稿</a>
+              </>
+            }
           />
+        )
       ) : (
-        <Chronology items={data.chapters} events={data.events} filters={filters} records={records} />
+        <Chronology
+          items={data.chapters}
+          events={data.events}
+          filters={filters}
+          records={records}
+        />
       )}
       {((ready && !failure) || independentBookmark) && overlay}
     </div>

@@ -17,10 +17,15 @@ function RelatedEntries({ item }: { item: Chapter }) {
   if (!catalogue) return <LoadingState label="正在加载关联史事" />;
   const rows = linkedRecords(item, new Map(catalogue.map((row) => [row.id, row])));
   if (!rows.length) return <p>暂无可访问的关联史事。</p>;
+  const sequence = rows.map(({ id }) => id);
   return (
     <ul>
       {rows.map((row) => (
-        <li key={row.id}><ReaderRecordLink id={row.id}>{row.title}</ReaderRecordLink></li>
+        <li key={row.id}>
+          <ReaderRecordLink id={row.id} sequence={sequence}>
+            {row.title}
+          </ReaderRecordLink>
+        </li>
       ))}
     </ul>
   );

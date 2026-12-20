@@ -89,6 +89,38 @@ function routeArchive(page: Page, options: {
 }
 const article = (page: Page, title: string) => page.getByRole("link", { name: `${title}：阅读全文`, exact: true });
 
+test("the loading timeline follows the desktop and mobile layout", async ({
+  page,
+}) => {
+  let releaseRecords!: (records: unknown[]) => void;
+  const records = new Promise<unknown[]>((resolve) => {
+    releaseRecords = resolve;
+  });
+  const api = routeArchive(page, { select: () => records });
+  await api.attach;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(baseURL + "/?view=latest&layout=grid");
+  const skeleton = page.locator(".archive-listing-skeleton");
+  const columnCount = () =>
+    skeleton.evaluate(
+      (el) =>
+        getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length,
+    );
+  try {
+    await expect(skeleton).toBeVisible();
+    await expect.poll(columnCount).toBe(2);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(columnCount).toBe(1);
+    await expect(page.locator(".archive-sort__layout")).toBeHidden();
+  } finally {
+    releaseRecords([a, b]);
+  }
+  await expect(page.locator(".archive-record-link").first()).toBeVisible();
+  await expect(page.locator(".archive-records")).not.toHaveClass(
+    /archive-records--masonry/,
+  );
+});
+
 test("empty archive, search, filter, load failure and access restriction keep distinct states", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "dark" });
@@ -106,7 +138,7 @@ test("empty archive, search, filter, load failure and access restriction keep di
   await page.goto(baseURL + "/?view=waishi");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.getByRole("status", { name: "正在加载史事" })).toBeVisible();
-  await expect(page.locator(".archive-listing-skeleton__card")).toHaveCount(3);
+  await expect(page.locator(".archive-listing-skeleton__card")).toHaveCount(4);
   loadingInitialList = false;
   releaseRecords([]);
   const empty = page.locator(".ui-state--empty-editorial");
@@ -791,6 +823,18 @@ test("legacy search, random reading and private-browser annotations are interact
   await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill(a.title);
   await expect(search.getByRole("link", { name: new RegExp(a.title) })).toBeVisible();
   await expect(search.getByRole("link", { name: new RegExp(b.title) })).toHaveCount(0);
+  await search
+    .getByRole("searchbox", { name: "搜索史事关键词" })
+    .press("ArrowDown");
+  const hit = search.getByRole("link", { name: new RegExp(a.title) });
+  await expect(hit).toBeFocused();
+  await page.keyboard.press("Enter");
+  const searchReader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(
+    searchReader.getByRole("heading", { name: a.title }),
+  ).toBeVisible();
+  await searchReader.getByRole("button", { name: "返回" }).click();
+  await expect(search).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "随机品读" }).click();
   const random = page.getByRole("dialog", { name: "随机品读" });
@@ -809,14 +853,24 @@ test("legacy search, random reading and private-browser annotations are interact
   await expect(notes.getByText("合成本地笔记")).toBeVisible();
 });
 
-test("search keeps criteria through reading and reopening only until clear or an account switch", async ({ page }) => {
+test("search keeps criteria through reading and reopening only until clear or an account switch", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
-    if (!localStorage.getItem("site_token")) localStorage.setItem("site_token", "fixture-first");
+    if (!localStorage.getItem("site_token"))
+      localStorage.setItem("site_token", "fixture-first");
   });
-  await page.route((url) => url.origin !== baseURL, (route) => route.abort());
+  await page.route(
+    (url) => url.origin !== baseURL,
+    (route) => route.abort(),
+  );
   const api = routeArchive(page, {
-    select: (type, bearer) => type === "zhengshi"
-      ? (bearer === "Bearer fixture-first" ? [a, b, protectedRecord] : [a, b]) : [],
+    select: (type, bearer) =>
+      type === "zhengshi"
+        ? bearer === "Bearer fixture-first"
+          ? [a, b, protectedRecord]
+          : [a, b]
+        : [],
   });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi");
@@ -835,7 +889,7 @@ test("search keeps criteria through reading and reopening only until clear or an
   await trigger.click();
   await expect(gradeMode).toHaveAttribute("aria-checked", "true");
   await expect.soft(hint).toBeVisible();
-  await search.getByRole("button", { name: "清除", exact: true }).click();
+  await search.getByRole("button", { name: "重置筛选", exact: true }).click();
   await submit.click();
   await expect(hits).toHaveCount(3);
   await close.click();
@@ -848,24 +902,31 @@ test("search keeps criteria through reading and reopening only until clear or an
   await search.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(hits).toHaveCount(1);
   await expect(hits.first()).toContainText(a.title);
+  await expect(hits.first().locator("mark")).toHaveText("正史");
+  await expect(hits.first()).toContainText("2026年11月20日");
+  const readsBeforeReopen = api.seen.length;
   await hits.first().click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(reader).toHaveCount(0);
-  await expect(search).toHaveCount(0);
-  const readsBeforeReopen = api.seen.length;
-  await trigger.click();
+  await expect(search).toBeVisible();
   await expect(box).toHaveValue("正史");
   await expect(gradeMode).toHaveAttribute("aria-checked", "true");
   await expect(grade).toContainText(a.grade);
   await expect(hits).toHaveCount(1);
   await expect(hits.first()).toContainText(a.title);
-  expect(api.seen.slice(readsBeforeReopen)).toContainEqual(expect.objectContaining({
-    path: "/api/records", bearer: "Bearer fixture-first",
-    query: new URLSearchParams({ type: "xishi", status: "approved" }),
-  }));
-  await search.getByRole("button", { name: "清除", exact: true }).click();
+  const isScopedSearch = ({ path, bearer, query }: (typeof api.seen)[number]) =>
+    path === "/api/records" &&
+    bearer === "Bearer fixture-first" &&
+    query.get("type") === "xishi" &&
+    query.get("status") === "approved";
+  expect(api.seen.slice(0, readsBeforeReopen).some(isScopedSearch)).toBe(true);
+  expect(api.seen.slice(readsBeforeReopen).some(isScopedSearch)).toBe(false);
+  await search.getByRole("button", { name: "重置筛选", exact: true }).click();
+  await expect(box).toHaveValue("正史");
+  await box.fill("");
+  await search.getByRole("button", { name: "重置筛选", exact: true }).click();
   await search.getByRole("button", { name: "关闭对话框" }).click();
   await expect(search).toHaveCount(0);
   await trigger.click();
@@ -873,15 +934,22 @@ test("search keeps criteria through reading and reopening only until clear or an
   await expect(gradeMode).toHaveAttribute("aria-checked", "false");
   await expect(hits).toHaveCount(0);
   await box.fill("换号前");
-  await expect(search.getByRole("link", { name: /换号前可读条目/ })).toBeVisible();
+  await expect(
+    search.getByRole("link", { name: /换号前可读条目/ }),
+  ).toBeVisible();
   await search.getByRole("button", { name: "关闭对话框" }).click();
   await expect(search).toHaveCount(0);
   await page.evaluate(() => {
     const newValue = "fixture-second";
     localStorage.setItem("site_token", newValue);
-    window.dispatchEvent(new StorageEvent("storage", {
-      key: "site_token", oldValue: "fixture-first", newValue, storageArea: localStorage,
-    }));
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "site_token",
+        oldValue: "fixture-first",
+        newValue,
+        storageArea: localStorage,
+      }),
+    );
   });
   await expect(page.getByLabel("账户菜单：合成第二账户")).toBeVisible();
   await trigger.click();
@@ -889,10 +957,11 @@ test("search keeps criteria through reading and reopening only until clear or an
   await expect(search.locator(".archive-search-hint")).toBeVisible();
   await box.fill("换号前");
   await expect(search.getByText("未找到匹配记录")).toBeVisible();
-  await expect(search.getByRole("link", { name: /换号前可读条目/ })).toHaveCount(0);
+  await expect(
+    search.getByRole("link", { name: /换号前可读条目/ }),
+  ).toHaveCount(0);
   expect(api.disallowed).toEqual([]);
 });
-
 
 test("revalidation clears public homepage cards on a malformed response and recovers explicitly", async ({ page }) => {
   let changed = false;
@@ -945,5 +1014,114 @@ test("archive back to top preserves people sorting and stays out of open dialogs
   await expect(page.getByRole("main")).toBeFocused();
   await expect(top).toBeHidden();
   await expect(page).toHaveURL(url);
+  expect(api.disallowed).toEqual([]);
+});
+
+test("reader progress resets across authorized adjacent entries and return restores list position", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  const longBody = Array.from(
+    { length: 90 },
+    (_, index) => `第${index + 1}段：这是一段用于浏览器验收的合成正文。`,
+  ).join("\n\n");
+  const api = routeArchive(page, {
+    versions: (id) => [makeVersion(id, "published", longBody)],
+  });
+  await api.attach;
+  await page.goto(baseURL + "/?view=zhengshi&recordOrder=desc");
+  await expect(article(page, a.title)).toBeVisible();
+  await article(page, a.title).evaluate((element) =>
+    element.scrollIntoView({ block: "center" }),
+  );
+  const listScroll = await page.evaluate(() => window.scrollY);
+  await article(page, a.title).click();
+  let reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
+  await expect(
+    reader.getByRole("link", { name: /下一篇.*合成正史乙/ }),
+  ).toBeVisible();
+  await expect(reader.getByText("已到篇首")).toBeVisible();
+  const progress = reader.getByRole("progressbar", { name: "阅读进度" });
+  await page.screenshot({
+    path: "test-results/uiux-reader-desktop-dark.png",
+    fullPage: false,
+  });
+  await reader.evaluate((dialog) => dialog.scrollTo(0, dialog.scrollHeight));
+  await expect
+    .poll(async () => Number(await progress.getAttribute("aria-valuenow")))
+    .toBeGreaterThan(0);
+  await reader.getByRole("link", { name: /下一篇.*合成正史乙/ }).click();
+  await expect(reader.getByRole("heading", { name: b.title })).toBeVisible();
+  await expect(
+    reader.getByRole("link", { name: /上一篇.*合成正史甲/ }),
+  ).toBeVisible();
+  await expect(reader.getByText("已到篇末")).toBeVisible();
+  await expect
+    .poll(async () => Number(await progress.getAttribute("aria-valuenow")))
+    .toBe(0);
+  await reader.getByRole("button", { name: "返回" }).click();
+  await expect(reader).toHaveCount(0);
+  await expect(page).not.toHaveURL(/readingRecord=/);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThanOrEqual(listScroll - 2);
+  expect(api.disallowed).toEqual([]);
+});
+
+test("search ranks a matching body excerpt and restores the result list scroll after reading", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  const matches = Array.from({ length: 20 }, (_, index) => ({
+    ...makeRecord(
+      200 + index,
+      "zhengshi",
+      `合成检索事件 ${index + 1}`,
+      "八上",
+      `2026-08-${String((index % 28) + 1).padStart(2, "0")}`,
+    ),
+    content: `开篇无关内容 ${"仍然无关".repeat(20)} 特别命中词第${index + 1}次 后续史事正文。`,
+  }));
+  const api = routeArchive(page, {
+    select: (type) => (type === "zhengshi" ? matches : []),
+    detail: (id) => matches.find((row) => row.id === id),
+    versions: (id) => [makeVersion(id, "published", "合成检索正文")],
+  });
+  await api.attach;
+  await page.goto(baseURL + "/?view=zhengshi");
+  await page.getByRole("button", { name: "搜索全部史事" }).click();
+  const search = page.getByRole("dialog", { name: "史海钩沉" });
+  const input = search.getByRole("searchbox", { name: "搜索史事关键词" });
+  await input.fill("特别命中词");
+  const results = search.getByRole("list", { name: "搜索结果" });
+  await expect(results.getByRole("link")).toHaveCount(20);
+  const last = results.getByRole("link").last();
+  await expect(last.locator("mark")).toHaveText("特别命中词");
+  await expect(last.locator(".archive-hit-preview")).not.toContainText(
+    "开篇无关内容",
+  );
+  await expect(last.locator(".archive-hit-meta")).toContainText("正史");
+  await results.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  const savedScroll = await results.evaluate((element) => element.scrollTop);
+  await page.screenshot({
+    path: "test-results/uiux-search-desktop-light.png",
+    fullPage: false,
+  });
+  await last.click();
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(
+    reader.getByRole("heading", { name: matches.at(-1)!.title }),
+  ).toBeVisible();
+  await reader.getByRole("button", { name: "返回" }).click();
+  await expect(search).toBeVisible();
+  await expect(input).toHaveValue("特别命中词");
+  await expect
+    .poll(() => results.evaluate((element) => element.scrollTop))
+    .toBeGreaterThanOrEqual(savedScroll - 2);
   expect(api.disallowed).toEqual([]);
 });

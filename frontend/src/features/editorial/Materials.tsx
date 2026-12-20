@@ -1,8 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
-import { roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { TablePageSkeleton } from "@/components/ui/page-skeletons";
+import { queryData, roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
 
 import { Input, Select, Textarea } from "@/components/ui/controls";
 
@@ -186,7 +187,7 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
   const [confirmReload, setConfirmReload] = useState(false);
   const op = useOperation(write);
   const query = useEditorQuery(["materials", filter], filter && collector ? "/api/materials?status=" + filter : "/api/materials", materialList, staff);
-  const rows = query.isSuccess && !query.isFetching ? query.data : undefined;
+  const rows = queryData(query);
   const blocked = op.pending || op.conflict;
   const editableRevision = editing && rows?.find((row) => row.id === editing.id && row.revision === editing.revision && row.revision > 0);
   const nextStatus = {
@@ -289,7 +290,7 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
         />
       )}
       {query.isError ? <ErrorState title="素材加载失败" onRetry={requestReload} />
-        : !rows ? <LoadingState label="正在加载素材" />
+        : !rows ? <TablePageSkeleton label="正在加载素材" className="page-skeleton--editorial-records" />
         : rows.length === 0 ? <EmptyState title="暂无素材资料" />
         : <ul className="editorial-list">
           {rows.map((row) => {

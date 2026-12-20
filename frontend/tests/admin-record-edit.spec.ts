@@ -38,16 +38,38 @@ for (const [theme, width, height] of [
       await expect(
         dialog.getByRole("combobox", { name: "学期" }),
       ).toContainText("八上");
-      await expect(dialog.getByLabel("日期")).toHaveValue("2026-04-02");
+      await expect(dialog.getByLabel("日期")).toHaveValue("2026年4月2日");
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
+      const preview = dialog.locator(".editorial-record-preview");
+      await expect(preview).toContainText("合成正文");
+      await dialog
+        .getByLabel("原文正文")
+        .fill("[b]修订正文[/b]\n[poem]诗句[/poem]");
+      await expect(preview.locator("strong")).toHaveText("修订正文");
+      await expect(preview.locator(".archive-poem")).toHaveText("诗句");
+      await expect(dialog.locator(".editorial-record-tools")).toContainText(
+        /\d+ 字/,
+      );
+      await dialog.getByRole("button", { name: "撤销正文修改" }).click();
+      await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
+      await dialog.getByRole("button", { name: "重做正文修改" }).click();
+      await expect(preview.locator("strong")).toHaveText("修订正文");
       await expect(dialog.getByLabel("史评及史称")).toHaveValue("合成史评");
       await expect(dialog.getByLabel("注释及史料来源")).toHaveValue("合成史料");
       await expect(dialog.getByLabel("访问等级")).toContainText("Lv.5");
       await expect(dialog.getByLabel("取消关联合成人物甲")).toBeVisible();
+      await dialog.getByLabel("标题").fill("未保存标题");
+      page.once("dialog", async (confirmation) => {
+        expect(confirmation.message()).toContain("尚未保存");
+        await confirmation.dismiss();
+      });
+      await dialog.getByRole("button", { name: "关闭对话框" }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByLabel("标题")).toHaveValue("未保存标题");
       await dialog.getByLabel("标题").fill("合成修订史事");
       await dialog.getByRole("combobox", { name: "学期" }).click();
       await page.getByRole("option", { name: "九下", exact: true }).click();
-      await dialog.getByLabel("日期").fill("2026-05-03");
+      await dialog.getByLabel("日期").fill("2026年5月3日");
       await dialog.getByLabel("原文正文").fill("修订正文");
       await dialog.getByLabel("史评及史称").fill("修订史评");
       await dialog.getByLabel("注释及史料来源").fill("修订史料");
@@ -59,6 +81,56 @@ for (const [theme, width, height] of [
       await dialog.getByLabel("合成人物乙").check();
       const bounds = await dialog.boundingBox();
       expect(bounds?.width).toBeLessThanOrEqual(width);
+      if (theme === "dark") {
+        const mobileDialog = page.getByRole("dialog", { name: "编辑史事" });
+        const date = mobileDialog.getByLabel("日期");
+        const bodyInput = mobileDialog.getByLabel("原文正文");
+        await bodyInput.focus();
+        await page.setViewportSize({ width: 390, height: 520 });
+        await expect
+          .poll(() =>
+            mobileDialog.evaluate((element) =>
+              Number.parseFloat(
+                (element as HTMLDialogElement).style.getPropertyValue(
+                  "--editor-visual-height",
+                ),
+              ),
+            ),
+          )
+          .toBeLessThanOrEqual(520);
+        await date.focus();
+        await bodyInput.focus();
+        const tools = mobileDialog.locator(".editorial-record-tools");
+        await tools.scrollIntoViewIfNeeded();
+        const toolsBox = await tools.boundingBox();
+        const actions = mobileDialog.locator(".editorial-form__actions");
+        const actionsBox = await actions.boundingBox();
+        expect(toolsBox).not.toBeNull();
+        expect(actionsBox).not.toBeNull();
+        expect(toolsBox!.y + toolsBox!.height).toBeLessThanOrEqual(actionsBox!.y);
+        await expect(actions).toBeInViewport();
+        const save = mobileDialog.getByRole("button", { name: "保存史事原文" });
+        const cancel = mobileDialog.getByRole("button", { name: "取消", exact: true });
+        expect(
+          await save.evaluate((element) => getComputedStyle(element).backgroundColor),
+        ).not.toBe(
+          await cancel.evaluate((element) => getComputedStyle(element).backgroundColor),
+        );
+        await page.setViewportSize({ width: 390, height: 844 });
+        await dialog.evaluate((element) => {
+          element.querySelector("fieldset")!.scrollTop = 0;
+        });
+        await expect(
+          dialog.getByRole("heading", { name: "基本信息" }),
+        ).toBeInViewport();
+        await expect(
+          dialog.getByRole("button", { name: "取消", exact: true }),
+        ).toBeVisible();
+        await page.screenshot({
+          path: "test-results/uiux-editor-mobile-dark.png",
+          fullPage: false,
+        });
+      }
       await dialog.getByRole("button", { name: "保存史事原文" }).click();
       await expect(dialog).toHaveCount(0);
       const row = fixture.db.database
@@ -114,6 +186,149 @@ for (const [theme, width, height] of [
     }
   });
 }
+
+test("record edit preserves the draft after a revision conflict", async ({
+  page,
+}) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(
+      (token) => localStorage.setItem("admin_token", token),
+      fixture.tokens[0],
+    );
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (
+        url.pathname === "/api/records/10" &&
+        route.request().method() === "PUT"
+      ) {
+        return route.fulfill({
+          status: 409,
+          json: { error: "revision_conflict", currentRevision: 7 },
+        });
+      }
+      return route.fulfill({
+        response: await route.fetch({
+          url: fixture.url + url.pathname + url.search,
+        }),
+      });
+    });
+    await page.goto("/admin.html?tab=records");
+    await page
+      .getByRole("button", { name: "编辑史事：合成已发布史事" })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "编辑史事" });
+    const body = dialog.getByLabel("原文正文");
+    await body.fill("版本冲突后仍保留的正文");
+    await dialog.getByRole("button", { name: "保存史事原文" }).click();
+    await expect(dialog.getByRole("alert")).toContainText(
+      "服务器的数据可能已变化",
+    );
+    await expect(body).toHaveValue("版本冲突后仍保留的正文");
+    await expect(body).toBeDisabled();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("慢速后台请求保留侧栏并显示仪表盘及数据工作区骨架", async ({ page }) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    let release!: () => void;
+    let hold = new Promise<void>((resolve) => { release = resolve; });
+    let delayRecords = true;
+    let delayUsers = false;
+    await page.addInitScript(
+      (token) => localStorage.setItem("admin_token", token),
+      fixture.tokens[0],
+    );
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if ((delayRecords && url.pathname.startsWith("/api/records") || delayUsers && url.pathname === "/api/users") && route.request().method() === "GET")
+        await hold;
+      return route.fulfill({
+        response: await route.fetch({
+          url: fixture.url + url.pathname + url.search,
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/admin.html?tab=dashboard");
+    await expect(page.getByRole("navigation", { name: "管理栏目" })).toBeVisible();
+    await expect(page.getByRole("status", { name: "正在加载工作台" })).toBeVisible();
+    await page.screenshot({ path: "test-results/uiux-skeleton-admin-dashboard-desktop-dark.png" });
+    release();
+    delayRecords = false;
+    await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
+
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    delayRecords = true;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/admin.html?tab=records");
+    await expect(page.getByRole("status", { name: "正在读取稿件" })).toBeVisible();
+    await expect(page.locator(".page-skeleton--editorial-records .page-skeleton__table-row")).toHaveCount(5);
+    await page.screenshot({ path: "test-results/uiux-skeleton-admin-records-mobile-light.png" });
+    release();
+    delayRecords = false;
+    await expect(page.getByRole("heading", { name: "全部史事" })).toBeVisible();
+
+    hold = new Promise<void>((resolve) => { release = resolve; });
+    delayRecords = true;
+    delayUsers = true;
+    await page.goto("/admin.html?tab=access");
+    await expect(page.getByRole("status", { name: "正在加载数据表格" }).first()).toBeVisible();
+    await page.screenshot({ path: "test-results/uiux-skeleton-admin-table-mobile-light.png" });
+    release();
+    delayRecords = false;
+    delayUsers = false;
+    await expect(page.locator(".access-workspace__scroll table").first()).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
+
+test("reader edit action opens the same authorized record in the admin editor", async ({
+  page,
+}) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript((token) => {
+      localStorage.setItem("site_token", token);
+      localStorage.setItem("admin_token", token);
+    }, fixture.tokens[0]);
+    await page.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      return route.fulfill({
+        response: await route.fetch({
+          url: fixture.url + url.pathname + url.search,
+        }),
+      });
+    });
+    await page.goto("/");
+    const story = page.getByRole("link", { name: "合成已发布史事：阅读全文" });
+    await expect(story).toBeVisible();
+    await story.click();
+    const reader = page.getByRole("dialog", { name: "史事详情" });
+    await expect(
+      reader.getByRole("link", { name: "在后台编辑史事" }),
+    ).toBeVisible();
+    await reader.getByRole("link", { name: "在后台编辑史事" }).click();
+    await expect(page).toHaveURL(/\/admin\?tab=records.*editRecord=10/);
+    const dialog = page.getByRole("dialog", { name: "编辑史事" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel("标题")).toHaveValue("合成已发布史事");
+    await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
+  } finally {
+    await fixture.close();
+  }
+});
 
 test("访问等级表支持单条、批量、冲突和刷新持久化", async ({ page }) => {
   const fixture = await startAdminRecordFixture();

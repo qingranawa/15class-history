@@ -1176,7 +1176,7 @@ test("admin tab navigation guards an unsaved draft", async ({ page }) => {
     .toBe("review");
 });
 
-test("quick editor waits for fresh record before showing cached form", async ({
+test("reader-to-admin editor waits for fresh record before showing a cached form", async ({
   page,
 }) => {
   let offset = 0;
@@ -1185,7 +1185,9 @@ test("quick editor waits for fresh record before showing cached form", async ({
     release = resolve;
   });
   let delayed = false;
+  let delayedAdminRequest = false;
   let recordReads = 0;
+  const adminBearer = `Bearer ${token("staff")}`;
   const published = { ...sample, status: "approved", title: "合成公开原稿" };
   const updated = { ...published, title: "合成更新稿", revision: 4 };
   await page.addInitScript(() => {
@@ -1200,13 +1202,22 @@ test("quick editor waits for fresh record before showing cached form", async ({
     custom(req) {
       if (
         req.path === "/api/auth/me" &&
-        req.bearer === `Bearer ${token("site")}`
+        (req.bearer === `Bearer ${token("site")}` || req.bearer === adminBearer)
       )
-        return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 4 }];
-      if (req.path === "/api/records/702") {
+        return [
+          200,
+          {
+            ...(req.bearer === adminBearer ? staff : site),
+            role: "SupervisorGeneral",
+            accessLevel: 4,
+          },
+        ];
+      if (req.path === "/api/records" && req.bearer === adminBearer) {
         recordReads++;
-        return [200, delayed ? updated : published];
+        return [200, [delayed ? updated : published]];
       }
+      if (req.path === "/api/records/702")
+        return [200, delayed ? updated : published];
       if (req.path === "/api/records/702/versions")
         return [
           200,
@@ -1221,7 +1232,7 @@ test("quick editor waits for fresh record before showing cached form", async ({
               sort_order: 0,
               status: "published",
               name: "原文",
-              body: "合成原文",
+              body: delayed ? "合成更新正文" : "合成原文",
               notes: "",
               commentary: "",
             },
@@ -1229,26 +1240,40 @@ test("quick editor waits for fresh record before showing cached form", async ({
         ];
     },
   });
-  await page.route(origin + "/api/records/702", async (route) => {
-    if (delayed) await pending;
+  await page.route(origin + "/api/records", async (route) => {
+    if (delayed && route.request().headers().authorization === adminBearer) {
+      delayedAdminRequest = true;
+      await pending;
+    }
     await route.fallback();
   });
   await page.goto(origin + "/?view=zhengshi&readingRecord=702");
-  await page.getByRole("button", { name: "编辑史事", exact: true }).click();
-  let dialog = page.getByRole("dialog", { name: "编辑史事" });
+  const edit = page.getByRole("link", { name: "在后台编辑史事", exact: true });
+  await edit.click();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === "/admin" &&
+      url.searchParams.get("tab") === "records" &&
+      url.searchParams.get("editRecord") === "702",
+  );
+  const dialog = page.getByRole("dialog", { name: "编辑史事" });
   await expect(dialog.getByLabel("标题")).toHaveValue(published.title);
-  await dialog.getByRole("button", { name: "关闭对话框" }).click();
-  await expect(dialog).toHaveCount(0);
+  await page.goBack();
+  await expect(edit).toBeVisible();
   delayed = true;
   offset = 31_000;
   await page.evaluate((value) => {
     (window as unknown as { __testOffset: number }).__testOffset = value;
   }, offset);
-  await page.getByRole("button", { name: "编辑史事", exact: true }).click();
-  dialog = page.getByRole("dialog", { name: "编辑史事" });
-  await expect(dialog.getByLabel("标题")).toHaveCount(0);
-  release();
+  try {
+    await edit.click();
+    await expect.poll(() => delayedAdminRequest).toBe(true);
+    await expect(dialog.getByLabel("标题")).toHaveCount(0);
+  } finally {
+    release();
+  }
   await expect(dialog.getByLabel("标题")).toHaveValue(updated.title);
+  await expect(dialog.getByLabel("原文正文")).toHaveValue("合成更新正文");
   expect(recordReads).toBeGreaterThanOrEqual(2);
 });
 

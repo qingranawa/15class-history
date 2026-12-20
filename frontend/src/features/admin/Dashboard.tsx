@@ -22,6 +22,7 @@ import {
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import { Button } from "@/components/ui/button";
+import { DashboardPageSkeleton } from "@/components/ui/page-skeletons";
 import { auditActionLabel } from "./audit-labels";
 import type { LucideIcon } from "lucide-react";
 
@@ -138,6 +139,7 @@ export function Dashboard() {
       tab: "drafts",
     },
   ];
+  if (!visible && !records.isError) return <DashboardPageSkeleton />;
   return (
     <div className="admin-dashboard">
       <header>
