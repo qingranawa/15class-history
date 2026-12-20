@@ -168,6 +168,9 @@ export function ArchiveHome() {
       {hasSorting && !needsGrade && <Suspense fallback={<div className="archive-ordering-loading" aria-hidden="true" />}>
         <RecordOrdering state={state} />
       </Suspense>}
+      {state.view === "latest" && !needsGrade && <Suspense fallback={<div className="archive-ordering-loading" aria-hidden="true" />}>
+        <RecordOrdering state={state} layoutOnly />
+      </Suspense>}
       <section ref={archiveBrowser} aria-label={state.label} className="archive-browser">
         {chapter ? (
           <Suspense fallback={<LoadingState label="正在加载栏目" />}>

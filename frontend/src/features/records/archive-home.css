@@ -292,7 +292,9 @@
   margin-bottom: .5em;
 }
 .archive-date {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--primary);
   background: var(--muted);
   margin-bottom: 12px;
@@ -300,6 +302,7 @@
   border-radius: .25rem;
   font-size: .8rem;
 }
+.archive-date svg { width: 1em; height: 1em; flex: 0 0 auto; }
 .archive-preview {
   max-height: 16.2em;
   overflow: hidden;
