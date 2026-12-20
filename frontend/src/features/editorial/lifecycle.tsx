@@ -1,6 +1,17 @@
-import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
 import { z } from "zod";
 import { ApiError, type ApiClient } from "@/api/client";
 import { useSession } from "@/session/session-context";
@@ -11,10 +22,22 @@ import { roleAtLeast } from "@/session/committee-roles";
 export { roleAtLeast };
 
 type Write = (
-  path: string, method: "POST" | "PUT" | "DELETE", payload: object | undefined, revision?: number, deferRefresh?: boolean,
+  path: string,
+  method: "POST" | "PUT" | "DELETE",
+  payload: object | undefined,
+  revision?: number,
+  deferRefresh?: boolean,
 ) => Promise<void>;
-type Editor = { identity: Readonly<SessionIdentity>; read: ApiClient["request"]; write: Write; epoch: number;
-  markDirty(): void; clearDirty(): void; confirmDiscard(): boolean; refreshQueries(): void; };
+type Editor = {
+  identity: Readonly<SessionIdentity>;
+  read: ApiClient["request"];
+  write: Write;
+  epoch: number;
+  markDirty(): void;
+  clearDirty(): void;
+  confirmDiscard(): boolean;
+  refreshQueries(): void;
+};
 const EditorContext = createContext<Editor | null>(null);
 const response = z.object({});
 
@@ -30,11 +53,16 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     abort.current = controller;
-    const pending = () => [...writes.current.values()].some((item) => item.busy);
+    const pending = () =>
+      [...writes.current.values()].some((item) => item.busy);
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (dirty.current || pending()) { event.preventDefault(); event.returnValue = ""; }
+      if (dirty.current || pending()) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
     };
-    const shouldBlockExit = () => pending() ||
+    const shouldBlockExit = () =>
+      pending() ||
       (dirty.current && !window.confirm("当前编辑尚未保存，确定退出吗？"));
     const beforeExit = (event: Event) => {
       if (shouldBlockExit()) event.preventDefault();
@@ -43,24 +71,47 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     // history traversal. Same-page fields and filters keep their own guard.
     const unblock = history.block({
       enableBeforeUnload: false,
-      blockerFn: ({ currentLocation, nextLocation }) =>
-        currentLocation.pathname !== nextLocation.pathname && shouldBlockExit(),
+      blockerFn: ({ currentLocation, nextLocation }) => {
+        const changedPage = currentLocation.pathname !== nextLocation.pathname;
+        const changedAdminTab =
+          currentLocation.pathname === "/admin" &&
+          nextLocation.pathname === "/admin" &&
+          new URLSearchParams(currentLocation.search).get("tab") !==
+            new URLSearchParams(nextLocation.search).get("tab");
+        return (changedPage || changedAdminTab) && shouldBlockExit();
+      },
     });
+    const selectChanged = (event: Event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("form.editorial-form")
+      )
+        dirty.current = true;
+    };
+    document.addEventListener("form-select-change", selectChanged);
     window.addEventListener("beforeunload", beforeUnload);
     window.addEventListener("archive-editor-before-sign-out", beforeExit);
     return () => {
+      document.removeEventListener("form-select-change", selectChanged);
       unblock();
-      controller.abort(); writes.current.clear(); dirty.current = false;
+      controller.abort();
+      writes.current.clear();
+      dirty.current = false;
       window.removeEventListener("beforeunload", beforeUnload);
       window.removeEventListener("archive-editor-before-sign-out", beforeExit);
     };
   }, [history, snapshot.epoch]);
   const memo = useMemo<Editor | null>(() => {
     const identity = snapshot.identity;
-    if (!identity || !request || snapshot.status !== "authenticated") return null;
+    if (!identity || !request || snapshot.status !== "authenticated")
+      return null;
     const refreshQueries = () => {
-      void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
-      void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
+      void queryClient.invalidateQueries({
+        queryKey: ["editor", identity.id, snapshot.epoch],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["archive", identity.id, snapshot.epoch],
+      });
     };
     const recordManagement = (path: string) =>
       roleAtLeast(identity.role, "SupervisorGeneral") &&
@@ -73,14 +124,24 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     const write: Write = async (path, method, payload, revision, deferRefresh = false) => {
       const signal = abort.current.signal;
       if (signal.aborted) throw new Error("工作区会话已结束");
-      if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) {
+      if (
+        revision !== undefined &&
+        (!Number.isSafeInteger(revision) || revision < 0)
+      ) {
         throw new Error("缺少有效修订号，刷新后再保存。");
       }
       const body = payload === undefined ? undefined : JSON.stringify(payload);
-      const bytes = new TextEncoder().encode(JSON.stringify([path, method, revision, body]));
-      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).join(".");
+      const bytes = new TextEncoder().encode(
+        JSON.stringify([path, method, revision, body]),
+      );
+      const digest = Array.from(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+      ).join(".");
       if (signal.aborted) throw new Error("工作区会话已结束");
-      const state = writes.current.get(digest) ?? { key: crypto.randomUUID(), busy: false };
+      const state = writes.current.get(digest) ?? {
+        key: crypto.randomUUID(),
+        busy: false,
+      };
       if (state.busy) throw new Error("此操作正在提交");
       writes.current.set(digest, state);
       state.busy = true;
@@ -88,19 +149,36 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       if (recordManagement(path)) headers.set("X-Record-Management", "true");
       if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
       try {
-        await request(path, response, { method, headers, signal, ...(body === undefined ? {} : { body }) });
+        await request(path, response, {
+          method,
+          headers,
+          signal,
+          ...(body === undefined ? {} : { body }),
+        });
         writes.current.delete(digest);
-        if (!deferRefresh) void queryClient.invalidateQueries({ queryKey: ["editor", identity.id, snapshot.epoch] });
+        if (!deferRefresh)
+          void queryClient.invalidateQueries({
+            queryKey: ["editor", identity.id, snapshot.epoch],
+          });
         if (path === "/api/materials" || path.startsWith("/api/materials/")) {
-          void queryClient.invalidateQueries({ queryKey: ["account", "submissions", identity.id, snapshot.epoch] });
+          void queryClient.invalidateQueries({
+            queryKey: ["account", "submissions", identity.id, snapshot.epoch],
+          });
         } else {
-          if (!deferRefresh) void queryClient.invalidateQueries({ queryKey: ["archive", identity.id, snapshot.epoch] });
+          if (!deferRefresh)
+            void queryClient.invalidateQueries({
+              queryKey: ["archive", identity.id, snapshot.epoch],
+            });
         }
       } catch (error) {
         // A known revision conflict can only be resolved by loading the record
         // and checking changes. An uncertain outcome must keep its operation ID.
-        if (error instanceof ApiError && error.status < 500 &&
-            (error.status !== 409 || error.currentRevision !== undefined)) writes.current.delete(digest);
+        if (
+          error instanceof ApiError &&
+          error.status < 500 &&
+          (error.status !== 409 || error.currentRevision !== undefined)
+        )
+          writes.current.delete(digest);
         throw error;
       } finally {
         state.busy = false;
@@ -130,9 +208,17 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }, [queryClient, request, snapshot]);
   return memo ? (
     <EditorContext.Provider value={memo}>
-      <div onChangeCapture={(event) => {
-        if (event.target instanceof Element && event.target.closest("form.editorial-form")) memo.markDirty();
-      }}>{children}</div>
+      <div
+        onChangeCapture={(event) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("form.editorial-form")
+          )
+            memo.markDirty();
+        }}
+      >
+        {children}
+      </div>
     </EditorContext.Provider>
   ) : null;
 }
@@ -143,26 +229,46 @@ export function useEditor() {
   return editor;
 }
 
-export function useEditorQuery<T>(key: readonly unknown[], path: string, schema: z.ZodType<T>, enabled = true) {
+export function useEditorQuery<T>(
+  key: readonly unknown[],
+  path: string,
+  schema: z.ZodType<T>,
+  enabled = true,
+  staleTime = 30_000,
+) {
   const { identity, epoch, read } = useEditor();
   return useQuery({
     queryKey: ["editor", identity.id, epoch, ...key, path],
     queryFn: ({ signal }) => read(path, schema, { signal }),
     networkMode: "always",
-    gcTime: 0,
+    staleTime,
+    gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     enabled,
   });
 }
 
 export function queryData<T>(query: UseQueryResult<T>) {
-  return query.isSuccess && !query.isFetching ? query.data : undefined;
+  return query.isSuccess ? query.data : undefined;
 }
 
-export function EditorQueryState<T>({ query, label }: { query: UseQueryResult<T>; label: string }) {
-  return query.isError
-    ? <ErrorState title={`${label}加载失败`} onRetry={() => { void query.refetch(); }} />
-    : <LoadingState label={`正在加载${label}`} />;
+export function EditorQueryState<T>({
+  query,
+  label,
+}: {
+  query: UseQueryResult<T>;
+  label: string;
+}) {
+  return query.isError ? (
+    <ErrorState
+      title={`${label}加载失败`}
+      onRetry={() => {
+        void query.refetch();
+      }}
+    />
+  ) : (
+    <LoadingState label={`正在加载${label}`} />
+  );
 }
 
 export class EditorialInputError extends Error {}
@@ -173,8 +279,10 @@ export function writeError(error: unknown) {
     if (error.status === 409 && error.currentRevision !== undefined) {
       return `内容已有新修订（${error.currentRevision}）。请重新读取并核对，未自动重试。`;
     }
-    if (error.status === 409) return "操作有冲突或结果待确认。请重新读取并核对，未自动重试。";
-    if (error.status === 401 || error.status === 403) return "当前会话无权执行此操作。";
+    if (error.status === 409)
+      return "操作有冲突或结果待确认。请重新读取并核对，未自动重试。";
+    if (error.status === 401 || error.status === 403)
+      return "当前会话无权执行此操作。";
     if (error.status === 404) return "内容已不存在或不可访问。";
     if (error.status === 428) return "修订号缺失。请重新读取并核对。";
     if (error.status === 400) return error.message || "请检查填写内容。";
@@ -186,5 +294,14 @@ export const integerId = z.number().int().positive();
 export const accessLevel = z.number().int().min(0).max(6);
 export const revision = z.number().int().nonnegative();
 export const shortText = z.string().nullish();
-export const sourceChoices = z.array(z.object({ id: integerId, title: z.string(), access_level: accessLevel, status: z.string() }));
-export const personChoices = z.array(z.object({ id: integerId, name: z.string() }));
+export const sourceChoices = z.array(
+  z.object({
+    id: integerId,
+    title: z.string(),
+    access_level: accessLevel,
+    status: z.string(),
+  }),
+);
+export const personChoices = z.array(
+  z.object({ id: integerId, name: z.string() }),
+);

@@ -1,0 +1,2 @@
+# 已核实的模拟注册请求测试字面量，仅匹配该历史提交、文件、规则及行号。
+f6ffaa995f03f7d9d30cc30732e9167525a4cc50:frontend/tests/formal-account.spec.ts:generic-api-key:106

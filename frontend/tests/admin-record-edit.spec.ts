@@ -24,8 +24,8 @@ for (const [theme, width, height] of [
         });
         await route.fulfill({ response });
       });
-      await page.goto("/admin?tab=records");
-      await expect(page).toHaveURL(/\/admin\.html\?tab=records/);
+      await page.goto("/admin.html?tab=records");
+      await expect(page).toHaveURL(/\/admin\?tab=records$/);
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       const edit = page.getByRole("button", {
         name: "编辑史事：合成已发布史事",
@@ -35,7 +35,9 @@ for (const [theme, width, height] of [
       const dialog = page.getByRole("dialog", { name: "编辑史事" });
       await expect(dialog).toBeVisible();
       await expect(dialog.getByLabel("标题")).toHaveValue("合成已发布史事");
-      await expect(dialog.getByLabel("学期")).toHaveValue("八上");
+      await expect(
+        dialog.getByRole("combobox", { name: "学期" }),
+      ).toContainText("八上");
       await expect(dialog.getByLabel("日期")).toHaveValue("2026-04-02");
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
       await expect(dialog.getByLabel("史评及史称")).toHaveValue("合成史评");
@@ -43,7 +45,8 @@ for (const [theme, width, height] of [
       await expect(dialog.getByLabel("访问等级")).toContainText("Lv.5");
       await expect(dialog.getByLabel("取消关联合成人物甲")).toBeVisible();
       await dialog.getByLabel("标题").fill("合成修订史事");
-      await dialog.getByLabel("学期").selectOption("九下");
+      await dialog.getByRole("combobox", { name: "学期" }).click();
+      await page.getByRole("option", { name: "九下", exact: true }).click();
       await dialog.getByLabel("日期").fill("2026-05-03");
       await dialog.getByLabel("原文正文").fill("修订正文");
       await dialog.getByLabel("史评及史称").fill("修订史评");

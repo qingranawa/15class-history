@@ -1,36 +1,80 @@
+import { selectSharedOption } from "./helpers/select";
 import { expect, test } from "@playwright/test";
 
-test("supervisor all-records filters real lifecycle states and can return a pending draft", async ({ page }) => {
-  const rows = ["draft", "rejected", "pending_review", "approved"].map((status, index) => ({
-    id: index + 1, revision: 4, author_id: 20, access_level: 1, title: "合成稿件 " + status,
-    grade: "八上", type: "zhengshi", status, date: "2026-09-01",
-  }));
+test("supervisor all-records filters real lifecycle states and can return a pending draft", async ({
+  page,
+}) => {
+  const rows = ["draft", "rejected", "pending_review", "approved"].map(
+    (status, index) => ({
+      id: index + 1,
+      revision: 4,
+      author_id: 20,
+      access_level: 1,
+      title: "合成稿件 " + status,
+      grade: "八上",
+      type: "zhengshi",
+      status,
+      date: "2026-09-01",
+    }),
+  );
   const restricted = {
     ...rows[0]!,
     id: 9,
     access_level: 6,
     title: "合成六级稿件",
   };
-  await page.addInitScript(() => localStorage.setItem("admin_token", "synthetic-admin"));
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-admin"),
+  );
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    if (url.pathname === "/api/auth/me") return route.fulfill({ json: {
-      id: 10, username: "合成总监制", role: "SupervisorGeneral", accessLevel: 4, rosterVerified: false,
-    } });
+    if (url.pathname === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          id: 10,
+          username: "合成总监制",
+          role: "SupervisorGeneral",
+          accessLevel: 4,
+          rosterVerified: false,
+        },
+      });
     if (url.pathname === "/api/records") {
       const status = url.searchParams.get("status");
-      return route.fulfill({ json: [...rows, restricted].filter((row) => !status || row.status === status) });
+      return route.fulfill({
+        json: [...rows, restricted].filter(
+          (row) => !status || row.status === status,
+        ),
+      });
     }
-    if (url.pathname === "/api/records/3/versions") return route.fulfill({ json: [{
-      id: 31, record_id: 3, revision: 3, is_original: 1, is_default: 1, default_revision: 1,
-      access_level: 1, sort_order: 0, status: "draft", name: "原文", body: "合成正文",
-    }] });
-    if (url.pathname === "/api/records/3/review" && request.method() === "POST") {
+    if (url.pathname === "/api/records/3/versions")
+      return route.fulfill({
+        json: [
+          {
+            id: 31,
+            record_id: 3,
+            revision: 3,
+            is_original: 1,
+            is_default: 1,
+            default_revision: 1,
+            access_level: 1,
+            sort_order: 0,
+            status: "draft",
+            name: "原文",
+            body: "合成正文",
+          },
+        ],
+      });
+    if (
+      url.pathname === "/api/records/3/review" &&
+      request.method() === "POST"
+    ) {
       const pending = rows[2]!;
       pending.status = "rejected";
       pending.revision++;
-      return route.fulfill({ json: { status: pending.status, revision: pending.revision } });
+      return route.fulfill({
+        json: { status: pending.status, revision: pending.revision },
+      });
     }
     return route.fulfill({ status: 404, json: {} });
   });
@@ -42,7 +86,7 @@ test("supervisor all-records filters real lifecycle states and can return a pend
       main.getByRole("button", { name: row.title, exact: true }),
     ).toBeVisible();
   await expect(main.getByText(restricted.title)).toBeVisible();
-  await main.getByLabel("稿件状态").selectOption("pending_review");
+  await selectSharedOption(main.getByLabel("稿件状态"), "pending_review");
   await expect(
     main.getByRole("button", { name: rows[0]!.title, exact: true }),
   ).toHaveCount(0);
@@ -50,77 +94,132 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   const body = main.getByText("合成正文").first();
   await expect(body).toBeVisible();
   await expect(body).toHaveCSS("white-space", "pre-wrap");
-  await expect(main.getByRole("button", { name: "提交审核", exact: true })).toHaveCount(0);
+  await expect(
+    main.getByRole("button", { name: "提交审核", exact: true }),
+  ).toHaveCount(0);
   await main.getByLabel("审核意见").fill("合成修改意见");
-  const sent = page.waitForRequest((request) =>
-    request.method() === "POST" && new URL(request.url()).pathname === "/api/records/3/review");
+  const sent = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/records/3/review",
+  );
   await main.getByRole("button", { name: "驳回并退回" }).click();
   const request = await sent;
   expect(request.headers()["if-match"]).toBe('"4"');
   expect(request.headers()["idempotency-key"]).toBeTruthy();
-  expect(request.postDataJSON()).toEqual({ action: "reject", comment: "合成修改意见" });
+  expect(request.postDataJSON()).toEqual({
+    action: "reject",
+    comment: "合成修改意见",
+  });
   await expect(
     main.getByRole("button", { name: rows[2]!.title, exact: true }),
   ).toHaveCount(0);
-  await main.getByLabel("稿件状态").selectOption("rejected");
+  await selectSharedOption(main.getByLabel("稿件状态"), "rejected");
   await expect(
     main.getByRole("button", { name: rows[2]!.title, exact: true }),
   ).toBeVisible();
 });
 
-test("a long admin list opens inline details in view and returns keyboard focus safely", async ({ page, baseURL }) => {
+test("a long admin list opens inline details in view and returns keyboard focus safely", async ({
+  page,
+  baseURL,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const rows = Array.from({ length: 24 }, (_, i) => ({
-    id: 101 + i, revision: 4, author_id: 20, access_level: 1, title: "合成已发布篇 " + String(i + 1).padStart(2, "0"),
-    grade: "八上", type: "zhengshi", status: "approved", date: "2026-09-01",
+    id: 101 + i,
+    revision: 4,
+    author_id: 20,
+    access_level: 1,
+    title: "合成已发布篇 " + String(i + 1).padStart(2, "0"),
+    grade: "八上",
+    type: "zhengshi",
+    status: "approved",
+    date: "2026-09-01",
   }));
   const first = rows[0]!;
   let fail = false;
   let versionReads = 0;
   const unexpected: string[] = [];
-  await page.addInitScript(() => localStorage.setItem("admin_token", "synthetic-admin-long-list"));
-  await page.route((url) => url.origin !== baseURL, (route) => route.abort());
-  await page.route((url) => url.origin === baseURL && url.pathname.startsWith("/api/"), async (route) => {
-    const request = route.request();
-    const url = new URL(request.url());
-    if (request.method() !== "GET" || request.headers().authorization !== "Bearer synthetic-admin-long-list") {
-      unexpected.push(request.method() + " " + url.pathname);
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-admin-long-list"),
+  );
+  await page.route(
+    (url) => url.origin !== baseURL,
+    (route) => route.abort(),
+  );
+  await page.route(
+    (url) => url.origin === baseURL && url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (
+        request.method() !== "GET" ||
+        request.headers().authorization !== "Bearer synthetic-admin-long-list"
+      ) {
+        unexpected.push(request.method() + " " + url.pathname);
+        return route.abort();
+      }
+      if (url.pathname === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 10,
+            username: "合成总监制",
+            role: "SupervisorGeneral",
+            accessLevel: 4,
+            rosterVerified: false,
+          },
+        });
+      if (url.pathname === "/api/records") {
+        const status = url.searchParams.get("status");
+        return route.fulfill({
+          json: rows.filter((row) => !status || row.status === status),
+        });
+      }
+      if (url.pathname === "/api/records/101/versions") {
+        versionReads++;
+        if (fail)
+          return route.fulfill({
+            status: 503,
+            json: { error: "synthetic versions unavailable" },
+          });
+        return route.fulfill({
+          json: [
+            {
+              id: 301,
+              record_id: first.id,
+              revision: 4,
+              is_original: 1,
+              is_default: 1,
+              default_revision: 1,
+              access_level: 1,
+              sort_order: 0,
+              status: "published",
+              name: "原文",
+              body: "合成首篇已发布正文",
+            },
+          ],
+        });
+      }
+      if (
+        ["/api/records/101/relations", "/api/characters"].includes(url.pathname)
+      )
+        return route.fulfill({ json: [] });
+      unexpected.push(url.pathname);
       return route.abort();
-    }
-    if (url.pathname === "/api/auth/me") return route.fulfill({ json: {
-      id: 10, username: "合成总监制", role: "SupervisorGeneral", accessLevel: 4, rosterVerified: false,
-    } });
-    if (url.pathname === "/api/records") {
-      const status = url.searchParams.get("status");
-      return route.fulfill({ json: rows.filter((row) => !status || row.status === status) });
-    }
-    if (
-      url.pathname === "/api/records/101/relations" ||
-      url.pathname === "/api/characters"
-    ) {
-      return route.fulfill({ json: [] });
-    }
-    if (url.pathname === "/api/records/101/versions") {
-      versionReads++;
-      if (fail) return route.fulfill({ status: 503, json: { error: "synthetic versions unavailable" } });
-      return route.fulfill({ json: [{
-        id: 301, record_id: first.id, revision: 4, is_original: 1, is_default: 1, default_revision: 1,
-        access_level: 1, sort_order: 0, status: "published", name: "原文", body: "合成首篇已发布正文",
-      }] });
-    }
-    unexpected.push(url.pathname);
-    return route.abort();
-  });
+    },
+  );
 
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
   const filter = main.getByLabel("稿件状态");
-  await filter.selectOption("approved");
+  await selectSharedOption(filter, "approved");
   const triggers = main.getByRole("button", { name: /^合成已发布篇 / });
   await expect(triggers).toHaveCount(24);
   const trigger = main.getByRole("button", { name: first.title, exact: true });
   const title = main.getByRole("heading", { name: first.title, exact: true });
-  const body = main.getByRole("region", { name: "史事原文" }).getByText("合成首篇已发布正文");
+  const body = main
+    .getByRole("region", { name: "史事原文" })
+    .getByText("合成首篇已发布正文");
   const back = main.getByRole("button", { name: "返回史事列表", exact: true });
   await expect(trigger).toBeInViewport();
   await trigger.press("Enter");
@@ -133,6 +232,8 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect(title).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
+  const firstReads = versionReads;
+  expect(firstReads).toBeGreaterThan(0);
   fail = true;
   await page.keyboard.press("Enter");
   await expect(main.getByText("阅读版本加载失败")).toBeInViewport();
@@ -144,6 +245,8 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect(title).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
+  const failedReads = versionReads;
+  expect(failedReads).toBeGreaterThan(firstReads);
   fail = false;
   await page.keyboard.press("Enter");
   await expect(body).toBeInViewport();
@@ -160,7 +263,7 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect(input).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-pressed", "false");
-  await expect(filter).toHaveValue("approved");
+  await expect(filter).toContainText("已发布");
   await expect(triggers).toHaveCount(24);
   expect(versionReads).toBe(5);
   expect(unexpected).toEqual([]);

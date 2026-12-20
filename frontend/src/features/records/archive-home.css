@@ -19,6 +19,7 @@
 }
 .archive-hero h1 {
   font-family: var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
   font-weight: 700;
   font-size: clamp(3.8rem, 9vw, 7rem);
   line-height: 1;
@@ -415,9 +416,9 @@
 @media (max-width: 600px) {
   .archive-search-trigger kbd { display: none; }
   .archive-sort { align-items: flex-start; flex-wrap: wrap; }
-  .archive-sort__criteria { width: 100%; flex-wrap: wrap; }
+  .archive-sort__criteria { flex: 1 1 100%; width: 100%; flex-wrap: wrap; }
   .archive-sort__select { flex: 1 1 auto; min-width: 0; }
-  .archive-sort__layout { margin-inline-start: auto; }
+  .archive-sort__layout { margin-inline-start: auto; max-width: 100%; }
   .archive-records--grid { grid-template-columns: minmax(0, 1fr); }
   .archive-records:not(.archive-records--grid)::before { inset-inline-start: 8px; }
   .archive-record { margin-inline-start: 24px; }

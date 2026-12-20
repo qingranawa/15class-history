@@ -8,6 +8,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
@@ -686,6 +687,8 @@ function RecordDetails({
     ["record-lifecycle-versions", row.id],
     `/api/records/${row.id}/versions`,
     versionsSchema,
+    true,
+    0,
   );
   const versions =
     query.isSuccess && !query.isFetching
@@ -975,7 +978,9 @@ export function RecordWorkspace({
   initialCreate?: boolean;
   initialStatus?: "approved" | undefined;
 }) {
-  const { identity, confirmDiscard, clearDirty, refreshQueries } = useEditor();
+  const { identity, epoch, confirmDiscard, clearDirty, refreshQueries } =
+    useEditor();
+  const queryClient = useQueryClient();
   const [unavailable, setUnavailable] = useState(false);
   // Each selection has its own lease, even when re-opening the same record.
   const [selection, setSelection] = useState<{
@@ -1066,6 +1071,16 @@ export function RecordWorkspace({
   }
   function retire() {
     if (!isCurrent()) return;
+    void queryClient.invalidateQueries({
+      queryKey: [
+        "editor",
+        identity.id,
+        epoch,
+        "record-lifecycle-versions",
+        activeId,
+      ],
+      refetchType: "none",
+    });
     clearDirty();
     select(null);
     setUnavailable(true);

@@ -3,7 +3,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { reviewedBusinessPolicy } from "../frontend/scripts/check-complete-business-budget.mjs";
+import {
+  applyReleaseSizeLimits,
+  reviewedBusinessPolicy,
+} from "../frontend/scripts/check-complete-business-budget.mjs";
 import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
 
 function fixture() {
@@ -145,6 +148,62 @@ test("complete budget requires the reviewed checker, policy and shell baselines"
     actual: "unreviewed",
     expected: "complete-business-v1",
   });
+});
+
+test("release size limits retain every metric and reject excess in each scope", () => {
+  const read = (file) =>
+    JSON.parse(
+      fs.readFileSync(new URL("../frontend/" + file, import.meta.url), "utf8"),
+    );
+  const candidate = read("performance-business-budget.candidate.json");
+  const frozen = read("performance-budget.json");
+  const release = read("performance-release-budget.json");
+  const actual = {
+    ...frozen.artifact,
+    ...candidate.artifactLimits,
+    ...release.artifactLimits,
+  };
+  actual.initialJavaScriptRawBytes =
+    frozen.sessionStartup.anonymousInitialJavaScriptRawBytes;
+  const authenticatedStartup = {
+    ...frozen.sessionStartup.authenticatedJavaScript,
+    ...release.authenticatedJavaScriptLimits,
+  };
+  const report = { actual, authenticatedStartup };
+  assert.deepEqual(
+    applyReleaseSizeLimits(report, candidate, frozen, release).failures,
+    [],
+  );
+  actual.totalOutputBytes++;
+  actual.initialCssGzipBytes++;
+  authenticatedStartup.brotliBytes++;
+  assert.deepEqual(
+    applyReleaseSizeLimits(report, candidate, frozen, release).failures.map(
+      ({ metric }) => metric,
+    ),
+    ["initialCssGzipBytes", "totalOutputBytes", "brotliBytes"],
+  );
+  assert.throws(
+    () =>
+      applyReleaseSizeLimits(report, candidate, frozen, {
+        ...release,
+        artifactLimits: { unknownMetric: 1 },
+      }),
+    /unknown release size metric/,
+  );
+  for (const override of [
+    { artifactLimits: { totalOutputBytes: 18000001 } },
+    { authenticatedJavaScriptLimits: { gzipBytes: 138065 } },
+    { authenticatedJavaScriptLimits: { brotliBytes: 119243 } },
+    { browserAnonymousJavaScriptRawBytes: 474601 },
+  ]) {
+    assert.throws(() =>
+      applyReleaseSizeLimits(report, candidate, frozen, {
+        ...release,
+        ...override,
+      }),
+    );
+  }
 });
 
 test("complete budget keeps static, login and ordinary JS caps separate", () => {

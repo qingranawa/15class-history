@@ -43,3 +43,6 @@
 .ui-select__trigger > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-select__item[data-state="checked"][data-highlighted] { background: color-mix(in srgb, var(--primary) 12%, var(--card)); }
 .ui-select__item[data-disabled] { opacity: .55; pointer-events: none; }
+.editorial-form .ui-select__trigger, .editorial-controls .ui-select__trigger {
+  width: fit-content; min-width: min(9rem, 100%); max-width: 100%;
+}

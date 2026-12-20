@@ -54,7 +54,9 @@ export function checkReactBundleBudget(repositoryRoot = process.cwd()) {
       ? (budget.maxTotalBytes ?? artifactBudget.totalOutputBytes)
       : completeBudget.maxTotalBytes;
   const maxSingleAssetBytes =
-    budget.maxSingleAssetBytes ?? Math.max(0, ...singleAssetCandidates);
+    completeBudget?.maxSingleAssetBytes ??
+    budget.maxSingleAssetBytes ??
+    Math.max(0, ...singleAssetCandidates);
   assert.ok(
     Number.isSafeInteger(maxTotalBytes) && maxTotalBytes > 0,
     "maxTotalBytes or artifact.totalOutputBytes must be a positive integer",
