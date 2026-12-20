@@ -2,13 +2,13 @@ import { ArrowDown, ArrowUp, Grid2X2, Rows3 } from "lucide-react";
 import { Toggle, ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle";
 
 export function OrderToggles({ descending, grid, onDirectionChange, onLayoutChange }: {
-  descending: boolean;
+  descending?: boolean | undefined;
   grid: boolean;
-  onDirectionChange: () => void;
+  onDirectionChange?: (() => void) | undefined;
   onLayoutChange: (layout: "grid" | "list") => void;
 }) {
   return <>
-    <Toggle
+    {descending !== undefined && onDirectionChange && <Toggle
       type="button"
       className="archive-sort__direction"
       aria-label={descending ? "当前降序，切换为升序" : "当前升序，切换为降序"}
@@ -17,7 +17,7 @@ export function OrderToggles({ descending, grid, onDirectionChange, onLayoutChan
     >
       {descending ? <ArrowDown aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
       <span>{descending ? "降序" : "升序"}</span>
-    </Toggle>
+    </Toggle>}
     <ToggleGroup
       type="single"
       value={grid ? "grid" : "list"}
