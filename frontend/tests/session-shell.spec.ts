@@ -1,3 +1,4 @@
+import budget from "../performance-business-budget.candidate.json" with { type: "json" };
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const baseURL =
@@ -148,7 +149,7 @@ test("shell restores, switches and signs out synthetic identities", async ({
   expect(revokedTokens).toEqual(["synthetic-token-b"]);
 });
 
-test("anonymous first load stays below its frozen limit and defers session boot", async ({
+test("anonymous first load stays below its browser limit and defers session boot", async ({
   page,
 }) => {
   test.skip(process.env.REACT_TEST_DEV_SERVER === "1", "Requires the Vite build");
@@ -217,7 +218,10 @@ test("anonymous first load stays below its frozen limit and defers session boot"
   await test.info().attach("anonymous-startup-byte-count", {
     contentType: "application/json", body: JSON.stringify({ bytes, loadedJavaScript }),
   });
-  expect(bytes, `Usable anonymous homepage JS: ${JSON.stringify(loadedJavaScript)}`).toBeLessThanOrEqual(344_553);
+  expect(
+    bytes,
+    `Usable anonymous homepage JS: ${JSON.stringify(loadedJavaScript)}`,
+  ).toBeLessThanOrEqual(budget.browserAnonymousJavaScriptRawBytes);
 });
 
 async function seedScopedSessions(page: Page) {

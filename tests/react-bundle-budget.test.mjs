@@ -115,11 +115,16 @@ test("complete budget requires the reviewed checker, policy and shell baselines"
   const front = path.join(root, "frontend");
   const copy = (file) => {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    fs.copyFileSync(new URL("../" + file, import.meta.url), path.join(root, file));
+    fs.copyFileSync(
+      new URL("../" + file, import.meta.url),
+      path.join(root, file),
+    );
   };
   const policy = "frontend/performance-business-budget.candidate.json";
   const checker = "frontend/scripts/check-business-performance-candidate.mjs";
-  const config = JSON.parse(fs.readFileSync(new URL("../" + policy, import.meta.url), "utf8"));
+  const config = JSON.parse(
+    fs.readFileSync(new URL("../" + policy, import.meta.url), "utf8"),
+  );
   const files = [policy, checker, ...Object.keys(config.protectedGitBlobs)];
   for (const file of [...files, "frontend/package.json"]) copy(file);
   assert.equal(
@@ -131,10 +136,42 @@ test("complete budget requires the reviewed checker, policy and shell baselines"
     assert.throws(() => reviewedBusinessPolicy(front), /input changed/);
     copy(file);
   }
-  fs.writeFileSync(path.join(front, "package.json"), '{"performanceProfile":"unreviewed"}');
+  fs.writeFileSync(
+    path.join(front, "package.json"),
+    '{"performanceProfile":"unreviewed"}',
+  );
   assert.throws(() => reviewedBusinessPolicy(front), {
     code: "ERR_ASSERTION",
     actual: "unreviewed",
     expected: "complete-business-v1",
   });
+});
+
+test("complete budget keeps static, login and ordinary JS caps separate", () => {
+  const directory = path.resolve("frontend");
+  const policy = reviewedBusinessPolicy(directory);
+  const frozen = JSON.parse(
+    fs.readFileSync(path.join(directory, "performance-budget.json"), "utf8"),
+  );
+  assert.equal(policy.artifactLimits.totalOutputBytes, 18000000);
+  assert.equal(policy.browserAnonymousJavaScriptRawBytes, 474600);
+  assert.equal(policy.nonReaderLimits.largestAsyncChunkRawBytes, 88064);
+  assert.equal(
+    frozen.sessionStartup.anonymousInitialJavaScriptRawBytes,
+    344553,
+  );
+  assert.equal(frozen.sessionStartup.authenticatedJavaScript.gzipBytes, 138064);
+  assert.equal(
+    frozen.sessionStartup.authenticatedJavaScript.brotliBytes,
+    119242,
+  );
+  assert.ok(
+    policy.singleAssetLimits["src/features/principle/PrincipleViewer.tsx"],
+  );
+  assert.ok(
+    !Object.hasOwn(
+      policy.singleAssetLimits,
+      "src/features/admin/AdminPage.tsx",
+    ),
+  );
 });
