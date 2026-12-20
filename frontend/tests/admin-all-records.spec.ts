@@ -179,7 +179,9 @@ test("a long admin list opens inline details in view and returns keyboard focus 
       }
       if (url.pathname === "/api/records/101/versions") {
         versionReads++;
-        versionEvents.push(`${versionReads}:${phase}:${fail ? "failed" : "ok"}`);
+        versionEvents.push(
+          `${versionReads}:${phase}:${fail ? "failed" : "ok"}`,
+        );
         if (fail)
           return route.fulfill({
             status: 503,
