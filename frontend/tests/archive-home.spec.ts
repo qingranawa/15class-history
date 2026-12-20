@@ -237,12 +237,27 @@ test("preserves legacy home, configured term and approved category filters in UR
   await expect(article(page, drama.title)).toBeVisible();
 });
 
-test("latest selects ten dated entries of regular history and records controls keep old URL keys", async ({ page }) => {
-  const dated: (Omit<ReturnType<typeof makeRecord>, "related_character_ids"> & { related_character_ids: string | null })[] = Array.from({ length: 12 }, (_, i) => makeRecord(81 + i, "zhengshi", `合成史事 ${i + 1}`, "七上", `2026-11-${String(i + 1).padStart(2, "0")}`));
+test("latest selects ten dated entries of regular history and records controls keep old URL keys", async ({
+  page,
+}) => {
+  const dated: (Omit<ReturnType<typeof makeRecord>, "related_character_ids"> & {
+    related_character_ids: string | null;
+  })[] = Array.from({ length: 12 }, (_, i) =>
+    makeRecord(
+      81 + i,
+      "zhengshi",
+      `合成史事 ${i + 1}`,
+      "七上",
+      `2026-11-${String(i + 1).padStart(2, "0")}`,
+    ),
+  );
   dated[0]!.content = "小松";
   dated[1]!.related_character_ids = "[72]";
   const api = routeArchive(page, {
-    select: (type) => type === "zhengshi" ? [...dated, makeRecord(100, "zhengshi", "无日期", "七上", ""), denied] : [history, drama],
+    select: (type) =>
+      type === "zhengshi"
+        ? [...dated, makeRecord(100, "zhengshi", "无日期", "七上", ""), denied]
+        : [history, drama],
   });
   await api.attach;
   await page.goto(baseURL + "/history/index.html?view=latest&source=fixture");
@@ -251,7 +266,11 @@ test("latest selects ten dated entries of regular history and records controls k
   await expect(links).toHaveCount(10);
   await expect(links.first()).toHaveAccessibleName("合成史事 12：阅读全文");
   await expect(links.last()).toHaveAccessibleName("合成史事 3：阅读全文");
-  expect(api.seen.filter((r) => r.path === "/api/records").every((r) => r.query.get("type") === "zhengshi")).toBe(true);
+  expect(
+    api.seen
+      .filter((r) => r.path === "/api/records")
+      .every((r) => r.query.get("type") === "zhengshi"),
+  ).toBe(true);
   await page.getByRole("link", { name: "正史", exact: true }).click();
   await expect(links).toHaveCount(13);
   await page.getByRole("combobox", { name: "排序方式" }).click();
@@ -263,27 +282,58 @@ test("latest selects ten dated entries of regular history and records controls k
   expect(query.get("recordOrder")).toBe("desc");
   expect(query.get("source")).toBe("fixture");
   await page.locator(".archive-sort__layout button").nth(1).click();
-  await expect(page.locator(".archive-sort__layout button").nth(0)).toHaveAttribute("aria-pressed", "false");
-  await expect(page.locator(".archive-sort__layout button").nth(1)).toHaveAttribute("aria-pressed", "true");
-  await expect(page.locator(".archive-sort__layout button").nth(1)).toHaveAttribute("aria-label", "双列瀑布流布局");
+  await expect(
+    page.locator(".archive-sort__layout button").nth(0),
+  ).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    page.locator(".archive-sort__layout button").nth(1),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(
+    page.locator(".archive-sort__layout button").nth(1),
+  ).toHaveAttribute("aria-label", "双列瀑布流布局");
   await expect(page).toHaveURL(/layout=grid/);
   const layout = page.locator(".archive-records");
   await expect(layout).toHaveClass(/archive-records--masonry/);
   await expect(layout.locator(".archive-timeline-node")).toHaveCount(13);
 });
 
-test("measured masonry cards keep independent columns, centered nodes and mobile layout preference", async ({ page }) => {
+test("measured masonry cards keep independent columns, centered nodes and mobile layout preference", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 1600 });
   const records = [
-    { ...makeRecord(201, "zhengshi", "长篇史事", "八上", "2026-01-01"), content: "长篇正文。\n".repeat(46) },
-    { ...makeRecord(202, "zhengshi", "短篇史事甲", "八上", "2026-01-02"), content: "短正文。" },
-    { ...makeRecord(203, "zhengshi", "短篇史事乙", "八上", "2026-01-03"), content: "短正文。" },
-    { ...makeRecord(204, "zhengshi", "短篇史事丙", "八上", "2026-01-04"), content: "短正文。" },
-    { ...makeRecord(205, "zhengshi", "长篇史事丁", "八上", "2026-01-05"), content: "另一段长正文。\n".repeat(28) },
-    { ...makeRecord(206, "zhengshi", "同日史事", "八上", "2026-01-01"), content: "同日短正文。" },
-    { ...makeRecord(207, "zhengshi", "日期未知史事", "八上", ""), content: "未知日期短正文。" },
+    {
+      ...makeRecord(201, "zhengshi", "长篇史事", "八上", "2026-01-01"),
+      content: "长篇正文。\n".repeat(46),
+    },
+    {
+      ...makeRecord(202, "zhengshi", "短篇史事甲", "八上", "2026-01-02"),
+      content: "短正文。",
+    },
+    {
+      ...makeRecord(203, "zhengshi", "短篇史事乙", "八上", "2026-01-03"),
+      content: "短正文。",
+    },
+    {
+      ...makeRecord(204, "zhengshi", "短篇史事丙", "八上", "2026-01-04"),
+      content: "短正文。",
+    },
+    {
+      ...makeRecord(205, "zhengshi", "长篇史事丁", "八上", "2026-01-05"),
+      content: "另一段长正文。\n".repeat(28),
+    },
+    {
+      ...makeRecord(206, "zhengshi", "同日史事", "八上", "2026-01-01"),
+      content: "同日短正文。",
+    },
+    {
+      ...makeRecord(207, "zhengshi", "日期未知史事", "八上", ""),
+      content: "未知日期短正文。",
+    },
   ];
-  const api = routeArchive(page, { select: (type) => type === "zhengshi" ? records : [] });
+  const api = routeArchive(page, {
+    select: (type) => (type === "zhengshi" ? records : []),
+  });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi&layout=list");
   const cards = page.locator(".archive-record");
@@ -291,62 +341,140 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
   await expect(page.getByText("日期未录", { exact: true })).toBeVisible();
   const preview = cards.first().locator(".archive-preview");
   await expect(preview).toHaveClass(/is-overflowing/);
-  const singlePreviewHeight = await preview.evaluate((element) => Number.parseFloat(getComputedStyle(element).maxHeight) / Number.parseFloat(getComputedStyle(element).fontSize));
+  const singlePreviewHeight = await preview.evaluate(
+    (element) =>
+      Number.parseFloat(getComputedStyle(element).maxHeight) /
+      Number.parseFloat(getComputedStyle(element).fontSize),
+  );
   expect(singlePreviewHeight).toBeCloseTo(16.2, 1);
-  await expect(cards.nth(1).locator(".archive-preview")).not.toHaveClass(/is-overflowing/);
-  await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
-  await page.screenshot({ path: "artifacts/史事单列-桌面.png", fullPage: false });
+  await expect(cards.nth(1).locator(".archive-preview")).not.toHaveClass(
+    /is-overflowing/,
+  );
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = "light";
+  });
+  await page.screenshot({
+    path: "artifacts/史事单列-桌面.png",
+    fullPage: false,
+  });
   await preview.screenshot({ path: "artifacts/正文预览截断与渐变.png" });
 
-  const requestCount = api.seen.filter(({ path }) => path === "/api/records").length;
+  const requestCount = api.seen.filter(
+    ({ path }) => path === "/api/records",
+  ).length;
   await page.locator(".archive-sort__layout button").nth(1).click();
   await expect(page).toHaveURL(/layout=grid/);
   const masonry = page.locator(".archive-records--masonry");
-  await expect(masonry.locator(".archive-timeline-node")).toHaveCount(records.length);
-  const gridPreviewHeight = await masonry.locator(".archive-preview").first().evaluate((element) => Number.parseFloat(getComputedStyle(element).maxHeight) / Number.parseFloat(getComputedStyle(element).fontSize));
+  await expect(masonry.locator(".archive-timeline-node")).toHaveCount(
+    records.length,
+  );
+  const gridPreviewHeight = await masonry
+    .locator(".archive-preview")
+    .first()
+    .evaluate(
+      (element) =>
+        Number.parseFloat(getComputedStyle(element).maxHeight) /
+        Number.parseFloat(getComputedStyle(element).fontSize),
+    );
   expect(gridPreviewHeight).toBeCloseTo(24, 1);
   await expect(masonry.getByText("日期未录", { exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => {
-    const items = [...document.querySelectorAll<HTMLElement>(".archive-record")];
-    const first = items[0]?.getBoundingClientRect();
-    const next = items[1]?.getBoundingClientRect();
-    const third = items[2]?.getBoundingClientRect();
-    const firstColumn = items[0]?.dataset.column;
-    return Boolean(first && next && third && first.height > 500 && items[1]?.dataset.column === "1" &&
-      items[2]?.dataset.column === "1" && third.top < first.bottom && firstColumn === "0");
-  })).toBe(true);
-  const alignment = await page.locator(".archive-record").evaluateAll((items) => items.every((item) => {
-    const node = item.querySelector(".archive-timeline-node")!.getBoundingClientRect();
-    const date = item.querySelector(".archive-date")!.getBoundingClientRect();
-    return Math.abs((node.top + node.height / 2) - (date.top + date.height / 2)) < 2;
-  }));
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const items = [
+          ...document.querySelectorAll<HTMLElement>(".archive-record"),
+        ];
+        const first = items[0]?.getBoundingClientRect();
+        const next = items[1]?.getBoundingClientRect();
+        const third = items[2]?.getBoundingClientRect();
+        const firstColumn = items[0]?.dataset.column;
+        return Boolean(
+          first &&
+          next &&
+          third &&
+          first.height > 500 &&
+          items[1]?.dataset.column === "1" &&
+          items[2]?.dataset.column === "1" &&
+          third.top < first.bottom &&
+          firstColumn === "0",
+        );
+      }),
+    )
+    .toBe(true);
+  const alignment = await page.locator(".archive-record").evaluateAll((items) =>
+    items.every((item) => {
+      const node = item
+        .querySelector(".archive-timeline-node")!
+        .getBoundingClientRect();
+      const date = item.querySelector(".archive-date")!.getBoundingClientRect();
+      return (
+        Math.abs(node.top + node.height / 2 - (date.top + date.height / 2)) < 2
+      );
+    }),
+  );
   expect(alignment).toBe(true);
-  const mirroredDates = await page.locator(".archive-record").evaluateAll((items) => items.every((item) => {
-    const date = item.querySelector(".archive-date")!.getBoundingClientRect();
-    const card = item.querySelector(".archive-record-link")!.getBoundingClientRect();
-    return item.getAttribute("data-column") === "0"
-      ? Math.abs(date.right - (card.right - 32)) < 2
-      : Math.abs(date.left - (card.left + 32)) < 2;
-  }));
+  const mirroredDates = await page
+    .locator(".archive-record")
+    .evaluateAll((items) =>
+      items.every((item) => {
+        const date = item
+          .querySelector(".archive-date")!
+          .getBoundingClientRect();
+        const card = item
+          .querySelector(".archive-record-link")!
+          .getBoundingClientRect();
+        return item.getAttribute("data-column") === "0"
+          ? Math.abs(date.right - (card.right - 32)) < 2
+          : Math.abs(date.left - (card.left + 32)) < 2;
+      }),
+    );
   expect(mirroredDates).toBe(true);
-  const distinctSameDayNodes = await page.locator(".archive-record").evaluateAll((items) => {
-    const sameDay = items.filter((item) => /2026年1月1日/.test(item.textContent ?? ""));
-    return sameDay.length === 2 && Math.abs(sameDay[0]!.querySelector(".archive-timeline-node")!.getBoundingClientRect().top -
-      sameDay[1]!.querySelector(".archive-timeline-node")!.getBoundingClientRect().top) >= 14;
-  });
+  const distinctSameDayNodes = await page
+    .locator(".archive-record")
+    .evaluateAll((items) => {
+      const sameDay = items.filter((item) =>
+        /2026年1月1日/.test(item.textContent ?? ""),
+      );
+      return (
+        sameDay.length === 2 &&
+        Math.abs(
+          sameDay[0]!
+            .querySelector(".archive-timeline-node")!
+            .getBoundingClientRect().top -
+            sameDay[1]!
+              .querySelector(".archive-timeline-node")!
+              .getBoundingClientRect().top,
+        ) >= 14
+      );
+    });
   expect(distinctSameDayNodes).toBe(true);
-  await expect.poll(() => api.seen.filter(({ path }) => path === "/api/records").length).toBe(requestCount);
-  await page.screenshot({ path: "artifacts/史事双列瀑布流-桌面.png", fullPage: false });
-  await page.locator(".archive-records").screenshot({ path: "artifacts/左右镜像日期与独立节点.png" });
+  await expect
+    .poll(() => api.seen.filter(({ path }) => path === "/api/records").length)
+    .toBe(requestCount);
+  await page.screenshot({
+    path: "artifacts/史事双列瀑布流-桌面.png",
+    fullPage: false,
+  });
+  await page
+    .locator(".archive-records")
+    .screenshot({ path: "artifacts/左右镜像日期与独立节点.png" });
 
   for (const width of [320, 375, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator(".archive-sort__layout")).toBeHidden();
     await expect(page.locator(".archive-records--masonry")).toHaveCount(0);
-    await expect(page.locator(".archive-timeline-node")).toHaveCount(records.length);
-    const hasOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    await expect(page.locator(".archive-timeline-node")).toHaveCount(
+      records.length,
+    );
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
     expect(hasOverflow, `horizontal overflow at ${width}px`).toBe(false);
-    if (width === 390) await page.screenshot({ path: "artifacts/史事单列-移动端.png", fullPage: false });
+    if (width === 390)
+      await page.screenshot({
+        path: "artifacts/史事单列-移动端.png",
+        fullPage: false,
+      });
   }
   await page.setViewportSize({ width: 1440, height: 1600 });
   await expect(page.locator(".archive-records--masonry")).toBeVisible();

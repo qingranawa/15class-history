@@ -29,16 +29,33 @@ export function RecordOrdering({ state }: { state: ReturnType<typeof getArchiveV
       <div className="archive-sort__criteria">
         <label htmlFor="archive-record-sort">排序</label>
         <Suspense fallback={<span className="archive-order-control-loading" />}>
-          <OrderSortSelect value={state.sort} onChange={(value) => updateSearch((next) => { next.recordSort = value; })} />
+          <OrderSortSelect
+            value={state.sort}
+            onChange={(value) =>
+              updateSearch((next) => {
+                next.recordSort = value;
+              })
+            }
+          />
         </Suspense>
         <Suspense fallback={<span className="archive-order-control-loading" />}>
           <OrderToggles
             descending={state.descending}
             grid={state.grid}
-            onDirectionChange={() => updateSearch((next) => { next.recordOrder = state.descending ? "asc" : "desc"; })}
+            onDirectionChange={() =>
+              updateSearch((next) => {
+                next.recordOrder = state.descending ? "asc" : "desc";
+              })
+            }
             onLayoutChange={(value) => {
-              try { window.localStorage.setItem("15class-history-layout", value); } catch { /* storage can be disabled */ }
-              updateSearch((next) => { next.layout = value; });
+              try {
+                window.localStorage.setItem("15class-history-layout", value);
+              } catch {
+                /* storage can be disabled */
+              }
+              updateSearch((next) => {
+                next.layout = value;
+              });
             }}
           />
         </Suspense>
