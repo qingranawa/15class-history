@@ -132,12 +132,12 @@ export function DashboardPageSkeleton() {
   );
 }
 
-export function TablePageSkeleton({ rows = 5 }: { rows?: number }) {
+export function TablePageSkeleton({ rows = 5, label = "正在加载数据表格", className = "" }: { rows?: number; label?: string; className?: string }) {
   return (
     <div
-      className="page-skeleton page-skeleton--table"
+      className={`page-skeleton page-skeleton--table${className ? ` ${className}` : ""}`}
       role="status"
-      aria-label="正在加载数据表格"
+      aria-label={label}
       aria-busy="true"
     >
       <div className="page-skeleton__table-head">

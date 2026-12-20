@@ -1,7 +1,8 @@
 import { useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { TablePageSkeleton } from "@/components/ui/page-skeletons";
 import { queryData, roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
 
 import { Input, Select, Textarea } from "@/components/ui/controls";
@@ -289,7 +290,7 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
         />
       )}
       {query.isError ? <ErrorState title="素材加载失败" onRetry={requestReload} />
-        : !rows ? <LoadingState label="正在加载素材" />
+        : !rows ? <TablePageSkeleton label="正在加载素材" className="page-skeleton--editorial-records" />
         : rows.length === 0 ? <EmptyState title="暂无素材资料" />
         : <ul className="editorial-list">
           {rows.map((row) => {
