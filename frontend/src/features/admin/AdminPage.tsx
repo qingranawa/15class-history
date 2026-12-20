@@ -19,7 +19,7 @@ import {
 
 import { isStaffRole } from "@/session/staff-roles";
 import {
-  effectiveContentAccessLevel,
+  recordManagementLevel,
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import { useSession } from "@/session/session-context";
@@ -69,7 +69,7 @@ const titles = new Map([
 const counts = z.array(
   z.object({
     status: z.string(),
-    access_level: z.number().int().min(0).max(5),
+    access_level: z.number().int().min(0).max(6),
   }),
 );
 
@@ -114,7 +114,7 @@ function AdminWorkspace() {
     queryData(review)?.filter(
       (row) =>
         row.status === "pending_review" &&
-        row.access_level <= effectiveContentAccessLevel(identity),
+        row.access_level <= recordManagementLevel(identity),
     ).length ?? 0;
   useEffect(() => {
     const breakpoint = window.matchMedia("(max-width: 768px)");

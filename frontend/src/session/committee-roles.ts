@@ -28,3 +28,11 @@ export function effectiveContentAccessLevel(
 ) {
   return isHighestCommitteeRole(identity.role) ? 5 : identity.accessLevel;
 }
+
+export function recordManagementLevel(
+  identity: Pick<SessionIdentity, "role" | "accessLevel">,
+) {
+  return roleAtLeast(identity.role, "SupervisorGeneral")
+    ? 6
+    : effectiveContentAccessLevel(identity);
+}

@@ -113,6 +113,14 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         queryKey: ["archive", identity.id, snapshot.epoch],
       });
     };
+    const recordManagement = (path: string) =>
+      roleAtLeast(identity.role, "SupervisorGeneral") &&
+      /^\/api\/(?:records(?:\/|\?|$)|record-versions\/|relations\/)/.test(path);
+    const read: ApiClient["request"] = (path, schema, init) => {
+      const headers = new Headers(init?.headers);
+      if (recordManagement(path)) headers.set("X-Record-Management", "true");
+      return request(path, schema, { ...init, headers });
+    };
     const write: Write = async (
       path,
       method,
@@ -144,6 +152,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       writes.current.set(digest, state);
       state.busy = true;
       const headers = new Headers({ "Idempotency-Key": state.key });
+      if (recordManagement(path)) headers.set("X-Record-Management", "true");
       if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
       try {
         await request(path, response, {
@@ -184,7 +193,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     return {
       identity,
       epoch: snapshot.epoch,
-      read: request,
+      read,
       write,
       refreshQueries,
       markDirty: () => {
@@ -288,7 +297,7 @@ export function writeError(error: unknown) {
 }
 
 export const integerId = z.number().int().positive();
-export const accessLevel = z.number().int().min(0).max(5);
+export const accessLevel = z.number().int().min(0).max(6);
 export const revision = z.number().int().nonnegative();
 export const shortText = z.string().nullish();
 export const sourceChoices = z.array(

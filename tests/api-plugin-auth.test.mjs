@@ -195,11 +195,42 @@ for (const implementation of implementations) {
     assertVersionState({ content: 'SYNTHETIC-EDITED-BEFORE-REVIEW', status: 'approved' });
     assert.equal(db.database.prepare('SELECT status FROM record_versions WHERE record_id=? AND is_original=1').get(id).status, 'published');
 
-    const versionWriter = seedCredential(db, 12, 1, ['records:update']);
+    const versionWriter = seedCredential(db, 12, 3, ["records:update"]);
+    const versionCreator = seedCredential(db, 14, 3, ["records:create"]);
     const versionReaderOnly = seedCredential(db, 13, 1, ['records:read']);
-    const versionCreated = await call(implementation, app, env, `/records/${id}/versions`, 'POST', writer, {
-      name: 'SYNTHETIC-ALTERNATE-READING', body: 'SYNTHETIC-ALTERNATE-CONTENT', status: 'published',
-    }, { 'Idempotency-Key': 'synthetic-plugin-version-create-001' });
+    const deniedPublishedVersion = await call(
+      implementation,
+      app,
+      env,
+      `/records/${id}/versions`,
+      "POST",
+      writer,
+      {
+        name: "SYNTHETIC-DENIED-READING",
+        body: "SYNTHETIC-DENIED-CONTENT",
+        status: "published",
+      },
+      { "Idempotency-Key": "synthetic-plugin-version-denied-create-001" },
+    );
+    assert.equal(
+      deniedPublishedVersion.status,
+      403,
+      "writers cannot change published records",
+    );
+    const versionCreated = await call(
+      implementation,
+      app,
+      env,
+      `/records/${id}/versions`,
+      "POST",
+      versionCreator,
+      {
+        name: "SYNTHETIC-ALTERNATE-READING",
+        body: "SYNTHETIC-ALTERNATE-CONTENT",
+        status: "published",
+      },
+      { "Idempotency-Key": "synthetic-plugin-version-create-001" },
+    );
     assert.equal(versionCreated.status, 201);
     const versionId = (await versionCreated.json()).id;
     const updatedVersion = await call(implementation, app, env, `/record-versions/${versionId}`, 'PUT', versionWriter, {

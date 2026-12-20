@@ -13,8 +13,18 @@ import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ErrorState, LoadingState } from "@/components/ui/states";
-import { effectiveContentAccessLevel } from "@/session/committee-roles";
-import { roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
+import { recordManagementLevel } from "@/session/committee-roles";
+import {
+  EditorQueryState,
+  personChoices,
+  roleAtLeast,
+  useEditor,
+  useEditorQuery,
+} from "./lifecycle";
+import { AssociationPicker, formIds } from "./SectionForms";
+import { ids } from "./section-editor-data";
+import { FieldSelect } from "@/components/ui/select";
+import { Pencil } from "lucide-react";
 
 import {
   Checkbox,
@@ -33,11 +43,11 @@ import {
 
 const id = z.number().int().positive();
 const revision = z.number().int().nonnegative();
-const recordSchema = z.object({
+export const recordSchema = z.object({
   id,
   revision,
   author_id: id.nullable(),
-  access_level: z.number().int().min(0).max(5),
+  access_level: z.number().int().min(0).max(6),
   title: z.string(),
   grade: z.string(),
   type: z.enum(["zhengshi", "waishi", "xishi"]),
@@ -45,10 +55,11 @@ const recordSchema = z.object({
   date: z.string().nullish(),
   author_name: z.string().nullish(),
   review_comment: z.string().nullish(),
+  related_character_ids: z.union([z.string(), z.array(id)]).nullish(),
 });
 const recordsSchema = z.array(recordSchema);
 const flag = z.union([z.boolean(), z.literal(0), z.literal(1)]);
-const versionsSchema = z.array(
+export const versionsSchema = z.array(
   z.object({
     id,
     revision,
@@ -56,7 +67,7 @@ const versionsSchema = z.array(
     is_original: flag,
     is_default: flag,
     default_revision: revision.nullish(),
-    access_level: z.number().int().min(0).max(5),
+    access_level: z.number().int().min(0).max(6),
     sort_order: z.number().int(),
     status: z.enum(["draft", "published", "withdrawn"]),
     name: z.string(),
@@ -113,11 +124,15 @@ function useSave(after: () => Promise<unknown>, retryable = false) {
       const conflict =
         error instanceof ApiError && [409, 412, 428].includes(error.status);
       setReason(
-        conflict
-          ? "服务器的数据可能已变化。请保留草稿，重新读取后核对；没有自动重试。"
-          : error instanceof ApiError && [401, 403, 404].includes(error.status)
-            ? "当前账户不能完成此操作，或记录已不可访问。"
-            : "请求未确认。请先重新读取核对服务器结果，再决定是否重试。",
+        error instanceof ApiError && [401, 403, 404].includes(error.status)
+          ? "当前账户不能完成此操作，或记录已不可访问。"
+          : error instanceof ApiError &&
+              error.currentRevision === undefined &&
+              error.message
+            ? error.message
+            : conflict
+              ? "服务器的数据可能已变化。请保留草稿，重新读取后核对；没有自动重试。"
+              : "请求未确认。请先重新读取核对服务器结果，再决定是否重试。",
       );
       setStatus(conflict ? "conflict" : "failed");
       return;
@@ -179,23 +194,29 @@ function Levels({
   max: number;
   value: number;
 }) {
+  const [selected, setSelected] = useState(String(value));
+  const { markDirty } = useEditor();
   return (
-    <label>
-      访问等级
-      <Select name={name} defaultValue={value}>
-        {Array.from({ length: max - min + 1 }, (_, n) => min + n).map(
-          (level) => (
-            <option value={level} key={level}>
-              Lv.{level}
-            </option>
-          ),
+    <div className="ui-form-field">
+      <span>访问等级</span>
+      <FieldSelect
+        label="访问等级"
+        name={name}
+        value={selected}
+        onChange={(next) => {
+          setSelected(next);
+          markDirty();
+        }}
+        options={Array.from(
+          { length: max - min + 1 },
+          (_, n) => [String(min + n), `Lv.${min + n}`] as const,
         )}
-      </Select>
-    </label>
+      />
+    </div>
   );
 }
 
-function RecordForm({
+export function RecordForm({
   record,
   original,
   finish,
@@ -211,11 +232,22 @@ function RecordForm({
   const [recordSaved, setRecordSaved] = useState(false);
   const savedRef = useRef(false);
   const save = useSave(async () => {
-    refreshQueries();
     clearDirty();
-    return finish();
+    await finish();
+    refreshQueries();
   }, !!relation);
   const canSetLevel = roleAtLeast(identity.role, "SupervisorGeneral");
+  const people = useEditorQuery(
+    ["record-people"],
+    "/api/characters",
+    personChoices,
+  );
+  const rawPeople = record?.related_character_ids;
+  const [manual, setManual] = useState(
+    Array.isArray(rawPeople) ||
+      (typeof rawPeople === "string" && rawPeople.trim().startsWith("[")),
+  );
+  const [category, setCategory] = useState(record?.type ?? "zhengshi");
   const date = record?.date?.slice(0, 10) ?? "";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -223,12 +255,19 @@ function RecordForm({
     const payload = {
       title: get(data, "title").trim(),
       grade: get(data, "grade"),
-      type: get(data, "type"),
+      type: category,
       date: get(data, "date"),
       content: get(data, "body"),
       notes: get(data, "notes"),
       honorific: get(data, "commentary"),
       ...(canSetLevel ? { accessLevel: Number(get(data, "level")) } : {}),
+      ...(record
+        ? {
+            related_character_ids: manual
+              ? formIds(data, "RelatedCharacterIds")
+              : null,
+          }
+        : {}),
       ...(!record && bool(data, "submitReview")
         ? { status: "pending_review" }
         : {}),
@@ -268,16 +307,18 @@ function RecordForm({
             ))}
           </Select>
         </label>
-        <label>
-          类型
-          <Select name="type" defaultValue={record?.type ?? "zhengshi"}>
-            {Object.entries(typeNames).map(([key, value]) => (
-              <option value={key} key={key}>
-                {value}
-              </option>
-            ))}
-          </Select>
-        </label>
+        <div className="ui-form-field">
+          <span>史事栏目</span>
+          <FieldSelect
+            label="史事栏目"
+            value={category}
+            onChange={(value) => {
+              setCategory(value as RecordRow["type"]);
+              markDirty();
+            }}
+            options={Object.entries(typeNames)}
+          />
+        </div>
         <label>
           日期
           <Input name="date" type="date" defaultValue={date} />
@@ -287,21 +328,54 @@ function RecordForm({
           <Textarea name="body" required defaultValue={original?.body ?? ""} />
         </label>
         <label>
-          史评
+          史评及史称
           <Textarea
             name="commentary"
             defaultValue={original?.commentary ?? ""}
           />
         </label>
         <label>
-          注释
+          注释及史料来源
           <Textarea name="notes" defaultValue={original?.notes ?? ""} />
         </label>
         {canSetLevel && (
           <Levels
-            max={effectiveContentAccessLevel(identity)}
+            max={recordManagementLevel(identity)}
             value={record?.access_level ?? 0}
           />
+        )}
+        {record && (
+          <>
+            <div className="ui-form-field">
+              <span>人物关联方式</span>
+              <FieldSelect
+                label="人物关联方式"
+                value={manual ? "manual" : "auto"}
+                onChange={(value) => {
+                  setManual(value === "manual");
+                  markDirty();
+                }}
+                options={[
+                  ["auto", "按姓名和别名自动识别"],
+                  ["manual", "手动指定人物"],
+                ]}
+              />
+            </div>
+            {manual &&
+              (people.isSuccess && !people.isFetching ? (
+                <AssociationPicker
+                  name="RelatedCharacterIds"
+                  label="相关人物"
+                  initial={ids(rawPeople)}
+                  choices={people.data.map((person) => ({
+                    id: person.id,
+                    label: person.name,
+                  }))}
+                />
+              ) : (
+                <EditorQueryState query={people} label="相关人物" />
+              ))}
+          </>
         )}
         {!record && (
           <label>
@@ -314,7 +388,13 @@ function RecordForm({
       {recordSaved && !save.busy && (
         <p role="status">史事原文已保存。请确认关联操作结果后继续保存。</p>
       )}
-      <Button variant="unstyled" type="submit" disabled={save.blocked}>
+      <Button
+        variant="unstyled"
+        type="submit"
+        disabled={
+          save.blocked || (manual && (!people.isSuccess || people.isFetching))
+        }
+      >
         {recordSaved ? "继续保存关联" : record ? "保存史事原文" : "创建稿件"}
       </Button>
       {save.note}
@@ -395,7 +475,7 @@ function VersionForm({
         </label>
         <Levels
           min={parent.access_level}
-          max={effectiveContentAccessLevel(identity)}
+          max={recordManagementLevel(identity)}
           value={row?.access_level ?? parent.access_level}
         />
         <label>
@@ -567,6 +647,19 @@ function ReviewForm({
   );
 }
 
+function canEditRecord(
+  row: RecordRow,
+  identity: ReturnType<typeof useEditor>["identity"],
+) {
+  return (
+    roleAtLeast(identity.role, "SupervisorGeneral") ||
+    (roleAtLeast(identity.role, "DraftWriter") &&
+      identity.role !== "Reviewer" &&
+      row.author_id === identity.id &&
+      (row.status === "draft" || row.status === "rejected"))
+  );
+}
+
 function RecordDetails({
   row,
   mode,
@@ -574,6 +667,8 @@ function RecordDetails({
   panelId,
   focusHeading,
   close,
+  startEditing,
+  onSaved,
 }: {
   row: RecordRow;
   mode: Mode;
@@ -581,10 +676,13 @@ function RecordDetails({
   panelId: string;
   focusHeading: (node: HTMLHeadingElement | null) => void;
   close: () => void;
+  startEditing: boolean;
+  onSaved: () => void;
 }) {
   const { identity, write, confirmDiscard } = useEditor();
-  const [target, setTarget] = useState<EditorTarget | null>(null);
-  // Reading versions must recheck access each time a record is opened.
+  const [target, setTarget] = useState<EditorTarget | null>(
+    startEditing ? "original" : null,
+  );
   const query = useEditorQuery(
     ["record-lifecycle-versions", row.id],
     `/api/records/${row.id}/versions`,
@@ -598,7 +696,7 @@ function RecordDetails({
           (version) =>
             version.record_id === row.id &&
             version.access_level >= row.access_level &&
-            version.access_level <= effectiveContentAccessLevel(identity),
+            version.access_level <= recordManagementLevel(identity),
         )
       : undefined;
   const original = versions?.find((version) => version.is_original);
@@ -609,9 +707,8 @@ function RecordDetails({
   const writer = roleAtLeast(identity.role, "DraftWriter");
   const supervisor = roleAtLeast(identity.role, "SupervisorGeneral");
   const draft = row.status === "draft" || row.status === "rejected";
-  const editable =
-    supervisor || (mine && draft && identity.role !== "Reviewer");
-  const versionEditable = writer && (supervisor || (draft && mine));
+  const editable = canEditRecord(row, identity);
+  const versionEditable = editable;
   const finish = async () => {
     await Promise.all([query.refetch({ throwOnError: true }), refresh()]);
   };
@@ -647,6 +744,18 @@ function RecordDetails({
         <Button variant="unstyled" type="button" onClick={close}>
           返回史事列表
         </Button>
+        {editable && original && (
+          <Button
+            variant="outline"
+            type="button"
+            aria-expanded={target === "original"}
+            onClick={() => {
+              activate(target === "original" ? null : "original");
+            }}
+          >
+            <Pencil size={16} aria-hidden="true" /> 编辑原文
+          </Button>
+        )}
       </div>
       {row.review_comment && (
         <p className="editorial-prose">审核意见：{row.review_comment}</p>
@@ -671,18 +780,6 @@ function RecordDetails({
               )}
               {original.notes && (
                 <p className="editorial-prose">{original.notes}</p>
-              )}
-              {editable && (
-                <Button
-                  variant="unstyled"
-                  type="button"
-                  aria-expanded={target === "original"}
-                  onClick={() => {
-                    activate(target === "original" ? null : "original");
-                  }}
-                >
-                  编辑原文
-                </Button>
               )}
             </section>
           ) : (
@@ -722,7 +819,9 @@ function RecordDetails({
               open
               title="编辑史事"
               onOpenChange={(open) => {
-                if (!open && confirmDiscard()) setTarget(null);
+                if (!open && confirmDiscard()) {
+                  setTarget(null);
+                }
               }}
             >
               <RecordRelationEditor recordId={row.id}>
@@ -732,6 +831,7 @@ function RecordDetails({
                     original={original}
                     relation={relation}
                     finish={async () => {
+                      onSaved();
                       setTarget(null);
                       await finish();
                     }}
@@ -882,7 +982,10 @@ export function RecordWorkspace({
   const queryClient = useQueryClient();
   const [unavailable, setUnavailable] = useState(false);
   // Each selection has its own lease, even when re-opening the same record.
-  const [selection, setSelection] = useState<{ id: number } | null>(null);
+  const [selection, setSelection] = useState<{
+    id: number;
+    edit: boolean;
+  } | null>(null);
   const current = useRef<typeof selection>(null);
   const list = useRef<HTMLUListElement>(null);
   const focusOnOpen = useRef(false);
@@ -894,8 +997,8 @@ export function RecordWorkspace({
       current.current = null;
     };
   }, [selection]);
-  function select(id: number | null) {
-    const next = id === null ? null : { id };
+  function select(id: number | null, edit = false) {
+    const next = id === null ? null : { id, edit };
     current.current = next;
     focusOnOpen.current = next !== null;
     setSelection(next);
@@ -930,7 +1033,7 @@ export function RecordWorkspace({
     query.isSuccess && !query.isFetching
       ? query.data.filter(
           (row) =>
-            row.access_level <= effectiveContentAccessLevel(identity) &&
+            row.access_level <= recordManagementLevel(identity) &&
             (status
               ? row.status === status
               : mode === "all"
@@ -1018,16 +1121,39 @@ export function RecordWorkspace({
               {row.access_level}
               {row.author_name ? ` · ${row.author_name}` : ""}
             </p>
+            {canEditRecord(row, identity) && (
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                aria-label={`编辑史事：${row.title}`}
+                onClick={() => {
+                  if (!confirmDiscard()) return;
+                  setCreating(false);
+                  select(row.id, true);
+                }}
+              >
+                <Pencil size={16} aria-hidden="true" /> 编辑
+              </Button>
+            )}
             {row.id === activeId && (
               <RecordSelection.Provider value={{ isCurrent, retire }}>
                 <RecordDetails
-                  key={row.revision}
+                  key={`${row.revision}:${selection?.edit ? "edit" : "view"}`}
                   row={row}
                   mode={mode}
                   refresh={refresh}
+                  startEditing={!!selection?.edit}
                   panelId={panelId}
                   focusHeading={focusHeading}
                   close={closeDetails}
+                  onSaved={() => {
+                    if (isCurrent()) {
+                      const next = { id: row.id, edit: false };
+                      current.current = next;
+                      setSelection(next);
+                    }
+                  }}
                 />
               </RecordSelection.Provider>
             )}

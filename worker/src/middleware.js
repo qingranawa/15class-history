@@ -162,3 +162,16 @@ export function canReadLevel(user, requiredLevel = 0) {
 export function requireAccessLevel(user, requiredLevel) {
   return canReadLevel(user, requiredLevel) ? null : { error: "权限不足，无法访问此内容", status: 403 };
 }
+
+// 仅在明确的史事管理请求中使用委员会权限，普通阅读仍遵守内容等级。
+export function getRecordAccessLevel(user, request) {
+  if (user && request.headers.get("X-Record-Management") === "true" &&
+      !requireRole(user, "SupervisorGeneral")) return 6;
+  return getAccessLevel(user);
+}
+
+export function requireRecordAccessLevel(user, level, request) {
+  const allowed = getRecordAccessLevel(user, request);
+  return Number.isInteger(level) && level >= 0 && level <= allowed
+    ? null : { error: "权限不足，无法访问此内容", status: 403 };
+}

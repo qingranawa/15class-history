@@ -788,7 +788,9 @@ export function BiographyWorkspace({
                 <label>
                   访问等级
                   <Select name="accessLevel" defaultValue={item.access_level}>
-                    {levelOptions(effectiveContentAccessLevel(identity))}
+                    {levelOptions(
+                      Math.min(5, effectiveContentAccessLevel(identity)),
+                    )}
                   </Select>
                 </label>
                 <label>

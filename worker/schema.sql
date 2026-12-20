@@ -34,12 +34,13 @@ CREATE TABLE IF NOT EXISTS records (
     notes TEXT DEFAULT '',
     related_character_ids TEXT DEFAULT NULL,
     revision INTEGER NOT NULL DEFAULT 0,
+    last_mutation_token TEXT,
     date TEXT DEFAULT '',
     type TEXT NOT NULL DEFAULT 'zhengshi'
         CHECK (type IN ('zhengshi', 'waishi', 'xishi')),
     status TEXT NOT NULL DEFAULT 'draft'
         CHECK (status IN ('draft', 'pending_review', 'approved', 'rejected')),
-    access_level INTEGER NOT NULL DEFAULT 0 CHECK (access_level BETWEEN 0 AND 5),
+    access_level INTEGER NOT NULL DEFAULT 0 CHECK (access_level BETWEEN 0 AND 6),
     author_id INTEGER NOT NULL REFERENCES users(id),
     reviewer_id INTEGER REFERENCES users(id),
     review_comment TEXT,
@@ -210,7 +211,7 @@ CREATE TABLE IF NOT EXISTS record_versions (
     notes TEXT NOT NULL DEFAULT '',
     commentary TEXT NOT NULL DEFAULT '',
     sort_order INTEGER NOT NULL DEFAULT 0,
-    access_level INTEGER NOT NULL DEFAULT 0 CHECK (access_level BETWEEN 0 AND 5),
+    access_level INTEGER NOT NULL DEFAULT 0 CHECK (access_level BETWEEN 0 AND 6),
     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
     status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published', 'withdrawn')),
     is_original INTEGER NOT NULL DEFAULT 0 CHECK (is_original IN (0, 1)),
