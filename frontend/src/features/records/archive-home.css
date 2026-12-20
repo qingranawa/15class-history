@@ -217,6 +217,7 @@
   cursor: pointer;
   transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
 }
+.archive-sort__direction[data-state="on"] svg { transform: rotate(180deg); }
 
 .ui-select__trigger[data-state="open"],
 .archive-sort__direction[data-state="on"] { border-color: var(--primary); color: var(--primary); background: var(--muted); }
@@ -251,7 +252,7 @@
   position: relative;
   list-style: none;
   max-width: 980px;
-  min-height: var(--archive-list-height, 0px);
+  min-height: 0;
   margin-inline: auto;
   padding: 0;
 }
@@ -264,7 +265,7 @@
 .archive-record { position: absolute; left: 40px; width: calc(100% - 40px); min-width: 0; --archive-card-padding: 28px; }
 .archive-timeline-node {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   top: calc(var(--archive-card-padding) + (.96rem + 8px) / 2 - 4px);
   left: -32px;
   width: 8px;
@@ -300,8 +301,10 @@
   margin-bottom: .5em;
 }
 .archive-date {
-  display: inline-block;
+  display: flex;
   width: fit-content;
+  align-items: center;
+  gap: 5px;
   color: var(--primary);
   background: var(--muted);
   margin-bottom: 12px;
@@ -310,6 +313,7 @@
   font-size: .8rem;
   line-height: 1.2;
 }
+.archive-date svg { width: 1em; height: 1em; flex: 0 0 auto; }
 .archive-preview {
   max-height: 16.2em;
   overflow: hidden;
@@ -336,30 +340,24 @@
 }
 .archive-records--masonry::before {
   left: 50%;
-  inset-block: 0;
 }
 .archive-records--masonry .archive-record {
   left: auto;
   width: calc(50% - 28px);
 }
-.archive-records--masonry .archive-record[data-column="0"] { left: 0; }
-.archive-records--masonry .archive-record[data-column="1"] { right: 0; }
+.archive-records--masonry [data-column="0"] { left: 0; }
+.archive-records--masonry [data-column="1"] { right: 0; }
 .archive-records--masonry .archive-timeline-node { left: calc(100% + 24px); }
-.archive-records--masonry .archive-record[data-column="1"] .archive-timeline-node { left: -32px; }
+.archive-records--masonry [data-column="1"] .archive-timeline-node { left: -32px; }
 .archive-records--masonry .archive-timeline-node::before { left: -24px; }
-.archive-records--masonry .archive-record[data-column="1"] .archive-timeline-node::before { left: 8px; }
+.archive-records--masonry [data-column="1"] .archive-timeline-node::before { left: 8px; }
 .archive-records--masonry .archive-preview { max-height: 24em; }
-.archive-records--masonry .archive-record[data-column="0"] .archive-date {
-  display: block;
+.archive-records--masonry [data-column="0"] .archive-date {
   margin-inline-start: auto;
-  text-align: right;
 }
-.archive-records--masonry .archive-record[data-column="1"] .archive-date {
-  display: block;
+.archive-records--masonry [data-column="1"] .archive-date {
   margin-inline-end: auto;
-  text-align: left;
 }
-
 @media (min-width: 768px) {
   .archive-category-groups { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
   .archive-filter-bar > .ui-dialog { display: none; }
@@ -445,23 +443,17 @@
   .archive-hero-aside p { display: none; }
   .archive-filter-bar { margin: 16px 0 12px; }
 }
-@media (max-width: 600px) {
+@media (max-width: 767px) {
   .archive-search-trigger kbd { display: none; }
   .archive-sort { align-items: flex-start; flex-wrap: wrap; }
   .archive-sort__criteria { flex: 1 1 100%; width: 100%; flex-wrap: wrap; }
   .archive-sort__select { flex: 1 1 auto; min-width: 0; }
-  .archive-sort__layout { margin-inline-start: auto; max-width: 100%; }
-  .archive-records:not(.archive-records--masonry)::before { inset-inline-start: 10px; }
+  .archive-records::before { inset-inline-start: 10px; }
   .archive-record { left: 34px; width: calc(100% - 34px); --archive-card-padding: 16px; }
   .archive-timeline-node { left: -28px; }
   .archive-timeline-node::before { width: 20px; }
   .archive-record-link { padding: 16px; }
   .archive-record h2 { font-size: 1.2rem; }
-  .archive-records--masonry .archive-record { width: calc(50% - 16px); }
-  .archive-records--masonry .archive-timeline-node { left: calc(100% + 12px); }
-  .archive-records--masonry .archive-record[data-column="1"] .archive-timeline-node { left: -20px; }
-  .archive-records--masonry .archive-record .archive-timeline-node::before { left: -12px; width: 12px; }
-  .archive-records--masonry .archive-record[data-column="1"] .archive-timeline-node::before { left: 8px; width: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

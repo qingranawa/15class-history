@@ -271,6 +271,20 @@ test("latest selects ten dated entries of regular history and records controls k
       .filter((r) => r.path === "/api/records")
       .every((r) => r.query.get("type") === "zhengshi"),
   ).toBe(true);
+  await expect(page.locator(".archive-sort__layout")).toBeVisible();
+  const latestRecordRequests = api.seen.filter(
+    (r) => r.path === "/api/records",
+  ).length;
+  await page.locator(".archive-sort__layout button").nth(1).click();
+  await expect(page).toHaveURL(/layout=grid/);
+  await expect(page.locator(".archive-records")).toHaveClass(
+    /archive-records--masonry/,
+  );
+  await expect
+    .poll(() => api.seen.filter((r) => r.path === "/api/records").length)
+    .toBe(latestRecordRequests);
+  await page.locator(".archive-sort__layout button").nth(0).click();
+  await expect(page).not.toHaveURL(/layout=grid/);
   await page.getByRole("link", { name: "正史", exact: true }).click();
   await expect(links).toHaveCount(13);
   await page.getByRole("combobox", { name: "排序方式" }).click();
@@ -297,7 +311,7 @@ test("latest selects ten dated entries of regular history and records controls k
   await expect(layout.locator(".archive-timeline-node")).toHaveCount(13);
 });
 
-test("measured masonry cards keep independent columns, centered nodes and mobile layout preference", async ({
+test("measured masonry cards keep independent columns, centered nodes and mobile URL layout preference", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1600 });
@@ -462,7 +476,15 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
   for (const width of [320, 375, 390, 430]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(page.locator(".archive-sort__layout")).toBeHidden();
-    await expect(page.locator(".archive-records--masonry")).toHaveCount(0);
+    await expect(page.locator(".archive-records")).toHaveAttribute(
+      "aria-label",
+      "史事时间轴",
+    );
+    expect(
+      await cards.evaluateAll((items) =>
+        items.every((item) => item.getAttribute("data-column") === "0"),
+      ),
+    ).toBe(true);
     await expect(page.locator(".archive-timeline-node")).toHaveCount(
       records.length,
     );
@@ -483,6 +505,57 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
   await page.locator(".archive-sort__layout button").nth(0).click();
   await page.reload();
   await expect(page.locator(".archive-records--masonry")).toHaveCount(0);
+});
+
+test("layout control is icon-only, keyboard accessible and controlled by the URL", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() =>
+    localStorage.setItem("15class-history-layout", "list"),
+  );
+  const api = routeArchive(page);
+  await api.attach;
+  await page.goto(baseURL + "/?view=zhengshi");
+  const controls = page.locator(".archive-sort__layout button");
+  const single = controls.nth(0);
+  const dual = controls.nth(1);
+  await expect(single).toHaveAttribute("aria-label", "单列布局");
+  await expect(dual).toHaveAttribute("aria-label", "双列瀑布流布局");
+  await expect(single).toHaveAttribute("title", "单列布局");
+  await expect(dual).toHaveAttribute("title", "双列瀑布流布局");
+  expect(
+    await controls.evaluateAll((buttons) =>
+      buttons.every(
+        (button) =>
+          button.textContent?.trim() === "" && !!button.querySelector("svg"),
+      ),
+    ),
+  ).toBe(true);
+  await expect(single).toHaveAttribute("aria-pressed", "true");
+  await expect(dual).toHaveAttribute("aria-pressed", "false");
+  const requestCount = api.seen.filter(
+    ({ path }) => path === "/api/records",
+  ).length;
+  await dual.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/layout=grid/);
+  await expect(dual).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".archive-records--masonry")).toBeVisible();
+  await expect
+    .poll(() => api.seen.filter(({ path }) => path === "/api/records").length)
+    .toBe(requestCount);
+  expect(
+    await page.evaluate(() => localStorage.getItem("15class-history-layout")),
+  ).toBe("list");
+  await page.reload();
+  await expect(page.locator(".archive-records--masonry")).toBeVisible();
+  await page.locator(".archive-sort__layout button").nth(0).click();
+  await expect(page).not.toHaveURL(/layout=grid/);
+  await expect(page.locator(".archive-records--masonry")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => localStorage.getItem("15class-history-layout")),
+  ).toBe("list");
 });
 
 test("reader opens a published default, escapes literal text, restores focus and history", async ({ page }) => {
