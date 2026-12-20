@@ -193,6 +193,11 @@ test("anonymous first load stays below its browser limit and defers session boot
     process.env.REACT_TEST_DEV_SERVER === "1",
     "Requires the Vite build",
   );
+  const scriptRequests: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith(".js"))
+      scriptRequests.push(request.url());
+  });
   const requested = new Set<string>();
   await page.route(
     (url) => url.origin !== baseURL,
@@ -272,6 +277,13 @@ test("anonymous first load stays below its browser limit and defers session boot
         bytes: (entry as PerformanceResourceTiming).decodedBodySize,
       })),
   );
+  const entry = await page
+    .locator('script[type="module"][src]')
+    .getAttribute("src");
+  expect(entry).toBeTruthy();
+  expect(
+    scriptRequests.filter((url) => new URL(url).pathname === entry),
+  ).toHaveLength(1);
   expect(loadedJavaScript.length).toBeGreaterThan(0);
   expect(
     loadedJavaScript
