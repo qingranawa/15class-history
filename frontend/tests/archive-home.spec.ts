@@ -853,14 +853,24 @@ test("legacy search, random reading and private-browser annotations are interact
   await expect(notes.getByText("合成本地笔记")).toBeVisible();
 });
 
-test("search keeps criteria through reading and reopening only until clear or an account switch", async ({ page }) => {
+test("search keeps criteria through reading and reopening only until clear or an account switch", async ({
+  page,
+}) => {
   await page.addInitScript(() => {
-    if (!localStorage.getItem("site_token")) localStorage.setItem("site_token", "fixture-first");
+    if (!localStorage.getItem("site_token"))
+      localStorage.setItem("site_token", "fixture-first");
   });
-  await page.route((url) => url.origin !== baseURL, (route) => route.abort());
+  await page.route(
+    (url) => url.origin !== baseURL,
+    (route) => route.abort(),
+  );
   const api = routeArchive(page, {
-    select: (type, bearer) => type === "zhengshi"
-      ? (bearer === "Bearer fixture-first" ? [a, b, protectedRecord] : [a, b]) : [],
+    select: (type, bearer) =>
+      type === "zhengshi"
+        ? bearer === "Bearer fixture-first"
+          ? [a, b, protectedRecord]
+          : [a, b]
+        : [],
   });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi");
@@ -879,7 +889,7 @@ test("search keeps criteria through reading and reopening only until clear or an
   await trigger.click();
   await expect(gradeMode).toHaveAttribute("aria-checked", "true");
   await expect.soft(hint).toBeVisible();
-  await search.getByRole("button", { name: "清除", exact: true }).click();
+  await search.getByRole("button", { name: "重置筛选", exact: true }).click();
   await submit.click();
   await expect(hits).toHaveCount(3);
   await close.click();
@@ -906,11 +916,17 @@ test("search keeps criteria through reading and reopening only until clear or an
   await expect(grade).toContainText(a.grade);
   await expect(hits).toHaveCount(1);
   await expect(hits.first()).toContainText(a.title);
-  expect(api.seen.slice(readsBeforeReopen)).toContainEqual(expect.objectContaining({
-    path: "/api/records", bearer: "Bearer fixture-first",
-    query: new URLSearchParams({ type: "xishi", status: "approved" }),
-  }));
-  await search.getByRole("button", { name: "清除", exact: true }).click();
+  const isScopedSearch = ({ path, bearer, query }: (typeof api.seen)[number]) =>
+    path === "/api/records" &&
+    bearer === "Bearer fixture-first" &&
+    query.get("type") === "xishi" &&
+    query.get("status") === "approved";
+  expect(api.seen.slice(0, readsBeforeReopen).some(isScopedSearch)).toBe(true);
+  expect(api.seen.slice(readsBeforeReopen).some(isScopedSearch)).toBe(false);
+  await search.getByRole("button", { name: "重置筛选", exact: true }).click();
+  await expect(box).toHaveValue("正史");
+  await box.fill("");
+  await search.getByRole("button", { name: "重置筛选", exact: true }).click();
   await search.getByRole("button", { name: "关闭对话框" }).click();
   await expect(search).toHaveCount(0);
   await trigger.click();
@@ -918,15 +934,22 @@ test("search keeps criteria through reading and reopening only until clear or an
   await expect(gradeMode).toHaveAttribute("aria-checked", "false");
   await expect(hits).toHaveCount(0);
   await box.fill("换号前");
-  await expect(search.getByRole("link", { name: /换号前可读条目/ })).toBeVisible();
+  await expect(
+    search.getByRole("link", { name: /换号前可读条目/ }),
+  ).toBeVisible();
   await search.getByRole("button", { name: "关闭对话框" }).click();
   await expect(search).toHaveCount(0);
   await page.evaluate(() => {
     const newValue = "fixture-second";
     localStorage.setItem("site_token", newValue);
-    window.dispatchEvent(new StorageEvent("storage", {
-      key: "site_token", oldValue: "fixture-first", newValue, storageArea: localStorage,
-    }));
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "site_token",
+        oldValue: "fixture-first",
+        newValue,
+        storageArea: localStorage,
+      }),
+    );
   });
   await expect(page.getByLabel("账户菜单：合成第二账户")).toBeVisible();
   await trigger.click();
@@ -934,10 +957,11 @@ test("search keeps criteria through reading and reopening only until clear or an
   await expect(search.locator(".archive-search-hint")).toBeVisible();
   await box.fill("换号前");
   await expect(search.getByText("未找到匹配记录")).toBeVisible();
-  await expect(search.getByRole("link", { name: /换号前可读条目/ })).toHaveCount(0);
+  await expect(
+    search.getByRole("link", { name: /换号前可读条目/ }),
+  ).toHaveCount(0);
   expect(api.disallowed).toEqual([]);
 });
-
 
 test("revalidation clears public homepage cards on a malformed response and recovers explicitly", async ({ page }) => {
   let changed = false;
