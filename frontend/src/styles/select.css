@@ -4,6 +4,7 @@
   border: 1px solid var(--border); border-radius: .45rem; background: var(--card);
   color: var(--foreground); font: inherit; text-align: start; cursor: pointer;
   transition: border-color 140ms ease-out, background-color 140ms ease-out;
+  pointer-events: auto;
 }
 .ui-select__trigger:hover, .ui-select__trigger[data-state="open"] { border-color: var(--primary); }
 .ui-select__trigger > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

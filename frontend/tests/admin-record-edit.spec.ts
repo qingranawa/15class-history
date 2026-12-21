@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { startAdminRecordFixture } from "../../tests/fixtures/admin-record-server.mjs";
 
 for (const [theme, width, height] of [
@@ -42,11 +42,22 @@ for (const [theme, width, height] of [
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
       const preview = dialog.locator(".editorial-record-preview");
       await expect(preview).toContainText("合成正文");
+      const gradeSelect = dialog.getByRole("combobox", { name: "学期" });
+      const categorySelect = dialog.getByRole("combobox", { name: "史事栏目" });
+      await gradeSelect.click();
+      await expect(gradeSelect).toHaveAttribute("aria-expanded", "true");
+      await categorySelect.click();
+      await expect(gradeSelect).toHaveAttribute("aria-expanded", "false");
+      await expect(categorySelect).toHaveAttribute("aria-expanded", "true");
+      await page.getByRole("option", { name: "戏史", exact: true }).click();
+      await expect(categorySelect).toContainText("戏史");
       await dialog
         .getByLabel("原文正文")
-        .fill("[b]修订正文[/b]\n[poem]诗句[/poem]");
+        .fill("[b]修订正文[/b]\n\n[poem]诗句甲\n\n诗句乙[/poem]");
       await expect(preview.locator("strong")).toHaveText("修订正文");
-      await expect(preview.locator(".archive-poem")).toHaveText("诗句");
+      await expect(preview.locator(".archive-poem")).toContainText("诗句甲");
+      await expect(preview.locator(".archive-poem")).toContainText("诗句乙");
+      await expect(preview.locator(".archive-text br")).toHaveCount(4);
       await expect(dialog.locator(".editorial-record-tools")).toContainText(
         /\d+ 字/,
       );
@@ -186,6 +197,61 @@ for (const [theme, width, height] of [
     }
   });
 }
+
+test("管理后台弹窗表单的共享选择器支持连续触屏切换", async ({ browser, browserName }) => {
+  test.skip(browserName === "firefox", "此项覆盖 Chromium/WebKit 的移动触屏输入");
+  const fixture = await startAdminRecordFixture();
+  const baseURL = process.env.REACT_TEST_BASE_URL ??
+    (process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173");
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "dark",
+  });
+  try {
+    await context.addInitScript((token) => {
+      localStorage.setItem("admin_token", token);
+      document.addEventListener("pointerdown", (event) => {
+        document.documentElement.dataset.lastPointerType = (event as PointerEvent).pointerType;
+      }, true);
+    }, fixture.tokens[0]);
+    await context.route("**/api/**", async (route) => {
+      const url = new URL(route.request().url());
+      if (!url.pathname.startsWith("/api/")) return route.continue();
+      return route.fulfill({ response: await route.fetch({ url: fixture.url + url.pathname + url.search }) });
+    });
+    const page = await context.newPage();
+    await page.goto("/admin.html?tab=records");
+    await expect(page.getByRole("button", { name: "编辑史事：合成已发布史事" })).toBeVisible();
+    const edit = page.getByRole("button", { name: "编辑史事：合成已发布史事" });
+    const editBox = await edit.boundingBox();
+    if (!editBox) throw new Error("后台编辑按钮未渲染");
+    await page.touchscreen.tap(editBox.x + editBox.width / 2, editBox.y + editBox.height / 2);
+    const dialog = page.getByRole("dialog", { name: "编辑史事" });
+    await expect(dialog).toBeVisible();
+    const tap = async (locator: Locator) => {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error("触屏目标未渲染");
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    };
+    const grade = dialog.locator('button[role="combobox"]').nth(0);
+    const category = dialog.locator('button[role="combobox"]').nth(1);
+    await tap(category);
+    await expect(category).toHaveAttribute("aria-expanded", "true");
+    await tap(grade);
+    await expect(category).toHaveAttribute("aria-expanded", "false");
+    await expect(grade).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-last-pointer-type", "touch");
+    await tap(page.getByRole("option", { name: "九下", exact: true }));
+    await expect(grade).toContainText("九下");
+    await expect(grade).toHaveAttribute("aria-expanded", "false");
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
 
 test("record edit preserves the draft after a revision conflict", async ({
   page,

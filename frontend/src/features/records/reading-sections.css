@@ -2,6 +2,7 @@
 .chapter-section > h2 {
   margin: 1.5rem 0 1rem;
   font: 700 clamp(1.75rem, 3vw, 2.4rem)/1.4 var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
 }
 .chapter-controls {
   display: flex;
@@ -25,11 +26,13 @@
   border-radius: var(--radius);
   color: var(--primary);
   font: 700 1.3rem var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
 }
 .chapter-cover img { width: 100%; height: 150px; object-fit: cover; border-radius: inherit; }
 .chapter-topic-items, .chapter-pending, .chapter-year { margin: 1.5rem 0; }
 .chapter-pending > h3, .chapter-year > h3, .chapter-topic-items > h4 {
   font: 700 1.2rem var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
   margin-bottom: .75rem;
   color: var(--primary);
 }
@@ -37,6 +40,7 @@
 .chapter-timeline { max-width: 900px; }
 .chapter-timeline h3 {
   font: 700 1.55rem/1.35 var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
   margin-bottom: .5em;
 }
 .chapter-timeline .archive-preview { display: block; line-height: 1.55; max-height: 6.2em; }

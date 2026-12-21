@@ -56,6 +56,10 @@ export function AppShell({ pathname, children }: AppShellProps) {
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const restoreScrollRef = useRef(0);
+  const restoreScrollOnCloseRef = useRef(true);
+  const menuPathnameRef = useRef(pathname);
+  const currentPathnameRef = useRef(pathname);
+  currentPathnameRef.current = pathname;
   const isHome = pathname === "/";
   const legacyPath = pathname.replace(/^\/history\//, "").replace(/^\//, "");
   const activeLegacyPage = getLegacyPage(legacyPath);
@@ -68,6 +72,14 @@ export function AppShell({ pathname, children }: AppShellProps) {
       : snapshot.status === "restoring"
         ? "restoring"
         : "anonymous";
+
+  useLayoutEffect(() => {
+    if (menuPathnameRef.current === pathname) return;
+    menuPathnameRef.current = pathname;
+    if (!mobileMenuOpen) return;
+    restoreScrollOnCloseRef.current = false;
+    setMobileMenuOpen(false);
+  }, [mobileMenuOpen, pathname]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -154,16 +166,20 @@ export function AppShell({ pathname, children }: AppShellProps) {
       body.style.width = previous.bodyWidth;
       body.style.overflow = previous.bodyOverflow;
       html.style.overflow = previous.htmlOverflow;
-      window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-          window.scrollTo(0, restoreScrollRef.current);
-        });
-      });
+      if (
+        restoreScrollOnCloseRef.current &&
+        currentPathnameRef.current === menuPathnameRef.current
+      ) {
+        window.scrollTo(0, restoreScrollRef.current);
+      }
     };
   }, [mobileMenuOpen]);
 
-  const closeMobileMenu = () => {
+  const closeMobileMenu = (targetPathname?: string) => {
     if (!mobileMenuOpen) return;
+    if (targetPathname && targetPathname !== pathname) {
+      restoreScrollOnCloseRef.current = false;
+    }
     setMobileMenuOpen(false);
     menuButtonRef.current?.focus({ preventScroll: true });
   };
@@ -174,6 +190,9 @@ export function AppShell({ pathname, children }: AppShellProps) {
       return;
     }
     restoreScrollRef.current = window.scrollY;
+    menuPathnameRef.current = pathname;
+    currentPathnameRef.current = pathname;
+    restoreScrollOnCloseRef.current = true;
     setMobileMenuOpen(true);
   };
 
@@ -193,7 +212,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
             className="site-brand"
             to="/"
             search={() => ({})}
-            onClick={closeMobileMenu}
+            onClick={() => closeMobileMenu("/")}
           >
             <span className="site-brand__mark" aria-hidden="true">
               15
@@ -214,7 +233,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
                   to="/"
                   search={() => ({})}
                   aria-current={isHome ? "page" : undefined}
-                  onClick={closeMobileMenu}
+                  onClick={() => closeMobileMenu("/")}
                 >
                   首页
                 </Link>
@@ -231,7 +250,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
                         className={`site-navigation__link${active ? " is-active" : ""}`}
                         to="/principle"
                         aria-current={active ? "page" : undefined}
-                        onClick={closeMobileMenu}
+                        onClick={() => closeMobileMenu("/principle")}
                       >
                         {item.label}
                       </Link>
@@ -240,7 +259,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
                         className={`site-navigation__link${active ? " is-active" : ""}`}
                         href={`/${item.path}`}
                         aria-current={active ? "page" : undefined}
-                        onClick={closeMobileMenu}
+                        onClick={() => closeMobileMenu(`/${item.path}`)}
                       >
                         {item.label}
                       </a>

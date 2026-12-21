@@ -44,6 +44,7 @@
 }
 .admin-characters > h1 {
   font: 700 clamp(1.9rem, 4vw, 2.6rem)/1.3 var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
 }
 .admin-characters > p {
   color: var(--muted-foreground);

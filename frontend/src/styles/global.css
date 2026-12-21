@@ -18,10 +18,6 @@ html {
   font-variant-numeric: lining-nums proportional-nums;
 }
 
-:is(h1, h2, h3, h4, h5, h6, [role="heading"]) {
-  font-variant-numeric: lining-nums proportional-nums !important;
-}
-
 body {
   min-width: 320px;
   min-height: 100vh;

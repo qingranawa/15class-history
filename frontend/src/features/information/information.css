@@ -1,6 +1,6 @@
 .archive-information { max-width: 52rem; margin: clamp(1rem, 5vw, 3rem) auto; }
 .archive-information__content { padding: clamp(1.125rem, 5vw, 3.25rem); border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--card-foreground); overflow-wrap: anywhere; }
-.archive-information h1 { font: 700 clamp(1.65rem, 5vw, 2.35rem)/1.35 var(--font-display, serif); color: var(--primary); }
+.archive-information h1 { font: 700 clamp(1.65rem, 5vw, 2.35rem)/1.35 var(--font-display, serif); font-variant-numeric: lining-nums proportional-nums; color: var(--primary); }
 .archive-information h2 { margin-block: 1.25rem .5rem; font-size: 1.2rem; font-weight: 700; color: var(--primary); }
 .archive-information p { margin: .875rem 0; line-height: 1.75; }
 .archive-information p:last-child { margin-bottom: 0; }
