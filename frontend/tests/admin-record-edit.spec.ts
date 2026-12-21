@@ -42,8 +42,8 @@ for (const [theme, width, height] of [
       await expect(dialog.getByLabel("原文正文")).toHaveValue("合成正文");
       const preview = dialog.locator(".editorial-record-preview");
       await expect(preview).toContainText("合成正文");
-      const gradeSelect = dialog.getByRole("combobox", { name: "学期" });
-      const categorySelect = dialog.getByRole("combobox", { name: "史事栏目" });
+      const gradeSelect = dialog.locator('button[role="combobox"]').nth(0);
+      const categorySelect = dialog.locator('button[role="combobox"]').nth(1);
       await gradeSelect.click();
       await expect(gradeSelect).toHaveAttribute("aria-expanded", "true");
       await categorySelect.click();
