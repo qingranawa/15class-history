@@ -22,6 +22,7 @@ function routeArchive(page: Page, options: {
   versions?: (id: number) => unknown[];
   detail?: (id: number) => unknown;
   term?: string;
+  role?: string;
   listStatus?: (type: Type) => number;
   detailStatus?: (id: number) => number;
 } = {}) {
@@ -41,7 +42,7 @@ function routeArchive(page: Page, options: {
       case "/api/auth/me":
         return respond({
           id: bearer.endsWith("first") ? 31 : 32, username: bearer.endsWith("first") ? "合成初始账户" : "合成第二账户",
-          role: "Reviewer", accessLevel: bearer.endsWith("first") ? 2 : 0, rosterVerified: false,
+          role: options.role ?? "Reviewer", accessLevel: bearer.endsWith("first") ? 2 : 0, rosterVerified: false,
         });
       case "/api/auth/revoke-session": return respond({ revoked: true });
       case "/api/config/public": return respond({ defaultGrade: options.term ?? "八上" });
@@ -1123,5 +1124,200 @@ test("search ranks a matching body excerpt and restores the result list scroll a
   await expect
     .poll(() => results.evaluate((element) => element.scrollTop))
     .toBeGreaterThanOrEqual(savedScroll - 2);
+  expect(api.disallowed).toEqual([]);
+});
+
+test("mobile interface layout, reader hierarchy and navigation across viewport sizes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  const longBody = Array.from(
+    { length: 10 },
+    (_, index) => `第${index + 1}段：用于移动端详情页视觉对照的合成正文。阅读行距与段落间距应当清晰但紧凑。`,
+  ).join("\n\n");
+  const api = routeArchive(page, {
+    role: "SupervisorGeneral",
+    versions: (id) => [makeVersion(id, "published", longBody)],
+  });
+  await api.attach;
+  await page.addInitScript(() => localStorage.setItem("site_token", "fixture-first"));
+  await page.goto(baseURL + "/?view=zhengshi");
+  await expect(page.getByRole("heading", { name: "15班史记" })).toBeVisible();
+
+  const sort = page.locator("#archive-record-sort");
+  await sort.click();
+  await expect(sort).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("option", { name: "涉及人物最多" })).toBeVisible();
+  await page.screenshot({ path: "test-results/mobile-sort-open-after.png" });
+  await page.keyboard.press("Escape");
+  await expect(sort).toHaveAttribute("aria-expanded", "false");
+  await sort.evaluate((element) => element.blur());
+
+  const searchButton = page.locator(".archive-search-trigger");
+  const randomButton = page.locator(".archive-random-trigger");
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [searchBox, randomBox] = await Promise.all([
+      searchButton.boundingBox(),
+      randomButton.boundingBox(),
+    ]);
+    if (!searchBox || !randomBox) throw new Error("archive action buttons are not rendered");
+    expect(searchBox.height).toBe(48);
+    expect(randomBox.height).toBe(48);
+    expect(Math.abs(searchBox.y - randomBox.y)).toBeLessThan(1);
+    expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(randomBox.x + 1);
+    await page.screenshot({ path: `test-results/mobile-home-${width}-after.png`, fullPage: true });
+  }
+  const fontFallbackHeights = await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>(
+      ".archive-search-trigger, .archive-random-trigger",
+    ));
+    const originalFamilies = buttons.map((button) => button.style.fontFamily);
+    buttons.forEach((button) => { button.style.fontFamily = "monospace"; });
+    const heights = buttons.map((button) => button.getBoundingClientRect().height);
+    buttons.forEach((button, index) => { button.style.fontFamily = originalFamilies[index] ?? ""; });
+    return heights;
+  });
+  expect(fontFallbackHeights).toEqual([48, 48]);
+  const fontReadyHeights = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return Array.from(document.querySelectorAll<HTMLElement>(
+      ".archive-search-trigger, .archive-random-trigger",
+    ), (button) => button.getBoundingClientRect().height);
+  });
+  expect(fontReadyHeights).toEqual([48, 48]);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => page.locator("html").getAttribute("data-theme")).toBe("light");
+  await page.screenshot({ path: "test-results/mobile-home-390-light-after.png", fullPage: true });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => page.locator("html").getAttribute("data-theme")).toBe("dark");
+  await page.screenshot({ path: "test-results/mobile-home-390-dark-after.png", fullPage: true });
+
+  const typography = await page.locator(".archive-hero h1").evaluate((element) => {
+    const style = getComputedStyle(element);
+    return style.fontVariantNumeric;
+  });
+  expect(typography).toContain("lining-nums");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator(".site-menu-toggle")).toBeHidden();
+  await expect.poll(() => page.locator("html").getAttribute("data-theme")).toBe("light");
+  await page.screenshot({ path: "test-results/desktop-home-after.png", fullPage: true });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => page.locator("html").getAttribute("data-theme")).toBe("dark");
+  await page.evaluate(() => window.scrollTo(0, Math.min(280, document.documentElement.scrollHeight - window.innerHeight)));
+  const scrollBeforeMenu = await page.evaluate(() => window.scrollY);
+  const clickMenuButton = async (name: "打开导航菜单" | "关闭导航菜单") => {
+    const box = await page.getByRole("button", { name }).boundingBox();
+    if (!box) throw new Error(`${name} button is not rendered`);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  };
+  await clickMenuButton("打开导航菜单");
+  const mobileNavigation = page.locator("#site-navigation-list");
+  await expect(mobileNavigation).toHaveAttribute("data-open", "true");
+  await expect(mobileNavigation).toHaveCSS("opacity", "1");
+  await expect(mobileNavigation.locator('[aria-current="page"]')).toBeFocused();
+  await expect(page.locator(".site-brand")).toBeVisible();
+  await expect(page.locator(".site-header__account-area")).toBeVisible();
+  await expect(page.getByRole("button", { name: "关闭导航菜单" })).toHaveAttribute("aria-expanded", "true");
+  const navigationLayout = await mobileNavigation.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return { position: style.position, width: rect.width, height: rect.height };
+  });
+  expect(navigationLayout.position).toBe("fixed");
+  expect(navigationLayout.width).toBe(390);
+  expect(navigationLayout.height).toBe(844);
+  await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+  await page.screenshot({ path: "test-results/mobile-navigation-after.png" });
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.locator(".site-brand")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(mobileNavigation.locator('[aria-current="page"]')).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(page.getByRole("button", { name: "关闭导航菜单" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator(".site-brand")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBeforeMenu);
+
+  await clickMenuButton("打开导航菜单");
+  await clickMenuButton("关闭导航菜单");
+  await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBeforeMenu);
+  await clickMenuButton("打开导航菜单");
+  await page.getByRole("link", { name: "指南" }).click();
+  await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
+  await expect(page).toHaveURL(/guide\.html$/);
+  await page.goto(baseURL + "/?view=zhengshi");
+  await expect(page.getByRole("heading", { name: "15班史记" })).toBeVisible();
+
+  await article(page, a.title).click();
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
+  await expect(reader.getByRole("region", { name: "雁过留声" })).toBeVisible();
+  await expect(reader.locator(".archive-versions")).toHaveCount(0);
+  const headingOrder = await reader.evaluate((element) => {
+    const title = element.querySelector(".archive-reader-article h3")!;
+    const metadata = element.querySelector(".archive-reader-meta")!;
+    const edit = element.querySelector(".archive-reader-edit-entry")!;
+    const follows = (first: Element, next: Element) => Boolean(first.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return follows(title, metadata) && follows(metadata, edit);
+  });
+  expect(headingOrder).toBe(true);
+  await expect(reader.locator(".archive-reader-edit-entry")).toBeVisible();
+  await expect(reader.getByText("2026年11月20日")).toBeVisible();
+  await expect(reader.locator(".archive-text__paragraph-gap")).toHaveCount(9);
+  const paragraphGap = await reader.locator(".archive-text__paragraph-gap").first().evaluate((element) => getComputedStyle(element).height);
+  expect(parseFloat(paragraphGap)).toBeLessThan(12);
+  await page.screenshot({ path: "test-results/mobile-reader-top-after.png" });
+  await reader.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+  await page.screenshot({ path: "test-results/mobile-reader-bottom-after.png" });
+  await reader.getByRole("button", { name: "返回" }).click();
+  expect(api.disallowed).toEqual([]);
+});
+
+test("shared Radix selectors toggle, dismiss and keep expanded state in sync", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const api = routeArchive(page);
+  await api.attach;
+  await page.goto(baseURL + "/?view=zhengshi");
+  const sort = page.locator("#archive-record-sort");
+  await expect(sort).toBeVisible();
+  await sort.click();
+  await expect(sort).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("option", { name: "涉及人物最多" })).toBeVisible();
+  await sort.click();
+  await expect(sort).toHaveAttribute("aria-expanded", "false");
+
+  await sort.click();
+  const heading = await page.locator(".archive-home h1").boundingBox();
+  if (!heading) throw new Error("archive heading is not rendered");
+  await page.mouse.click(heading.x + heading.width / 2, heading.y + heading.height / 2);
+  await expect(sort).toHaveAttribute("aria-expanded", "false");
+
+  await sort.click();
+  await page.keyboard.press("Escape");
+  await expect(sort).toHaveAttribute("aria-expanded", "false");
+
+  await sort.click();
+  await page.getByRole("option", { name: "涉及人物最多" }).click();
+  await expect(sort).toHaveAttribute("aria-expanded", "false");
+  await expect(sort).toContainText("涉及人物最多");
+
+  await sort.focus();
+  await page.keyboard.press("Enter");
+  await expect(sort).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("End");
+  await expect(page.getByRole("option", { name: "字数最多" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(sort).toHaveAttribute("aria-expanded", "false");
+  await expect(sort).toContainText("字数最多");
   expect(api.disallowed).toEqual([]);
 });
