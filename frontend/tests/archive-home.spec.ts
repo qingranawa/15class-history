@@ -1127,7 +1127,7 @@ test("search ranks a matching body excerpt and restores the result list scroll a
   expect(api.disallowed).toEqual([]);
 });
 
-test("mobile interface layout, reader hierarchy and navigation across viewport sizes", async ({ page }) => {
+test("mobile interface layout, reader hierarchy and navigation across viewport sizes", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   const longBody = Array.from(
@@ -1196,9 +1196,82 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
 
   const typography = await page.locator(".archive-hero h1").evaluate((element) => {
     const style = getComputedStyle(element);
-    return style.fontVariantNumeric;
+    return {
+      fontFamily: style.fontFamily,
+      fontVariantNumeric: style.fontVariantNumeric,
+    };
   });
-  expect(typography).toContain("lining-nums");
+  expect(typography.fontVariantNumeric).toContain("lining-nums");
+  expect(typography.fontVariantNumeric).not.toContain("oldstyle-nums");
+  expect(typography.fontFamily).toContain("Georgia");
+  expect(typography.fontFamily).toContain("Noto Serif SC");
+  expect(typography.fontFamily).toMatch(/,\s*serif$/i);
+  if (browserName === "chromium") {
+    const heading = page.locator(".archive-hero h1");
+    const originalHeadingText = await heading.textContent();
+    if (!originalHeadingText?.startsWith("15")) {
+      throw new Error("首页标题没有可单独检查的数字前缀");
+    }
+    await heading.evaluate((element) => {
+      const text = element.textContent ?? "";
+      const digitRun = document.createElement("span");
+      digitRun.id = "uiux-numeral-font-probe";
+      digitRun.textContent = text.slice(0, 2);
+      element.replaceChildren(digitRun, document.createTextNode(text.slice(2)));
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("DOM.enable");
+    await cdp.send("CSS.enable");
+    try {
+      await page.evaluate(() => document.fonts.ready);
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", {
+        nodeId: root.nodeId,
+        selector: "#uiux-numeral-font-probe",
+      });
+      const renderedDigits = await cdp.send("CSS.getPlatformFontsForNode", {
+        nodeId,
+      });
+      expect(renderedDigits.fonts.length).toBeGreaterThan(0);
+      const platformFonts = renderedDigits.fonts as Array<{
+        familyName: string;
+        postScriptName: string;
+        glyphCount: number;
+      }>;
+      expect(
+        platformFonts.reduce((sum, font) => sum + font.glyphCount, 0),
+      ).toBe(2);
+      const allowedNumeralFamilies = new Set([
+        "Georgia",
+        "Noto Serif SC",
+        "Liberation Serif",
+        "Times New Roman",
+        "Times",
+      ]);
+      const actualNumeralFamilies = platformFonts.map((font) =>
+        font.familyName.trim(),
+      );
+      expect(
+        actualNumeralFamilies.every((family) =>
+          [...allowedNumeralFamilies].some(
+            (allowedFamily) =>
+              allowedFamily.toLowerCase() === family.toLowerCase(),
+          ),
+        ),
+        `首页数字必须由项目首选字体或已记录的等效衬线字体绘制；实际字体：${platformFonts
+          .map(
+            ({ familyName, postScriptName }) =>
+              `${familyName} (${postScriptName})`,
+          )
+          .join(", ")}`,
+      ).toBe(true);
+    } finally {
+      await heading.evaluate((element, text) => {
+        element.textContent = text;
+      }, originalHeadingText);
+      await cdp.detach();
+    }
+  }
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
@@ -1273,9 +1346,37 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   expect(headingOrder).toBe(true);
   await expect(reader.locator(".archive-reader-edit-entry")).toBeVisible();
   await expect(reader.getByText("2026年11月20日")).toBeVisible();
-  await expect(reader.locator(".archive-text__paragraph-gap")).toHaveCount(9);
-  const paragraphGap = await reader.locator(".archive-text__paragraph-gap").first().evaluate((element) => getComputedStyle(element).height);
-  expect(parseFloat(paragraphGap)).toBeLessThan(12);
+  await expect(reader.locator(".archive-text br")).toHaveCount(18);
+  const paragraphSpacing = await reader.locator(".archive-text").evaluate((element) => {
+    const textNodes = Array.from(element.childNodes).filter(
+      (child) =>
+        child.nodeType === Node.TEXT_NODE && !!child.textContent?.trim(),
+    );
+    const rectsFor = (node: ChildNode | undefined) => {
+      if (!node) return [];
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return Array.from(range.getClientRects());
+    };
+    const style = getComputedStyle(element);
+    const lineHeight = Number.parseFloat(style.lineHeight);
+    const fontSize = Number.parseFloat(style.fontSize);
+    const firstParagraph = rectsFor(textNodes[0]);
+    const secondParagraph = rectsFor(textNodes[1]);
+    const paragraphStep =
+      firstParagraph.length && secondParagraph.length
+        ? secondParagraph[0]!.top - firstParagraph.at(-1)!.top
+        : Number.NaN;
+    return {
+      lineHeightRatio: lineHeight / fontSize,
+      paragraphStepInLines: paragraphStep / lineHeight,
+    };
+  });
+  expect(paragraphSpacing.lineHeightRatio).toBeCloseTo(1.72, 2);
+  expect(paragraphSpacing.paragraphStepInLines).toBeCloseTo(2, 1);
+  const editTarget = reader.locator(".archive-reader-edit-entry a");
+  const editTargetBox = await editTarget.boundingBox();
+  expect(editTargetBox?.height).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: "test-results/mobile-reader-top-after.png" });
   await reader.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await page.screenshot({ path: "test-results/mobile-reader-bottom-after.png" });
@@ -1320,4 +1421,78 @@ test("shared Radix selectors toggle, dismiss and keep expanded state in sync", a
   await expect(sort).toHaveAttribute("aria-expanded", "false");
   await expect(sort).toContainText("字数最多");
   expect(api.disallowed).toEqual([]);
+});
+
+test("移动导航安全区、触屏开合与路由滚动恢复（Chromium/WebKit）", async ({ browser, browserName }) => {
+  test.skip(browserName === "firefox", "此项覆盖 Chromium/WebKit 的移动触屏行为");
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "dark",
+  });
+  try {
+    const page = await context.newPage();
+    const api = routeArchive(page, { role: "SupervisorGeneral" });
+    await api.attach;
+    await page.addInitScript(() => {
+      localStorage.setItem("site_token", "fixture-first");
+      document.addEventListener("pointerdown", (event) => {
+        document.documentElement.dataset.lastPointerType = (event as PointerEvent).pointerType;
+      }, true);
+    });
+    await page.goto(baseURL);
+    await expect(page.getByRole("heading", { name: "15班史记" })).toBeVisible();
+    await page.addStyleTag({ content: "html { min-height: 1800px !important; }" });
+    const tap = async (locator: import("@playwright/test").Locator) => {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error("触屏目标未渲染");
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    };
+
+    await page.evaluate(() => window.scrollTo(0, 260));
+    const initialScroll = await page.evaluate(() => window.scrollY);
+    const open = page.getByRole("button", { name: "打开导航菜单" });
+    await tap(open);
+    const navigation = page.getByRole("navigation", { name: "班史辅助导航" });
+    await expect(page.locator("html")).toHaveAttribute("data-last-pointer-type", "touch");
+    await expect(navigation).toHaveAttribute("data-open", "true");
+    await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+    const viewportFit = await navigation.evaluate((element) => ({
+      rect: element.getBoundingClientRect().toJSON(),
+      height: getComputedStyle(element).height,
+      paddingTop: getComputedStyle(element).paddingTop,
+      visualHeight: window.visualViewport?.height ?? window.innerHeight,
+    }));
+    expect(viewportFit.rect.y).toBe(0);
+    expect(viewportFit.rect.height).toBe(viewportFit.visualHeight);
+    expect(parseFloat(viewportFit.paddingTop)).toBeGreaterThanOrEqual(58);
+
+    await tap(page.getByRole("button", { name: "关闭导航菜单" }));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(initialScroll);
+    for (const y of [90, 140, 190]) {
+      await page.evaluate((nextY) => window.scrollTo(0, nextY), y);
+      await tap(page.getByRole("button", { name: "打开导航菜单" }));
+      await tap(page.getByRole("button", { name: "关闭导航菜单" }));
+      // A later scroll must not be overwritten by a delayed menu restoration.
+      await page.evaluate((nextY) => window.scrollTo(0, nextY + 11), y);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y + 11);
+    }
+
+    await page.evaluate(() => window.scrollTo(0, 280));
+    await tap(page.getByRole("button", { name: "打开导航菜单" }));
+    await tap(page.locator(".account-menu > summary"));
+    await tap(page.getByRole("link", { name: "账户设置" }));
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".main-content")).not.toHaveAttribute("inert", "");
+    await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).not.toBe("fixed");
+    await page.evaluate(() => window.scrollTo(0, 43));
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    expect(await page.evaluate(() => window.scrollY)).toBe(43);
+  } finally {
+    await context.close();
+  }
 });

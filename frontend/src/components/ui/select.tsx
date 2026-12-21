@@ -45,7 +45,9 @@ export function Select({
         setOpen(false);
         return;
       }
-      if (target.closest(".ui-select__content, .ui-select__trigger")) return;
+      if (target.closest(".ui-select__content")) return;
+      const trigger = target.closest(".ui-select__trigger");
+      if (trigger && trigger === document.querySelector(".ui-select__trigger[aria-expanded='true']")) return;
       setOpen(false);
     };
     document.addEventListener("pointerdown", closeOutside, true);
@@ -73,26 +75,41 @@ export function SelectTrigger({
 }: ComponentProps<typeof SelectPrimitive.Trigger>) {
   const openContext = useContext(SelectOpenContext);
   const suppressOpenClick = useRef(false);
+  const suppressOpenClickTimer = useRef<number | undefined>(undefined);
   const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     onPointerDown?.(event);
-    if (event.defaultPrevented || !openContext?.open) return;
+    if (event.defaultPrevented) return;
+    if (!openContext?.open) {
+      // A touch-close may not produce a compatibility click. Clear that
+      // one-shot guard when a later pointer sequence starts opening again.
+      suppressOpenClick.current = false;
+      window.clearTimeout(suppressOpenClickTimer.current);
+      return;
+    }
     // Radix's trigger always requests open=true on pointer down. When the
     // menu is already open, turn this same trigger into its close control.
     event.preventDefault();
     suppressOpenClick.current = true;
+    window.clearTimeout(suppressOpenClickTimer.current);
+    suppressOpenClickTimer.current = window.setTimeout(() => {
+      suppressOpenClick.current = false;
+    }, 400);
     openContext.setOpen(false);
   };
   const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
     onClick?.(event);
     if (!suppressOpenClick.current) return;
     suppressOpenClick.current = false;
+    window.clearTimeout(suppressOpenClickTimer.current);
     event.preventDefault();
   };
+
+  useEffect(() => () => window.clearTimeout(suppressOpenClickTimer.current), []);
 
   return (
     <SelectPrimitive.Trigger
       className={clsx("ui-select__trigger", className)}
-      style={{ ...style, ...(openContext?.open ? { pointerEvents: "auto" } : {}) }}
+      style={style}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
       {...props}

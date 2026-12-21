@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>合成选择器交互测试</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --background: #20201f;
+        --foreground: #f0efeb;
+        --card: #292927;
+        --card-foreground: #f0efeb;
+        --muted: #353532;
+        --muted-foreground: #bcbab1;
+        --primary: #f09c8a;
+        --border: #55554e;
+        --ring: #f09c8a;
+        --radius: 0.625rem;
+        --font-display: Georgia, serif;
+        --font-family-sans: system-ui, sans-serif;
+      }
+      body { margin: 0; min-height: 160vh; padding: 1rem; background: var(--background); color: var(--foreground); }
+      main { display: grid; gap: 1rem; max-width: 32rem; margin-inline: auto; }
+      .test-control { min-height: 44px; padding: .5rem .75rem; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/tests/fixtures/select-interactions.tsx"></script>
+  </body>
+</html>

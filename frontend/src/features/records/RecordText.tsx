@@ -46,7 +46,7 @@ function safeLink(value: string) {
 
 function inline(value: string): ReactNode[] {
   const result: ReactNode[] = [];
-  const tokens = /\[([^\[\]\n]+)\]\(([^)[\n]*)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|\n+/g;
+  const tokens = /\[([^\[\]\n]+)\]\(([^)[\n]*)\)|\*\*([^*\n]+)\*\*|`([^`\n]+)`|\n/g;
   let start = 0;
   for (const match of value.matchAll(tokens)) {
     const index = match.index;
@@ -59,14 +59,6 @@ function inline(value: string): ReactNode[] {
       result.push(<strong key={index}>{match[3]}</strong>);
     } else if (match[4] !== undefined) {
       result.push(<code key={index}>{match[4]}</code>);
-    } else if (match[0].length > 1) {
-      result.push(
-        <span
-          key={index}
-          className="archive-text__paragraph-gap"
-          aria-hidden="true"
-        />,
-      );
     } else {
       result.push(<br key={index} />);
     }
