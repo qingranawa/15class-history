@@ -88,7 +88,7 @@ dialog.archive-reader {
 }
 .archive-reader [role="tabpanel"] .archive-reader-article > .archive-text {
   font-size: clamp(1.0625rem, 1rem + .2vw, 1.125rem);
-  line-height: 1.82;
+  line-height: 1.72;
   line-break: strict;
 }
 .archive-reader [role="tabpanel"] .archive-text a {
@@ -105,11 +105,13 @@ dialog.archive-reader {
 .archive-reader-article h3 {
   color: var(--primary);
   font: 700 1.95rem/1.28 var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
   margin: 0 0 7px;
 }
 .archive-reader [role="tabpanel"] > .archive-reader-article > header > h3 {
   font-family: "Noto Serif SC", "Songti SC", SimSun, serif;
   font-weight: 500;
+  font-variant-numeric: lining-nums proportional-nums;
 }
 .archive-reader-article .archive-date {
   padding: 0;
@@ -127,7 +129,7 @@ dialog.archive-reader {
 .archive-reader-meta-row .archive-reader-meta { flex: 1 1 auto; }
 .archive-reader-edit-entry a {
   display: inline-flex;
-  min-height: 30px;
+  min-height: 44px;
   align-items: center;
   border-radius: .35rem;
   padding: .2rem .4rem;
@@ -157,7 +159,6 @@ dialog.archive-reader {
 .archive-reader-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted-foreground); font-size: .82rem; }
 .archive-reader-meta span + span::before { content: "·"; margin-inline-end: 10px; color: var(--border); }
 .archive-text { line-height: 1.82; }
-.archive-text__paragraph-gap { display: block; height: .52em; }
 .archive-text a { color: var(--primary); text-decoration: underline; }
 .archive-text-center { text-align: center; }
 .archive-poem {

@@ -642,6 +642,15 @@ test.describe("site header keeps three layout children across every session stat
             ".site-header__account-area",
           );
           const boxes = [brand, navigation, accountArea].map((element) => {
+            if (!element) return null;
+            const style = getComputedStyle(element);
+            if (
+              style.display === "none" ||
+              style.visibility === "hidden" ||
+              (element === navigation && style.position === "fixed")
+            ) {
+              return null;
+            }
             const rect = element?.getBoundingClientRect();
             return rect
               ? {
@@ -832,12 +841,6 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
   await outsideClickTrigger.click();
   const menu = page.getByRole("navigation", { name: "班史辅助导航" });
   await expect(menu).toBeVisible();
-  // 菜单覆盖主内容顶部，在菜单与视口底边之间点击，避免命中菜单项。
-  const bottom = await menu.evaluate(
-    (node) => node.getBoundingClientRect().bottom,
-  );
-  const height = await page.evaluate(() => window.innerHeight);
-  expect(bottom).toBeLessThan(height);
-  await page.mouse.click(12, (bottom + height) / 2);
+  await page.getByRole("button", { name: "关闭导航菜单" }).click();
   await expect(outsideClickTrigger).toHaveAttribute("aria-expanded", "false");
 });

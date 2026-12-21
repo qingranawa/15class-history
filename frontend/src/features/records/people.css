@@ -25,6 +25,7 @@
 .people-directory-card strong {
   color: var(--primary);
   font: 700 1.2rem/1.4 var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
 }
 .people-directory-card__bio { line-height: 1.65; }
 .people-directory-card:hover { background: var(--muted); }
@@ -69,6 +70,7 @@
   border-inline-start: 1px solid var(--primary);
   color: var(--primary);
   font: 700 1.2rem/1.45 var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
 }
 .archive-aliases { color: var(--muted-foreground); font-size: .875rem; }
 .archive-person-bio {
@@ -78,7 +80,7 @@
   overflow: hidden;
 }
 .archive-person-detail { overflow-wrap: anywhere; }
-.archive-person-detail h3 { color: var(--primary); font: 700 1.6rem var(--font-display); }
+.archive-person-detail h3 { color: var(--primary); font: 700 1.6rem var(--font-display); font-variant-numeric: lining-nums proportional-nums; }
 .archive-person-detail p { margin-top: .5rem; }
 .archive-person-description { white-space: pre-line; line-height: 1.8; }
 .archive-record-people,
