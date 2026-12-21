@@ -12,3 +12,5 @@
 ## 尚未切换
 
 旧 Actions 的定时巡检、手工矩阵、诊断 runner、部分分层前端和视觉检查，以及只读线上烟测，仍由原配置保留。验证相同提交下两边结果后，再逐个迁移触发条件并替换受保护分支的要求检查。生产 Cloudflare 发布不在当前 Actions 工作流中，不能把发布前校验视为发布完成。
+
+GitHub Actions 迁移的触发映射、验收矩阵、权限边界和回退步骤见 [`docs/operations/github-actions-migration.md`](../docs/operations/github-actions-migration.md)。CircleCI 配置保留用于同一 SHA 对照和回退；尚未用真实 GitHub/CircleCI 运行结果替代验收。

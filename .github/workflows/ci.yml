@@ -35,10 +35,10 @@ jobs:
       l2_required: ${{ steps.scope.outputs.l2_required }}
       frontend_pages: ${{ steps.scope.outputs.frontend_pages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
       - id: scope
@@ -55,16 +55,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
       - if: hashFiles('frontend/package-lock.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -74,7 +74,7 @@ jobs:
         run: |
           if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
           npm ci --prefix frontend
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version: "1.24.0"
       - name: Validate workflow syntax and expression contexts
@@ -107,7 +107,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
       - name: Scan changed history and working tree with Gitleaks
@@ -126,8 +126,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -150,44 +150,26 @@ jobs:
         env:
           HISTORY_TEST_URL: http://127.0.0.1:8765
         run: npm run test:components
-      - name: Preserve component test server diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: l1-component-state-evidence
-          path: |
-            /tmp/history-pages.log
-            /tmp/component-state-artifacts/
-            /tmp/component-state-artifacts/
-          if-no-files-found: ignore
-          retention-days: 14
-
   l1-frontend:
     name: L1 frontend regression
     needs: [scope, l1-component-states]
     if: needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    container:
-      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
       run:
         shell: bash
     timeout-minutes: 60
     steps:
-      - name: Prepare pinned browser container tools
-        run: |
-          apt-get update -qq
-          apt-get install -qq --yes git curl python3
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
       - if: hashFiles('frontend/package-lock.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -200,14 +182,6 @@ jobs:
           npm run test:unit --prefix frontend
           npm run build --prefix frontend
           npm run check:react-bundle-budget
-      - name: Preserve the budget-checked React build for L2
-        if: hashFiles('frontend/package.json') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: l1-react-build-${{ github.run_id }}
-          path: frontend/dist
-          if-no-files-found: error
-          retention-days: 1
       - run: npx playwright install --with-deps chromium
       - name: Install pinned browser fonts and runtime
         run: bash scripts/ci/install-test-browser-runtime.sh
@@ -280,21 +254,6 @@ jobs:
             exit 1
           fi
           tail -n 8 "$log_file"
-      - name: Preserve browser and visual evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: l1-frontend-evidence
-          path: |
-            ui-matrix-artifacts/
-            visual-regression-artifacts/
-            visual-regression-probe-artifacts/
-            /tmp/layout-*.png
-            /tmp/layout-*.zip
-            /tmp/history-pages.log
-          if-no-files-found: ignore
-          retention-days: 14
-
   l1-backend:
     name: L1 backend and data regression
     needs: scope
@@ -302,8 +261,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -318,8 +277,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -337,27 +296,21 @@ jobs:
     needs: [scope, l1-frontend]
     if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.l2_required == 'true' && needs.scope.outputs.frontend == 'true'
     runs-on: ubuntu-latest
-    container:
-      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
       run:
         shell: bash
     timeout-minutes: 90
     steps:
-      - name: Prepare pinned browser container tools
-        run: |
-          apt-get update -qq
-          apt-get install -qq --yes git curl python3
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
       - if: hashFiles('frontend/package-lock.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -371,12 +324,6 @@ jobs:
           curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
           curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
           curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
-      - name: Reuse the exact-SHA React build from L1
-        if: hashFiles('frontend/package.json') != ''
-        uses: actions/download-artifact@v4
-        with:
-          name: l1-react-build-${{ github.run_id }}
-          path: frontend/dist
       - name: Reuse the L1 React build and run browser suites when available
         env:
           HOME: /root
@@ -384,6 +331,8 @@ jobs:
           if [[ -f frontend/package.json ]]; then
             test -f frontend/package-lock.json || { echo 'frontend/package.json requires its own package-lock.json'; exit 1; }
             npm ci --prefix frontend
+            npm run build --prefix frontend
+            npm run check:react-bundle-budget
             npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
             preview_log=/tmp/react-foundation-preview.log
             (cd frontend && exec ./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173 --strictPort) >"$preview_log" 2>&1 & preview_pid=$!
@@ -416,19 +365,6 @@ jobs:
           for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent "$HISTORY_TEST_URL/index.html" >/dev/null && break; sleep 1; done
           HISTORY_TEST_ENGINES=chromium npm run test:browser
           npm run test:visual
-      - name: Preserve full E2E screenshots and traces
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: l2-frontend-acceptance
-          path: |
-            visual-regression-artifacts/
-            ui-matrix-artifacts/
-            test-results/
-            /tmp/history-current.log
-          if-no-files-found: ignore
-          retention-days: 14
-
   l2-backend:
     name: L2 backend acceptance
     needs: [scope, l1-backend]
@@ -436,8 +372,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -475,8 +411,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
       - name: Resolve every required, skipped and not-applicable result

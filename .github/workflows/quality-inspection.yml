@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -49,8 +49,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -64,12 +64,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - name: Scan documentation and shipped static pages
-        uses: lycheeverse/lychee-action@v2
-        with:
-          args: --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs history README.md
-          fail: true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Scan documentation and shipped static pages with checksum-pinned lychee
+        run: |
+          mkdir -p "$RUNNER_TEMP/history-tools"
+          curl --fail --silent --show-error --location https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz -o "$RUNNER_TEMP/history-tools/lychee.tar.gz"
+          echo '1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  '"$RUNNER_TEMP/history-tools/lychee.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/history-tools/lychee.tar.gz" -C "$RUNNER_TEMP/history-tools"
+          "$RUNNER_TEMP/history-tools/lychee" --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs history README.md
 
   recurring-full-browser:
     name: Monthly full browser and responsive regression
@@ -86,14 +88,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
       - if: hashFiles('frontend/package-lock.json') != ''
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -144,19 +146,13 @@ jobs:
     name: Monthly visual regression against reviewed snapshots
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
     runs-on: ubuntu-latest
-    container:
-      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
       run:
         shell: bash
     timeout-minutes: 35
     steps:
-      - name: Prepare pinned browser container tools
-        run: |
-          apt-get update -qq
-          apt-get install -qq --yes git curl python3
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -180,37 +176,19 @@ jobs:
           trap 'kill "$current_pid" 2>/dev/null || true' EXIT
           for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent "$HISTORY_TEST_URL/index.html" >/dev/null && break; sleep 1; done
           npm run test:visual
-      - name: Preserve monthly visual evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: monthly-visual-regression
-          path: visual-regression-artifacts/
-          if-no-files-found: ignore
-          retention-days: 30
-
   recurring-lighthouse:
     name: Monthly Lighthouse CI performance budget
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
       - run: npm run lhci -- autorun
-      - name: Preserve Lighthouse reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: monthly-lighthouse-reports
-          path: /tmp/lighthouse-reports/
-          if-no-files-found: ignore
-          retention-days: 30
-
   recurring-maintenance:
     name: Monthly SAST, dead-code, license and backend performance checks
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'security' || inputs.suite == 'regression' || inputs.suite == 'all')
@@ -220,21 +198,21 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
       - run: npm ci --prefix worker
       - name: Static application security testing
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: javascript-typescript
           queries: security-extended,security-and-quality
-      - uses: github/codeql-action/analyze@v4
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         name: CodeQL analysis
       - name: Dead code detection
         run: npm run check:dead-code
@@ -242,11 +220,3 @@ jobs:
         run: npm run check:license
       - name: Backend query plan budget
         run: node --test tests/performance-query.test.mjs
-      - name: Preserve license evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: monthly-license-inventory
-          path: /tmp/quality-reports/license-report.json
-          if-no-files-found: ignore
-          retention-days: 30

@@ -196,13 +196,6 @@ jobs:
               done
             fi
             bash scripts/ci/circle-browser.sh "$LEGACY_SUITE"
-      - store_artifacts:
-          path: visual-regression-artifacts
-          destination: legacy-visual
-      - store_artifacts:
-          path: /tmp/history-legacy
-          destination: legacy-browser
-
   pr_acceptance:
     executor: node
     steps:
@@ -272,19 +265,6 @@ jobs:
                 bash scripts/ci/circle-inspection.sh "$INSPECTION_SUITE"
                 ;;
             esac
-      - store_artifacts:
-          path: /tmp/history-inspection
-          destination: inspection
-      - store_artifacts:
-          path: visual-regression-artifacts
-          destination: visual-regression
-      - store_artifacts:
-          path: /tmp/lighthouse-reports
-          destination: lighthouse
-      - store_artifacts:
-          path: /tmp/quality-reports
-          destination: licenses
-
   manual_validation:
     executor: browser
     environment:
@@ -314,16 +294,6 @@ jobs:
               curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
             fi
             node scripts/ci/manual-runner.mjs
-      - store_artifacts:
-          path: visual-regression-artifacts
-          destination: visual-regression
-      - store_artifacts:
-          path: ui-matrix-artifacts
-          destination: ui-matrix
-      - store_artifacts:
-          path: test-results
-          destination: test-results
-
   deployment_smoke:
     executor: node
     environment:
@@ -395,9 +365,6 @@ jobs:
             cd frontend
             npx --no-install playwright install --with-deps chromium
             npm run test:e2e
-      - store_artifacts:
-          path: frontend/test-results
-          destination: react-test-results
   react_budget:
     executor: node
     steps:
@@ -419,9 +386,6 @@ jobs:
             else
               echo '{"status":"artifact-unavailable"}' > /tmp/history-react-bundle.json
             fi
-      - store_artifacts:
-          path: /tmp/history-react-bundle.json
-          destination: react-bundle
   editorial:
     parameters:
       browser:
@@ -454,12 +418,6 @@ jobs:
             curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null
             npm run test:editorial-cross-engine
             node tests/ui-matrix.cjs
-      - store_artifacts:
-          path: /tmp/history-editorial-artifacts
-          destination: editorial-visual
-      - store_artifacts:
-          path: /tmp/history-pages.log
-          destination: editorial-server
   release_checks:
     executor: node
     steps:
