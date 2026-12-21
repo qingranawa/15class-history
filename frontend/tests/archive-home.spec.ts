@@ -1233,12 +1233,38 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
         nodeId,
       });
       expect(renderedDigits.fonts.length).toBeGreaterThan(0);
+      const platformFonts = renderedDigits.fonts as Array<{
+        familyName: string;
+        postScriptName: string;
+        glyphCount: number;
+      }>;
       expect(
-        renderedDigits.fonts.reduce(
-          (sum: number, font: { glyphCount: number }) => sum + font.glyphCount,
-          0,
-        ),
+        platformFonts.reduce((sum, font) => sum + font.glyphCount, 0),
       ).toBe(2);
+      const allowedNumeralFamilies = new Set([
+        "Georgia",
+        "Noto Serif SC",
+        "Liberation Serif",
+        "Times New Roman",
+        "Times",
+      ]);
+      const actualNumeralFamilies = platformFonts.map((font) =>
+        font.familyName.trim(),
+      );
+      expect(
+        actualNumeralFamilies.every((family) =>
+          [...allowedNumeralFamilies].some(
+            (allowedFamily) =>
+              allowedFamily.toLowerCase() === family.toLowerCase(),
+          ),
+        ),
+        `首页数字必须由项目首选字体或已记录的等效衬线字体绘制；实际字体：${platformFonts
+          .map(
+            ({ familyName, postScriptName }) =>
+              `${familyName} (${postScriptName})`,
+          )
+          .join(", ")}`,
+      ).toBe(true);
     } finally {
       await heading.evaluate((element, text) => {
         element.textContent = text;
