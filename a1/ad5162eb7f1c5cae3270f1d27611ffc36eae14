@@ -1,0 +1,1 @@
+修复：vscode/settings.json — 新增 cSpell + markdownlint 禁用配置 history/js/admin.js — 引号 修复 + no-empty 修复 history/js/core/common.js — 引号 + 全局变量 声明 history/js/core/controls.js — 引号 + 全局变量 声明 history/js/features/graph.js — 引号 + 全局变量 声明 history/js/features/share.js — 引号 + 全局变量 声明 history/js/features/stats.js — 引号 + 全局变量 声明
