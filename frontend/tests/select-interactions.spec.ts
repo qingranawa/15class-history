@@ -1,8 +1,48 @@
 import { expect, test } from "@playwright/test";
 
-const devBaseURL = process.env.REACT_TEST_DEV_SERVER === "1"
-  ? process.env.REACT_TEST_BASE_URL ?? "http://127.0.0.1:4174"
-  : "http://127.0.0.1:4174";
+const localFixtureBaseURL = "http://127.0.0.1:4174";
+const productionHosts = new Set([
+  "history.qingran.vip",
+  "history.qing-ran.cn",
+  "15class-history.pages.dev",
+]);
+
+function resolveFixtureBaseURL(configuredBaseURL?: string) {
+  const url = new URL(configuredBaseURL?.trim() || localFixtureBaseURL);
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error("选择器夹具服务地址必须使用 HTTP 或 HTTPS。");
+  }
+  if (url.username || url.password) {
+    throw new Error("选择器夹具服务地址不得包含凭据。");
+  }
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (productionHosts.has(hostname)) {
+    throw new Error(
+      "选择器夹具不得使用班史生产站点；请提供本地或预览测试服务。",
+    );
+  }
+  return url.origin;
+}
+
+// 默认 Playwright 配置会启动 4174 开发服务供夹具使用。设置
+// REACT_TEST_BASE_URL 后 webServer 被关闭；此时外部测试服务必须提供
+// /tests/fixtures/select-interactions.html，且不得使用班史生产域名。
+const fixtureBaseURL = resolveFixtureBaseURL(process.env.REACT_TEST_BASE_URL);
+
+test("选择器夹具地址遵循 Playwright 默认服务及外部测试服务约定", () => {
+  expect(resolveFixtureBaseURL()).toBe("http://127.0.0.1:4174");
+  expect(resolveFixtureBaseURL("http://127.0.0.1:4175")).toBe(
+    "http://127.0.0.1:4175",
+  );
+  for (const productionHost of productionHosts) {
+    expect(() => resolveFixtureBaseURL(`https://${productionHost}`)).toThrow(
+      "不得使用班史生产站点",
+    );
+  }
+  expect(() => resolveFixtureBaseURL("https://history.qingran.vip.")).toThrow(
+    "不得使用班史生产站点",
+  );
+});
 
 test("共享选择器在触屏、受控与非受控状态及弹窗 Portal 中保持一致", async ({
   browser,
@@ -10,7 +50,7 @@ test("共享选择器在触屏、受控与非受控状态及弹窗 Portal 中保
 }) => {
   test.skip(browserName === "firefox", "本回归验证 Chromium/WebKit 的移动触屏输入");
   const context = await browser.newContext({
-    baseURL: devBaseURL,
+    baseURL: fixtureBaseURL,
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
