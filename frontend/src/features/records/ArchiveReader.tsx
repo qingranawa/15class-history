@@ -2,6 +2,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import { Dialog } from "@/components/ui/dialog";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSession } from "@/session/session-context";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/states";
 import { ApiError } from "@/api/client";
 import { currentResult } from "./data";
@@ -105,13 +106,19 @@ function NeighborLink({
   nextId?: number | undefined;
   sequence?: number[] | undefined;
 }) {
+  const directionIcon = direction === "previous"
+    ? <ArrowLeft size={15} aria-hidden="true" />
+    : <ArrowRight size={15} aria-hidden="true" />;
   if (!id)
     return (
       <span
         className="archive-reader-neighbor is-disabled"
         aria-disabled="true"
       >
-        <small>{direction === "previous" ? "上一篇" : "下一篇"}</small>
+        <span className="archive-reader-neighbor__label">
+          <small>{direction === "previous" ? "上一篇" : "下一篇"}</small>
+          {directionIcon}
+        </span>
         <span>{direction === "previous" ? "已到篇首" : "已到篇末"}</span>
       </span>
     );
@@ -139,6 +146,9 @@ function NeighborLinkTarget({
   nextId?: number | undefined;
   sequence?: number[] | undefined;
 }) {
+  const directionIcon = direction === "previous"
+    ? <ArrowLeft size={15} aria-hidden="true" />
+    : <ArrowRight size={15} aria-hidden="true" />;
   const query = useRecordDetail(id);
   const detail = currentResult(query);
   if (!detail || query.isError)
@@ -147,7 +157,10 @@ function NeighborLinkTarget({
         className="archive-reader-neighbor is-disabled"
         aria-disabled="true"
       >
-        <small>{direction === "previous" ? "上一篇" : "下一篇"}</small>
+        <span className="archive-reader-neighbor__label">
+          <small>{direction === "previous" ? "上一篇" : "下一篇"}</small>
+          {directionIcon}
+        </span>
         <span>暂不可访问</span>
       </span>
     );
@@ -174,7 +187,10 @@ function NeighborLinkTarget({
         },
       }}
     >
-      <small>{direction === "previous" ? "上一篇" : "下一篇"}</small>
+      <span className="archive-reader-neighbor__label">
+        <small>{direction === "previous" ? "上一篇" : "下一篇"}</small>
+        {directionIcon}
+      </span>
       <span>{detail.record.title}</span>
     </Link>
   );
@@ -254,12 +270,14 @@ export function ArchiveReader({
       <ReadingProgress />
       {result ? (
         <>
-          {supervisor && (
-            <Suspense fallback={null}>
-              <QuickRecordEdit key={id} id={id} />
-            </Suspense>
-          )}
-          <RecordVersions detail={result} />
+          <RecordVersions
+            detail={result}
+            editEntry={supervisor ? (
+              <Suspense fallback={null}>
+                <QuickRecordEdit key={id} id={id} />
+              </Suspense>
+            ) : undefined}
+          />
           <RecordPeople detail={result} />
           <RecordRelations id={result.record.id} />
           {result.record.access_level === 0 && (

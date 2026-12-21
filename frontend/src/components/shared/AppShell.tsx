@@ -3,10 +3,12 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
+import { Menu, X } from "lucide-react";
 import { getLegacyPage } from "@/app/legacy-routing";
 import type { LegacySearch } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
@@ -31,21 +33,6 @@ const primaryLinks = [
   { path: "guide.html", label: "指南" },
 ] as const;
 
-function MenuIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-    >
-      <path d="M4 7h16M4 12h16M4 17h16" />
-    </svg>
-  );
-}
-
 function AccountIcon() {
   return (
     <svg
@@ -68,6 +55,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const restoreScrollRef = useRef(0);
   const isHome = pathname === "/";
   const legacyPath = pathname.replace(/^\/history\//, "").replace(/^\//, "");
   const activeLegacyPage = getLegacyPage(legacyPath);
@@ -100,15 +88,77 @@ export function AppShell({ pathname, children }: AppShellProps) {
       }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setMobileMenuOpen(false);
-      menuButtonRef.current?.focus({ preventScroll: true });
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        menuButtonRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(
+        headerRef.current?.querySelectorAll<HTMLElement>(
+          'a[href],button:not([disabled]),summary,[tabindex]:not([tabindex="-1"])',
+        ) ?? [],
+      ).filter((element) => element.getClientRects().length > 0);
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus({ preventScroll: true });
+      }
+    };
+    const mobileViewport = window.matchMedia("(max-width: 68rem)");
+    const closeOnDesktopResize = (event: MediaQueryListEvent) => {
+      if (!event.matches) setMobileMenuOpen(false);
     };
     document.addEventListener("pointerdown", closeOnOutsidePointer);
     document.addEventListener("keydown", closeOnEscape);
+    mobileViewport.addEventListener("change", closeOnDesktopResize);
     return () => {
       document.removeEventListener("pointerdown", closeOnOutsidePointer);
       document.removeEventListener("keydown", closeOnEscape);
+      mobileViewport.removeEventListener("change", closeOnDesktopResize);
+    };
+  }, [mobileMenuOpen]);
+
+  useLayoutEffect(() => {
+    if (!mobileMenuOpen) return;
+    headerRef.current
+      ?.querySelector<HTMLElement>('.site-navigation [aria-current="page"]')
+      ?.focus({ preventScroll: true });
+    if (!window.matchMedia("(max-width: 68rem)").matches) return;
+    const body = document.body;
+    const html = document.documentElement;
+    const scrollY = restoreScrollRef.current;
+    const previous = {
+      bodyPosition: body.style.position,
+      bodyTop: body.style.top,
+      bodyInsetInline: body.style.insetInline,
+      bodyWidth: body.style.width,
+      bodyOverflow: body.style.overflow,
+      htmlOverflow: html.style.overflow,
+    };
+    html.style.overflow = "hidden";
+    body.style.position = "fixed";
+    body.style.top = `${-scrollY}px`;
+    body.style.insetInline = "0";
+    body.style.width = "100%";
+    body.style.overflow = "hidden";
+    return () => {
+      body.style.position = previous.bodyPosition;
+      body.style.top = previous.bodyTop;
+      body.style.insetInline = previous.bodyInsetInline;
+      body.style.width = previous.bodyWidth;
+      body.style.overflow = previous.bodyOverflow;
+      html.style.overflow = previous.htmlOverflow;
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          window.scrollTo(0, restoreScrollRef.current);
+        });
+      });
     };
   }, [mobileMenuOpen]);
 
@@ -116,6 +166,15 @@ export function AppShell({ pathname, children }: AppShellProps) {
     if (!mobileMenuOpen) return;
     setMobileMenuOpen(false);
     menuButtonRef.current?.focus({ preventScroll: true });
+  };
+
+  const toggleMobileMenu = () => {
+    if (mobileMenuOpen) {
+      setMobileMenuOpen(false);
+      return;
+    }
+    restoreScrollRef.current = window.scrollY;
+    setMobileMenuOpen(true);
   };
 
   return (
@@ -128,12 +187,6 @@ export function AppShell({ pathname, children }: AppShellProps) {
         ref={headerRef}
         className="site-header"
         data-menu-open={mobileMenuOpen}
-        onClick={(event) => {
-          if (event.target === event.currentTarget && mobileMenuOpen) {
-            setMobileMenuOpen(false);
-            menuButtonRef.current?.focus({ preventScroll: true });
-          }
-        }}
       >
         <div className="site-header__inner">
           <Link
@@ -245,19 +298,19 @@ export function AppShell({ pathname, children }: AppShellProps) {
               aria-label={mobileMenuOpen ? "关闭导航菜单" : "打开导航菜单"}
               aria-expanded={mobileMenuOpen}
               aria-controls="site-navigation-list"
-              onClick={() => setMobileMenuOpen((open) => !open)}
+              onClick={toggleMobileMenu}
             >
-              <MenuIcon />
+              {mobileMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
             </Button>
           </div>
         </div>
       </header>
 
-      <main id="main-content" className="main-content" tabIndex={-1}>
+      <main id="main-content" className="main-content" tabIndex={-1} inert={mobileMenuOpen}>
         {children}
       </main>
 
-      <footer className="site-footer">
+      <footer className="site-footer" inert={mobileMenuOpen}>
         <p>
           © {new Date().getFullYear()} 壹拾伍班班史编纂委员会{" "}
           <span className="site-footer__era">· 岁在丙午</span>

@@ -1,20 +1,100 @@
 import * as SelectPrimitive from "@radix-ui/react-select";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
-import { useContext, useId, type ComponentProps } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import clsx from "clsx";
 import { SelectPortalContext } from "./select-portal";
 import "@/styles/select.css";
 
-export const Select = SelectPrimitive.Root;
+type SelectRootProps = ComponentProps<typeof SelectPrimitive.Root>;
+type SelectOpenContextValue = { open: boolean; setOpen: (open: boolean) => void };
+const SelectOpenContext = createContext<SelectOpenContextValue | null>(null);
+
+export function Select({
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  ...props
+}: SelectRootProps) {
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const isControlled = open !== undefined;
+  const currentOpen = isControlled ? open : internalOpen;
+  const setOpen = useCallback((next: boolean) => {
+    if (!isControlled) setInternalOpen(next);
+    onOpenChange?.(next);
+  }, [isControlled, onOpenChange]);
+
+  // Select's modal content blocks pointer targets outside the popover. Listen
+  // in the capture phase so a real outside tap still dismisses it, including
+  // when the browser retargets that tap to the document element.
+  useEffect(() => {
+    if (!currentOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        setOpen(false);
+        return;
+      }
+      if (target.closest(".ui-select__content, .ui-select__trigger")) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    return () => document.removeEventListener("pointerdown", closeOutside, true);
+  }, [currentOpen, setOpen]);
+
+  return (
+    <SelectOpenContext.Provider value={{ open: currentOpen, setOpen }}>
+      <SelectPrimitive.Root
+        {...props}
+        open={currentOpen}
+        onOpenChange={setOpen}
+      />
+    </SelectOpenContext.Provider>
+  );
+}
 
 export function SelectTrigger({
   className,
   children,
+  onClick,
+  onPointerDown,
+  style,
   ...props
 }: ComponentProps<typeof SelectPrimitive.Trigger>) {
+  const openContext = useContext(SelectOpenContext);
+  const suppressOpenClick = useRef(false);
+  const handlePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    onPointerDown?.(event);
+    if (event.defaultPrevented || !openContext?.open) return;
+    // Radix's trigger always requests open=true on pointer down. When the
+    // menu is already open, turn this same trigger into its close control.
+    event.preventDefault();
+    suppressOpenClick.current = true;
+    openContext.setOpen(false);
+  };
+  const handleClick = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    onClick?.(event);
+    if (!suppressOpenClick.current) return;
+    suppressOpenClick.current = false;
+    event.preventDefault();
+  };
+
   return (
     <SelectPrimitive.Trigger
       className={clsx("ui-select__trigger", className)}
+      style={{ ...style, ...(openContext?.open ? { pointerEvents: "auto" } : {}) }}
+      onClick={handleClick}
+      onPointerDown={handlePointerDown}
       {...props}
     >
       {children}
