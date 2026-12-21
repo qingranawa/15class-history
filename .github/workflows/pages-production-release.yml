@@ -1,0 +1,70 @@
+name: Pages production release (inactive)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_release:
+        description: Request the protected production Pages release pipeline.
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-production-release
+  cancel-in-progress: false
+
+jobs:
+  production-pages:
+    name: Build, verify and publish Pages production
+    # Hard stop for this migration PR. A later, separately reviewed change must remove this gate.
+    if: >-
+      false &&
+      inputs.confirm_release == true &&
+      github.ref == 'refs/heads/main' &&
+      vars.PAGES_PRODUCTION_RELEASE_ARMED == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pages-production
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.24.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+            worker/package-lock.json
+      - name: Install locked release toolchains
+        run: |
+          npm ci
+          npm ci --prefix frontend
+          npm ci --prefix worker
+      - name: Build Pages from this exact source and run release preflight
+        run: |
+          npm run build:pages:react
+          npm run check:react-bundle-budget
+          npm run test:integration
+          node --test tests/backup-recovery.test.mjs
+          npm run check:artifact --prefix frontend
+      - name: Publish the approved production branch through Wrangler
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_PAGES_PROJECT"
+          ./worker/node_modules/.bin/wrangler pages deploy frontend/dist \
+            --project-name "$CLOUDFLARE_PAGES_PROJECT" \
+            --branch main \
+            --commit-hash "$GITHUB_SHA" \
+            --commit-dirty=false
