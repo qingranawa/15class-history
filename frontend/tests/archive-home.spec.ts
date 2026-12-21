@@ -1127,7 +1127,7 @@ test("search ranks a matching body excerpt and restores the result list scroll a
   expect(api.disallowed).toEqual([]);
 });
 
-test("mobile interface layout, reader hierarchy and navigation across viewport sizes", async ({ page }) => {
+test("mobile interface layout, reader hierarchy and navigation across viewport sizes", async ({ page, browserName }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ colorScheme: "dark" });
   const longBody = Array.from(
@@ -1199,6 +1199,20 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
     return style.fontVariantNumeric;
   });
   expect(typography).toContain("lining-nums");
+  if (browserName === "chromium") {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("DOM.enable");
+    await cdp.send("CSS.enable");
+    const { root } = await cdp.send("DOM.getDocument");
+    const { nodeId } = await cdp.send("DOM.querySelector", {
+      nodeId: root.nodeId,
+      selector: ".archive-hero h1",
+    });
+    const renderedFonts = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
+    expect(renderedFonts.fonts.length).toBeGreaterThan(0);
+    expect(renderedFonts.fonts.reduce((sum: number, font: { glyphCount: number }) => sum + font.glyphCount, 0)).toBeGreaterThanOrEqual("15班史记".length);
+    await cdp.detach();
+  }
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
@@ -1273,9 +1287,34 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   expect(headingOrder).toBe(true);
   await expect(reader.locator(".archive-reader-edit-entry")).toBeVisible();
   await expect(reader.getByText("2026年11月20日")).toBeVisible();
-  await expect(reader.locator(".archive-text__paragraph-gap")).toHaveCount(9);
-  const paragraphGap = await reader.locator(".archive-text__paragraph-gap").first().evaluate((element) => getComputedStyle(element).height);
-  expect(parseFloat(paragraphGap)).toBeLessThan(12);
+  await expect(reader.locator(".archive-text br")).toHaveCount(18);
+  const paragraphSpacing = await reader.locator(".archive-text").evaluate((element) => {
+    const paragraphs = Array.from(element.childNodes).filter((child) =>
+      child.nodeType === Node.TEXT_NODE && !!child.textContent?.trim(),
+    );
+    const gap = () => {
+      const rangeFor = (node: ChildNode | undefined) => {
+        if (!node) return null;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects();
+      };
+      const previous = rangeFor(paragraphs[0]);
+      const next = rangeFor(paragraphs[1]);
+      if (!previous?.length || !next?.length) return Number.NaN;
+      return next[0]!.top - previous[previous.length - 1]!.bottom;
+    };
+    element.style.lineHeight = "1.82";
+    const defaultGap = gap();
+    element.style.lineHeight = "1.72";
+    const compactGap = gap();
+    element.style.removeProperty("line-height");
+    return { defaultGap, compactGap };
+  });
+  expect(paragraphSpacing.compactGap).toBeLessThan(paragraphSpacing.defaultGap);
+  const editTarget = reader.locator(".archive-reader-edit-entry a");
+  const editTargetBox = await editTarget.boundingBox();
+  expect(editTargetBox?.height).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: "test-results/mobile-reader-top-after.png" });
   await reader.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await page.screenshot({ path: "test-results/mobile-reader-bottom-after.png" });
@@ -1320,4 +1359,78 @@ test("shared Radix selectors toggle, dismiss and keep expanded state in sync", a
   await expect(sort).toHaveAttribute("aria-expanded", "false");
   await expect(sort).toContainText("字数最多");
   expect(api.disallowed).toEqual([]);
+});
+
+test("移动导航安全区、触屏开合与路由滚动恢复（Chromium/WebKit）", async ({ browser, browserName }) => {
+  test.skip(browserName === "firefox", "此项覆盖 Chromium/WebKit 的移动触屏行为");
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    colorScheme: "dark",
+  });
+  try {
+    const page = await context.newPage();
+    const api = routeArchive(page, { role: "SupervisorGeneral" });
+    await api.attach;
+    await page.addInitScript(() => {
+      localStorage.setItem("site_token", "fixture-first");
+      document.addEventListener("pointerdown", (event) => {
+        document.documentElement.dataset.lastPointerType = (event as PointerEvent).pointerType;
+      }, true);
+    });
+    await page.goto(baseURL);
+    await expect(page.getByRole("heading", { name: "15班史记" })).toBeVisible();
+    await page.addStyleTag({ content: "html { min-height: 1800px !important; }" });
+    const tap = async (locator: import("@playwright/test").Locator) => {
+      const box = await locator.boundingBox();
+      if (!box) throw new Error("触屏目标未渲染");
+      await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    };
+
+    await page.evaluate(() => window.scrollTo(0, 260));
+    const initialScroll = await page.evaluate(() => window.scrollY);
+    const open = page.getByRole("button", { name: "打开导航菜单" });
+    await tap(open);
+    const navigation = page.getByRole("navigation", { name: "班史辅助导航" });
+    await expect(page.locator("html")).toHaveAttribute("data-last-pointer-type", "touch");
+    await expect(navigation).toHaveAttribute("data-open", "true");
+    await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
+    const viewportFit = await navigation.evaluate((element) => ({
+      rect: element.getBoundingClientRect().toJSON(),
+      height: getComputedStyle(element).height,
+      paddingTop: getComputedStyle(element).paddingTop,
+      visualHeight: window.visualViewport?.height ?? window.innerHeight,
+    }));
+    expect(viewportFit.rect.y).toBe(0);
+    expect(viewportFit.rect.height).toBe(viewportFit.visualHeight);
+    expect(parseFloat(viewportFit.paddingTop)).toBeGreaterThanOrEqual(58);
+
+    await tap(page.getByRole("button", { name: "关闭导航菜单" }));
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(initialScroll);
+    for (const y of [90, 140, 190]) {
+      await page.evaluate((nextY) => window.scrollTo(0, nextY), y);
+      await tap(page.getByRole("button", { name: "打开导航菜单" }));
+      await tap(page.getByRole("button", { name: "关闭导航菜单" }));
+      // A later scroll must not be overwritten by a delayed menu restoration.
+      await page.evaluate((nextY) => window.scrollTo(0, nextY + 11), y);
+      await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(y + 11);
+    }
+
+    await page.evaluate(() => window.scrollTo(0, 280));
+    await tap(page.getByRole("button", { name: "打开导航菜单" }));
+    await tap(page.locator(".account-menu > summary"));
+    await tap(page.getByRole("link", { name: "账户设置" }));
+    await expect(page).toHaveURL(/\/account$/);
+    await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".main-content")).not.toHaveAttribute("inert", "");
+    await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).not.toBe("fixed");
+    await page.evaluate(() => window.scrollTo(0, 43));
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    }));
+    expect(await page.evaluate(() => window.scrollY)).toBe(43);
+  } finally {
+    await context.close();
+  }
 });

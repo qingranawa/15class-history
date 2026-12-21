@@ -41,7 +41,7 @@
   color: var(--muted-foreground);
   letter-spacing: .12em;
 }
-.archive-hero-aside strong { color: var(--primary); font: 700 2.2rem var(--font-display); }
+.archive-hero-aside strong { color: var(--primary); font: 700 2.2rem var(--font-display); font-variant-numeric: lining-nums proportional-nums; }
 .archive-hero-aside p { grid-column: 1 / -1; line-height: 1.8; margin: 0; }
 
 .archive-actions {

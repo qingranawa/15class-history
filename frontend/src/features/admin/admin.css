@@ -8,7 +8,7 @@
   padding: max(1rem, env(safe-area-inset-top)) .85rem max(1rem, env(safe-area-inset-bottom));
 }
 .admin-sidebar > header { display: grid; gap: .5rem; border-bottom: 1px solid var(--border); padding: .25rem .5rem 1rem; }
-.admin-sidebar header a { font: 700 1.35rem var(--font-display); }
+.admin-sidebar header a { font: 700 1.35rem var(--font-display); font-variant-numeric: lining-nums proportional-nums; }
 .admin-sidebar header p { color: var(--muted-foreground); font-size: .875rem; overflow-wrap: anywhere; }
 .admin-sidebar nav { display: grid; align-content: start; gap: 1rem; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .admin-sidebar nav h2 { font-size: .75rem; margin: 0 0 .25rem .5rem; color: var(--muted-foreground); }
@@ -19,8 +19,8 @@
 .admin-main { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: clamp(1rem, 3vw, 2.75rem); }
 .admin-menu-toggle { display: none; }
 .admin-dashboard { display: grid; gap: 1.5rem; }
-.admin-dashboard h1 { font: 700 clamp(1.9rem, 4vw, 2.6rem)/1.3 var(--font-display); }
-.admin-dashboard h2 { font: 650 1.25rem/1.4 var(--font-display); margin-bottom: .75rem; }
+.admin-dashboard h1 { font: 700 clamp(1.9rem, 4vw, 2.6rem)/1.3 var(--font-display); font-variant-numeric: lining-nums proportional-nums; }
+.admin-dashboard h2 { font: 650 1.25rem/1.4 var(--font-display); font-variant-numeric: lining-nums proportional-nums; margin-bottom: .75rem; }
 .admin-dashboard h2 svg { display: inline; vertical-align: middle; }
 .admin-dashboard header p, .admin-dashboard small { color: var(--muted-foreground); }
 .admin-metrics, .admin-dashboard__columns { display: grid; gap: .8rem; }
