@@ -1196,22 +1196,55 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
 
   const typography = await page.locator(".archive-hero h1").evaluate((element) => {
     const style = getComputedStyle(element);
-    return style.fontVariantNumeric;
+    return {
+      fontFamily: style.fontFamily,
+      fontVariantNumeric: style.fontVariantNumeric,
+    };
   });
-  expect(typography).toContain("lining-nums");
+  expect(typography.fontVariantNumeric).toContain("lining-nums");
+  expect(typography.fontVariantNumeric).not.toContain("oldstyle-nums");
+  expect(typography.fontFamily).toContain("Georgia");
+  expect(typography.fontFamily).toContain("Noto Serif SC");
+  expect(typography.fontFamily).toMatch(/,\s*serif$/i);
   if (browserName === "chromium") {
+    const heading = page.locator(".archive-hero h1");
+    const originalHeadingText = await heading.textContent();
+    if (!originalHeadingText?.startsWith("15")) {
+      throw new Error("首页标题没有可单独检查的数字前缀");
+    }
+    await heading.evaluate((element) => {
+      const text = element.textContent ?? "";
+      const digitRun = document.createElement("span");
+      digitRun.id = "uiux-numeral-font-probe";
+      digitRun.textContent = text.slice(0, 2);
+      element.replaceChildren(digitRun, document.createTextNode(text.slice(2)));
+    });
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("DOM.enable");
     await cdp.send("CSS.enable");
-    const { root } = await cdp.send("DOM.getDocument");
-    const { nodeId } = await cdp.send("DOM.querySelector", {
-      nodeId: root.nodeId,
-      selector: ".archive-hero h1",
-    });
-    const renderedFonts = await cdp.send("CSS.getPlatformFontsForNode", { nodeId });
-    expect(renderedFonts.fonts.length).toBeGreaterThan(0);
-    expect(renderedFonts.fonts.reduce((sum: number, font: { glyphCount: number }) => sum + font.glyphCount, 0)).toBeGreaterThanOrEqual("15班史记".length);
-    await cdp.detach();
+    try {
+      await page.evaluate(() => document.fonts.ready);
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", {
+        nodeId: root.nodeId,
+        selector: "#uiux-numeral-font-probe",
+      });
+      const renderedDigits = await cdp.send("CSS.getPlatformFontsForNode", {
+        nodeId,
+      });
+      expect(renderedDigits.fonts.length).toBeGreaterThan(0);
+      expect(
+        renderedDigits.fonts.reduce(
+          (sum: number, font: { glyphCount: number }) => sum + font.glyphCount,
+          0,
+        ),
+      ).toBe(2);
+    } finally {
+      await heading.evaluate((element, text) => {
+        element.textContent = text;
+      }, originalHeadingText);
+      await cdp.detach();
+    }
   }
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1289,29 +1322,32 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   await expect(reader.getByText("2026年11月20日")).toBeVisible();
   await expect(reader.locator(".archive-text br")).toHaveCount(18);
   const paragraphSpacing = await reader.locator(".archive-text").evaluate((element) => {
-    const paragraphs = Array.from(element.childNodes).filter((child) =>
-      child.nodeType === Node.TEXT_NODE && !!child.textContent?.trim(),
+    const textNodes = Array.from(element.childNodes).filter(
+      (child) =>
+        child.nodeType === Node.TEXT_NODE && !!child.textContent?.trim(),
     );
-    const gap = () => {
-      const rangeFor = (node: ChildNode | undefined) => {
-        if (!node) return null;
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        return range.getClientRects();
-      };
-      const previous = rangeFor(paragraphs[0]);
-      const next = rangeFor(paragraphs[1]);
-      if (!previous?.length || !next?.length) return Number.NaN;
-      return next[0]!.top - previous[previous.length - 1]!.bottom;
+    const rectsFor = (node: ChildNode | undefined) => {
+      if (!node) return [];
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return Array.from(range.getClientRects());
     };
-    element.style.lineHeight = "1.82";
-    const defaultGap = gap();
-    element.style.lineHeight = "1.72";
-    const compactGap = gap();
-    element.style.removeProperty("line-height");
-    return { defaultGap, compactGap };
+    const style = getComputedStyle(element);
+    const lineHeight = Number.parseFloat(style.lineHeight);
+    const fontSize = Number.parseFloat(style.fontSize);
+    const firstParagraph = rectsFor(textNodes[0]);
+    const secondParagraph = rectsFor(textNodes[1]);
+    const paragraphStep =
+      firstParagraph.length && secondParagraph.length
+        ? secondParagraph[0]!.top - firstParagraph.at(-1)!.top
+        : Number.NaN;
+    return {
+      lineHeightRatio: lineHeight / fontSize,
+      paragraphStepInLines: paragraphStep / lineHeight,
+    };
   });
-  expect(paragraphSpacing.compactGap).toBeLessThan(paragraphSpacing.defaultGap);
+  expect(paragraphSpacing.lineHeightRatio).toBeCloseTo(1.72, 2);
+  expect(paragraphSpacing.paragraphStepInLines).toBeCloseTo(2, 1);
   const editTarget = reader.locator(".archive-reader-edit-entry a");
   const editTargetBox = await editTarget.boundingBox();
   expect(editTargetBox?.height).toBeGreaterThanOrEqual(44);
