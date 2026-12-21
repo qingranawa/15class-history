@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ArchiveDetail } from "./record-detail-data";
 import { calendarDateLabel } from "./model";
 import { RecordText } from "./RecordText";
@@ -10,7 +10,7 @@ function annotationLines(notes: string | null | undefined) {
   return notes?.split(",").map((line) => line.trim()).join("\n").trim() || "暂无注释。";
 }
 
-export function RecordVersions({ detail }: { detail: ArchiveDetail }) {
+export function RecordVersions({ detail, editEntry }: { detail: ArchiveDetail; editEntry?: ReactNode }) {
   const { record, versions, version: initial } = detail;
   const [selectedId, setSelectedId] = useState(initial.id);
   const selected = versions.find(({ id }) => id === selectedId) ?? initial;
@@ -43,16 +43,19 @@ export function RecordVersions({ detail }: { detail: ArchiveDetail }) {
               {record.title}
               {selected.name === "原文" ? "" : ` · ${selected.name}`}
             </h3>
-            <div className="archive-reader-meta">
-              {date && <span>{date}</span>}
-              {record.grade && <span>{record.grade}</span>}
-              <span>
-                {record.type === "zhengshi"
-                  ? "正史"
-                  : record.type === "waishi"
-                    ? "外史"
-                    : "戏史"}
-              </span>
+            <div className="archive-reader-meta-row">
+              <div className="archive-reader-meta">
+                {date && <span>{date}</span>}
+                {record.grade && <span>{record.grade}</span>}
+                <span>
+                  {record.type === "zhengshi"
+                    ? "正史"
+                    : record.type === "waishi"
+                      ? "外史"
+                      : "戏史"}
+                </span>
+              </div>
+              {editEntry && <div className="archive-reader-edit-entry">{editEntry}</div>}
             </div>
           </header>
           {selected.body ? (

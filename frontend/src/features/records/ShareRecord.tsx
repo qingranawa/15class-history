@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { createApiClient } from "@/api/client";
 import { calendarDateLabel } from "./model";
+import { Download } from "lucide-react";
 import "./archive-share.css";
 
 import { Button } from "@/components/ui/button";
@@ -141,7 +142,7 @@ export function ShareRecord({ recordId }: { recordId: number }) {
 
   return <div className="archive-share">
     <Button variant="outline" type="button" disabled={working} onClick={() => { void save(); }}>
-      {working ? "正在核对并生成…" : "📤 分享此篇（下载图片）"}
+      {working ? "正在核对并生成…" : <><Download size={16} aria-hidden="true" /> 分享此篇（下载图片）</>}
     </Button>
     {status && <p role={error ? "alert" : "status"}>{status}</p>}
   </div>;
