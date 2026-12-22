@@ -16,7 +16,6 @@ import {
 export {
   BrowserSessionCredentialStore,
   selectLegacyTokenKey,
-  type LegacyTokenKey,
   type SessionCredentialStore,
 } from "./browser-credentials.ts";
 

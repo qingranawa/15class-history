@@ -16,7 +16,7 @@ export type LegacySearch = Record<string, unknown> & {
   redirect?: unknown;
 };
 
-export const LEGACY_VIEWS = [
+const LEGACY_VIEWS = [
   { value: "zhengshi", label: "正史" },
   { value: "grade", label: "学期" },
   { value: "latest", label: "最新" },
@@ -42,7 +42,7 @@ export const LEGACY_GRADES = [
 ] as const;
 export type LegacyGrade = (typeof LEGACY_GRADES)[number];
 
-export const LEGACY_PAGES = {
+const LEGACY_PAGES = {
   "login.html": {
     title: "登录与注册",
     section: "账户",
@@ -81,11 +81,6 @@ export function getLegacyPage(path: string) {
     : undefined;
 }
 
-export function getLegacyView(value: unknown) {
-  if (typeof value !== "string") return LEGACY_VIEWS[0];
-  return LEGACY_VIEWS.find((view) => view.value === value) ?? LEGACY_VIEWS[0];
-}
-
 export function isKnownLegacyView(value: unknown): value is LegacyView {
   return (
     typeof value === "string" &&
@@ -108,12 +103,76 @@ function singleEnabledFlag(params: URLSearchParams, name: string) {
 // selection and presentation. Router JSON search can turn "%221%22" into
 // the string "1"; a quoted or duplicated mode is not a valid legacy URL.
 export function editorialEntryMode(pathname: string, rawSearch: string) {
-  if (!isLegacyPagePath(pathname, "editorial.html")) return null;
+  if (
+    pathname !== "/editorial" &&
+    !isLegacyPagePath(pathname, "editorial.html")
+  )
+    return null;
   const params = new URLSearchParams(rawSearch);
   if (params.has("embedded")) return singleEnabledFlag(params, "embedded") ? "embedded" : null;
   return singleEnabledFlag(params, "own") ? "own" : null;
 }
 
+const LEGACY_ROUTE_TARGETS = {
+  "index.html": "/",
+  "login.html": "/login",
+  "account.html": "/account",
+  "admin.html": "/admin",
+  "editorial.html": "/editorial",
+  "submit.html": "/submit",
+  "disclaimer.html": "/principle",
+  "guide.html": "/guide",
+  "contribute.html": "/contribute",
+  "joinus.html": "/joinus",
+} as const;
+
+// Keep trailing-slash links canonical without admitting malformed editorial modes.
+const SLASH_ALIAS_TARGETS = new Set<string>(
+  Object.values(LEGACY_ROUTE_TARGETS).filter(
+    (target) => target !== "/" && target !== "/editorial",
+  ),
+);
+
+function historicalTarget(pathname: string): string | undefined {
+  if (pathname === "/history" || pathname === "/history/") return "/";
+  for (const [fileName, target] of Object.entries(LEGACY_ROUTE_TARGETS)) {
+    if (pathname === "/" + fileName || pathname === "/history/" + fileName)
+      return target;
+  }
+  return undefined;
+}
+
+/** Routes only exact historical addresses; never redirects to a URL provided by a query value. */
+export function getAppRouteRedirect(
+  pathname: string,
+  rawSearch: string,
+  hash: string,
+): string | null {
+  const alias = historicalTarget(pathname);
+  const trimmed = pathname.replace(/\/+$/, "");
+  const slashAlias = trimmed !== pathname && SLASH_ALIAS_TARGETS.has(trimmed);
+  const target = alias ?? (slashAlias ? trimmed : pathname);
+  if (target === "/editorial" && !editorialEntryMode(pathname, rawSearch))
+    return "/";
+
+  let search = rawSearch;
+  if (target === "/admin" || target === "/editorial") {
+    const params = new URLSearchParams(rawSearch);
+    if (
+      params.getAll("tab").length === 1 &&
+      params.get("tab") === "relations" &&
+      (alias || target === "/editorial")
+    ) {
+      params.set("tab", "drafts");
+      params.delete("action");
+      search = "?" + params.toString();
+    }
+  }
+
+  return target !== pathname || search !== rawSearch
+    ? target + search + hash
+    : null;
+}
 
 export function updateLegacyViewSearch(
   previous: LegacySearch,

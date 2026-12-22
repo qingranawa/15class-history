@@ -11,7 +11,7 @@ import {
   UserRound,
   ShieldCheck,
 } from "lucide-react";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "react-router";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import {
   AccountPageSkeleton,
@@ -115,9 +115,9 @@ function OwnSubmissions() {
           title="还没有投稿"
           description="提交你的第一条班级史事建议吧。"
           action={
-            <a className="text-link" href="/submit.html">
+            <Link className="text-link" to="/submit">
               去提交草稿
-            </a>
+            </Link>
           }
         />
       ) : (
@@ -189,9 +189,9 @@ function OwnBiography() {
             {query.data ? `已关联 · ${query.data.title}` : "尚未建立列传"}
           </span>
           <Button asChild variant="outline">
-            <a href="/editorial.html?tab=biography&own=1">
+            <Link to="/editorial?tab=biography&own=1">
               {query.data ? "编辑本人列传" : "创建本人列传"}
-            </a>
+            </Link>
           </Button>
         </div>
       )}
@@ -452,6 +452,7 @@ function ClassIdentityPanel() {
 
 export function AccountPage() {
   const { snapshot } = useSession();
+  const { pathname, search, hash } = useLocation();
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
   useEffect(() => {
@@ -460,19 +461,18 @@ export function AccountPage() {
   if (snapshot.status === "restoring") return <AccountPageSkeleton />;
   const identity = snapshot.identity;
   if (!identity) {
-    const current =
-      window.location.pathname + window.location.search + window.location.hash;
+    const current = pathname + search + hash;
     return (
       <section className="account-guard" aria-labelledby="account-title">
         <h1 id="account-title">账户</h1>
         <p>
           账户页需要登录。
-          <a
+          <Link
             className="text-link"
-            href={`/login.html?redirect=${encodeURIComponent(current)}`}
+            to={`/login?redirect=${encodeURIComponent(current)}`}
           >
             登录账户
-          </a>
+          </Link>
         </p>
       </section>
     );
@@ -514,9 +514,7 @@ export function AccountPage() {
           </dl>
           {isStaffRole(identity.role) && (
             <Button asChild variant="outline">
-              <Link to="/admin" search={{}}>
-                进入管理后台
-              </Link>
+              <Link to="/admin">进入管理后台</Link>
             </Button>
           )}
         </Panel>

@@ -1,4 +1,5 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { useArchiveHref } from "./records-navigation";
 import { CalendarDays } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { ArchiveRecord } from "./data";
@@ -15,6 +16,7 @@ export function ArchiveTimeline({
   records: ArchiveRecord[];
   grid: boolean;
 }) {
+  const href = useArchiveHref();
   const list = useRef<HTMLUListElement>(null);
 
   useLayoutEffect(() => {
@@ -81,14 +83,12 @@ export function ArchiveTimeline({
             <span className="archive-timeline-node" aria-hidden="true" />
             <Link
               className="archive-record-link"
-              to="/"
-              preload={false}
-              resetScroll={false}
-              aria-label={`${record.title}：阅读全文`}
-              search={(previous) => ({
+              to={href((previous) => ({
                 ...withoutRecordReader(previous),
                 readingRecord: record.id,
-              })}
+              }))}
+              preventScrollReset
+              aria-label={`${record.title}：阅读全文`}
               state={{
                 archiveReaderEntry: record.id,
                 archiveReaderNeighbors: {

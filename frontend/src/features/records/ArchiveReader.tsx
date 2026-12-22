@@ -1,4 +1,5 @@
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { useArchiveHref, useArchiveHistoryState } from "./records-navigation";
 import { Dialog } from "@/components/ui/dialog";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSession } from "@/session/session-context";
@@ -146,6 +147,7 @@ function NeighborLinkTarget({
   nextId?: number | undefined;
   sequence?: number[] | undefined;
 }) {
+  const href = useArchiveHref();
   const directionIcon = direction === "previous"
     ? <ArrowLeft size={15} aria-hidden="true" />
     : <ArrowRight size={15} aria-hidden="true" />;
@@ -167,9 +169,9 @@ function NeighborLinkTarget({
   return (
     <Link
       className="archive-reader-neighbor"
-      to="/"
+      to={href((previous) => ({ ...previous, readingRecord: id }))}
       replace
-      resetScroll={false}
+      preventScrollReset
       onClick={(event) => {
         const approval = new Event("archive-reader-before-change", {
           cancelable: true,
@@ -177,7 +179,6 @@ function NeighborLinkTarget({
         window.dispatchEvent(approval);
         if (approval.defaultPrevented) event.preventDefault();
       }}
-      search={(previous) => ({ ...previous, readingRecord: id })}
       state={{
         archiveReaderEntry: id,
         archiveReaderNeighbors: {
@@ -246,9 +247,7 @@ export function ArchiveReader({
   ].includes(snapshot.identity?.role ?? "");
   const query = useRecordDetail(id);
   const result = currentResult(query);
-  const routeNeighbors = useRouterState({
-    select: (state) => state.location.state.archiveReaderNeighbors,
-  });
+  const { archiveReaderNeighbors: routeNeighbors } = useArchiveHistoryState();
   const sequence = routeNeighbors?.sequence;
   const routeIndex = sequence?.indexOf(id) ?? -1;
   const previousId =
@@ -299,7 +298,7 @@ export function ArchiveReader({
           />
           <nav className="archive-reader-links" aria-label="阅读页辅助导航">
             <Link to="/principle">编纂宪章</Link>
-            <a href="/joinus.html">加入我们</a>
+            <Link to="/joinus">加入我们</Link>
           </nav>
         </>
       ) : query.isFetching || query.isPending ? (
@@ -308,7 +307,7 @@ export function ArchiveReader({
         <ErrorState
           title="当前账户无权访问此史事"
           description="请登录适用账户后重试。"
-          recovery={<a href="/login.html">登录账户</a>}
+          recovery={<Link to="/login">登录账户</Link>}
         />
       ) : missing ? (
         <EmptyState

@@ -1,4 +1,6 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { useRouteNavigate } from "@/app/navigation";
+import { useArchiveHref } from "./records-navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -52,7 +54,8 @@ function ChoiceButton({
 }
 
 export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveView> }) {
-  const navigate = useNavigate({ from: "/" });
+  const navigate = useRouteNavigate();
+  const href = useArchiveHref();
   const [open, setOpen] = useState(false);
   const [draftView, setDraftView] = useState<LegacyView>(state.view);
   const [draftGrade, setDraftGrade] = useState<LegacyGrade>(state.grade ?? "八上");
@@ -91,14 +94,25 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
       <nav className="archive-desktop-navigation" aria-label="史事与栏目">
         <div className="archive-category-groups">
           {groups.map(([title, entries]) => (
-            <div className="archive-filter-group" role="group" aria-label={title} key={title}>
+            <div
+              className="archive-filter-group"
+              role="group"
+              aria-label={title}
+              key={title}
+            >
               <span className="archive-filter-heading">{title}</span>
               <div className="archive-choices">
                 {entries.map(([view, label]) => (
                   <Link
-                    key={view} to="/" preload={false} resetScroll={false}
-                    aria-current={state.view === view || (state.view === "grade" && view === "zhengshi") ? "page" : undefined}
-                    search={(previous) => changeView(previous as LegacySearch, view)}
+                    key={view}
+                    to={href((previous) => changeView(previous, view))}
+                    preventScrollReset
+                    aria-current={
+                      state.view === view ||
+                      (state.view === "grade" && view === "zhengshi")
+                        ? "page"
+                        : undefined
+                    }
                   >
                     {label}
                   </Link>
@@ -111,17 +125,25 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
           <div className="archive-term" role="group" aria-label="选择学期">
             <span className="archive-filter-heading">学期</span>
             <Link
-              to="/" preload={false} resetScroll={false}
+              to={href((previous) => changeView(previous, "zhengshi"))}
+              preventScrollReset
               aria-current={state.view === "zhengshi" ? "page" : undefined}
-              search={(previous) => changeView(previous as LegacySearch, "zhengshi")}
             >
               全部
             </Link>
             {LEGACY_GRADES.map((grade) => (
               <Link
-                key={grade} to="/" preload={false} resetScroll={false}
-                aria-current={state.view === "grade" && state.grade === grade ? "page" : undefined}
-                search={(previous) => ({ ...changeView(previous as LegacySearch, "grade"), grade })}
+                key={grade}
+                to={href((previous) => ({
+                  ...changeView(previous, "grade"),
+                  grade,
+                }))}
+                preventScrollReset
+                aria-current={
+                  state.view === "grade" && state.grade === grade
+                    ? "page"
+                    : undefined
+                }
               >
                 {grade}
               </Link>
@@ -141,11 +163,7 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
         <span className="archive-filter-chevron" aria-hidden="true" />
       </Button>
 
-      <Dialog
-        open={open}
-        onOpenChange={setOpen}
-        title="浏览档案"
-      >
+      <Dialog open={open} onOpenChange={setOpen} title="浏览档案">
         <div className="archive-selection-content">
           {groups.map(([title, entries]) => (
             <fieldset className="archive-selection-group" key={title}>
@@ -155,7 +173,10 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
                   <ChoiceButton
                     key={view}
                     label={label}
-                    selected={draftView === view || (draftView === "grade" && view === "zhengshi")}
+                    selected={
+                      draftView === view ||
+                      (draftView === "grade" && view === "zhengshi")
+                    }
                     onClick={() => setDraftView(view)}
                   />
                 ))}
@@ -166,13 +187,20 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
             <fieldset className="archive-selection-group archive-selection-terms">
               <legend>学期</legend>
               <div className="archive-selection-choices archive-selection-term-grid">
-                <ChoiceButton label="全部" selected={draftView === "zhengshi"} onClick={() => setDraftView("zhengshi")} />
+                <ChoiceButton
+                  label="全部"
+                  selected={draftView === "zhengshi"}
+                  onClick={() => setDraftView("zhengshi")}
+                />
                 {LEGACY_GRADES.map((grade) => (
                   <ChoiceButton
                     key={grade}
                     label={grade}
                     selected={draftView === "grade" && draftGrade === grade}
-                    onClick={() => { setDraftGrade(grade); setDraftView("grade"); }}
+                    onClick={() => {
+                      setDraftGrade(grade);
+                      setDraftView("grade");
+                    }}
                   />
                 ))}
               </div>
@@ -180,7 +208,9 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
           )}
         </div>
         <footer className="archive-selection-footer">
-          <Button type="button" onClick={confirmSelection}>查看{targetLabel}</Button>
+          <Button type="button" onClick={confirmSelection}>
+            查看{targetLabel}
+          </Button>
         </footer>
       </Dialog>
     </div>

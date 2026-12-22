@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const base = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173";
+const base =
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
+    ? "http://127.0.0.1:4174"
+    : "http://127.0.0.1:4173");
 const record = { id: 41, title: "合成可读史事", grade: "八上", date: "2026-09-20", type: "zhengshi", access_level: 0, status: "approved", content: "合成史事正文" };
 const excluded = [
   { ...record, id: 42, title: "合成草稿史事", status: "draft" },

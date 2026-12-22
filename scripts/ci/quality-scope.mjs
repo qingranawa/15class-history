@@ -9,7 +9,7 @@ const CODE_PATH =
 const DATABASE_PATH = /(?:^|\/)(?:schema|migration[^/]*|seed)[^/]*\.sql$/i;
 const LOCK_PATH =
   /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?)$/;
-const ALL_LEGACY_PAGES = [
+const ALL_REACT_PAGES = [
   "home",
   "guide",
   "contribute",
@@ -19,6 +19,7 @@ const ALL_LEGACY_PAGES = [
   "submit",
   "admin",
   "editorial",
+  "principle",
 ];
 const LEGACY_HTML_PAGE = {
   "index.html": "home",
@@ -30,6 +31,7 @@ const LEGACY_HTML_PAGE = {
   "submit.html": "submit",
   "admin.html": "admin",
   "editorial.html": "editorial",
+  "disclaimer.html": "principle",
 };
 
 export function analyzePaths(paths) {
@@ -77,12 +79,12 @@ export function analyzePaths(paths) {
         /^\.github\//.test(path) ||
         /^docs\/qa\//.test(path)
       ) {
-        plan.frontendPages = [...ALL_LEGACY_PAGES];
+        plan.frontendPages = [...ALL_REACT_PAGES];
       } else if (/^history\/[^/]+\.html$/.test(path)) {
         const page = LEGACY_HTML_PAGE[path.split("/").at(-1)];
         if (page) plan.frontendPages.push(page);
       } else if (/^history\//.test(path)) {
-        plan.frontendPages = [...ALL_LEGACY_PAGES];
+        plan.frontendPages = [...ALL_REACT_PAGES];
       }
       if (/^(?:worker\/|functions\/)/.test(path)) plan.backend = true;
       if (DATABASE_PATH.test(path)) {
@@ -152,7 +154,7 @@ export function analyzePaths(paths) {
   plan.frontendPages = plan.frontend
     ? plan.frontendPages.length
       ? [...new Set(plan.frontendPages)].sort()
-      : [...ALL_LEGACY_PAGES]
+      : [...ALL_REACT_PAGES]
     : [];
   plan.risk = plan.riskReasons.some((reason) =>
     /database|authorization|MCP|dependency|unclassified/.test(reason),

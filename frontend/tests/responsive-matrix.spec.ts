@@ -1,6 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const baseURL = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4175" : "http://127.0.0.1:4173";
+const baseURL =
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
+    ? "http://127.0.0.1:4174"
+    : "http://127.0.0.1:4173");
 const record = {
   id: 1, type: "zhengshi", title: "合成正史甲", grade: "八上", date: "2026-11-20",
   content: "合成公开正文", honorific: "合成史评", status: "approved", access_level: 0,

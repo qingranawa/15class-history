@@ -6,61 +6,124 @@ import path from "node:path";
 const contract = JSON.parse(
   readFileSync("docs/qa/feature-parity-contract.json", "utf8"),
 );
-assert.equal(contract.version, 2);
-assert.ok(
-  Array.isArray(contract.features) && contract.features.length >= 8,
-  "the feature inventory must cover the current product surface",
+assert.equal(contract.version, 3);
+assert.equal(
+  contract.historicalBaseline,
+  "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "historical evidence must stay pinned to the pre-migration source",
 );
+const requiredFeatures = [
+  "history-reading-search-filter",
+  "character-records-relationships",
+  "editorial-record-review-publish-withdraw",
+  "record-reading-versions-and-criticism",
+  "biographies-and-character-associations",
+  "material-submission-and-review",
+  "accounts-and-role-boundaries",
+  "account-class-identity-activation",
+  "roster-activation-and-audit",
+  "mcp-scoped-api-contract",
+  "onboarding-guide",
+  "contribution-instructions",
+  "committee-contact",
+  "constitution",
+];
+assert.ok(Array.isArray(contract.features));
 const ids = new Set();
+const canonicalRoutes = new Set([
+  "/",
+  "/login",
+  "/account",
+  "/admin",
+  "/editorial",
+  "/submit",
+  "/contribute",
+  "/guide",
+  "/joinus",
+  "/principle",
+]);
+const uiRoutes = new Set();
+function validateHistoricalPath(value, id) {
+  assert.ok(
+    typeof value === "string" &&
+      /^(?:history|tests|worker|frontend)\//.test(value) &&
+      path.posix.normalize(value) === value &&
+      !value.split("/").includes(".."),
+    `${id} needs a repository-relative historical evidence path`,
+  );
+}
+function validateCurrentEvidence(evidence, id) {
+  assert.ok(
+    Array.isArray(evidence) && evidence.length,
+    `${id} needs current behavior evidence`,
+  );
+  for (const file of evidence) {
+    assert.match(
+      file,
+      /^(?:frontend\/tests|tests)\/.+\.(?:spec|test)\.[cm]?[jt]s$/,
+    );
+    assert.ok(
+      path.posix.normalize(file) === file && !file.split("/").includes(".."),
+    );
+    assert.ok(
+      existsSync(file),
+      `${id} references missing current evidence ${file}`,
+    );
+  }
+}
 for (const feature of contract.features) {
   assert.ok(
     feature.id && !ids.has(feature.id),
     `missing or duplicate feature id: ${feature.id}`,
   );
   ids.add(feature.id);
+  validateHistoricalPath(feature.legacyEntry, feature.id);
   assert.ok(
-    existsSync(feature.legacyEntry),
-    `${feature.id} lost its legacy entry ${feature.legacyEntry}`,
+    Array.isArray(feature.legacyEvidence) && feature.legacyEvidence.length,
   );
-  assert.ok(
-    feature.legacyEvidence.length,
-    `${feature.id} needs legacy behavior evidence`,
-  );
-  for (const evidence of feature.legacyEvidence)
-    assert.ok(
-      existsSync(evidence),
-      `${feature.id} references missing evidence ${evidence}`,
-    );
+  for (const evidence of feature.legacyEvidence) {
+    // The former source/test files can be deleted after parity is verified.
+    // Historical evidence is still traceable at contract.historicalBaseline.
+    validateHistoricalPath(evidence, feature.id);
+  }
   if (feature.scope === "react-ui") {
     assert.equal(
       feature.reactStatus,
       "implemented",
       `${feature.id} must be migrated into the React UI`,
     );
-    assert.ok(
-      Array.isArray(feature.reactEvidence) && feature.reactEvidence.length,
-      `${feature.id} needs React behavior evidence`,
-    );
-    for (const evidence of feature.reactEvidence)
+    assert.ok(Array.isArray(feature.routes) && feature.routes.length);
+    for (const route of feature.routes) {
       assert.ok(
-        existsSync(evidence),
-        `${feature.id} references missing React evidence ${evidence}`,
+        canonicalRoutes.has(route),
+        `${feature.id} lists a noncanonical route: ${route}`,
       );
+      uiRoutes.add(route);
+    }
+    validateCurrentEvidence(feature.reactEvidence, feature.id);
+    assert.ok(
+      feature.reactEvidence.some((file) => file.startsWith("frontend/tests/")),
+      `${feature.id} must have browser-facing React evidence, not only API tests`,
+    );
   } else if (feature.scope === "api-contract") {
     assert.equal(
       feature.reactStatus,
       "preserved-api",
       `${feature.id} must remain explicitly scoped to the existing API`,
     );
-    assert.equal(
-      feature.reactEvidence,
-      null,
-      `${feature.id} has no React UI because it is an API contract`,
-    );
+    assert.equal(feature.reactEvidence, null, `${feature.id} has no React UI`);
+    validateCurrentEvidence(feature.apiEvidence, feature.id);
   } else {
     assert.fail(`${feature.id} has an unsupported scope: ${feature.scope}`);
   }
 }
+for (const id of requiredFeatures)
+  assert.ok(ids.has(id), `missing parity capability: ${id}`);
+assert.deepEqual(
+  uiRoutes,
+  canonicalRoutes,
+  "parity evidence must cover every canonical page",
+);
 
 function listFiles(directory) {
   if (!existsSync(directory)) return [];
@@ -95,6 +158,11 @@ assert.doesNotMatch(
   runtime,
   /<iframe\b|dangerouslySetInnerHTML|\binnerHTML\s*=|insertAdjacentHTML\s*\(/i,
   "the React runtime must not embed legacy pages or render HTML strings",
+);
+assert.doesNotMatch(
+  runtime,
+  /(?:[/"']|^)data\.js(?:[?"']|$)|\b(?:src|href)\s*=\s*["']\/?(?:history\/)?(?:js|css)\//m,
+  "the React runtime must not load the retired static archive or browser scripts",
 );
 const createdElements = [
   ...runtime.matchAll(/document\.createElement\s*\(\s*["']([^"']+)["']/g),

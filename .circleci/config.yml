@@ -155,6 +155,7 @@ jobs:
             echo 'HOLD：尚未配置经独立核验的专用 macOS 执行器、签名审批和制品来源验证。保留原有工作流。' >&2
             exit 1
 
+  # Keep this job key and its existing workflow aliases for required status checks.
   legacy_frontend:
     parameters:
       suite:
@@ -162,16 +163,16 @@ jobs:
         enum: [components, frontend, full]
     executor: browser
     environment:
-      UI_MATRIX_OUTPUT: /tmp/history-legacy/ui
+      UI_MATRIX_OUTPUT: /tmp/history-editorial/ui
     steps:
       - checkout:
           method: full
       - install_dependencies
       - set_range
       - run:
-          name: 旧版页面与视觉回归
+          name: React 组件、业务流程与视觉回归
           environment:
-            LEGACY_SUITE: << parameters.suite >>
+            REACT_SUITE: << parameters.suite >>
           command: |
             set -euo pipefail
             if node scripts/ci/circle-scope.mjs "$HISTORY_CI_BASE" "$HISTORY_CI_HEAD" frontend; then
@@ -181,26 +182,30 @@ jobs:
               if [ "$result" = 3 ]; then echo '前端检查不适用'; exit 0; fi
               exit "$result"
             fi
-            npx --no-install playwright install --with-deps chromium
-            if [ "$LEGACY_SUITE" = frontend ]; then
-              npm run test:unit --prefix frontend
-              npm run build --prefix frontend
-              npm run check:react-bundle-budget
-            fi
-            if [ "$LEGACY_SUITE" = full ]; then
-              npm run build --prefix frontend
-              npm run check:react-bundle-budget
-              npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
-              for browser in chromium firefox webkit; do
-                npm run test:e2e --prefix frontend -- --browser="$browser"
-              done
-            fi
-            bash scripts/ci/circle-browser.sh "$LEGACY_SUITE"
+            case "$REACT_SUITE" in
+              components)
+                npm exec --prefix frontend -- playwright install --with-deps chromium
+                npm run build --prefix frontend
+                ;;
+              frontend)
+                npm exec --prefix frontend -- playwright install --with-deps chromium
+                npm run test:unit --prefix frontend
+                npm run build --prefix frontend
+                npm run check:react-bundle-budget
+                ;;
+              full)
+                npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
+                npm run build --prefix frontend
+                npm run check:react-bundle-budget
+                ;;
+              *) exit 2 ;;
+            esac
+            bash scripts/ci/circle-browser.sh "$REACT_SUITE"
       - store_artifacts:
           path: visual-regression-artifacts
           destination: legacy-visual
       - store_artifacts:
-          path: /tmp/history-legacy
+          path: frontend/test-results
           destination: legacy-browser
 
   pr_acceptance:
@@ -233,7 +238,8 @@ jobs:
     environment:
       UI_MATRIX_OUTPUT: /tmp/history-inspection/ui
     steps:
-      - checkout
+      - checkout:
+          method: full
       - install_dependencies
       - run:
           name: 执行所选巡检
@@ -247,14 +253,20 @@ jobs:
                 curl --fail --silent --show-error --location https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz -o /tmp/history-tools/lychee.tar.gz
                 echo '1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  /tmp/history-tools/lychee.tar.gz' | sha256sum --check
                 tar -xzf /tmp/history-tools/lychee.tar.gz -C /tmp/history-tools
-                /tmp/history-tools/lychee --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs history README.md
+                /tmp/history-tools/lychee --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs frontend/index.html frontend/src README.md
                 ;;
               browser|visual)
-                npx --no-install playwright install --with-deps chromium
+                if [ "$INSPECTION_SUITE" = browser ]; then
+                  npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
+                else
+                  npm exec --prefix frontend -- playwright install --with-deps chromium
+                fi
+                npm run build --prefix frontend
                 bash scripts/ci/circle-browser.sh "$INSPECTION_SUITE"
                 ;;
               lighthouse)
-                npx --no-install playwright install --with-deps chromium
+                npm exec --prefix frontend -- playwright install --with-deps chromium
+                export CHROME_PATH="$(node -p "require('./frontend/node_modules/playwright').chromium.executablePath()")"
                 npm run lhci -- autorun
                 ;;
               maintenance)
@@ -305,13 +317,8 @@ jobs:
           command: |
             set -euo pipefail
             if [ "$QUALITY_TEST_TYPE" = layout ] || [ "$QUALITY_TEST_TYPE" = visual ] || [ "$QUALITY_TEST_TYPE" = browser ] || [ "$QUALITY_TEST_TYPE" = full ] || [ "$QUALITY_TEST_TYPE" = related ] || [ "$QUALITY_LEVEL" = L2 ] || [ "$QUALITY_LEVEL" = L4 ]; then
-              npx --no-install playwright install --with-deps chromium firefox webkit
               npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
               bash scripts/ci/install-test-browser-runtime.sh
-              mkdir -p /tmp/history-deps
-              curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
-              curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
-              curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
             fi
             node scripts/ci/manual-runner.mjs
       - store_artifacts:
@@ -321,7 +328,7 @@ jobs:
           path: ui-matrix-artifacts
           destination: ui-matrix
       - store_artifacts:
-          path: test-results
+          path: frontend/test-results
           destination: test-results
 
   deployment_smoke:
@@ -354,6 +361,7 @@ jobs:
             npm run check:type
             npm run check:architecture
             npm run test:unit
+            node --test tests/ci/react-only-workflow-wiring.test.mjs
             npm run build:pages:release
             npm run check:public-artifact
             npm run check:bundle-budget
@@ -392,9 +400,8 @@ jobs:
       - run:
           name: Chromium 端到端测试
           command: |
-            cd frontend
-            npx --no-install playwright install --with-deps chromium
-            npm run test:e2e
+            npm exec --prefix frontend -- playwright install --with-deps chromium
+            npm run test:e2e --prefix frontend
       - store_artifacts:
           path: frontend/test-results
           destination: react-test-results
@@ -431,35 +438,30 @@ jobs:
     environment:
       PLAYWRIGHT_BROWSERS: << parameters.browser >>
       PLAYWRIGHT_BROWSER: << parameters.browser >>
-      HISTORY_TEST_URL: http://127.0.0.1:8765
-      UI_MATRIX_OUTPUT: /tmp/history-editorial-artifacts
-      UI_MATRIX_WIDTH: all
-      UI_MATRIX_SCHEME: all
+      REACT_TEST_ENGINES: << parameters.browser >>
+      HISTORY_SCREENSHOT_DIR: /tmp/history-editorial-artifacts
+      LAYOUT_VIEWPORTS: "320x900,375x900,390x900,430x900,768x900,1440x900"
+      LAYOUT_SCHEMES: "light,dark"
     steps:
-      - checkout
+      - checkout:
+          method: full
       - install_dependencies
       - run:
-          name: 旧版编纂流程与浏览器响应式验证
+          name: React 编纂流程与浏览器响应式验证
           command: |
             set -euo pipefail
-            npx --no-install playwright install --with-deps "$PLAYWRIGHT_BROWSER"
+            npm exec --prefix frontend -- playwright install --with-deps "$PLAYWRIGHT_BROWSER"
             bash scripts/ci/install-test-browser-runtime.sh
-            python3 -m http.server 8765 --directory history --bind 127.0.0.1 >/tmp/history-pages.log 2>&1 &
-            server_pid=$!
-            trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-            for ((attempt=1; attempt<=20; attempt++)); do
-              if curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null; then break; fi
-              sleep 1
-            done
-            curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null
+            npm run build:pages:deployment --prefix frontend
             npm run test:editorial-cross-engine
-            node tests/ui-matrix.cjs
+            npm run test:layout
       - store_artifacts:
-          path: /tmp/history-editorial-artifacts
+          path: frontend/test-results
           destination: editorial-visual
       - store_artifacts:
-          path: /tmp/history-pages.log
-          destination: editorial-server
+          path: /tmp/history-editorial-artifacts
+          destination: editorial-layout
+
   release_checks:
     executor: node
     steps:
@@ -467,18 +469,16 @@ jobs:
       - install_dependencies
       - run:
           name: 发布预检的 React 严格构建
-          command: npm run build --prefix frontend
+          command: npm run build:pages:release
       - run:
           name: 发布预检的 React 制品预算
           when: always
-          command: npm run check:react-bundle-budget
+          command: npm run check:bundle-budget && npm run check:react-bundle-budget
       - run:
           name: 只读发布前验收与隔离迁移演练
           when: always
           command: |
-            npm run build:pages:release
             npm run check:public-artifact
-            npm run check:bundle-budget
             npm run test:integration
             node --test tests/backup-recovery.test.mjs tests/api-plugin-auth.test.mjs
             node scripts/ci/architecture-check.mjs

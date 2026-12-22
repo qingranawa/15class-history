@@ -1,4 +1,5 @@
-import { Link } from "@tanstack/react-router";
+import "./app-shell.css";
+import { Link } from "react-router";
 import {
   lazy,
   Suspense,
@@ -9,8 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import { Menu, X } from "lucide-react";
-import { getLegacyPage } from "@/app/legacy-routing";
-import type { LegacySearch } from "@/app/legacy-routing";
 import { useSession } from "@/session/session-context";
 
 import { SessionNotice } from "./SessionNotice";
@@ -23,14 +22,13 @@ const AccountMenu = lazy(() =>
 
 type AppShellProps = {
   pathname: string;
-  search: LegacySearch;
   children: ReactNode;
 };
 
 const primaryLinks = [
-  { path: "submit.html", label: "提交草稿" },
+  { path: "/submit", label: "提交草稿" },
   { path: "/principle", label: "编纂宪章" },
-  { path: "guide.html", label: "指南" },
+  { path: "/guide", label: "指南" },
 ] as const;
 
 function AccountIcon() {
@@ -61,10 +59,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
   const currentPathnameRef = useRef(pathname);
   currentPathnameRef.current = pathname;
   const isHome = pathname === "/";
-  const legacyPath = pathname.replace(/^\/history\//, "").replace(/^\//, "");
-  const activeLegacyPage = getLegacyPage(legacyPath);
-  const isLogin =
-    activeLegacyPage?.title === getLegacyPage("login.html")?.title;
+  const isLogin = pathname === "/login";
   const accountLayout = snapshot.identity
     ? "authenticated"
     : snapshot.fault
@@ -211,7 +206,6 @@ export function AppShell({ pathname, children }: AppShellProps) {
           <Link
             className="site-brand"
             to="/"
-            search={() => ({})}
             onClick={() => closeMobileMenu("/")}
           >
             <span className="site-brand__mark" aria-hidden="true">
@@ -231,7 +225,6 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 <Link
                   className={`site-navigation__link${isHome ? " is-active" : ""}`}
                   to="/"
-                  search={() => ({})}
                   aria-current={isHome ? "page" : undefined}
                   onClick={() => closeMobileMenu("/")}
                 >
@@ -239,31 +232,17 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 </Link>
               </li>
               {primaryLinks.map((item) => {
-                const isPrinciple = item.path === "/principle";
-                const active = isPrinciple
-                  ? pathname === "/principle"
-                  : activeLegacyPage?.title === getLegacyPage(item.path)?.title;
+                const active = pathname === item.path;
                 return (
                   <li key={item.path}>
-                    {isPrinciple ? (
-                      <Link
-                        className={`site-navigation__link${active ? " is-active" : ""}`}
-                        to="/principle"
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => closeMobileMenu("/principle")}
-                      >
-                        {item.label}
-                      </Link>
-                    ) : (
-                      <a
-                        className={`site-navigation__link${active ? " is-active" : ""}`}
-                        href={`/${item.path}`}
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => closeMobileMenu(`/${item.path}`)}
-                      >
-                        {item.label}
-                      </a>
-                    )}
+                    <Link
+                      className={`site-navigation__link${active ? " is-active" : ""}`}
+                      to={item.path}
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => closeMobileMenu(item.path)}
+                    >
+                      {item.label}
+                    </Link>
                   </li>
                 );
               })}
@@ -300,14 +279,14 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 </span>
               )
             ) : (
-              <a
+              <Link
                 className="site-login-link"
-                href="/login"
+                to="/login"
                 aria-current={isLogin ? "page" : undefined}
               >
                 <AccountIcon />
                 <span>登录</span>
-              </a>
+              </Link>
             )}
             <Button
               variant="unstyled"
@@ -319,13 +298,22 @@ export function AppShell({ pathname, children }: AppShellProps) {
               aria-controls="site-navigation-list"
               onClick={toggleMobileMenu}
             >
-              {mobileMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+              {mobileMenuOpen ? (
+                <X aria-hidden="true" />
+              ) : (
+                <Menu aria-hidden="true" />
+              )}
             </Button>
           </div>
         </div>
       </header>
 
-      <main id="main-content" className="main-content" tabIndex={-1} inert={mobileMenuOpen}>
+      <main
+        id="main-content"
+        className="main-content"
+        tabIndex={-1}
+        inert={mobileMenuOpen}
+      >
         {children}
       </main>
 
@@ -337,11 +325,16 @@ export function AppShell({ pathname, children }: AppShellProps) {
         <p className="site-footer__motto">—— 笔落惊风雨，史成泣鬼神 ——</p>
         <nav aria-label="其他信息">
           <ul className="site-footer__links">
-            {["contribute.html", "joinus.html"].map((path) => (
+            {(
+              [
+                ["/contribute", "投稿说明"],
+                ["/joinus", "加入我们"],
+              ] as const
+            ).map(([path, label]) => (
               <li key={path}>
-                <a className="text-link" href={`/${path}`}>
-                  {getLegacyPage(path)?.title}
-                </a>
+                <Link className="text-link" to={path}>
+                  {label}
+                </Link>
               </li>
             ))}
           </ul>

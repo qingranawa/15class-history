@@ -1,9 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const baseURL =
-  process.env.REACT_TEST_DEV_SERVER === "1"
-    ? "http://127.0.0.1:4174"
-    : "http://127.0.0.1:4173";
 const siteToken = "synthetic-account-suite-site";
 const adminToken = "synthetic-account-suite-admin";
 
@@ -25,7 +21,7 @@ test("/account is canonical and legacy account URLs redirect while preserving qu
     "/account.html?source=old#profile",
     "/history/account.html?source=history#profile",
   ]) {
-    await page.goto(baseURL + path);
+    await page.goto(path);
     await expect(page.getByRole("heading", { name: "账户" })).toBeVisible();
     const url = new URL(page.url());
     expect(url.pathname).toBe("/account");
@@ -86,7 +82,7 @@ test("legacy login registration uses only public username/password and clears pa
       }
     },
   );
-  await page.goto(baseURL + "/history/login.html");
+  await page.goto("/history/login.html");
   await page.getByRole("tab", { name: "注册", exact: true }).click();
   await page.getByLabel("用户名", { exact: true }).fill("synthetic_new");
   await page.getByLabel("密码", { exact: true }).fill("Synthetic-pass-01");
@@ -179,10 +175,25 @@ test("class activation is managed from Account, validates exact roster identity,
       });
     },
   );
-  await page.goto(baseURL + "/account");
+  await page.goto("/account");
   await expect(page.getByText("班级身份：未激活")).toBeVisible();
   await expect(page.getByLabel("一次性激活凭据")).toHaveCount(0);
-  await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
+  const examNoInput = page.getByLabel("考号", { exact: true });
+  const syntheticPrefix = synthetic.examNo.slice(0, -2);
+  for (const [suffix, valid] of [
+    ["00", false],
+    ["01", true],
+    ["60", true],
+    ["61", false],
+  ] as const) {
+    await examNoInput.fill(syntheticPrefix + suffix);
+    expect(
+      await examNoInput.evaluate((input: HTMLInputElement) =>
+        input.checkValidity(),
+      ),
+    ).toBe(valid);
+  }
+  await examNoInput.fill(synthetic.examNo);
   await page.getByLabel("姓名", { exact: true }).fill("不匹配的姓名");
   await page.getByRole("button", { name: "激活班级身份" }).click();
   await expect(page.getByRole("alert")).toContainText("无法完成身份激活");
@@ -258,7 +269,7 @@ test("ExecutiveDeputyChair is shown as committee highest permission at class lev
       });
     },
   );
-  await page.goto(baseURL + "/account");
+  await page.goto("/account");
   await expect(page.locator(".account-info")).toContainText("委员会最高权限");
   await page.locator(".account-menu > summary").click();
   await expect(page.locator(".account-menu__identity")).toContainText(
@@ -268,7 +279,7 @@ test("ExecutiveDeputyChair is shown as committee highest permission at class lev
     "委员会最高权限",
   );
   await page.keyboard.press("Escape");
-  await page.goto(baseURL + "/admin.html?tab=config");
+  await page.goto("/admin.html?tab=config");
   await expect(page.getByLabel("首页默认学期")).toBeVisible();
 });
 
@@ -294,7 +305,7 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
       return route.abort();
     },
   );
-  await page.goto(baseURL + "/account");
+  await page.goto("/account");
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(
@@ -368,13 +379,13 @@ test("password change uses the site credential; wrong current password keeps a v
       }
     },
   );
-  await page.goto(baseURL + "/history/account.html");
-  await expect(page).toHaveURL(baseURL + "/account");
+  await page.goto("/history/account.html");
+  await expect(page).toHaveURL("/account");
   await page.getByRole("button", { name: "修改密码" }).click();
   const passwordForm = page.getByRole("dialog", { name: "修改密码" });
   await expect(
     page.getByRole("link", { name: "创建本人列传" }),
-  ).toHaveAttribute("href", "/editorial.html?tab=biography&own=1");
+  ).toHaveAttribute("href", "/editorial?tab=biography&own=1");
   async function attempt(currentPassword: string) {
     await passwordForm
       .getByLabel("当前密码", { exact: true })
@@ -416,16 +427,19 @@ test("password change uses the site credential; wrong current password keeps a v
 for (const loginPath of ["/login.html", "/history/login.html"]) {
   test(`login at ${loginPath} does not preload other legacy pages and keeps its return URL`, async ({
     page,
+    baseURL,
   }) => {
     test.skip(
       process.env.REACT_TEST_DEV_SERVER === "1",
       "Requires the packaged browser entry",
     );
     await seed(page, true);
+    if (!baseURL) throw new Error("Playwright baseURL is required");
+    const origin = new URL(baseURL).origin;
     const scripts = new Set<string>();
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (url.origin === baseURL && url.pathname.endsWith(".js"))
+      if (url.origin === origin && url.pathname.endsWith(".js"))
         scripts.add(url.pathname);
     });
     await page.route(
@@ -450,9 +464,7 @@ for (const loginPath of ["/login.html", "/history/login.html"]) {
       },
     );
     const returnPath = "/history/index.html?view=waishi";
-    await page.goto(
-      baseURL + loginPath + "?redirect=" + encodeURIComponent(returnPath),
-    );
+    await page.goto(loginPath + "?redirect=" + encodeURIComponent(returnPath));
     await expect(
       page.getByRole("heading", { name: "15班史记", level: 1 }),
     ).toBeVisible();
@@ -465,7 +477,101 @@ for (const loginPath of ["/login.html", "/history/login.html"]) {
       [...scripts].some((path) => /^\/assets\/LoginPage-/.test(path)),
     ).toBe(true);
     expect(
-      [...scripts].some((path) => /^\/assets\/LegacyEntryPage-/.test(path)),
+      [...scripts].some((path) =>
+        /^\/assets\/(?:InformationPage|AccountPage|AdminPage|EditorialEntry|ArchiveHome|PrinciplePage)-/.test(
+          path,
+        ),
+      ),
     ).toBe(false);
   });
 }
+
+test("login retains the destination of a canonical account entry", async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path === "/api/auth/login" && request.method() === "POST") {
+        expect(request.headers().authorization).toBeUndefined();
+        return route.fulfill({ json: { token: siteToken, user: { id: 71 } } });
+      }
+      if (
+        path === "/api/auth/me" &&
+        request.method() === "GET" &&
+        request.headers().authorization === "Bearer " + siteToken
+      ) {
+        return route.fulfill({
+          json: {
+            id: 71,
+            username: "synthetic_existing",
+            role: "user",
+            accessLevel: 1,
+            rosterVerified: true,
+          },
+        });
+      }
+      return route.abort();
+    },
+  );
+
+  const target = "/guide?source=account#search";
+  await page.goto("/login?redirect=" + encodeURIComponent(target));
+  await page.getByLabel("用户名", { exact: true }).fill("synthetic_existing");
+  await page.getByLabel("密码", { exact: true }).fill("Synthetic-pass-01");
+  await Promise.all([
+    page.waitForURL((url) => url.pathname + url.search + url.hash === target, {
+      waitUntil: "commit",
+    }),
+    page.getByRole("button", { name: "登录", exact: true }).click(),
+  ]);
+  await expect(
+    page.getByRole("heading", { name: "📘 新手指南" }),
+  ).toBeVisible();
+});
+
+test("failed site sign-in neither installs a session nor retains the password", async ({
+  page,
+}) => {
+  let loginAttempts = 0;
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    (route) => {
+      const request = route.request();
+      if (
+        new URL(request.url()).pathname !== "/api/auth/login" ||
+        request.method() !== "POST"
+      ) {
+        return route.abort();
+      }
+      loginAttempts++;
+      return route.fulfill({
+        status: 401,
+        json: { error: "synthetic-service-detail" },
+      });
+    },
+  );
+
+  await page.goto("/login?redirect=%2Faccount");
+  const username = page.getByLabel("用户名", { exact: true });
+  const password = page.getByLabel("密码", { exact: true });
+  await username.fill("synthetic_wrong_password_user");
+  await password.fill("Synthetic-wrong-password");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("用户名或密码错误");
+  await expect(page.getByRole("alert")).toContainText("旧版共享密码");
+  await expect(page.getByText("synthetic-service-detail")).toHaveCount(0);
+  await expect(page).toHaveURL((url) => url.pathname === "/login");
+  await expect(username).toHaveValue("synthetic_wrong_password_user");
+  await expect(password).toHaveValue("");
+  expect(
+    await page.evaluate(() => ({
+      token: localStorage.getItem("site_token"),
+      legacyUser: localStorage.getItem("site_user"),
+      legacyAuth: "siteAuth" in window,
+    })),
+  ).toEqual({ token: null, legacyUser: null, legacyAuth: false });
+  expect(loginAttempts).toBe(1);
+});

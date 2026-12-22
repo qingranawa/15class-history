@@ -1,6 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-const baseURL = process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173";
+const baseURL =
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
+    ? "http://127.0.0.1:4174"
+    : "http://127.0.0.1:4173");
 
 test("only an anonymously verified reader persists comments, never a private alternate", async ({ page }) => {
   let privateAlternate = false;

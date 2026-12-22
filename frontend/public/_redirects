@@ -2,3 +2,25 @@
 /history/account.html /account 308
 /disclaimer.html /principle 301
 /history/disclaimer.html /principle 301
+
+# Serve the React entry without rewriting the browser URL. React normalizes
+# historical paths while keeping the raw query and fragment (including
+# login return state, archive selection, and editorial's mode admission).
+/index.html / 200
+/history/index.html / 200
+/history / 200
+/history/ / 200
+/login.html / 200
+/history/login.html / 200
+/admin.html / 200
+/history/admin.html / 200
+/submit.html / 200
+/history/submit.html / 200
+/editorial.html / 200
+/history/editorial.html / 200
+/contribute.html / 200
+/history/contribute.html / 200
+/guide.html / 200
+/history/guide.html / 200
+/joinus.html / 200
+/history/joinus.html / 200

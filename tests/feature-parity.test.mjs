@@ -11,7 +11,7 @@ test("the feature parity inventory requires React evidence for each UI capabilit
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(
     result.stdout,
-    /9 UI capabilities implemented and 1 API-only contract preserved/,
+    /13 UI capabilities implemented and 1 API-only contract preserved/,
   );
-  assert.match(result.stdout, /10 capabilities/);
+  assert.match(result.stdout, /14 capabilities/);
 });

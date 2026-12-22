@@ -292,6 +292,43 @@ test("relation diagram exposes only public co-occurrence, exports PNG and opens 
   await expect(page.getByRole("dialog", { name: "人物详情" })).toHaveCount(0);
 });
 
+test("the graph does not join separate records with a repeated ID or override manual assignments", async ({
+  page,
+}) => {
+  const rows = [
+    {
+      ...records[0],
+      title: "合成乙仅出现在标题",
+      related_character_ids: "[21]",
+    },
+    {
+      ...records[0],
+      type: "waishi",
+      title: "合成甲仅出现在另一卷标题",
+      related_character_ids: [22],
+    },
+    {
+      ...records[0],
+      id: 191,
+      title: "合成甲、合成乙仅出现在标题",
+      related_character_ids: [],
+    },
+  ] as unknown as (typeof records)[number][];
+  await setup(page, { authenticated: false, listRecords: rows });
+  await page.goto(origin + "/?view=characters&sort=alphabet");
+  await page.getByRole("button", { name: "关系图谱", exact: true }).click();
+  const graph = page.getByRole("dialog", { name: "人物关系图谱" });
+  await expect(
+    graph.getByText("2 位人物，0 条关系", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    graph.getByRole("button", { name: "合成甲（1）" }),
+  ).toBeVisible();
+  await expect(
+    graph.getByRole("button", { name: "合成乙（1）" }),
+  ).toBeVisible();
+});
+
 test("graph export fails closed when a fresh category fails or public co-occurrence disappears", async ({ page }) => {
   let empty = false;
   let failed = false;

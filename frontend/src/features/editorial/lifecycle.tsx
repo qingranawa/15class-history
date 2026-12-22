@@ -3,7 +3,8 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { useBlocker, useLocation } from "react-router";
+import { editorialEntryMode } from "@/app/legacy-routing";
 import {
   createContext,
   useContext,
@@ -42,15 +43,74 @@ type Editor = {
 const EditorContext = createContext<Editor | null>(null);
 const response = z.object({});
 
-export function EditorProvider({ children }: { children: ReactNode }) {
+export function EditorProvider({
+  children,
+  onNavigationDiscard,
+}: {
+  children: ReactNode;
+  onNavigationDiscard?: () => void;
+}) {
   const { snapshot, request } = useSession();
   const queryClient = useQueryClient();
-  const { history } = useRouter();
   // In-flight and uncertain request identities are kept in memory only, scoped
   // to this panel and account. An explicitly repeated request uses the same key.
   const writes = useRef(new Map<string, { key: string; busy: boolean }>());
   const abort = useRef(new AbortController());
   const dirty = useRef(false);
+  const committedLocation = useLocation();
+  // Browser unload protection does not cover SPA links or back/forward.
+  // A filter change inside the active workbench is not an exit.
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    const changedPage = currentLocation.pathname !== nextLocation.pathname;
+    const currentParams = new URLSearchParams(currentLocation.search);
+    const nextParams = new URLSearchParams(nextLocation.search);
+    const sameWorkbench =
+      currentLocation.pathname === nextLocation.pathname &&
+      (currentLocation.pathname === "/admin" ||
+        currentLocation.pathname === "/editorial");
+    const changedTab =
+      sameWorkbench && currentParams.get("tab") !== nextParams.get("tab");
+    const changedEditorialMode =
+      editorialEntryMode(currentLocation.pathname, currentLocation.search) !==
+      editorialEntryMode(nextLocation.pathname, nextLocation.search);
+    return (
+      (changedPage || changedTab || changedEditorialMode) &&
+      (dirty.current || [...writes.current.values()].some((item) => item.busy))
+    );
+  });
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    const pending = () =>
+      [...writes.current.values()].some((item) => item.busy);
+    const writingAtBlock = pending();
+    const onCommittedEntry = () =>
+      (window.history.state?.key ?? "default") === committedLocation.key &&
+      window.location.pathname === committedLocation.pathname &&
+      window.location.search === committedLocation.search &&
+      window.location.hash === committedLocation.hash;
+    const resolveBlockedExit = () => {
+      if (!onCommittedEntry()) return;
+      window.removeEventListener("popstate", resolveBlockedExit);
+      if (
+        writingAtBlock ||
+        pending() ||
+        (dirty.current && !window.confirm("当前编辑尚未保存，确定退出吗？"))
+      ) {
+        blocker.reset();
+      } else {
+        const discarded = dirty.current;
+        dirty.current = false;
+        if (discarded) onNavigationDiscard?.();
+        blocker.proceed();
+      }
+    };
+    // A blocked browser POP first moves the address bar to its destination.
+    // React Router then restores the committed entry asynchronously. Resolve
+    // the blocker only after that restoration, not inside the initial POP.
+    window.addEventListener("popstate", resolveBlockedExit);
+    resolveBlockedExit();
+    return () => window.removeEventListener("popstate", resolveBlockedExit);
+  }, [blocker, committedLocation, onNavigationDiscard]);
   useEffect(() => {
     const controller = new AbortController();
     abort.current = controller;
@@ -68,20 +128,6 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     const beforeExit = (event: Event) => {
       if (shouldBlockExit()) event.preventDefault();
     };
-    // The browser's beforeunload does not see router links or same-document
-    // history traversal. Same-page fields and filters keep their own guard.
-    const unblock = history.block({
-      enableBeforeUnload: false,
-      blockerFn: ({ currentLocation, nextLocation }) => {
-        const changedPage = currentLocation.pathname !== nextLocation.pathname;
-        const changedAdminTab =
-          currentLocation.pathname === "/admin" &&
-          nextLocation.pathname === "/admin" &&
-          new URLSearchParams(currentLocation.search).get("tab") !==
-            new URLSearchParams(nextLocation.search).get("tab");
-        return (changedPage || changedAdminTab) && shouldBlockExit();
-      },
-    });
     const selectChanged = (event: Event) => {
       if (
         event.target instanceof Element &&
@@ -94,14 +140,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     window.addEventListener("archive-editor-before-sign-out", beforeExit);
     return () => {
       document.removeEventListener("form-select-change", selectChanged);
-      unblock();
       controller.abort();
       writes.current.clear();
       dirty.current = false;
       window.removeEventListener("beforeunload", beforeUnload);
       window.removeEventListener("archive-editor-before-sign-out", beforeExit);
     };
-  }, [history, snapshot.epoch]);
+  }, [snapshot.epoch]);
   const memo = useMemo<Editor | null>(() => {
     const identity = snapshot.identity;
     if (!identity || !request || snapshot.status !== "authenticated")

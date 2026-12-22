@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { EmptyState, ErrorState } from "@/components/ui/states";
@@ -77,7 +77,11 @@ function Feedback({ notice }: { notice: Notice | undefined }) {
   return notice ? <p role={notice.error ? "alert" : "status"}>{notice.text}</p> : null;
 }
 
-export function SubmitPage() {
+export function SubmitPage({
+  formRef,
+}: {
+  formRef: RefObject<HTMLFormElement | null>;
+}) {
   const { write, clearDirty } = useEditor();
   const op = useOperation(write);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -97,6 +101,7 @@ export function SubmitPage() {
     <section className="editorial-panel">
       <h1>我要投稿</h1>
       <form
+        ref={formRef}
         method="post"
         className="editorial-form"
         onSubmit={(event) => {

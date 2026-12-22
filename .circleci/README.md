@@ -1,5 +1,7 @@
 # 班史 CircleCI 迁移试跑
 
+**React 唯一前端迁移后**：以下 CircleCI 状态和工作流名称保持不变。`legacy-components` / `legacy-frontend` 等既有状态名称仅为保护规则兼容，实际验证 `frontend/dist` 的 React 组件、业务、视觉与三浏览器，不再启动旧版页面服务器。发布预检只暂存同一个已验 React 产物，仍不发布。
+
 仓库的 GitHub Actions 兼容流水线读取 `.github/workflows/ci.yml` 时，网页转换器不能解析本地可复用工作流 `editorial-cross-engine.yml`，流水线在创建任何作业前失败。此目录提供原生 CircleCI 2.1 配置，无需网页转换。
 
 ## 试跑范围

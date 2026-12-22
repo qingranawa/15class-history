@@ -34,32 +34,53 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.24.0
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Install pinned browser fonts and runtime
-        run: bash scripts/ci/install-test-browser-runtime.sh
-      - name: Run selected browser editorial workflows and synthetic reading matrix
+      - run: npm ci --prefix frontend
+      - name: Install selected browser and runtime
         env:
-          HISTORY_TEST_URL: http://127.0.0.1:8765
-          UI_MATRIX_OUTPUT: ${{ github.workspace }}/ui-matrix-artifacts
-          PLAYWRIGHT_BROWSERS: ${{ matrix.browser }}
-          UI_MATRIX_WIDTH: ${{ inputs.width }}
-          UI_MATRIX_SCHEME: ${{ inputs.theme }}
+          REACT_ENGINE: ${{ matrix.browser }}
         run: |
-          python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          for ((attempt = 1; attempt <= 20; attempt++)); do
-            if curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null; then break; fi
-            sleep 1
-          done
-          curl --fail --silent "$HISTORY_TEST_URL/editorial.html" >/dev/null
+          case "$REACT_ENGINE" in chromium|firefox|webkit) ;; *) exit 2 ;; esac
+          npm exec --prefix frontend -- playwright install --with-deps "$REACT_ENGINE"
+          bash scripts/ci/install-test-browser-runtime.sh
+      - name: Build the React acceptance artifact
+        run: npm run build:pages:deployment --prefix frontend
+      - name: Run selected editorial workflows and responsive matrix
+        env:
+          REACT_TEST_ENGINES: ${{ matrix.browser }}
+          PLAYWRIGHT_BROWSERS: ${{ matrix.browser }}
+          PLAYWRIGHT_BROWSER: ${{ matrix.browser }}
+          HISTORY_SCREENSHOT_DIR: ui-matrix-artifacts
+          REQUESTED_LAYOUT_WIDTH: ${{ inputs.width }}
+          REQUESTED_LAYOUT_THEME: ${{ inputs.theme }}
+        run: |
+          case "$REQUESTED_LAYOUT_WIDTH" in
+            all|"") export LAYOUT_VIEWPORTS="320x900,375x900,390x900,430x900,768x900,1440x900" ;;
+            *)
+              if ! [[ "$REQUESTED_LAYOUT_WIDTH" =~ ^[0-9]{3,4}$ ]] ||
+                ((10#$REQUESTED_LAYOUT_WIDTH < 240 || 10#$REQUESTED_LAYOUT_WIDTH > 3000)); then
+                echo 'Unsupported layout width.' >&2
+                exit 2
+              fi
+              export LAYOUT_VIEWPORTS="$((10#$REQUESTED_LAYOUT_WIDTH))x900"
+              ;;
+          esac
+          case "$REQUESTED_LAYOUT_THEME" in
+            all|"") export LAYOUT_SCHEMES="light,dark" ;;
+            light|dark) export LAYOUT_SCHEMES="$REQUESTED_LAYOUT_THEME" ;;
+            *) echo 'Unsupported layout theme.' >&2; exit 2 ;;
+          esac
           npm run test:editorial-cross-engine
-          PLAYWRIGHT_BROWSER="${{ matrix.browser }}" node tests/ui-matrix.cjs
+          npm run test:layout
       - name: Preserve synthetic screenshots and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -67,6 +88,6 @@ jobs:
           name: ui-matrix-${{ matrix.browser }}
           path: |
             ui-matrix-artifacts/
-            /tmp/history-pages.log
+            frontend/test-results/
           if-no-files-found: ignore
           retention-days: 14

@@ -1,7 +1,11 @@
 import { z } from "zod/mini";
 import { ApiError, ApiResponseValidationError, createApiTransport, type ApiClientOptions } from "./transport.ts";
-export { ApiError, ApiNetworkError, ApiProtocolError, ApiResponseValidationError } from "./transport.ts";
-export type { ApiClientOptions, ApiValidationIssue } from "./transport.ts";
+export {
+  ApiError,
+  ApiNetworkError,
+  ApiResponseValidationError,
+} from "./transport.ts";
+export type { ApiClientOptions } from "./transport.ts";
 
 const apiErrorSchema = z.looseObject({
   error: z.optional(z.string()),

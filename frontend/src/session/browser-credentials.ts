@@ -14,7 +14,7 @@ export interface SessionCredentialStore {
   refreshAccessToken?(): void;
 }
 
-export type LegacyTokenKey = "site_token" | "admin_token";
+type LegacyTokenKey = "site_token" | "admin_token";
 
 export function selectLegacyTokenKey(
   pathname: string,

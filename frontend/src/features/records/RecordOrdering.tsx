@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useRouteNavigate } from "@/app/navigation";
 import { lazy, Suspense } from "react";
 import type { LegacySearch } from "@/app/legacy-routing";
 import { type getArchiveView } from "./model";
@@ -21,7 +21,7 @@ export function RecordOrdering({
   state: ReturnType<typeof getArchiveView>;
   layoutOnly?: boolean;
 }) {
-  const navigate = useNavigate({ from: "/" });
+  const navigate = useRouteNavigate();
 
   function updateSearch(edit: (next: LegacySearch) => void) {
     void navigate({
@@ -64,7 +64,8 @@ export function RecordOrdering({
                 ? undefined
                 : () =>
                     updateSearch((next) => {
-                      next.recordOrder = state.descending ? "asc" : "desc";
+                      next.recordOrder =
+                        next.recordOrder === "desc" ? "asc" : "desc";
                     })
             }
             onLayoutChange={(layout) =>

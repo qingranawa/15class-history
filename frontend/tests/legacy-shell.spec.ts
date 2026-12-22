@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 const baseURL =
-  process.env.REACT_TEST_DEV_SERVER === "1"
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
     ? "http://127.0.0.1:4174"
-    : "http://127.0.0.1:4173";
+    : "http://127.0.0.1:4173");
 
 function urlOf(page: { url(): string }) {
   return new URL(page.url());
@@ -80,6 +81,65 @@ test("direct legacy routes survive refresh and preserve entry query parameters",
   expect(urlOf(page).searchParams.get("source")).toBe("history-link");
 });
 
+test("trailing slash links keep the right shell and never widen editorial admission", async ({
+  page,
+}) => {
+  await page.goto(`${baseURL}/login/?source=bookmark#form`);
+  await expect(page).toHaveURL(`${baseURL}/login?source=bookmark#form`);
+  await expect(
+    page.getByRole("button", { name: "登录", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".app-shell")).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".app-shell")).toHaveCount(0);
+
+  await page.goto(`${baseURL}/editorial/?embedded=1`);
+  await expect(page.getByRole("heading", { name: "未找到页面" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "编纂工作台" })).toHaveCount(
+    0,
+  );
+
+  await page.goto(`${baseURL}/history/?view=timeline#main-content`);
+  await expect(page).toHaveURL(`${baseURL}/?view=timeline#main-content`);
+  await expect(page.locator("#app-root")).toHaveAttribute(
+    "data-route-path",
+    "/",
+  );
+});
+
+test("numeric record route delegates to the current permission-checked reader", async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  await page.route("**/api/records/*", async (route) => {
+    requests.push(new URL(route.request().url()).pathname);
+    await route.fulfill({
+      status: 403,
+      json: { error: "synthetic forbidden record" },
+    });
+  });
+  for (const path of ["0", "-1", "abc", "%32%33", "9007199254740992"]) {
+    await page.goto(`${baseURL}/records/${path}`);
+    await expect(
+      page.getByRole("heading", { name: "未找到页面" }),
+    ).toBeVisible();
+  }
+  expect(requests).toEqual([]);
+
+  await page.goto(
+    `${baseURL}/records/23?view=waishi&readingRecord=44&source=shared#main-content`,
+  );
+  await expect(page).toHaveURL(
+    `${baseURL}/?view=waishi&readingRecord=23&source=shared#main-content`,
+  );
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  await expect(reader.getByRole("alert")).toContainText(
+    "当前账户无权访问此史事",
+  );
+  expect(requests).toContain("/api/records/23");
+  expect(requests).not.toContain("/api/records/44");
+});
+
 test("editorial entry guard keeps the existing embedded and own modes", async ({
   page,
 }) => {
@@ -95,6 +155,7 @@ test("editorial entry guard keeps the existing embedded and own modes", async ({
   await expect(
     page.getByRole("link", { name: "登录账户" }),
   ).toBeVisible();
+  expect(urlOf(page).pathname).toBe("/editorial");
   expect(urlOf(page).searchParams.get("own")).toBe("1");
   expect(urlOf(page).searchParams.get("tab")).toBe("biography");
 

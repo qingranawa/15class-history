@@ -1,5 +1,6 @@
 {
-  "version": 2,
+  "version": 3,
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
   "principle": "Every user-facing capability is implemented in React and has React behavior evidence; server-only contracts stay explicitly scoped to their existing API tests.",
   "features": [
     {
@@ -11,7 +12,8 @@
       "reactEvidence": [
         "frontend/tests/archive-home.spec.ts",
         "frontend/tests/legacy-shell.spec.ts"
-      ]
+      ],
+      "routes": ["/"]
     },
     {
       "id": "character-records-relationships",
@@ -25,7 +27,8 @@
       "reactEvidence": [
         "frontend/tests/archive-home.spec.ts",
         "frontend/tests/public-insights.spec.ts"
-      ]
+      ],
+      "routes": ["/"]
     },
     {
       "id": "editorial-record-review-publish-withdraw",
@@ -39,7 +42,8 @@
       "reactEvidence": [
         "frontend/tests/business-lifecycle.spec.ts",
         "frontend/tests/formal-record-lifecycle.spec.ts"
-      ]
+      ],
+      "routes": ["/editorial", "/admin"]
     },
     {
       "id": "record-reading-versions-and-criticism",
@@ -53,7 +57,8 @@
       "reactEvidence": [
         "frontend/tests/archive-home.spec.ts",
         "frontend/tests/local-comments-scope.spec.ts"
-      ]
+      ],
+      "routes": ["/", "/editorial"]
     },
     {
       "id": "biographies-and-character-associations",
@@ -67,7 +72,8 @@
       "reactEvidence": [
         "frontend/tests/formal-public-chapters.spec.ts",
         "frontend/tests/archive-home.spec.ts"
-      ]
+      ],
+      "routes": ["/", "/editorial"]
     },
     {
       "id": "material-submission-and-review",
@@ -78,7 +84,8 @@
       ],
       "scope": "react-ui",
       "reactStatus": "implemented",
-      "reactEvidence": ["frontend/tests/business-lifecycle.spec.ts"]
+      "reactEvidence": ["frontend/tests/business-lifecycle.spec.ts"],
+      "routes": ["/submit", "/editorial"]
     },
     {
       "id": "accounts-and-role-boundaries",
@@ -95,7 +102,8 @@
         "frontend/tests/session-recovery.spec.ts",
         "frontend/tests/formal-admin-functions.spec.ts",
         "tests/api-backend-integration.test.mjs"
-      ]
+      ],
+      "routes": ["/login", "/account", "/admin"]
     },
     {
       "id": "account-class-identity-activation",
@@ -109,7 +117,8 @@
       "reactEvidence": [
         "frontend/tests/formal-account.spec.ts",
         "tests/api-backend-integration.test.mjs"
-      ]
+      ],
+      "routes": ["/login", "/account"]
     },
     {
       "id": "roster-activation-and-audit",
@@ -124,7 +133,8 @@
         "frontend/tests/formal-account.spec.ts",
         "frontend/tests/formal-admin-functions.spec.ts",
         "tests/api-backend-integration.test.mjs"
-      ]
+      ],
+      "routes": ["/admin"]
     },
     {
       "id": "mcp-scoped-api-contract",
@@ -132,7 +142,44 @@
       "legacyEvidence": ["tests/api-plugin-auth.test.mjs"],
       "scope": "api-contract",
       "reactStatus": "preserved-api",
-      "reactEvidence": null
+      "reactEvidence": null,
+      "apiEvidence": ["tests/api-plugin-auth.test.mjs"]
+    },
+    {
+      "id": "onboarding-guide",
+      "legacyEntry": "history/guide.html",
+      "legacyEvidence": ["history/guide.html"],
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": ["frontend/tests/react-migration-routes.spec.ts"],
+      "routes": ["/guide"]
+    },
+    {
+      "id": "contribution-instructions",
+      "legacyEntry": "history/contribute.html",
+      "legacyEvidence": ["history/contribute.html"],
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": ["frontend/tests/react-migration-routes.spec.ts"],
+      "routes": ["/contribute"]
+    },
+    {
+      "id": "committee-contact",
+      "legacyEntry": "history/joinus.html",
+      "legacyEvidence": ["history/joinus.html"],
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": ["frontend/tests/react-migration-routes.spec.ts"],
+      "routes": ["/joinus"]
+    },
+    {
+      "id": "constitution",
+      "legacyEntry": "frontend/src/routes/principle.tsx",
+      "legacyEvidence": ["frontend/tests/principle.spec.ts"],
+      "scope": "react-ui",
+      "reactStatus": "implemented",
+      "reactEvidence": ["frontend/tests/principle.spec.ts"],
+      "routes": ["/principle"]
     }
   ]
 }

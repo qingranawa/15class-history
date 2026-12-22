@@ -1,9 +1,10 @@
 import { expect, test, type BrowserContext } from "@playwright/test";
 
 const origin =
-  process.env.REACT_TEST_DEV_SERVER === "1"
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
     ? "http://127.0.0.1:4174"
-    : "http://127.0.0.1:4173";
+    : "http://127.0.0.1:4173");
 const ids = {
   "synthetic-recovery-first": {
     id: 801,

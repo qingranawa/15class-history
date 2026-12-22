@@ -2,9 +2,10 @@ import budget from "../performance-release-budget.json" with { type: "json" };
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const baseURL =
-  process.env.REACT_TEST_DEV_SERVER === "1"
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
     ? "http://127.0.0.1:4174"
-    : "http://127.0.0.1:4173";
+    : "http://127.0.0.1:4173");
 
 const syntheticIdentities = {
   "synthetic-token-a": {
@@ -364,7 +365,8 @@ for (const [path, link] of [
     await expect(admin).toHaveCount(0);
     await page.goBack();
     await expect(page).toHaveURL(
-      baseURL + (path.includes("admin.html") ? "/admin" : path),
+      baseURL +
+        (path.includes("admin.html") ? "/admin" : "/editorial?embedded=1"),
     );
     await expect(admin).toBeVisible();
     await expect(site).toHaveCount(0);
@@ -829,7 +831,7 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
 
   await trigger.click();
   await page.getByRole("link", { name: "指南", exact: true }).click();
-  await expect(page).toHaveURL(/\/guide\.html$/);
+  await expect(page).toHaveURL(/\/guide$/);
   await expect(
     page.getByRole("button", { name: "打开导航菜单" }),
   ).toHaveAttribute("aria-expanded", "false");

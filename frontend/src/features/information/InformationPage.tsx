@@ -1,7 +1,8 @@
+import { useEffect } from "react";
 import "./information.css";
 
 const pages = {
-  "guide.html": (
+  guide: (
     <>
           <h1>📘 新手指南</h1>
           <p><strong>🔍 搜索：</strong>点击顶部搜索框，可输入关键词并筛选按人物、时间查找史事。</p>
@@ -12,7 +13,7 @@ const pages = {
           <p><strong>⭐ 提示：</strong>页面支持响应式，手机、平板均可流畅使用。</p>
     </>
   ),
-  "contribute.html": (
+  contribute: (
     <>
           <h1>📝 如何投稿</h1>
           <p>欢迎向班史编纂委员会投稿！投稿内容可为班级趣事、人物轶事、重大事件等。</p>
@@ -30,7 +31,7 @@ const pages = {
           <p className="info-page__note">📬 我们会在收到投稿后 5 个工作日内审核回复。</p>
     </>
   ),
-  "joinus.html": (
+  joinus: (
     <>
           <h1>🤝 加入我们</h1>
           <p>欢迎加入班史编纂委员会！请联系以下负责人：</p>
@@ -51,7 +52,21 @@ const pages = {
 
 export type InformationPagePath = keyof typeof pages;
 
+const titles: Record<InformationPagePath, string> = {
+  guide: "使用指南",
+  contribute: "投稿说明",
+  joinus: "加入我们",
+};
+
 export function InformationPage({ page }: { page: InformationPagePath }) {
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = `${titles[page]} · 15班史记`;
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [page]);
+
   return (
     <section className="archive-information">
       <article className="archive-information__content">{pages[page]}</article>

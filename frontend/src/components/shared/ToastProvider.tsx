@@ -10,7 +10,7 @@ import {
   type PropsWithChildren,
 } from "react";
 
-export type ToastVariant = "default" | "success" | "error";
+type ToastVariant = "default" | "success" | "error";
 
 export type ToastOptions = {
   title: string;

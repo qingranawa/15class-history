@@ -1,28 +1,9 @@
 import { useId, type ReactNode } from "react";
 import { CircleAlert } from "lucide-react";
-import "@/styles/states.css";
 
 import { Button } from "@/components/ui/button";
 
-export function Spinner({ label, size = "small" }: { label?: string; size?: "small" | "medium" }) {
-  return (
-    <span
-      className={`ui-state__spinner ui-state__spinner--${size}`}
-      role={label ? "status" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-    />
-  );
-}
-
-export function LoadingState({ label = "正在加载" }: { label?: string }) {
-  return (
-    <div className="ui-state ui-state--loading" role="status" aria-busy="true">
-      <Spinner />
-      <span>{label}</span>
-    </div>
-  );
-}
+export { LoadingState, Spinner } from "./loading-state";
 
 export function Skeleton({ className = "" }: { className?: string }) {
   return <span className={`ui-skeleton${className ? ` ${className}` : ""}`} aria-hidden="true" />;
