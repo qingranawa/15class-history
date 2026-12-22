@@ -6,6 +6,7 @@ set -euo pipefail
 export HISTORY_SCREENSHOT_DIR="${HISTORY_SCREENSHOT_DIR:-$PWD/visual-regression-artifacts}"
 suite="${1:?browser suite required}"
 npm --prefix frontend run check:artifact
+bash scripts/ci/install-test-browser-runtime.sh
 case "$suite" in
   components)
     npm run test:components
