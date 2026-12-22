@@ -44,22 +44,13 @@ jobs:
         with:
           node-version: 24.24.0
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: npm ci
-      - if: hashFiles('frontend/package-lock.json') != ''
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.24.0
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Build the separate React artifact when present
-        if: hashFiles('frontend/package.json') != ''
-        run: |
-          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
-          npm ci --prefix frontend
-          npm run build --prefix frontend
-          npm run check:react-bundle-budget
-      - name: Build and inspect release artifact
-        run: npm run build:pages:release && npm run check:public-artifact && npm run check:bundle-budget
+      - run: npm ci --prefix frontend
+      - name: Build and verify the only Pages frontend
+        run: npm run build:pages:release && npm run check:public-artifact && npm run check:bundle-budget && npm run check:react-bundle-budget
       - name: Exercise migration, release state and backup recovery in synthetic SQLite only
         run: npm run test:integration && node --test tests/backup-recovery.test.mjs
       - name: MCP scoped credential contract in synthetic environment

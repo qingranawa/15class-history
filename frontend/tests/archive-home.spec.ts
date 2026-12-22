@@ -344,6 +344,65 @@ test("latest selects ten dated entries of regular history and records controls k
   await expect(layout.locator(".archive-timeline-node")).toHaveCount(13);
 });
 
+test("rapid archive sort and direction preserve both query updates and history", async ({
+  page,
+}) => {
+  const api = routeArchive(page);
+  await api.attach;
+  await page.goto(baseURL + "/?view=zhengshi&source=fixture&unknown=retained");
+  const sort = page.getByRole("combobox", { name: "排序方式" });
+  const direction = page.locator(".archive-sort__direction");
+  await expect(direction).toHaveAttribute("aria-pressed", "false");
+  await sort.click();
+  const option = page.getByRole("option", { name: "涉及人物最多" });
+  await option.focus();
+  await option.evaluate((el) => {
+    const toggle = document.querySelector<HTMLButtonElement>(
+      ".archive-sort__direction",
+    );
+    if (!toggle) throw new Error("Missing archive direction toggle");
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    toggle.click();
+  });
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get("recordSort") === "characters" &&
+      url.searchParams.get("recordOrder") === "desc" &&
+      url.searchParams.get("source") === "fixture" &&
+      url.searchParams.get("unknown") === "retained",
+  );
+  await expect(direction).toHaveAttribute("aria-pressed", "true");
+  await page.goBack();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get("recordSort") === "characters" &&
+      url.searchParams.get("recordOrder") === null &&
+      url.searchParams.get("source") === "fixture" &&
+      url.searchParams.get("unknown") === "retained",
+  );
+  await page.goBack();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get("recordSort") === null &&
+      url.searchParams.get("recordOrder") === null &&
+      url.searchParams.get("source") === "fixture",
+  );
+  await page.goForward();
+  await page.goForward();
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get("recordSort") === "characters" &&
+      url.searchParams.get("recordOrder") === "desc" &&
+      url.searchParams.get("source") === "fixture",
+  );
+});
+
 test("measured masonry cards keep independent columns, centered nodes and mobile URL layout preference", async ({
   page,
 }) => {
@@ -513,11 +572,39 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
       "aria-label",
       "史事时间轴",
     );
-    expect(
-      await cards.evaluateAll((items) =>
-        items.every((item) => item.getAttribute("data-column") === "0"),
-      ),
-    ).toBe(true);
+    // CSS hides the controls before ResizeObserver's layout frame commits
+    // the actual one-column positions and available widths.
+    await expect
+      .poll(
+        () =>
+          cards.evaluateAll((items, recordCount) => {
+            const boxes = items.map((item) => item.getBoundingClientRect());
+            const first = boxes[0];
+            return Boolean(
+              first &&
+              items.length === recordCount &&
+              !items[0]?.parentElement?.classList.contains(
+                "archive-records--masonry",
+              ) &&
+              items.every((item) => item.getAttribute("data-column") === "0") &&
+              boxes.every((box, index) => {
+                const previous = boxes[index - 1];
+                return (
+                  box.width > 0 &&
+                  box.height > 0 &&
+                  Math.abs(box.left - first.left) <= 1 &&
+                  Math.abs(box.right - first.right) <= 1 &&
+                  (!previous || box.top >= previous.bottom - 1)
+                );
+              }),
+            );
+          }, records.length),
+        {
+          message: `${width}px records settle into one aligned column without overlap`,
+          timeout: 2_000,
+        },
+      )
+      .toBe(true);
     await expect(page.locator(".archive-timeline-node")).toHaveCount(
       records.length,
     );
@@ -605,6 +692,15 @@ test("reader opens a published default, escapes literal text, restores focus and
   const reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader).toBeVisible();
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
+  await expect(reader.getByRole("link", { name: "加入我们" })).toHaveAttribute(
+    "href",
+    "/joinus",
+  );
+  await expect(reader.getByRole("link", { name: "编纂宪章" })).toHaveAttribute(
+    "href",
+    "/principle",
+  );
+  expect(new URL(page.url()).searchParams.get("source")).toBe("fixture");
   await expect(reader.locator("strong")).toHaveText("卷首");
   await expect(reader.locator(".archive-poem")).toHaveText("合成诗歌");
   await expect(reader.getByText("<article>字面内容</article>")).toBeVisible();
@@ -622,6 +718,54 @@ test("reader opens a published default, escapes literal text, restores focus and
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
   await page.goBack();
   await expect(reader).toHaveCount(0);
+});
+
+test("long reader versions scroll inside a narrow mobile tab row", async ({
+  page,
+}) => {
+  const names = Array.from(
+    { length: 7 },
+    (_, i) => `合成版本${i + 1}：长名称用于验收移动端横向标签滚动`,
+  );
+  await routeArchive(page, {
+    versions: (id) =>
+      names.map((name, i) => ({
+        ...makeVersion(
+          id,
+          "published",
+          `合成版本正文 ${i + 1}`,
+          i === 0 ? 1 : 0,
+        ),
+        name,
+      })),
+  }).attach;
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto(baseURL + "/?view=zhengshi&readingRecord=1");
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  const tabs = reader.getByRole("tablist", { name: "史事阅读版本" });
+  const first = tabs.getByRole("tab", { name: names[0]!, exact: true });
+  const last = tabs.getByRole("tab", { name: names[6]!, exact: true });
+  await expect(tabs.getByRole("tab")).toHaveCount(7);
+  await expect(first).toHaveAttribute("aria-selected", "true");
+  expect(await tabs.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+    true,
+  );
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  await first.focus();
+  await page.keyboard.press("End");
+  await expect(last).toBeFocused();
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  await expect(
+    reader.getByText("合成版本正文 7", { exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(() => tabs.evaluate((el) => el.scrollLeft))
+    .toBeGreaterThan(0);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
 });
 
 test("old article deep link refuses drafts, foreign version and no accessible published version", async ({ page }) => {
@@ -852,6 +996,68 @@ test("legacy search, random reading and private-browser annotations are interact
   await expect(notes.getByText("合成本地笔记")).toBeVisible();
   await page.reload();
   await expect(notes.getByText("合成本地笔记")).toBeVisible();
+});
+
+test("the search date range is inclusive and excludes invalid calendar dates", async ({
+  page,
+}) => {
+  const invalid = makeRecord(
+    7,
+    "zhengshi",
+    "合成无效日期",
+    "八上",
+    "2026-02-30",
+  );
+  await routeArchive(page, {
+    select: (type) => (type === "zhengshi" ? [a, b, invalid] : []),
+  }).attach;
+  await page.goto(baseURL + "/?view=zhengshi");
+  await page.getByRole("button", { name: "搜索全部史事" }).click();
+  const search = page.getByRole("dialog", { name: "史海钩沉" });
+  const hits = search.getByRole("list", { name: "搜索结果" }).getByRole("link");
+  await search.getByRole("radio", { name: "时间" }).click();
+  await search.getByLabel("开始日期").fill("2026-11-20");
+  await search.getByLabel("结束日期").fill("2026-11-20");
+  await search.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(hits).toHaveCount(1);
+  await expect(hits.first()).toContainText(a.title);
+  await search.getByLabel("开始日期").fill("2026-11-21");
+  await search.getByLabel("结束日期").fill("2026-11-21");
+  await search.getByRole("button", { name: "搜索", exact: true }).click();
+  await expect(hits).toHaveCount(0);
+});
+
+test("a public note survives a browser storage failure as an unsaved draft", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("hs_comments_public_v3:")) {
+        throw new DOMException(
+          "synthetic quota exhaustion",
+          "QuotaExceededError",
+        );
+      }
+      return setItem.call(this, key, value);
+    };
+  });
+  await routeArchive(page).attach;
+  await page.goto(baseURL + "/?view=zhengshi&readingRecord=1");
+  const notes = page.getByRole("region", { name: "雁过留声" });
+  await expect(
+    notes.getByText(/公开史事的评注只保存在本机浏览器/),
+  ).toBeVisible();
+  const draft = notes.getByLabel("评注内容");
+  await draft.fill("合成未保存评注");
+  await notes.getByRole("button", { name: "留下评注" }).click();
+  await expect(notes.getByRole("alert")).toHaveText(
+    "本机存储不可用，评注未保存。",
+  );
+  await expect(draft).toHaveValue("合成未保存评注");
+  await expect(notes.getByText("合成未保存评注", { exact: true })).toHaveCount(
+    0,
+  );
 });
 
 test("search keeps criteria through reading and reopening only until clear or an account switch", async ({
@@ -1327,7 +1533,7 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   await clickMenuButton("打开导航菜单");
   await page.getByRole("link", { name: "指南" }).click();
   await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
-  await expect(page).toHaveURL(/guide\.html$/);
+  await expect(page).toHaveURL(baseURL + "/guide");
   await page.goto(baseURL + "/?view=zhengshi");
   await expect(page.getByRole("heading", { name: "15班史记" })).toBeVisible();
 
@@ -1375,8 +1581,18 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   expect(paragraphSpacing.lineHeightRatio).toBeCloseTo(1.72, 2);
   expect(paragraphSpacing.paragraphStepInLines).toBeCloseTo(2, 1);
   const editTarget = reader.locator(".archive-reader-edit-entry a");
-  const editTargetBox = await editTarget.boundingBox();
-  expect(editTargetBox?.height).toBeGreaterThanOrEqual(44);
+  const editTargetGeometry = await editTarget.evaluate(
+    (element: HTMLElement) => ({
+      height: element.getBoundingClientRect().height,
+      layoutHeight: element.offsetHeight,
+      minHeight: Number.parseFloat(getComputedStyle(element).minHeight),
+    }),
+  );
+  // Measure in the page's CSS coordinate space, without Playwright's
+  // viewport-coordinate subtraction rounding 44px to 43.999992px.
+  expect(editTargetGeometry.height).toBeGreaterThanOrEqual(44);
+  expect(editTargetGeometry.layoutHeight).toBeGreaterThanOrEqual(44);
+  expect(editTargetGeometry.minHeight).toBeGreaterThanOrEqual(44);
   await page.screenshot({ path: "test-results/mobile-reader-top-after.png" });
   await reader.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await page.screenshot({ path: "test-results/mobile-reader-bottom-after.png" });

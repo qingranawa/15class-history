@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router";
 import {
   BookOpen,
   CalendarDays,
@@ -72,9 +72,7 @@ function Metric({
     </>
   );
   return tab ? (
-    <Link to="/admin" search={{ tab }}>
-      {content}
-    </Link>
+    <Link to={`/admin?tab=${encodeURIComponent(tab)}`}>{content}</Link>
   ) : (
     <div>{content}</div>
   );
@@ -199,7 +197,7 @@ export function Dashboard() {
           <h2>待办事项</h2>
           {visible && roleAtLeast(identity.role, "Reviewer") ? (
             <p>
-              <Link to="/admin" search={{ tab: "review" }}>
+              <Link to="/admin?tab=review">
                 待审核稿件 ·{" "}
                 {visible.filter((r) => r.status === "pending_review").length}
               </Link>
@@ -211,7 +209,7 @@ export function Dashboard() {
           )}
           {materialRows && (
             <p>
-              <Link to="/admin" search={{ tab: "materials" }}>
+              <Link to="/admin?tab=materials">
                 待处理投稿 ·{" "}
                 {
                   materialRows.filter(
@@ -281,31 +279,20 @@ export function Dashboard() {
           <div className="admin-dashboard__actions">
             {roleAtLeast(identity.role, "DraftWriter") && (
               <Button asChild variant="outline">
-                <Link to="/admin" search={{ tab: "drafts", action: "create" }}>
-                  撰写史事
-                </Link>
+                <Link to="/admin?tab=drafts&action=create">撰写史事</Link>
               </Button>
             )}
             <Button asChild variant="outline">
-              <Link to="/admin" search={{ tab: "materials", action: "create" }}>
-                上传素材
-              </Link>
+              <Link to="/admin?tab=materials&action=create">上传素材</Link>
             </Button>
             {roleAtLeast(identity.role, "Reviewer") && (
               <Button asChild variant="outline">
-                <Link to="/admin" search={{ tab: "review" }}>
-                  审核稿件
-                </Link>
+                <Link to="/admin?tab=review">审核稿件</Link>
               </Button>
             )}
             {roleAtLeast(identity.role, "SupervisorGeneral") && (
               <Button asChild variant="outline">
-                <Link
-                  to="/admin"
-                  search={{ tab: "characters", action: "create" }}
-                >
-                  添加人物
-                </Link>
+                <Link to="/admin?tab=characters&action=create">添加人物</Link>
               </Button>
             )}
           </div>

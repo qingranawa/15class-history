@@ -1,7 +1,10 @@
 import { StrictMode, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { AppProviders } from "../../src/app/providers";
-import { useToast } from "../../src/components/shared/ToastProvider";
+import {
+  ToastProvider,
+  useToast,
+} from "../../src/components/shared/ToastProvider";
 import { Button } from "../../src/components/ui/button";
 import { Dialog } from "../../src/components/ui/dialog";
 import {
@@ -70,7 +73,9 @@ export function mountFoundationHarness(container: HTMLElement): () => void {
   root.render(
     <StrictMode>
       <AppProviders>
-        <FoundationHarness />
+        <ToastProvider>
+          <FoundationHarness />
+        </ToastProvider>
       </AppProviders>
     </StrictMode>,
   );

@@ -44,10 +44,23 @@ for (const [theme, width, height] of [
       await expect(preview).toContainText("合成正文");
       const gradeSelect = dialog.locator('button[role="combobox"]').nth(0);
       const categorySelect = dialog.locator('button[role="combobox"]').nth(1);
+      await expect(gradeSelect).toHaveAccessibleName("学期");
+      await expect(categorySelect).toHaveAccessibleName("史事栏目");
       await gradeSelect.click();
       await expect(gradeSelect).toHaveAttribute("aria-expanded", "true");
-      await categorySelect.click();
+      await expect(page.getByRole("option", { name: "八上" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      // The semester options may cover the next trigger. Dismiss the list
+      // as a user would rather than trying to click through a live option.
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeVisible();
+      await expect(page.getByRole("listbox")).toBeHidden();
       await expect(gradeSelect).toHaveAttribute("aria-expanded", "false");
+      await expect(gradeSelect).toBeFocused();
+      await expect(gradeSelect).toContainText("八上");
+      await categorySelect.click();
       await expect(categorySelect).toHaveAttribute("aria-expanded", "true");
       await page.getByRole("option", { name: "戏史", exact: true }).click();
       await expect(categorySelect).toContainText("戏史");
@@ -486,7 +499,13 @@ test("访问等级表支持单条、批量、冲突和刷新持久化", async ({
         .get(),
     ).toMatchObject({ access_level: 6, status: "published" });
   } finally {
-    await fixture.close();
+    // Invalidation may still be refetching the admin summary after the
+    // mutation result is visible. Drain forwarded requests before closing D1.
+    try {
+      await page.unrouteAll({ behavior: "wait" });
+    } finally {
+      await fixture.close();
+    }
   }
 });
 

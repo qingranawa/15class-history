@@ -1,5 +1,6 @@
-import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect } from "react";
+import { Link, useLocation } from "react-router";
+import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
+import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import { ArrowLeft } from "lucide-react";
 import { editorialEntryMode, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
@@ -51,18 +52,22 @@ const tabs = editorialNavigation as ((typeof editorialNavigation)[number] & {
 })[];
 const managementTabs = new Set(["roster", "access"]);
 
-function loginUrl(prefix: string) {
-  const returnPath =
-    window.location.pathname + window.location.search + window.location.hash;
-  return `${prefix}login.html?redirect=${encodeURIComponent(returnPath)}`;
+function loginUrl(location: {
+  pathname: string;
+  search: string;
+  hash: string;
+}) {
+  const returnPath = location.pathname + location.search + location.hash;
+  return `/login?redirect=${encodeURIComponent(returnPath)}`;
 }
 
 export function SubmitRoute() {
   const { snapshot } = useSession();
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
-  });
-  const prefix = pathname.startsWith("/history/") ? "/history/" : "/";
+  const location = useLocation();
+  const form = useRef<HTMLFormElement>(null);
+  // A quick history return can keep the currently rendered form mounted
+  // while a lazy destination is loading. Discard fields when confirmed.
+  const discardDraft = useCallback(() => form.current?.reset(), []);
   useEffect(() => {
     document.title = "我要投稿 · 15班史记";
   }, []);
@@ -71,9 +76,9 @@ export function SubmitRoute() {
       {snapshot.status === "restoring" ? (
         <LoadingState label="正在检查登录状态…" />
       ) : snapshot.identity ? (
-        <EditorProvider key={snapshot.epoch}>
+        <EditorProvider key={snapshot.epoch} onNavigationDiscard={discardDraft}>
           <Suspense fallback={<LoadingState label="正在加载投稿表单" />}>
-            <SubmitPage />
+            <SubmitPage formRef={form} />
           </Suspense>
         </EditorProvider>
       ) : (
@@ -81,9 +86,9 @@ export function SubmitRoute() {
           <h1>我要投稿</h1>
           <p>
             投稿需要登录。
-            <a className="text-link" href={loginUrl(prefix)}>
+            <Link className="text-link" to={loginUrl(location)}>
               登录账户
-            </a>
+            </Link>
           </p>
         </article>
       )}
@@ -146,17 +151,10 @@ export function LifecyclePanel({
   }
 }
 
-function Workbench({
-  own,
-  search,
-  prefix,
-}: {
-  own: boolean;
-  search: LegacySearch;
-  prefix: string;
-}) {
+function Workbench({ own, search }: { own: boolean; search: LegacySearch }) {
   const { identity } = useEditor();
-  const navigate = useNavigate();
+  const location = useLocation();
+  const navigate = useRouteNavigate();
   const available = tabs.filter((entry) =>
     roleAtLeast(identity.role, entry.role),
   );
@@ -173,8 +171,7 @@ function Workbench({
     source: string;
   }) {
     void navigate({
-      to: prefix === "/history/" ? "/history/$legacyPath" : "/$legacyPath",
-      params: { legacyPath: "editorial.html" },
+      to: "/editorial",
       resetScroll: false,
       replace: true,
       search: (previous) => {
@@ -188,20 +185,20 @@ function Workbench({
     });
   }
   function tabLink(current: LifecycleTab) {
-    const query = new URLSearchParams(window.location.search);
+    const query = new URLSearchParams(location.search);
     query.set("tab", current);
     query.delete("year");
     query.delete("semester");
     query.delete("source");
-    return `${prefix}editorial.html?${query}`;
+    return `/editorial?${query}`;
   }
   return (
     <div className="editorial-shell">
       <header className="editorial-header">
-        <a className="text-link" href={own ? "/account" : "/admin"}>
+        <Link className="text-link" to={own ? "/account" : "/admin"}>
           <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />{" "}
           {own ? "返回账户" : "返回管理工作台"}
-        </a>
+        </Link>
         <h1>{own ? "本人列传" : "编纂工作台"}</h1>
         <p>
           {identity.username} · {own ? "班级身份" : identity.role} ·{" "}
@@ -213,13 +210,13 @@ function Workbench({
       {!own && (
         <nav className="editorial-tabs" aria-label="编纂栏目">
           {available.map(({ id: value, label: title, icon: Icon }) => (
-            <a
+            <Link
               key={value}
-              href={tabLink(value)}
+              to={tabLink(value)}
               aria-current={value === tab ? "page" : undefined}
             >
               <Icon size={20} strokeWidth={1.75} aria-hidden="true" /> {title}
-            </a>
+            </Link>
           ))}
         </nav>
       )}
@@ -229,9 +226,9 @@ function Workbench({
         <section className="editorial-panel">
           <h2>管理工作台入口</h2>
           <p>名册与访问等级属于管理工作台，不在编纂内容入口处理。</p>
-          <a className="text-link" href={`/admin?tab=${search.tab}`}>
+          <Link className="text-link" to={`/admin?tab=${search.tab}`}>
             前往管理工作台
-          </a>
+          </Link>
         </section>
       ) : tab ? (
         <Suspense fallback={<LoadingState label="正在加载编纂栏目" />}>
@@ -252,15 +249,9 @@ function Workbench({
 
 export function EditorialEntry() {
   const { snapshot } = useSession();
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
-  });
-  const search = useSearch({ strict: false }) as LegacySearch;
-  const prefix = pathname.startsWith("/history/") ? "/history/" : "/";
-  const mode = useRouterState({
-    select: (state) =>
-      editorialEntryMode(state.location.pathname, state.location.searchStr),
-  });
+  const location = useLocation();
+  const search = useRouteSearch();
+  const mode = editorialEntryMode(location.pathname, location.search);
   const embedded = mode === "embedded";
   const own = mode === "own";
   useEffect(() => {
@@ -283,14 +274,14 @@ export function EditorialEntry() {
             ? "需要登录站点账户。"
             : "请通过管理工作台登录。该入口不会采用站点账户的凭据。"}
         </p>
-        <a className="text-link" href={own ? loginUrl(prefix) : "/admin"}>
+        <Link className="text-link" to={own ? loginUrl(location) : "/admin"}>
           {own ? "登录账户" : "管理工作台"}
-        </a>
+        </Link>
       </section>
     );
   return (
     <EditorProvider key={snapshot.epoch}>
-      <Workbench own={own} search={search} prefix={prefix} />
+      <Workbench own={own} search={search} />
     </EditorProvider>
   );
 }

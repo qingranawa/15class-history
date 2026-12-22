@@ -1,4 +1,5 @@
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { ALL_RECORDS_HREF, useArchiveHistoryState } from "./records-navigation";
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, ErrorState } from "@/components/ui/states";
@@ -105,10 +106,10 @@ function Chronology({ items, events, records, filters }: {
             note: "未载之事，亦待执笔。",
             action: (
               <>
-                <Link to="/" search={{ view: "zhengshi" }}>
+                <Link to={ALL_RECORDS_HREF}>
                   浏览正史
                 </Link>
-                <a href="/submit.html">提交草稿</a>
+                <Link to="/submit">提交草稿</Link>
               </>
             ),
           })}
@@ -142,7 +143,7 @@ export function ReadingSections({ view, search, recordOverlay }: {
   const chapterBookmark = useRef<{
     scope: string; view: ChapterView; kind: Chapter["kind"]; id: number;
   } | null>(null);
-  const sectionEntry = useRouterState({ select: (state) => state.location.state.archiveSectionEntry });
+  const { archiveSectionEntry: sectionEntry } = useArchiveHistoryState();
   const [filters, setFilters] = useState(allYears);
   const dataQuery = useReadingSections(view, filters);
   const data = currentResult(dataQuery);
@@ -303,10 +304,10 @@ export function ReadingSections({ view, search, recordOverlay }: {
             note="未载之事，亦待执笔。"
             action={
               <>
-                <Link to="/" search={{ view: "zhengshi" }}>
+                <Link to={ALL_RECORDS_HREF}>
                   浏览正史
                 </Link>
-                <a href="/submit.html">提交草稿</a>
+                <Link to="/submit">提交草稿</Link>
               </>
             }
           />

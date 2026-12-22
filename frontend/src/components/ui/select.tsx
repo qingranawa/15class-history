@@ -201,9 +201,6 @@ export function FieldSelect({
   );
 }
 
-export const SelectGroup = SelectPrimitive.Group;
-export const SelectLabel = SelectPrimitive.Label;
-export const SelectSeparator = SelectPrimitive.Separator;
 
 export function SelectItem({
   className,

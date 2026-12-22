@@ -1,4 +1,5 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { ALL_RECORDS_HREF, useArchiveHref } from "./records-navigation";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
@@ -9,26 +10,32 @@ import { calendarDateLabel, previewText, withoutRecordReader } from "./model";
 
 import { Input, Select } from "@/components/ui/controls";
 
-declare module "@tanstack/history" {
-  interface HistoryState {
-    archiveSectionEntry?: string;
-  }
-}
-
 export type RecordMap = ReadonlyMap<number, ArchiveRecord>;
 
 export function linkedRecords(item: Chapter, records: RecordMap) {
   return item.recordIds.flatMap((id) => records.get(id) ?? []);
 }
 
-export function ChapterLink({ item, className, children }: {
-  item: Chapter; className: string; children: ReactNode;
+function ChapterLink({
+  item,
+  className,
+  children,
+}: {
+  item: Chapter;
+  className: string;
+  children: ReactNode;
 }) {
+  const href = useArchiveHref();
   return (
     <Link
-      to="/" className={className} preload={false} resetScroll={false}
+      to={href((previous) => ({
+        ...withoutRecordReader(previous),
+        reading: item.kind,
+        readingId: item.id,
+      }))}
+      className={className}
+      preventScrollReset
       state={{ archiveSectionEntry: `${item.kind}:${item.id}` }}
-      search={(previous) => ({ ...withoutRecordReader(previous), reading: item.kind, readingId: item.id })}
     >
       {children}
     </Link>
@@ -46,21 +53,20 @@ export function ReaderRecordLink({
   className?: string;
   sequence?: number[];
 }) {
+  const href = useArchiveHref();
   return (
     <Link
       data-archive-record-id={id}
-      to="/"
+      to={href((previous) => ({
+        ...withoutRecordReader(previous),
+        readingRecord: id,
+      }))}
       className={className ?? ""}
-      preload={false}
-      resetScroll={false}
+      preventScrollReset
       state={{
         archiveReaderEntry: id,
         ...(sequence ? { archiveReaderNeighbors: { sequence } } : {}),
       }}
-      search={(previous) => ({
-        ...withoutRecordReader(previous),
-        readingRecord: id,
-      })}
     >
       {children}
     </Link>
@@ -104,32 +110,54 @@ export function BiographyList({ items }: { items: Chapter[] }) {
     <>
       <p>选择人物，阅读其列传。</p>
       {snapshot.identity?.rosterVerified && (
-        <a className="chapter-own" href="/editorial.html?tab=biography&own=1">编辑本人列传</a>
+        <Link className="chapter-own" to="/editorial?tab=biography&own=1">
+          编辑本人列传
+        </Link>
       )}
       <div className="chapter-controls">
-        <label>搜索人物
+        <label>
+          搜索人物
           <Input
-            type="search" autoComplete="off" placeholder="输入姓名" value={term}
+            type="search"
+            autoComplete="off"
+            placeholder="输入姓名"
+            value={term}
             onChange={(event) => setTerm(event.currentTarget.value)}
           />
         </label>
-        <label>排序
-          <Select value={sort} onChange={(event) => setSort(event.currentTarget.value)}>
+        <label>
+          排序
+          <Select
+            value={sort}
+            onChange={(event) => setSort(event.currentTarget.value)}
+          >
             <option value="name">姓名</option>
             <option value="title">列传标题</option>
           </Select>
         </label>
       </div>
-      {visible.length ? <Biographies rows={visible} /> : rows.length === 0 && !needle ? (
+      {visible.length ? (
+        <Biographies rows={visible} />
+      ) : rows.length === 0 && !needle ? (
         <EmptyState
           variant="editorial"
           eyebrow="列传 · 卷帙待续"
           title="此卷尚无列传"
           description="本栏目暂无可供阅读的列传。"
           note="未载之事，亦待执笔。"
-          action={<><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>}
+          action={
+            <>
+              <Link to={ALL_RECORDS_HREF}>浏览正史</Link>
+              <Link to="/submit">提交草稿</Link>
+            </>
+          }
         />
-      ) : <EmptyState variant="compact" title={needle ? "未寻得相关列传。" : "暂无匹配列传。"} />}
+      ) : (
+        <EmptyState
+          variant="compact"
+          title={needle ? "未寻得相关列传。" : "暂无匹配列传。"}
+        />
+      )}
       {!!pending.length && (
         <section className="chapter-pending">
           <h3>待核验的历史列传</h3>
@@ -169,7 +197,12 @@ export function TopicList({ items, records }: { items: Chapter[]; records: Recor
       title="此卷尚无专题"
       description="本栏目暂无可供阅读的专题史。"
       note="未载之事，亦待执笔。"
-      action={<><Link to="/" search={{ view: "zhengshi" }}>浏览正史</Link><a href="/submit.html">提交草稿</a></>}
+      action={
+        <>
+          <Link to={ALL_RECORDS_HREF}>浏览正史</Link>
+          <Link to="/submit">提交草稿</Link>
+        </>
+      }
     />
   );
   return (

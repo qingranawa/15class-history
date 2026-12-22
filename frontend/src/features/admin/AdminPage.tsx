@@ -1,4 +1,5 @@
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Dashboard } from "./Dashboard";
@@ -27,7 +28,6 @@ import {
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import { useSession } from "@/session/session-context";
-import { LoginPage } from "@/features/account/LoginPage";
 import { Dialog } from "@/components/ui/dialog";
 import "@/features/editorial/editorial.css";
 import "./admin.css";
@@ -35,6 +35,11 @@ import "./admin.css";
 import { Menu } from "lucide-react";
 import { adminNavigation } from "@/features/editorial/navigation";
 
+const AdminLogin = lazy(() =>
+  import("@/features/account/LoginPage").then(({ LoginPage }) => ({
+    default: LoginPage,
+  })),
+);
 const LifecyclePanel = lazy(() =>
   import("@/features/editorial/EditorialEntry").then((module) => ({
     default: module.LifecyclePanel,
@@ -80,9 +85,9 @@ const counts = z.array(
 function AdminWorkspace() {
   const { identity } = useEditor();
   const { signOut } = useSession();
-  const search = useSearch({ strict: false }) as LegacySearch;
+  const search = useRouteSearch();
 
-  const navigate = useNavigate();
+  const navigate = useRouteNavigate();
   const toggle = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState(false);
 
@@ -158,7 +163,7 @@ function AdminWorkspace() {
   const sidebarContent = (
     <>
       <header>
-        <Link className="text-link" to="/" search={{}}>
+        <Link className="text-link" to="/">
           15班史记
         </Link>
         <p>
@@ -186,8 +191,7 @@ function AdminWorkspace() {
               {links.map(({ id, label: text, icon: Icon }) => (
                 <Link
                   key={id}
-                  to="/admin"
-                  search={{ tab: id }}
+                  to={`/admin?tab=${id}`}
                   onClick={() => setOpened(false)}
                   aria-current={active === id ? "page" : undefined}
                 >
@@ -309,7 +313,11 @@ export function AdminPage() {
   if (snapshot.status === "restoring" && !snapshot.fault)
     return <LoadingState label="正在验证管理账户" />;
   if (!snapshot.identity || !isStaffRole(snapshot.identity.role))
-    return <LoginPage mode="admin" />;
+    return (
+      <Suspense fallback={<LoadingState label="正在加载管理登录" />}>
+        <AdminLogin mode="admin" />
+      </Suspense>
+    );
   return (
     <EditorProvider key={snapshot.epoch}>
       <AdminWorkspace />

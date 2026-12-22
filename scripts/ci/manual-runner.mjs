@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { setTimeout as delay } from "node:timers/promises";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 const level = process.env.QUALITY_LEVEL || "L5";
@@ -11,6 +10,7 @@ const browser = process.env.QUALITY_BROWSER || "chromium";
 const pages = (process.env.QUALITY_PAGES || "all")
   .split(",")
   .map((value) => value.trim())
+  .map((page) => (page === "disclaimer" ? "principle" : page))
   .filter(Boolean);
 const theme = process.env.QUALITY_THEME || "all";
 const pageNames = new Set([
@@ -23,6 +23,7 @@ const pageNames = new Set([
   "submit",
   "admin",
   "editorial",
+  "principle",
 ]);
 assert.match(level, /^L[0-5]$/);
 assert.ok(
@@ -105,7 +106,6 @@ const selectedPages = pages.includes("all") ? undefined : pages.join(",");
 const selectedPageNames = new Set(
   selectedPages ? selectedPages.split(",") : pageNames,
 );
-const includesPage = (page) => selectedPageNames.has(page);
 const selectedWidths = [
   ...new Set(viewportValues.map((value) => value.split("x")[0])),
 ];
@@ -156,40 +156,71 @@ const isBackend = [
   "migrations",
   "mcp",
 ].includes(module);
-const needsStaticServer =
-  ["layout", "browser", "visual", "full"].includes(testType) ||
-  (["L2", "L4"].includes(level) && isFrontend) ||
-  (level !== "L3" &&
-    testType === "related" &&
-    (["all", "frontend", "editorial"].includes(module) ||
-      selectedPages !== undefined));
-let server;
-if (needsStaticServer) {
-  server = spawn(
-    "python3",
-    [
-      "-m",
-      "http.server",
-      "8765",
-      "--directory",
-      "history",
-      "--bind",
-      "127.0.0.1",
-    ],
-    { stdio: "ignore" },
+let reactBuilt = false;
+function ensureReactBuild() {
+  if (reactBuilt) return;
+  assert.ok(
+    existsSync("frontend/package-lock.json"),
+    "frontend dependency lock is required",
   );
-  process.on("exit", () => server?.kill("SIGTERM"));
-  let ready = false;
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    try {
-      if ((await fetch("http://127.0.0.1:8765/index.html")).ok) {
-        ready = true;
-        break;
-      }
-    } catch {}
-    await delay(500);
-  }
-  assert.ok(ready, "local static test server did not start");
+  run("npm", ["run", "build", "--prefix", "frontend"]);
+  run("npm", ["run", "check:react-bundle-budget"]);
+  reactBuilt = true;
+}
+const pageSpecs = {
+  home: [
+    "archive-home",
+    "public-insights",
+    "legacy-shell",
+    "local-comments-scope",
+    "people-masonry",
+    "stat-time-curve",
+  ],
+  guide: ["react-migration-routes"],
+  contribute: ["react-migration-routes"],
+  joinus: ["react-migration-routes"],
+  login: [
+    "formal-account",
+    "session-shell",
+    "session-recovery",
+    "legacy-shell",
+  ],
+  account: ["formal-account", "session-shell", "session-recovery"],
+  submit: ["business-lifecycle"],
+  admin: [
+    "business-lifecycle",
+    "formal-admin-functions",
+    "admin-record-edit",
+    "admin-record-relations",
+    "admin-all-records",
+  ],
+  editorial: [
+    "business-lifecycle",
+    "formal-record-lifecycle",
+    "formal-public-chapters",
+    "legacy-shell",
+  ],
+  principle: ["principle"],
+};
+function runBrowser() {
+  ensureReactBuild();
+  const selectedSpecs = selectedPages
+    ? [
+        ...new Set([...selectedPageNames].flatMap((name) => pageSpecs[name])),
+      ].map((name) => `tests/${name}.spec.ts`)
+    : [];
+  for (const engine of browsers)
+    run(
+      "npm",
+      [
+        "run",
+        "test:browser",
+        ...(selectedSpecs.length ? ["--", ...selectedSpecs] : []),
+      ],
+      {
+        REACT_TEST_ENGINES: engine,
+      },
+    );
 }
 const runL0 = async () => {
   run("npm", ["run", "check:js"]);
@@ -204,8 +235,9 @@ const runL0 = async () => {
   run("npm", ["run", "check:bundle-budget"]);
 };
 const runLayout = () => {
+  ensureReactBuild();
   for (const engine of browsers) {
-    run("node", ["tests/layout-integrity.cjs"], {
+    run("npm", ["run", "test:layout"], {
       PLAYWRIGHT_BROWSER: engine,
       ...(selectedPages ? { LAYOUT_PAGES: selectedPages } : {}),
       LAYOUT_VIEWPORTS: viewportValues.join(","),
@@ -214,54 +246,12 @@ const runLayout = () => {
   }
 };
 const runFrontend = () => {
-  if (existsSync("frontend/package.json")) {
-    assert.ok(
-      existsSync("frontend/package-lock.json"),
-      "frontend/package.json requires its own package-lock.json",
-    );
-    run("npm", ["run", "test:unit", "--prefix", "frontend"]);
-    run("npm", ["run", "build", "--prefix", "frontend"]);
-    run("npm", ["run", "check:react-bundle-budget"]);
-  }
-  if (includesPage("home")) {
-    run("npm", ["run", "test:components"], {
-      HISTORY_TEST_URL: "http://127.0.0.1:8765",
-    });
-    run("node", ["tests/interaction-regression.cjs"], {
-      HISTORY_TEST_URL: "http://127.0.0.1:8765",
-    });
-    run("node", ["tests/failure-regression.cjs"], {
-      HISTORY_TEST_URL: "http://127.0.0.1:8765",
-    });
-  }
-  if (includesPage("login")) {
-    run("node", ["tests/login-regression.cjs"], {
-      HISTORY_TEST_URL: "http://127.0.0.1:8765",
-    });
-  }
-  for (const engine of browsers) {
-    if (includesPage("editorial")) {
-      run("node", ["tests/editorial-workflows.cjs"], {
-        PLAYWRIGHT_BROWSER: engine,
-        HISTORY_TEST_URL: "http://127.0.0.1:8765",
-      });
-    }
-    if (includesPage("home")) {
-      for (const colorScheme of selectedThemes)
-        for (const selectedViewport of viewportValues) {
-          const [selectedWidth, selectedHeight] = selectedViewport.split("x");
-          run("node", ["tests/ui-matrix.cjs"], {
-            PLAYWRIGHT_BROWSER: engine,
-            HISTORY_TEST_URL: "http://127.0.0.1:8765",
-            UI_MATRIX_SCHEME: colorScheme,
-            UI_MATRIX_WIDTH: selectedWidth,
-            UI_MATRIX_HEIGHT: selectedHeight,
-          });
-        }
-    }
-  }
-  runLayout();
+  run("npm", ["run", "test:unit", "--prefix", "frontend"]);
+  ensureReactBuild();
   run("npm", ["run", "check:feature-parity"]);
+  runBrowser();
+  if (selectedPageNames.has("home")) run("npm", ["run", "test:components"]);
+  runLayout();
 };
 const runBackend = () => {
   if (
@@ -332,11 +322,6 @@ else if (testType === "browser") {
     "browser validation requires module all, frontend, or editorial",
   );
   runFrontend();
-  if (pages.includes("all"))
-    run("npm", ["run", "test:browser"], {
-      HISTORY_TEST_URL: "http://127.0.0.1:8765",
-      HISTORY_TEST_ENGINES: "chromium",
-    });
 } else if (testType === "integration") runBackend();
 else if (testType === "migration") runBackend();
 else if (testType === "permission") runBackend();
@@ -357,34 +342,11 @@ else if (full) {
   if (isBackend) runBackend();
 }
 if (testType === "visual" && !full) runLayout();
-if (full && isFrontend) {
-  for (const engine of browsers) {
-    run("node", ["scripts/test-editorial-engines.mjs"], {
-      PLAYWRIGHT_BROWSERS: engine,
-    });
-  }
-  if (existsSync("frontend/package.json"))
-    for (const engine of browsers)
-      run("npm", [
-        "run",
-        "test:e2e",
-        "--prefix",
-        "frontend",
-        "--",
-        `--browser=${engine}`,
-      ]);
-  run("npm", ["run", "test:browser"], {
-    HISTORY_TEST_URL: "http://127.0.0.1:8765",
-    HISTORY_TEST_ENGINES: "chromium",
-  });
-}
 if ((full && isFrontend) || testType === "visual") {
   run("npm", ["run", "test:visual"], {
-    HISTORY_TEST_URL: "http://127.0.0.1:8765",
     VISUAL_PAGES: selectedPages || "all",
     VISUAL_WIDTHS: visualWidths.join(","),
     VISUAL_THEMES: selectedThemes.join(","),
-    VISUAL_DIFF_MAX_PERCENT: "2",
   });
 }
 if (
@@ -396,7 +358,6 @@ if (
 ) {
   run("npm", ["run", "test:unit"]);
 }
-if (server) server.kill("SIGTERM");
 process.stdout.write(
   "Manual validation finished. No production deployment or production data write was requested or executed.\n",
 );

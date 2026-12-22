@@ -1,4 +1,5 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { useArchiveHref } from "./records-navigation";
 import {
   useEffect,
   useLayoutEffect,
@@ -61,6 +62,7 @@ function SearchResults({
   keyword: string;
   onResultNavigate: () => void;
 }) {
+  const href = useArchiveHref();
   const pattern = keyword
     ? new RegExp(`(${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi")
     : null;
@@ -110,14 +112,12 @@ function SearchResults({
               <li key={row.id}>
                 <Link
                   id={`archive-search-result-${row.id}`}
-                  to="/"
-                  preload={false}
-                  resetScroll={false}
-                  onClick={onResultNavigate}
-                  search={(previous) => ({
+                  to={href((previous) => ({
                     ...withoutRecordReader(previous),
                     readingRecord: row.id,
-                  })}
+                  }))}
+                  preventScrollReset
+                  onClick={onResultNavigate}
                   state={{
                     archiveReaderEntry: row.id,
                     archiveReaderNeighbors: {

@@ -6,7 +6,12 @@ import { isFormatCheckSupported } from "../scripts/ci/format-check-policy.mjs";
 
 test("format check only selects files with a configured Prettier parser", () => {
   assert.equal(isFormatCheckSupported("worker/migration.sql"), false);
-  assert.equal(isFormatCheckSupported("history/js/editorial.js"), true);
+  assert.equal(
+    isFormatCheckSupported(
+      "frontend/src/features/editorial/EditorialEntry.tsx",
+    ),
+    true,
+  );
   assert.equal(isFormatCheckSupported("docs/quality.md"), true);
 });
 
@@ -22,7 +27,7 @@ test("documentation-only changes skip code suites", () => {
 });
 
 test("UI changes schedule front-end suites and formal PR acceptance", () => {
-  const plan = analyzePaths(["history/css/components/button.css"]);
+  const plan = analyzePaths(["frontend/src/styles/controls.css"]);
   assert.equal(plan.frontend, true);
   assert.equal(plan.backend, false);
   assert.equal(plan.l1Frontend, true);
@@ -36,6 +41,7 @@ test("UI changes schedule front-end suites and formal PR acceptance", () => {
     "home",
     "joinus",
     "login",
+    "principle",
     "submit",
   ]);
 });
@@ -53,7 +59,7 @@ test("page, workflow, and quality-data changes include indirect test consumers",
     assert.equal(plan.frontend, true, `${path} must schedule frontend suites`);
     assert.equal(plan.backend, true, `${path} must schedule backend suites`);
     assert.equal(plan.infrastructure, true, `${path} must be high scope`);
-    assert.equal(plan.frontendPages.length, 9);
+    assert.equal(plan.frontendPages.length, 10);
     assert.equal(plan.docsOnly, false);
   }
 });

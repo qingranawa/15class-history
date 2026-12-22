@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router";
 import {
   ChevronDown,
   LogOut,
@@ -60,7 +60,7 @@ export function AccountMenu() {
           账户设置
         </Link>
         {isStaffRole(identity.role) && (
-          <Link to="/admin" search={{}} onClick={close}>
+          <Link to="/admin" onClick={close}>
             <ShieldCheck size={18} aria-hidden="true" />
             管理后台
           </Link>

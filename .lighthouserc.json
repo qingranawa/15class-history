@@ -1,8 +1,10 @@
 {
   "ci": {
     "collect": {
-      "staticDistDir": "history",
-      "url": ["http://localhost:4173/", "http://localhost:4173/guide.html"],
+      "startServerCommand": "npm --prefix frontend run build && npm --prefix frontend run preview -- --mode visual --port 4173",
+      "startServerReadyPattern": "Local:",
+      "startServerReadyTimeout": 180000,
+      "url": ["http://127.0.0.1:4173/", "http://127.0.0.1:4173/guide"],
       "numberOfRuns": 1,
       "settings": {
         "formFactor": "mobile",

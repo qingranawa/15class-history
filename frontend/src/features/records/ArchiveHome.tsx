@@ -1,9 +1,6 @@
-import {
-  useNavigate,
-  useRouter,
-  useRouterState,
-  useSearch,
-} from "@tanstack/react-router";
+import { useNavigate } from "react-router";
+import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
+import { useArchiveHistoryState } from "./records-navigation";
 import {
   lazy,
   Suspense,
@@ -12,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { isKnownLegacyView, type LegacySearch } from "@/app/legacy-routing";
+import { isKnownLegacyView } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import {
   ArchiveListSkeleton,
@@ -81,17 +78,6 @@ const ArchiveRecordListing = lazy(() =>
     default: module.ArchiveRecordListing,
   })),
 );
-
-declare module "@tanstack/history" {
-  interface HistoryState {
-    archiveReaderEntry?: number;
-    archiveReaderNeighbors?: {
-      previousId?: number;
-      nextId?: number;
-      sequence?: number[];
-    };
-  }
-}
 
 function RandomEntry({
   reading,
@@ -165,12 +151,10 @@ function BackToTop() {
 
 export function ArchiveHome() {
   const { snapshot } = useSession();
-  const search = useSearch({ from: "/" }) as LegacySearch;
-  const router = useRouter();
-  const navigate = useNavigate({ from: "/" });
-  const originEntry = useRouterState({
-    select: (state) => state.location.state.archiveReaderEntry,
-  });
+  const search = useRouteSearch();
+  const navigate = useRouteNavigate();
+  const back = useNavigate();
+  const { archiveReaderEntry: originEntry } = useArchiveHistoryState();
   const archiveBrowser = useRef<HTMLElement>(null);
   const bookmarkReturn = useRef<number | undefined>(undefined);
   const useConfiguredGrade =
@@ -248,7 +232,7 @@ export function ArchiveHome() {
 
   function close() {
     if (originEntry === state.readingId) {
-      router.history.back();
+      void back(-1);
       return;
     }
     if (standaloneTimeline) bookmarkReturn.current = state.readingId;
@@ -347,7 +331,7 @@ export function ArchiveHome() {
         ) : !state.type ? (
           <EmptyState
             title={state.label}
-            description="这部分仍由旧版班史提供，尚未迁入此版。"
+            description="当前栏目暂无可用内容。"
           />
         ) : needsGrade || (!guest && !signedIn) ? (
           <ArchiveListSkeleton grid={state.grid} />

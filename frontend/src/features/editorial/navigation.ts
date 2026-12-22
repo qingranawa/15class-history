@@ -4,9 +4,23 @@ import {
   Users, UserCog, type LucideIcon,
 } from "lucide-react";
 
-export type NavigationId = "dashboard" | "records" | "materials" | "drafts" | "review" | "published" |
-  "characters" | "committee" | "biography" | "timeline" | "topics" | "commemorations" |
-  "roster" | "users" | "access" | "system";
+type NavigationId =
+  | "dashboard"
+  | "records"
+  | "materials"
+  | "drafts"
+  | "review"
+  | "published"
+  | "characters"
+  | "committee"
+  | "biography"
+  | "timeline"
+  | "topics"
+  | "commemorations"
+  | "roster"
+  | "users"
+  | "access"
+  | "system";
 type NavigationItem = { id: NavigationId; label: string; icon: LucideIcon; role: string };
 
 export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
@@ -33,7 +47,7 @@ export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
   ] },
 ];
 
-export const editorialExtras: NavigationItem[] = [
+const editorialExtras: NavigationItem[] = [
   { id: "published", label: "已发布史事", icon: LibraryBig, role: "Reviewer" },
 ];
 

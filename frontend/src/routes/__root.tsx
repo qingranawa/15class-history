@@ -1,45 +1,74 @@
 import {
-  createRootRoute,
-  lazyRouteComponent,
+  Link,
+  Navigate,
   Outlet,
-  useRouterState,
-} from "@tanstack/react-router";
+  ScrollRestoration,
+  useLocation,
+  useRouteError,
+} from "react-router";
 import { lazy, Suspense } from "react";
-import { AppShell } from "@/components/shared/AppShell";
+import { LoadingState } from "@/components/ui/loading-state";
+import { getAppRouteRedirect } from "@/app/legacy-routing";
+
+// Login and the administration surface have their own chrome. Only load
+// the public shell on routes which actually render its navigation and footer.
+const AppShell = lazy(() =>
+  import("@/components/shared/AppShell").then(({ AppShell }) => ({
+    default: AppShell,
+  })),
+);
 
 const DevUiPreview = import.meta.env.DEV
   ? lazy(() => import("@/components/ui/preview").then(({ UiPreview }) => ({ default: UiPreview })))
   : null;
 
-const NotFoundPage = lazyRouteComponent(
-  () => import("./not-found"),
-  "NotFoundPage",
-);
-
-function RootLayout() {
-  const { pathname, search } = useRouterState({
-    select: (state) => state.location,
-  });
+export function RootLayout() {
+  const { pathname, search, hash } = useLocation();
+  const redirectTo = getAppRouteRedirect(pathname, search, hash);
+  if (redirectTo) return <Navigate to={redirectTo} replace />;
 
   if (import.meta.env.DEV && pathname === "/__ui-preview" && DevUiPreview) {
     return <Suspense fallback={null}><DevUiPreview /></Suspense>;
   }
 
-  if (pathname === "/login" || pathname === "/admin") {
-    return <div id="app-root" data-route-path={pathname}><Outlet /></div>;
-  }
+  const outlet = (
+    <Suspense fallback={<LoadingState label="正在加载班史页面" />}>
+      <Outlet key={pathname} />
+    </Suspense>
+  );
 
   return (
     <div id="app-root" data-route-path={pathname}>
-      <AppShell pathname={pathname} search={search}>
-        <Outlet key={pathname} />
-      </AppShell>
+      {pathname === "/login" || pathname === "/admin" ? (
+        outlet
+      ) : (
+        <Suspense fallback={<LoadingState label="正在加载班史页面" />}>
+          <AppShell pathname={pathname}>{outlet}</AppShell>
+        </Suspense>
+      )}
+      <ScrollRestoration />
     </div>
   );
 }
 
-export const rootRoute = createRootRoute({
-  validateSearch: (search: Record<string, unknown>) => search,
-  component: RootLayout,
-  notFoundComponent: NotFoundPage,
-});
+export function RouteErrorPage() {
+  // Keep route exceptions (which may contain server data) out of the rendered page.
+  const error = useRouteError();
+  return (
+    <section
+      className="content-panel"
+      aria-labelledby="route-error-title"
+      role="alert"
+    >
+      <h1 id="route-error-title">暂时无法加载页面</h1>
+      <p>
+        {error instanceof Error
+          ? "请重新载入，或先返回首页。"
+          : "请从首页重新进入。"}
+      </p>
+      <Link className="text-link" to="/">
+        返回班史首页
+      </Link>
+    </section>
+  );
+}

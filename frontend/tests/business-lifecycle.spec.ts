@@ -1,10 +1,12 @@
+import { parseRouteSearch } from "../src/app/route-search";
 import { selectSharedOption } from "./helpers/select";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Dialog, type Page } from "@playwright/test";
 
 const origin =
-  process.env.REACT_TEST_DEV_SERVER === "1"
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
     ? "http://127.0.0.1:4174"
-    : "http://127.0.0.1:4173";
+    : "http://127.0.0.1:4173");
 const site = {
   id: 1001,
   username: "fixture-site",
@@ -140,6 +142,40 @@ test("site credential login preserves old return URL and does not change staff c
   );
 });
 
+test("anonymous legacy submission returns to the canonical form after site login", async ({
+  page,
+}) => {
+  const seen = await fakeApi(page);
+  const returnPath = "/submit?source=synthetic#draft";
+  await page.goto(origin + "/history/submit.html?source=synthetic#draft");
+  await expect(page).toHaveURL(origin + returnPath);
+  await expect(page.getByLabel("投稿内容")).toHaveCount(0);
+  await page.getByRole("link", { name: "登录账户", exact: true }).click();
+  await expect(page).toHaveURL(
+    origin + "/login?redirect=" + encodeURIComponent(returnPath),
+  );
+
+  await page.getByLabel("用户名").fill(site.username);
+  await page
+    .getByLabel("密码", { exact: true })
+    .fill("synthetic-password/not-real");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(origin + returnPath);
+  await expect(page.getByLabel("投稿标题")).toBeVisible();
+  await expect(page.getByLabel("投稿内容")).toBeVisible();
+  expect(
+    seen
+      .filter(({ method }) => method === "POST")
+      .map(({ path, bearer }) => ({ path, bearer })),
+  ).toEqual([{ path: "/api/auth/login", bearer: "" }]);
+  expect(
+    await page.evaluate(() => [
+      localStorage.getItem("site_token"),
+      localStorage.getItem("admin_token"),
+    ]),
+  ).toEqual([token("site"), null]);
+});
+
 test("admin rejects ordinary identity and never saves it in admin credentials", async ({
   page,
 }) => {
@@ -170,6 +206,8 @@ test("quoted or duplicated embedded flags never admit the editorial scope", asyn
   for (const entry of [
     "/editorial.html?embedded=%221%22&tab=review",
     "/history/editorial.html?embedded=1&embedded=0&tab=review",
+    "/editorial?embedded=%221%22&tab=review",
+    "/editorial?embedded=1&embedded=0&tab=review",
   ]) {
     await page.goto(origin + entry);
     await expect(page).toHaveURL(origin + "/");
@@ -179,6 +217,7 @@ test("quoted or duplicated embedded flags never admit the editorial scope", asyn
     false,
   );
   await page.goto(origin + "/history/editorial.html?embedded=1&tab=review");
+  await expect(page).toHaveURL(origin + "/editorial?embedded=1&tab=review");
   await expect(page.getByRole("heading", { name: "稿件审核" })).toBeVisible();
   expect(
     seen.some(
@@ -613,6 +652,317 @@ test("editorial lists retain dated headings, accessible topic counts and server 
   await expect(card("当年")).toContainText("4 月 2 日 · 0 周年");
   await expect(card("当年")).toContainText("停用");
   await expect(card("无年份")).toContainText("周年待设");
+});
+
+for (const section of [
+  { tab: "committee", label: "委员会史", endpoint: "/api/committee-history" },
+  { tab: "topics", label: "专题史", endpoint: "/api/topics" },
+  { tab: "commemorations", label: "纪念日", endpoint: "/api/commemorations" },
+]) {
+  test(`编纂栏目创建及修订保留可访问关联：${section.label}`, async ({
+    page,
+  }) => {
+    const title = `合成${section.label}条目`;
+    const revisedTitle = `${title}修订`;
+    const id = 402;
+    let row: Record<string, unknown> | null = null;
+    const listPath =
+      section.tab === "commemorations"
+        ? section.endpoint + "?all=1"
+        : section.endpoint;
+    const seen = await fakeApi(page, {
+      seed: true,
+      custom({ path, method, body }) {
+        if (path === "/api/records")
+          return [
+            200,
+            [
+              { ...sample, id: 41, title: "合成可见源甲" },
+              { ...sample, id: 42, title: "合成可见源乙" },
+              { ...sample, id: 99, title: "合成不可见源", access_level: 5 },
+            ],
+          ];
+        if (path === "/api/characters")
+          return [200, [{ id: 4, name: "合成关联人物" }]];
+        if (path === "/api/topics" && section.tab === "commemorations")
+          return [
+            200,
+            [
+              {
+                id: 5,
+                revision: 1,
+                access_level: 0,
+                title: "合成上游专题",
+                sort_mode: "chronology",
+                display_order: 0,
+                status: "published",
+                records: [],
+              },
+            ],
+          ];
+        if (path === listPath && method === "GET")
+          return [200, row ? [row] : []];
+        if (
+          (path === section.endpoint && method === "POST") ||
+          (path === `${section.endpoint}/${id}` && method === "PUT")
+        ) {
+          const payload = body as Record<string, unknown>;
+          row = {
+            id,
+            title: payload.title,
+            revision: method === "POST" ? 1 : 2,
+            access_level: payload.accessLevel,
+            status: payload.status ?? "published",
+            body: payload.body,
+            event_date: payload.eventDate,
+            related_record_ids: payload.relatedRecordIds,
+            related_character_ids: payload.relatedCharacterIds,
+            summary: payload.summary,
+            sort_mode: payload.sortMode,
+            display_order: payload.displayOrder,
+            records: Array.isArray(payload.recordIds)
+              ? payload.recordIds.map((id) => ({ id }))
+              : [],
+            month: payload.month,
+            day: payload.day,
+            event_year: payload.eventYear,
+            yearsSince: 4,
+            enabled: payload.enabled,
+            description: payload.description,
+            related_topic_ids: payload.relatedTopicIds,
+            display_from: payload.displayFrom,
+            display_until: payload.displayUntil,
+          };
+          return [method === "POST" ? 201 : 200, { id }];
+        }
+      },
+    });
+    await page.goto(origin + `/admin?tab=${section.tab}`);
+    const titleInput = page.getByLabel("标题", { exact: true });
+    await titleInput.fill(title);
+    await expect(
+      page.getByRole("checkbox", { name: "合成不可见源" }),
+    ).toHaveCount(0);
+    await page
+      .getByRole("checkbox", { name: "合成可见源甲", exact: true })
+      .check();
+    let expected: Record<string, unknown>;
+    let heading = title;
+    if (section.tab === "committee") {
+      await page.getByLabel("日期", { exact: true }).fill("2026-12-10");
+      await page.getByLabel("正文", { exact: true }).fill("合成委员会史正文");
+      await page
+        .getByRole("checkbox", { name: "合成关联人物", exact: true })
+        .check();
+      await selectSharedOption(
+        page.getByRole("combobox", { name: "发布状态" }),
+        "published",
+      );
+      expected = {
+        body: "合成委员会史正文",
+        eventDate: "2026-12-10",
+        status: "published",
+        relatedRecordIds: [41],
+        relatedCharacterIds: [4],
+      };
+      heading = `2026-12-10 · ${title}`;
+    } else if (section.tab === "topics") {
+      await selectSharedOption(
+        page.getByRole("combobox", { name: "展示排序" }),
+        "custom",
+      );
+      await page
+        .getByRole("checkbox", { name: "合成可见源乙", exact: true })
+        .check();
+      await page.getByRole("button", { name: "上移合成可见源乙" }).click();
+      expected = { sortMode: "custom", recordIds: [42, 41] };
+    } else {
+      await page.getByLabel("月份", { exact: true }).fill("4");
+      await page.getByLabel("日期", { exact: true }).fill("2");
+      await page.getByLabel("成立年份").fill("2022");
+      await page.getByLabel("说明", { exact: true }).fill("合成纪念日说明");
+      await page.getByRole("checkbox", { name: "启用首页横幅" }).check();
+      await page.getByRole("checkbox", { name: "合成上游专题" }).check();
+      expected = {
+        month: 4,
+        day: 2,
+        eventYear: 2022,
+        description: "合成纪念日说明",
+        enabled: true,
+        relatedRecordIds: [41],
+        relatedTopicIds: [5],
+      };
+    }
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    const card = page.locator("li.editorial-card").filter({
+      has: page.getByRole("heading", { name: heading, exact: true }),
+    });
+    await expect(card).toBeVisible();
+    await card.getByRole("button", { name: "编辑", exact: true }).click();
+    await expect(titleInput).toHaveValue(title);
+    await titleInput.fill(revisedTitle);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: new RegExp(revisedTitle) }),
+    ).toBeVisible();
+
+    const writes = seen.filter(({ method }) => method !== "GET");
+    expect(writes).toHaveLength(2);
+    expect(writes[0]).toMatchObject({
+      path: section.endpoint,
+      method: "POST",
+      bearer: `Bearer ${token("staff")}`,
+      body: { ...expected, title },
+    });
+    expect(writes[1]).toMatchObject({
+      path: `${section.endpoint}/${id}`,
+      method: "PUT",
+      tag: '"1"',
+      bearer: `Bearer ${token("staff")}`,
+      body: { ...expected, title: revisedTitle },
+    });
+    expect(writes[0]?.key).toMatch(/^[A-Za-z0-9._~-]{16,128}$/);
+    expect(writes[1]?.key).toMatch(/^[A-Za-z0-9._~-]{16,128}$/);
+    expect(writes[1]?.key).not.toBe(writes[0]?.key);
+  });
+}
+
+test("管理年表保存和移除仅改变条目，保留史事源和原修订要求", async ({
+  page,
+}) => {
+  const timeline = {
+    id: 406,
+    revision: 2,
+    title: "合成保留史事",
+    access_level: 0,
+    source_type: "record",
+    source_id: 41,
+    event_date: "2026-12-10",
+    summary: "合成年表初始摘要",
+    importance: 2,
+    display_order: 0,
+  };
+  let present = true;
+  const seen = await fakeApi(page, {
+    seed: true,
+    custom({ path, method, body }) {
+      if (path === "/api/records")
+        return [200, [{ ...sample, id: 41, title: timeline.title }]];
+      if (path.startsWith("/api/timeline") && method === "GET")
+        return [200, present ? [timeline] : []];
+      if (path === "/api/timeline" && method === "POST") {
+        timeline.summary = (body as { summary: string }).summary;
+        timeline.revision = 3;
+        return [200, { id: timeline.id }];
+      }
+      if (path === `/api/timeline/${timeline.id}` && method === "DELETE") {
+        present = false;
+        return [200, {}];
+      }
+    },
+  });
+  await page.goto(origin + "/admin?tab=timeline");
+  await page.getByRole("spinbutton", { name: "年份" }).fill("2026");
+  await page.getByRole("button", { name: "筛选", exact: true }).click();
+  await expect(page).toHaveURL((url) => {
+    const search = parseRouteSearch(url.search);
+    return (
+      url.origin === origin &&
+      url.pathname === "/admin" &&
+      search.tab === "timeline" &&
+      search.year === "2026"
+    );
+  });
+  await expect(page.getByRole("spinbutton", { name: "年份" })).toHaveValue(
+    "2026",
+  );
+  await expect
+    .poll(() =>
+      seen.some(
+        ({ path, method }) =>
+          path === "/api/timeline?year=2026" && method === "GET",
+      ),
+    )
+    .toBe(true);
+  const entry = page.getByRole("listitem").filter({
+    has: page.getByRole("heading", {
+      name: `${timeline.event_date} · ${timeline.title}`,
+      exact: true,
+    }),
+  });
+  await entry.getByRole("button", { name: "编辑年表条目" }).click();
+  const summary = page.getByRole("textbox", { name: "摘要", exact: true });
+  await expect(summary).toHaveValue("合成年表初始摘要");
+  await summary.fill("合成修订年表摘要");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(
+    entry.getByText("合成修订年表摘要", { exact: true }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await entry.getByRole("button", { name: "移除年表条目" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "来源保留" }),
+  ).toBeVisible();
+  await expect(page.getByText("暂无年表条目。")).toBeVisible();
+  expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([
+    {
+      path: "/api/timeline",
+      method: "POST",
+      tag: '"2"',
+      body: { sourceType: "record", sourceId: 41, summary: "合成修订年表摘要" },
+    },
+    { path: "/api/timeline/406", method: "DELETE", tag: '"3"' },
+  ]);
+});
+
+test("素材附件只生成安全 HTTP 链接，原始文本按字面显示", async ({ page }) => {
+  const common = {
+    revision: 1,
+    material_type: "file",
+    status: "submitted",
+    submitter_id: 1010,
+    submitter_name: "合成提交者",
+    decision: "pending",
+    content: "合成备注：<书名>与引号",
+  };
+  await fakeApi(page, {
+    seed: true,
+    custom({ path }) {
+      if (path === "/api/materials")
+        return [
+          200,
+          [
+            {
+              ...common,
+              id: 451,
+              title: "合成 HTTPS 附件",
+              file_url: "https://example.test/paper.pdf",
+            },
+            {
+              ...common,
+              id: 452,
+              title: "合成非 HTTP 附件",
+              file_url: "mailto:fixture@example.test",
+            },
+          ],
+        ];
+    },
+  });
+  await page.goto(origin + "/admin?tab=materials");
+  const card = (name: string) =>
+    page.locator("li.editorial-card").filter({
+      has: page.getByRole("heading", { name, exact: true }),
+    });
+  const https = card("合成 HTTPS 附件");
+  await https.getByText("查看素材", { exact: true }).click();
+  const link = https.getByRole("link", { name: "打开附件（新窗口）" });
+  await expect(link).toHaveAttribute("href", "https://example.test/paper.pdf");
+  await expect(link).toHaveAttribute("rel", /\bnoopener\b/);
+  await expect(https.getByText(common.content, { exact: true })).toBeVisible();
+  const invalid = card("合成非 HTTP 附件");
+  await invalid.getByText("查看素材", { exact: true }).click();
+  await expect(invalid.getByText("附件链接格式不受支持。")).toBeVisible();
+  await expect(invalid.getByRole("link")).toHaveCount(0);
 });
 
 test("an unavailable section save clears the draft, revalidates the list and does not resubmit", async ({
@@ -1094,6 +1444,7 @@ test("submission guards dirty and pending work on same-document navigation", asy
     await route.fallback();
   });
   await page.goto(origin + "/submit.html");
+  await expect(page).toHaveURL(origin + "/submit");
   const home = page.getByRole("link", { name: "15班史记", exact: true });
   const body = page.getByLabel("投稿内容");
   const prompts: string[] = [];
@@ -1103,18 +1454,47 @@ test("submission guards dirty and pending work on same-document navigation", asy
     if (confirmDiscard) await dialog.accept();
     else await dialog.dismiss();
   });
+  const title = page.getByLabel("投稿标题");
+  await title.fill("合成初始标题");
   await body.fill("合成未保存投稿");
   await home.click();
-  expect(prompts).toEqual(["当前编辑尚未保存，确定退出吗？"]);
-  await expect(page).toHaveURL(origin + "/submit.html");
+  await expect.poll(() => prompts).toEqual(["当前编辑尚未保存，确定退出吗？"]);
+  await expect(page).toHaveURL(origin + "/submit");
   await expect(body).toHaveValue("合成未保存投稿");
+  await expect(title).toHaveValue("合成初始标题");
 
+  // Hold the lazy destination to exercise browser Back while the submit
+  // form is still mounted, rather than relying on the timing of a fast run.
+  let homeRequested = false;
+  let releaseHome!: () => void;
+  const homePending = new Promise<void>((resolve) => {
+    releaseHome = resolve;
+  });
+  await page.route(
+    /\/(?:assets\/ArchiveHome-[^/?]+\.js|src\/features\/records\/ArchiveHome\.tsx)(?:\?.*)?$/,
+    async (route) => {
+      homeRequested = true;
+      await homePending;
+      await route.continue();
+    },
+  );
   confirmDiscard = true;
-  await home.click();
-  await expect(page).toHaveURL(origin + "/");
-  await page.goBack();
-  await expect(body).toBeVisible();
-  await expect(body).toHaveValue("");
+  try {
+    await home.click();
+    await expect(page).toHaveURL(origin + "/");
+    await expect.poll(() => homeRequested).toBe(true);
+    await expect(page.locator("#app-root")).toHaveAttribute(
+      "data-route-path",
+      "/submit",
+    );
+    await page.goBack();
+    await expect(page).toHaveURL(origin + "/submit");
+    await expect(body).toBeVisible();
+    await expect(body).toHaveValue("");
+    await expect(title).toHaveValue("");
+  } finally {
+    releaseHome();
+  }
 
   // The preceding brand-link push and Back were same-document; guard the POP as well.
   confirmDiscard = false;
@@ -1122,7 +1502,7 @@ test("submission guards dirty and pending work on same-document navigation", asy
   const traversalPrompt = page.waitForEvent("dialog");
   await page.evaluate(() => history.forward());
   await traversalPrompt;
-  await expect(page).toHaveURL(origin + "/submit.html");
+  await expect(page).toHaveURL(origin + "/submit");
   await expect(body).toHaveValue("合成必须保护的投稿");
   expect(prompts).toHaveLength(3);
 
@@ -1133,7 +1513,7 @@ test("submission guards dirty and pending work on same-document navigation", asy
   await page.getByRole("button", { name: "提交投稿" }).click();
   await dispatched;
   await home.click();
-  await expect(page).toHaveURL(origin + "/submit.html");
+  await expect(page).toHaveURL(origin + "/submit");
   expect(prompts).toHaveLength(3);
   release();
   await expect(
@@ -1142,6 +1522,9 @@ test("submission guards dirty and pending work on same-document navigation", asy
   await expect(body).toHaveValue("");
   await home.click();
   await expect(page).toHaveURL(origin + "/");
+  await expect(
+    page.getByRole("heading", { name: "15班史记", exact: true }),
+  ).toBeVisible();
   expect(prompts).toHaveLength(3);
   expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([
     {
@@ -1165,15 +1548,39 @@ test("admin tab navigation guards an unsaved draft", async ({ page }) => {
   const otherTab = page
     .getByRole("navigation", { name: "管理栏目" })
     .locator('a[href*="tab=review"]');
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await otherTab.click();
-  await expect(body).toHaveValue("未保存的合成草稿");
-  expect(new URL(page.url()).searchParams.get("tab")).toBe("drafts");
-  page.once("dialog", (dialog) => dialog.accept());
-  await otherTab.click();
-  await expect
-    .poll(() => new URL(page.url()).searchParams.get("tab"))
-    .toBe("review");
+  const prompts: Array<{ type: string; message: string }> = [];
+  const outcomes: Array<Promise<unknown>> = [];
+  const handleDialog = (dialog: Dialog) => {
+    prompts.push({ type: dialog.type(), message: dialog.message() });
+    const response = prompts.length === 2 ? dialog.accept() : dialog.dismiss();
+    outcomes.push(
+      response.then(
+        () => undefined,
+        (error: unknown) => error,
+      ),
+    );
+  };
+  // Keep the listener attached while handling both Firefox native dialogs.
+  page.on("dialog", handleDialog);
+  try {
+    await Promise.all([page.waitForEvent("dialog"), otherTab.click()]);
+    expect(await outcomes[0]).toBeUndefined();
+    await expect(body).toHaveValue("未保存的合成草稿");
+    expect(new URL(page.url()).searchParams.get("tab")).toBe("drafts");
+
+    await Promise.all([page.waitForEvent("dialog"), otherTab.click()]);
+    expect(await outcomes[1]).toBeUndefined();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("tab"))
+      .toBe("review");
+
+    expect(prompts).toEqual([
+      { type: "confirm", message: "当前编辑尚未保存，确定退出吗？" },
+      { type: "confirm", message: "当前编辑尚未保存，确定退出吗？" },
+    ]);
+  } finally {
+    page.off("dialog", handleDialog);
+  }
 });
 
 test("reader-to-admin editor waits for fresh record before showing a cached form", async ({
@@ -1279,6 +1686,18 @@ test("reader-to-admin editor waits for fresh record before showing a cached form
 
 test("admin history navigation guards an unsaved draft", async ({ page }) => {
   await fakeApi(page, { seed: true });
+  await page.addInitScript(() => {
+    const prompts: string[] = [];
+    const nativeConfirm = window.confirm.bind(window);
+    window.confirm = (message) => {
+      prompts.push(
+        new URLSearchParams(window.location.search).get("tab") ?? "",
+      );
+      return nativeConfirm(message);
+    };
+    (window as unknown as { draftGuardPrompts: string[] }).draftGuardPrompts =
+      prompts;
+  });
   await page.goto(origin + "/admin.html?tab=review");
   await page
     .getByRole("navigation", { name: "管理栏目" })
@@ -1287,13 +1706,46 @@ test("admin history navigation guards an unsaved draft", async ({ page }) => {
   await page.getByRole("button", { name: "新建稿件" }).click();
   const body = page.getByLabel("原文正文");
   await body.fill("未保存的合成草稿");
-  page.once("dialog", (dialog) => dialog.dismiss());
-  await page.goBack();
+  const dismissal = page.waitForEvent("dialog");
+  const firstBack = page.goBack();
+  const first = await dismissal;
+  expect(first.type()).toBe("confirm");
+  expect(first.message()).toBe("当前编辑尚未保存，确定退出吗？");
+  await first.dismiss();
+  await firstBack;
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("tab") === "drafts",
+  );
+  const promptTabs = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { draftGuardPrompts: string[] })
+          .draftGuardPrompts,
+    );
+  expect(await promptTabs()).toEqual(["drafts"]);
   await expect(body).toHaveValue("未保存的合成草稿");
-  expect(new URL(page.url()).searchParams.get("tab")).toBe("drafts");
-  page.once("dialog", (dialog) => dialog.accept());
+  await expect(body).toBeFocused();
+  const confirmation = page.waitForEvent("dialog");
+  const secondBack = page.goBack();
+  const second = await confirmation;
+  expect(second.type()).toBe("confirm");
+  expect(second.message()).toBe("当前编辑尚未保存，确定退出吗？");
+  await second.accept();
+  await secondBack;
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("tab") === "review",
+  );
+  await expect(body).toHaveCount(0);
+
+  // The accepted discard must not add or replace entries in browser history.
+  await page.goForward();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("tab") === "drafts",
+  );
+  await expect(body).toHaveCount(0);
   await page.goBack();
-  await expect
-    .poll(() => new URL(page.url()).searchParams.get("tab"))
-    .toBe("review");
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("tab") === "review",
+  );
+  expect(await promptTabs()).toEqual(["drafts", "drafts"]);
 });

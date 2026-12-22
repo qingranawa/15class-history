@@ -1,4 +1,13 @@
-import { getLegacyPage } from "@/app/legacy-routing";
+import { editorialEntryMode, getLegacyPage } from "../../app/legacy-routing.ts";
+
+const canonicalReturnPaths = new Set([
+  "/account",
+  "/guide",
+  "/contribute",
+  "/joinus",
+  "/principle",
+  "/submit",
+]);
 
 export function accountReturnPath(value: unknown, current: string): string {
   if (typeof value !== "string" || !value || value !== value.trim() ||
@@ -6,11 +15,24 @@ export function accountReturnPath(value: unknown, current: string): string {
   try {
     const source = new URL(current);
     const destination = new URL(value, source);
-    if (destination.origin !== source.origin || !/^https?:$/.test(destination.protocol) ||
-        destination.username || destination.password) return "/";
+    if (
+      destination.origin !== source.origin ||
+      !/^https?:$/.test(destination.protocol) ||
+      destination.username ||
+      destination.password
+    )
+      return "/";
     const page = destination.pathname.replace(/^\/history\//, "/").slice(1);
     if (page === "login.html") return "/";
-    if (destination.pathname === "/account") {
+    // A normal sign-in may return to the user's own editorial work only.
+    // The embedded management mode keeps its separate account entry.
+    if (destination.pathname === "/editorial" || page === "editorial.html") {
+      return editorialEntryMode(destination.pathname, destination.search) ===
+        "own"
+        ? destination.pathname + destination.search + destination.hash
+        : "/";
+    }
+    if (canonicalReturnPaths.has(destination.pathname)) {
       return destination.pathname + destination.search + destination.hash;
     }
     if (

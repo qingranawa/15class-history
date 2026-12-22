@@ -1,4 +1,6 @@
-import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "react-router";
+import { useRouteNavigate } from "@/app/navigation";
+import { useArchiveHistoryState } from "./records-navigation";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import type { Chapter } from "./chapter-data";
@@ -72,12 +74,12 @@ function ChapterArticle({ item, records }: { item: Chapter; records: RecordMap }
 }
 
 export function ChapterReader({ item, records }: { item: Chapter | undefined; records: RecordMap }) {
-  const router = useRouter();
-  const navigate = useNavigate({ from: "/" });
-  const entry = useRouterState({ select: (state) => state.location.state.archiveSectionEntry });
+  const navigate = useRouteNavigate();
+  const back = useNavigate();
+  const { archiveSectionEntry: entry } = useArchiveHistoryState();
 
   function close() {
-    if (entry) router.history.back();
+    if (entry) void back(-1);
     else void navigate({
       to: "/", replace: true, resetScroll: false,
       search: (previous) => {

@@ -1,5 +1,7 @@
 # CircleCI 迁移核对
 
+> 历史迁移记录。React 成为仓库唯一业务前端后，所有前端任务改用 React 生产构建及合成测试输入，保留既有 CI 状态。现行构建与回滚约束见 [React Pages 构建](react-pages-build.md)。
+
 当前保留 GitHub Actions 全部工作流和分支保护。原生项目「班史原生 CI」读取
 `.circleci/config.yml`。旧项目「CI」的 GitHub Actions 兼容模式解析
 `ci.yml` 的本地可复用工作流失败，不能作为迁移后的检查结果。

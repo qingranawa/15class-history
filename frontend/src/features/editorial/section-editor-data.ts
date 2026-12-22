@@ -40,11 +40,6 @@ export const timeline = z.array(base.extend({
   source_type: z.enum(["record", "committee_history"]),
   source_id: integerId, event_date: shortText, summary: shortText, importance: z.number().int(), display_order: z.number().int(),
 }));
-export const relations = z.array(base.extend({
-  target_record_id: integerId, relation_type: z.string(), date: shortText,
-}));
-
-export type Biography = z.infer<typeof biography>;
 type Common = { id: number; revision: number; title: string; level: number; fields: Record<string, FieldValue> };
 export type FieldValue = string | number | number[] | boolean | null;
 export function mapCommittee(row: z.infer<typeof historyItems>[number]): Common {

@@ -1,4 +1,5 @@
-import { useRouterState, useSearch } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { useRouteSearch } from "@/app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -28,18 +29,12 @@ const validUsername = (value: string) =>
   value.length <= 50 &&
   !/[\u3400-\u4dbf\u4e00-\u9fff]/.test(value);
 
-function AuthLayout({
-  children,
-  home,
-}: {
-  children: React.ReactNode;
-  home: string;
-}) {
+function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <main className="auth-layout">
-      <a className="auth-layout__back" href={home}>
+      <Link className="auth-layout__back" to="/">
         <ArrowLeft size={18} aria-hidden="true" /> 返回首页
-      </a>
+      </Link>
       <div className="auth-layout__body">
         {children}
         <p className="auth-layout__motto">笔落惊风雨，史成泣鬼神</p>
@@ -50,10 +45,7 @@ function AuthLayout({
 
 export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   const { snapshot, signInSite, signInAdmin } = useSession();
-  const search = useSearch({ strict: false });
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
-  });
+  const search = useRouteSearch();
   const id = useId();
   const loginUser = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -67,7 +59,6 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
     document.title =
       mode === "admin" ? "管理登录 · 15班史记" : "登录与注册 · 15班史记";
   }, [mode]);
-  const home = pathname.startsWith("/history/") ? "/history/index.html" : "/";
   const target = accountReturnPath(search.redirect, window.location.href);
 
   function choose(next: Tab) {
@@ -140,7 +131,7 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   }
 
   return (
-    <AuthLayout home={home}>
+    <AuthLayout>
       <section className="login-page" aria-labelledby={`${id}-title`}>
         <div className="login-card">
           <header className="login-brand">
@@ -162,7 +153,7 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
               {snapshot.status === "authenticated" && (
                 <p className="login-existing">
                   当前已登录为 {snapshot.identity?.username}。
-                  <a href={target}>继续访问</a>
+                  <Link to={target}>继续访问</Link>
                 </p>
               )}
               <Tabs

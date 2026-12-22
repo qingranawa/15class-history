@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { ALL_RECORDS_HREF } from "./records-navigation";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { ArchiveListSkeleton } from "@/components/ui/page-skeletons";
 import { ArchiveTimeline } from "./ArchiveTimeline";
@@ -73,11 +74,9 @@ export function ArchiveRecordListing({
             filtered ? null : (
               <>
                 {state.view !== "zhengshi" && (
-                  <Link to="/" search={{ view: "zhengshi" }}>
-                    浏览正史
-                  </Link>
+                  <Link to={ALL_RECORDS_HREF}>浏览正史</Link>
                 )}
-                <a href="/submit.html">提交草稿</a>
+                <Link to="/submit">提交草稿</Link>
               </>
             )
           }

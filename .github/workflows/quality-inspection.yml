@@ -68,7 +68,7 @@ jobs:
       - name: Scan documentation and shipped static pages
         uses: lycheeverse/lychee-action@v2
         with:
-          args: --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs history README.md
+          args: --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs frontend/index.html frontend/src README.md
           fail: true
 
   recurring-full-browser:
@@ -87,26 +87,21 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.24.0
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: npm ci
-      - if: hashFiles('frontend/package-lock.json') != ''
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.24.0
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install separate React dependencies when present
-        if: hashFiles('frontend/package.json') != ''
-        run: |
-          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
-          npm ci --prefix frontend
-      - run: npx playwright install --with-deps chromium
+      - run: npm ci --prefix frontend
+      - run: npm exec --prefix frontend -- playwright install --with-deps chromium
       - name: Install pinned browser fonts and runtime
         run: bash scripts/ci/install-test-browser-runtime.sh
-      - name: Lint, format, unit, production artifact and bundle checks
+      - name: Lint, unit, production artifact and bundle checks
         run: |
           npm run check:js
           npm run check:css
@@ -114,31 +109,15 @@ jobs:
           npm run check:type
           npm run check:architecture
           npm run test:unit
+          npm run test:unit --prefix frontend
           npm run build:pages:release
           npm run check:public-artifact
           npm run check:bundle-budget
-      - name: React type, component, and build regression when present
-        if: hashFiles('frontend/package.json') != ''
-        run: |
-          npm run typecheck --prefix frontend
-          npm run test:unit --prefix frontend
-          npm run build --prefix frontend
           npm run check:react-bundle-budget
-      - name: Prepare pinned test-only CDN assets
-        run: |
-          mkdir -p /tmp/history-deps
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
-      - name: Run complete browser E2E suite
+      - name: Run complete Chromium E2E
         env:
-          HISTORY_TEST_URL: http://127.0.0.1:8765
-        run: |
-          python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-pages.log 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent "$HISTORY_TEST_URL/index.html" >/dev/null && break; sleep 1; done
-          HISTORY_TEST_ENGINES=chromium npm run test:browser
+          REACT_TEST_ENGINES: chromium
+        run: npm run test:browser
 
   recurring-visual-regression:
     name: Monthly visual regression against reviewed snapshots
@@ -156,30 +135,30 @@ jobs:
           apt-get update -qq
           apt-get install -qq --yes git curl python3
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24.24.0
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npm ci --prefix frontend
+      - run: npm exec --prefix frontend -- playwright install --with-deps chromium
       - name: Install pinned browser fonts and runtime
         run: bash scripts/ci/install-test-browser-runtime.sh
-      - name: Prepare pinned test-only CDN assets
-        run: |
-          mkdir -p /tmp/history-deps
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
-      - name: Compare all static pages with reviewed visual snapshots
+      - name: Build the React acceptance artifact
+        run: npm run build --prefix frontend
+      - name: Compare all React pages against the reviewed baseline
         env:
-          HISTORY_TEST_URL: http://127.0.0.1:8765
           HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-artifacts
+          VISUAL_PAGES: all
+          VISUAL_WIDTHS: 320,360,390,430,768,1024,1440,1920
+          VISUAL_THEMES: light,dark
           VISUAL_DIFF_MAX_PERCENT: 2
-        run: |
-          python3 -m http.server 8765 --directory history --bind 127.0.0.1 > /tmp/history-current.log 2>&1 & current_pid=$!
-          trap 'kill "$current_pid" 2>/dev/null || true' EXIT
-          for ((attempt = 1; attempt <= 20; attempt++)); do curl --fail --silent "$HISTORY_TEST_URL/index.html" >/dev/null && break; sleep 1; done
-          npm run test:visual
+        run: npm run test:visual
       - name: Preserve monthly visual evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -201,7 +180,12 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
-      - run: npm run lhci -- autorun
+      - run: npm ci --prefix frontend
+      - run: npm exec --prefix frontend -- playwright install --with-deps chromium
+      - name: Run Lighthouse on the synthetic production React preview
+        run: |
+          export CHROME_PATH="$(node -p "require('./frontend/node_modules/playwright').chromium.executablePath()")"
+          npm run lhci -- autorun
       - name: Preserve Lighthouse reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -229,6 +213,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm ci --prefix worker
+      - run: npm ci --prefix frontend
       - name: Static application security testing
         uses: github/codeql-action/init@v4
         with:

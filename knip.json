@@ -1,16 +1,36 @@
 {
-  "entry": [
-    "history/**/*.js",
-    "worker/src/**/*.js",
-    "functions/**/*.js",
-    "scripts/**/*.mjs",
-    "tests/**/*.{mjs,cjs}"
-  ],
-  "project": [
-    "history/**/*.js",
-    "worker/src/**/*.js",
-    "functions/**/*.js",
-    "scripts/**/*.mjs",
-    "tests/**/*.{mjs,cjs}"
-  ]
+  "workspaces": {
+    ".": {
+      "entry": [
+        "worker/src/**/*.js",
+        "functions/**/*.js",
+        "scripts/**/*.mjs",
+        "tests/**/*.{mjs,cjs}"
+      ],
+      "project": [
+        "worker/src/**/*.js",
+        "functions/**/*.js",
+        "scripts/**/*.mjs",
+        "tests/**/*.{mjs,cjs}"
+      ]
+    },
+    "frontend": {
+      "entry": [
+        "src/main.tsx",
+        "vite.config.ts",
+        "playwright.config.ts",
+        "scripts/**/*.mjs",
+        "tests/**/*.ts",
+        "src/lib/cn.ts",
+        "scripts/visual-fixtures.d.mts",
+        "tests/fixtures/select-interactions.tsx"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx}",
+        "scripts/**/*.{mjs,mts}",
+        "tests/**/*.{ts,tsx,mjs}"
+      ],
+      "ignoreDependencies": ["tailwindcss"]
+    }
+  }
 }

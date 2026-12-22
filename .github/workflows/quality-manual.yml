@@ -44,7 +44,7 @@ on:
             mcp,
           ]
       pages:
-        description: Comma-separated page IDs (home,login,account,submit,admin,editorial,guide,contribute,joinus,disclaimer) or all.
+        description: Comma-separated page IDs (home,login,account,submit,admin,editorial,guide,contribute,joinus,principle; disclaimer remains an accepted alias) or all.
         type: string
         required: true
         default: all
@@ -101,38 +101,23 @@ jobs:
         with:
           node-version: 24.24.0
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
       - run: npm ci
-      - if: hashFiles('frontend/package-lock.json') != ''
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24.24.0
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install separate React dependencies when present
-        if: hashFiles('frontend/package.json') != '' && (inputs.level == 'L0' || inputs.level == 'L2' || inputs.level == 'L3' || inputs.level == 'L4' || ((inputs.test_type == 'related' || inputs.test_type == 'full' || inputs.test_type == 'browser') && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial')))
-        run: |
-          if [[ ! -f frontend/package-lock.json ]]; then echo 'frontend/package.json requires its own package-lock.json'; exit 1; fi
-          npm ci --prefix frontend
+      - run: npm ci --prefix frontend
       - name: Install the selected browser engines
         if: inputs.test_type == 'layout' || inputs.test_type == 'visual' || ((inputs.test_type == 'browser' || inputs.test_type == 'full' || inputs.level == 'L2' || inputs.level == 'L4' || (inputs.test_type == 'related' && inputs.level != 'L0' && inputs.level != 'L3')) && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial' || (inputs.test_type == 'related' && inputs.pages != 'all')))
         env:
           BROWSER_SELECTION: ${{ inputs.browser }}
         run: |
-          if [[ "$BROWSER_SELECTION" == all ]]; then
-            npx playwright install --with-deps chromium firefox webkit
-          elif [[ "$BROWSER_SELECTION" == chromium ]]; then
-            npx playwright install --with-deps chromium
-          else
-            npx playwright install --with-deps chromium "$BROWSER_SELECTION"
-          fi
+          case "$BROWSER_SELECTION" in
+            all) npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit ;;
+            chromium) npm exec --prefix frontend -- playwright install --with-deps chromium ;;
+            firefox|webkit) npm exec --prefix frontend -- playwright install --with-deps chromium "$BROWSER_SELECTION" ;;
+            *) exit 2 ;;
+          esac
           bash scripts/ci/install-test-browser-runtime.sh
-      - name: Prepare pinned test-only CDN assets
-        if: inputs.test_type == 'visual' || ((inputs.test_type == 'browser' || inputs.test_type == 'full' || inputs.level == 'L2' || inputs.level == 'L4' || (inputs.test_type == 'related' && inputs.level != 'L0' && inputs.level != 'L3')) && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial'))
-        run: |
-          mkdir -p /tmp/history-deps
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js -o /tmp/history-deps/chart.js
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js -o /tmp/history-deps/vis.js
-          curl --fail --silent --show-error --location https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js -o /tmp/history-deps/html2canvas.js
       - name: Run selected isolated checks
         env:
           QUALITY_LEVEL: ${{ inputs.level }}
@@ -152,7 +137,7 @@ jobs:
           path: |
             ui-matrix-artifacts/
             visual-regression-artifacts/
-            test-results/
+            frontend/test-results/
             /tmp/layout-*.png
           if-no-files-found: ignore
           retention-days: 14

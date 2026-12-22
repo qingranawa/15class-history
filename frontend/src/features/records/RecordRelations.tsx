@@ -1,4 +1,5 @@
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router";
+import { useArchiveHref } from "./records-navigation";
 import { ApiError } from "@/api/client";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { currentResult } from "./data";
@@ -7,6 +8,7 @@ import { withoutRecordReader } from "./model";
 import { Link2 } from "lucide-react";
 
 export function RecordRelations({ id }: { id: number }) {
+  const href = useArchiveHref();
   const query = useRecordRelations(id);
   const records = currentResult(query);
   if (query.isPending || query.isFetching) return <LoadingState label="正在读取相关史事" />;
@@ -27,13 +29,11 @@ export function RecordRelations({ id }: { id: number }) {
         {records.map(({ id: relationId, relation, targetId, title }) => (
           <li key={relationId}>
             <Link
-              to="/"
-              preload={false}
-              resetScroll={false}
-              search={(previous) => ({
+              to={href((previous) => ({
                 ...withoutRecordReader(previous),
                 readingRecord: targetId,
-              })}
+              }))}
+              preventScrollReset
               state={{
                 archiveReaderEntry: targetId,
                 archiveReaderNeighbors: { sequence },

@@ -15,6 +15,19 @@ const provisionalBrowserTargets = [
   "ios16.4",
 ];
 
+function installVisualFixtures(
+  server: Pick<import("vite").ViteDevServer, "middlewares">,
+) {
+  server.middlewares.use((request, response, next) => {
+    if (!request.url?.startsWith("/api/")) return next();
+    const data =
+      request.method === "GET" ? visualResponse(request.url) : undefined;
+    response.statusCode = data === undefined ? 404 : 200;
+    response.setHeader("Content-Type", "application/json; charset=utf-8");
+    response.end(JSON.stringify(data ?? { error: "本地验收接口不存在" }));
+  });
+}
+
 export default defineConfig(({ command, mode }) => ({
   plugins: [
     react(),
@@ -23,23 +36,8 @@ export default defineConfig(({ command, mode }) => ({
       ? [
           {
             name: "local-visual-fixtures",
-            configureServer(server: import("vite").ViteDevServer) {
-              server.middlewares.use((request, response, next) => {
-                if (!request.url?.startsWith("/api/")) return next();
-                const data =
-                  request.method === "GET"
-                    ? visualResponse(request.url)
-                    : undefined;
-                response.statusCode = data === undefined ? 404 : 200;
-                response.setHeader(
-                  "Content-Type",
-                  "application/json; charset=utf-8",
-                );
-                response.end(
-                  JSON.stringify(data ?? { error: "本地验收接口不存在" }),
-                );
-              });
-            },
+            configureServer: installVisualFixtures,
+            configurePreviewServer: installVisualFixtures,
           },
         ]
       : []),

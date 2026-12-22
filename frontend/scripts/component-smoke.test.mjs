@@ -91,3 +91,59 @@ test("shared status, dialog and application providers render accessible semantic
     await vite.close();
   }
 });
+
+test("RecordText keeps nested, deep and long archive formatting literal where required", async () => {
+  const vite = await createServer({
+    configFile: path.join(projectRoot, "vite.config.ts"),
+    root: projectRoot,
+    server: { middlewareMode: true },
+    appType: "custom",
+  });
+
+  try {
+    const { RecordText } = await vite.ssrLoadModule(
+      "/src/features/records/RecordText.tsx",
+    );
+    const render = (value) =>
+      renderToStaticMarkup(createElement(RecordText, { value }));
+    const ordinary = render(
+      "[b]粗[l]斜[/l][/b]\n**强** [链接](https://example.invalid) [非网页](mailto:synthetic@example.invalid) <x>",
+    );
+    assert.match(ordinary, /<strong>粗<em>斜<\/em><\/strong>/);
+    assert.match(ordinary, /<strong>强<\/strong>/);
+    assert.match(
+      ordinary,
+      /href="https:\/\/example\.invalid\/" target="_blank" rel="noopener noreferrer"/,
+    );
+    assert.match(ordinary, /\[非网页\]\(mailto:synthetic@example\.invalid\)/);
+    assert.doesNotMatch(ordinary, /href="mailto:/);
+    assert.match(ordinary, /&lt;x&gt;/);
+    assert.doesNotMatch(ordinary, /<x>/);
+
+    const deep = render("[b]".repeat(10_000) + "<x>" + "[/b]".repeat(10_000));
+    const renderedDepth = (deep.match(/<strong>/g) ?? []).length;
+    assert.ok(renderedDepth > 0 && renderedDepth <= 64);
+    assert.equal((deep.match(/<\/strong>/g) ?? []).length, renderedDepth);
+    assert.equal(
+      deep.replace(/<[^>]+>/g, ""),
+      "[b]".repeat(10_000 - renderedDepth) +
+        "&lt;x&gt;" +
+        "[/b]".repeat(10_000 - renderedDepth),
+    );
+
+    const inputs = ["[".repeat(40_000), "[a](".repeat(10_000)];
+    const start = performance.now();
+    const rendered = inputs.map(render);
+    const elapsed = performance.now() - start;
+    assert.ok(
+      elapsed < 1_000,
+      `Long incomplete archive formatting took ${elapsed.toFixed(1)}ms`,
+    );
+    assert.deepEqual(
+      rendered,
+      inputs.map((input) => `<div class="archive-text">${input}</div>`),
+    );
+  } finally {
+    await vite.close();
+  }
+});

@@ -47,7 +47,7 @@ import {
 
 const id = z.number().int().positive();
 const revision = z.number().int().nonnegative();
-export const recordSchema = z.object({
+const recordSchema = z.object({
   id,
   revision,
   author_id: id.nullable(),
@@ -63,7 +63,7 @@ export const recordSchema = z.object({
 });
 const recordsSchema = z.array(recordSchema);
 const flag = z.union([z.boolean(), z.literal(0), z.literal(1)]);
-export const versionsSchema = z.array(
+const versionsSchema = z.array(
   z.object({
     id,
     revision,
@@ -241,7 +241,7 @@ function parseChineseDate(value: string): string | null {
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-export function RecordForm({
+function RecordForm({
   record,
   original,
   finish,
