@@ -2,6 +2,7 @@
 @source "../components/ui/button.tsx";
 @source "../components/ui/button-classes.ts";
 @source "../../index.html";
+@source inline("sr-only");
 @import "./theme.css";
 
 * {
@@ -216,12 +217,6 @@ a {
   letter-spacing: 0.06em;
 }
 
-.migration-notice {
-  border-left: 3px solid var(--primary);
-  background: color-mix(in srgb, var(--muted) 65%, transparent);
-  padding: 0.75rem 1rem;
-}
-
 .route-state {
   display: flex;
   flex-wrap: wrap;
@@ -244,11 +239,6 @@ a {
 .route-state dd {
   margin: 0.125rem 0 0;
   font-weight: 600;
-}
-
-.route-detail {
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
 }
 
 .text-link {

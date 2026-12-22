@@ -1,6 +1,7 @@
-import { ChevronDown, LoaderCircle } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/loading-state";
 import type { OrderSortOptions } from "./OrderSortOptions";
 import type { RecordSort } from "./model";
 import { orderSortLabels } from "./order-sort-labels";
@@ -88,23 +89,15 @@ export function OrderSortSelect({ value, onChange }: {
       >
         <span>{orderSortLabels[value]}</span>
         <span className="ui-select__icon" aria-hidden="true">
-          {loading ? (
-            <LoaderCircle size={16} className="animate-spin" />
-          ) : (
-            <ChevronDown size={16} />
-          )}
+          {loading ? <Spinner /> : <ChevronDown size={16} />}
         </span>
       </Button>
-      {loading && (
-        <span className="sr-only" role="status">
-          正在打开排序选项
-        </span>
-      )}
-      {failed && (
-        <span className="sr-only" role="alert">
-          排序选项加载失败，按下按钮重试。
-        </span>
-      )}
+      <span className="sr-only" role="status">
+        {loading ? "正在打开排序选项" : ""}
+      </span>
+      <span className="sr-only" role="alert">
+        {failed ? "排序选项加载失败，按下按钮重试。" : ""}
+      </span>
     </>
   );
 }

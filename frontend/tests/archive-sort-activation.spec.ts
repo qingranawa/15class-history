@@ -6,7 +6,7 @@ const origin =
     ? "http://127.0.0.1:4174"
     : "http://127.0.0.1:4173");
 
-async function ready(page: Page) {
+async function ready(page: Page, failLoad = false) {
   let loads = 0;
   let release!: () => void;
   const hold = new Promise<void>((resolve) => {
@@ -34,7 +34,8 @@ async function ready(page: Page) {
     async (route) => {
       loads++;
       await hold;
-      await route.continue();
+      if (failLoad) await route.abort();
+      else await route.continue();
     },
   );
   await page.goto(origin + "/?view=zhengshi");
@@ -97,3 +98,67 @@ test.describe("touch sorting", () => {
     expect(started()).toBe(1);
   });
 });
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test.describe("archive sort loading feedback (" + reducedMotion + ")", () => {
+    test.use({ reducedMotion, viewport: { width: 390, height: 844 } });
+    test("announces delay and failure without shifting the mobile toolbar", async ({
+      page,
+    }) => {
+      test.skip(
+        process.env.REACT_TEST_DEV_SERVER === "1",
+        "Covers the styles emitted by the production build.",
+      );
+      const { trigger, release, started } = await ready(page, true);
+      const toolbar = page.locator(".archive-sort");
+      await expect(
+        toolbar.getByRole("button", { name: "当前升序，切换为降序" }),
+      ).toBeVisible();
+      await trigger.focus();
+      const before = await toolbar.boundingBox();
+      const beforeTrigger = await trigger.boundingBox();
+      expect(before).not.toBeNull();
+      expect(beforeTrigger).not.toBeNull();
+      const status = toolbar.getByRole("status").filter({
+        hasText: "正在打开排序选项",
+      });
+      const alert = toolbar.getByRole("alert").filter({
+        hasText: "排序选项加载失败",
+      });
+
+      try {
+        await trigger.press("Enter");
+        await expect.poll(started).toBe(1);
+        await expect(trigger).toHaveAttribute("aria-busy", "true");
+        await expect(trigger).toBeFocused();
+        await expect(status).toHaveCSS("position", "absolute");
+        await expect(status).toHaveCSS("width", "1px");
+        await expect(status).toHaveCSS("height", "1px");
+        await expect(status).toHaveCSS("overflow", "hidden");
+        const spinner = trigger.locator(".ui-select__icon > :first-child");
+        await expect(spinner).toHaveCSS("width", "16px");
+        await expect(spinner).toHaveCSS("height", "16px");
+        await expect(spinner).toHaveCSS(
+          "animation-name",
+          reducedMotion === "reduce" ? "none" : "ui-spin",
+        );
+        await expect(spinner).toHaveAttribute("aria-hidden", "true");
+        expect(await toolbar.boundingBox()).toEqual(before);
+        expect(await trigger.boundingBox()).toEqual(beforeTrigger);
+      } finally {
+        release();
+      }
+
+      await expect(alert).toHaveCSS("position", "absolute");
+      await expect(alert).toHaveCSS("width", "1px");
+      await expect(alert).toHaveCSS("height", "1px");
+      await expect(alert).toHaveCSS("overflow", "hidden");
+      await expect(status).toHaveCount(0);
+      await expect(trigger).not.toHaveAttribute("aria-busy", "true");
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await expect(trigger).toBeFocused();
+      expect(await toolbar.boundingBox()).toEqual(before);
+      expect(await trigger.boundingBox()).toEqual(beforeTrigger);
+    });
+  });
+}

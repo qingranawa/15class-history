@@ -6,7 +6,7 @@
 
 | 页面/区域 | 入口与主要文件 | 原有实现及样式风险 | 共享组件与迁移状态 |
 |---|---|---|---|
-| 首页档案 | `features/records/ArchiveHome.tsx`, `ArchiveFilters.tsx`, `RecordOrdering.tsx` | 原生筛选面板、排序选择器、二态布局按钮，曾独立使用按钮 CSS | `Button`、Radix `Select`、`Toggle`、`ToggleGroup`、`Dialog`；栏目导航继续用 TanStack `Link` |
+| 首页档案 | `features/records/ArchiveHome.tsx`, `ArchiveFilters.tsx`, `RecordOrdering.tsx` | 原生筛选面板、排序选择器、二态布局按钮，曾独立使用按钮 CSS | `Button`、Radix `Select`、`Toggle`、`ToggleGroup`、`Dialog`；站内链接用 React Router 的 `Link`，程序化导航用 `useNavigate` |
 | 年表与史书栏目 | `features/records/ReadingSections.tsx`, `ChapterCards.tsx`, `ArchiveTimeline.tsx` | 年份/学期/来源筛选、独立按钮和请求状态 | `NumberInput`、`Select`、`FormField`、`Button`、`EmptyState`、`ErrorState`、`LoadingState` |
 | 统计 | `features/records/ArchiveStats.tsx`, `archive-insights.css` | 旧按钮切换器以 `aria-pressed` 样式控制状态 | `Tabs`、`TabsList`、`TabsTrigger`、`TabsContent`、共享请求状态；图表数据点用 `Button` |
 | 史事浏览与阅读 | `ArchiveRecordListing.tsx`, `ArchiveReader.tsx`, `RecordVersions.tsx`, `RecordRelations.tsx`, `ChapterReader.tsx` | 原生按钮及重复请求错误卡片 | `Button`、共享 `Tabs`、`EmptyState`、`ErrorState`、`LoadingState` |
@@ -15,23 +15,24 @@
 | 账户与认证 | `features/account/AccountPage.tsx`, `LoginPage.tsx` | 多处表单控件与自定义登录/注册 tabs | `Input`、`Textarea`、`Button`、`Tabs`、`ErrorState`、`EmptyState`、`LoadingState` |
 | 编纂与管理 | `features/editorial/*.tsx`, `features/admin/*.tsx` | 编辑表单、后台认证和内容切换控件分散 | `Input`、`NumberInput`、`Select`、`Textarea`、`Checkbox`、`Button`、`Tabs`、共享状态组件 |
 | 信息页面 | `features/information/InformationPage.tsx` | 以静态内容为主，无需表单原语 | 保留页面自身内容布局，不强行容器化 |
-| 全局壳层和提示 | `components/shared/AppShell.tsx`, `SessionNotice.tsx`, `ToastProvider.tsx` | 原生按钮和各自的反馈处理 | `Button`、`ToastProvider`、统一会话恢复入口 |
+| 全局壳层和提示 | `components/shared/AppShell.tsx`, `SessionNotice.tsx` | 原生按钮和各自的反馈处理 | `Button`、统一会话恢复入口；业务反馈在相应页面或控件内显示 |
 
 ## 共享组件清单
 
 | 组件 | 用途与当前状态 |
 |---|---|
-| `Button` | 默认、描边、幽灵、危险及保持业务 CSS 的 `unstyled` 变体；覆盖业务操作入口 |
-| `Input` / `NumberInput` / `Textarea` / `Select` / `Checkbox` | React 封装原生语义控件，统一主题、焦点、禁用和最小触控高度 |
-| Radix `Select` | 主题化菜单、键盘选择和选中勾号，已用于首页排序 |
-| `Toggle` / `ToggleGroup` | 明确的二态和分段选择，首页升降序与单双排工具栏 |
+| `Button` | 默认、描边、幽灵、危险及保持业务 CSS 的 `unstyled` 变体；图标按钮复用 `size="icon"` 或业务样式钩子，不另建 `IconButton` |
+| `Input` / `NumberInput` / `Textarea` / `Checkbox` / `PasswordInput` | 封装原生语义控件，统一表单样式与状态；密码框保留显示/隐藏控制 |
+| Radix `Select` | 主题化菜单、键盘选择和选中勾号，用于首页排序等场景；表单通过 `FormSelect` 或 `FieldSelect` 复用同一原语 |
+| `Toggle` / `ToggleGroup` | 复用 Radix 的二态和分段选择，用于首页升降序与单双排工具栏 |
 | `Tabs` | 共享 roving focus、方向键/Home/End、选中语义和内容面板；统计、认证、版本面板 |
-| `Dialog` | 复用原生模态对话框，提供焦点管理、Escape、遮罩关闭；随机品读、图谱、编辑器及移动栏目 Sheet |
+| `Dialog` | 复用原生模态对话框，提供焦点管理、Escape、遮罩关闭；随机品读、图谱和编辑器使用对话框，移动栏目使用同一组件的 `presentation="drawer"` |
 | `ErrorState` / `EmptyState` / `LoadingState` / `Spinner` | 请求失败、空结果与加载的独立语义，共用视觉和重试按钮 |
 | `FormField` | 标签及表单字段布局，目前用于年表年份/学期/来源筛选 |
-| `ToastProvider` | 操作短时反馈 |
+| `Skeleton` | 共享骨架，用于档案列表、章节、统计、人物、账户及编纂后台等页面。 |
+| `ToastProvider` | 保留短时操作反馈组件与基础验收夹具；当前生产路由未挂载。 |
 
-RadioGroup、Switch、Tooltip、DropdownMenu、Skeleton、Badge、Card、Separator 尚无需要新增的独立实际场景，暂不引入空壳组件。头像菜单、Popover 及阅读器结构保留各自的业务语义。原生 `details`、原生只读文本元素、原生 `form`、`fieldset`、`label`、`option`、`dialog` 和数据表语义不机械替换。
+RadioGroup、Switch、Tooltip、DropdownMenu、Badge、Card、Separator 尚无需要新增的独立实际场景，暂不引入空壳组件。头像菜单、Popover 及阅读器结构保留各自的业务语义。原生 `details`/`summary`、只读文本、`form`、`fieldset`、`label`、适配器所需的 `option`、共享原语内部的 `dialog` 和数据表语义不机械替换。
 
 ## 旧样式与例外
 
