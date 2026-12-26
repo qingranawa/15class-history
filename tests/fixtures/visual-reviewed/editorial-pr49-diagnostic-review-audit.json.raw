@@ -1,0 +1,116 @@
+[
+  {
+    "key": "editorial-320x900-dark",
+    "bbox": [
+      10,
+      501,
+      309,
+      899
+    ],
+    "count": 60595,
+    "width": 320,
+    "height": 900,
+    "before": "ca2b1f153d204ab97b588ba9b7f95f42efece6026048d832b18a4f1e414a8a45",
+    "after": "23028fca26192fa180a6633cee3c5bab822d7c22b0906ba480418068697abb40",
+    "diff": "1755268e125eb7e530f777a9a971a4181e95c1bb125ef9bb8beda318c786d240",
+    "beforeRgba": "fb1dd061c4e76bec5bdef5cd569a69408c096e1ed9d6f0fefe8bec7cd3a0fe15",
+    "afterRgba": "7eb6e42007793419d0f4e7d87c18020ed8c65aa869677bdf488628fd42ad162c",
+    "referenceFailureSha": "b541946cad9b1f6a212e18daaa9d5da6b397f5134ddf96bf2e06302cdd1d05f0",
+    "match": true
+  },
+  {
+    "key": "editorial-320x900-light",
+    "bbox": [
+      10,
+      501,
+      309,
+      899
+    ],
+    "count": 60491,
+    "width": 320,
+    "height": 900,
+    "before": "05ff7e54e229214bbf4277fa0fa7644fee569b2b62568008d486c4abaf6f92e8",
+    "after": "6930f6e902c2434c3739ad9b95b11a1a3d50efe4472e592c1f99917d4d3dc8d2",
+    "diff": "796bf6cc45dbca69d0b5fd470df654c1ee28c822c6cd511a1ee21a4ca571a0b4",
+    "beforeRgba": "d5208fd95dc9e30cd26758f951142b6df8c282660b12a8080d42bc9674529553",
+    "afterRgba": "9482a40074de497d7b88afcfa3b7089c3d77fd8abb1a45fab28517ec1fad1890",
+    "referenceFailureSha": "a30309dad9386c9c517da38d189770e47032c6be237f1c4959220ec1fa171bfd",
+    "match": true
+  },
+  {
+    "key": "editorial-390x900-dark",
+    "bbox": [
+      10,
+      475,
+      379,
+      899
+    ],
+    "count": 82107,
+    "width": 390,
+    "height": 900,
+    "before": "5f68cb6a128049a3e838b0e549a7bdd5b446375b48ef4fcf486d0ca71d83fea8",
+    "after": "c9e439654c006d1c411c5854d22cdf1998f31e3109a9442fc28c11f566eea7f3",
+    "diff": "0ba7a176fa01b50ec4a7b2df701a15c9496544352d3782a145cd7ceeeb16ce82",
+    "beforeRgba": "ae4e92a013c90b067e9681a34d534d3454af52cdfc2abd3269e208fadff8bd16",
+    "afterRgba": "17d0518ae3e0796190d2078f27d7f5bb374b0c4b4580f6596ddb59589ca70a76",
+    "referenceFailureSha": "81d065c86320821c09da299db311965a298ace1997c5c9af04808654caf3df02",
+    "match": true
+  },
+  {
+    "key": "editorial-390x900-light",
+    "bbox": [
+      10,
+      475,
+      379,
+      899
+    ],
+    "count": 82001,
+    "width": 390,
+    "height": 900,
+    "before": "a1d6f516508ff16f478c46abb79fd6e64829b8f1d198a93c8956277c3835b529",
+    "after": "550a73de28c07ffc288a38187e3c3d2fdbbc0a59758acafd8cb929c7605c3828",
+    "diff": "5f33005440daa67d121206c59b0a99f3a5b768a6aba6adcb908faced01efb7a7",
+    "beforeRgba": "2304a9691256fbc88ee6a05c7969a17b9df0aed02b7d509f81278a8c2f6c375d",
+    "afterRgba": "02767f1005f87c10e76133b79c8f6bbac345aace1667a515cc744e6dc9366d07",
+    "referenceFailureSha": "1310350c7d88a33ee1be15d1c07471daca2101ffaa4c5487c979d608fbbc2981",
+    "match": true
+  },
+  {
+    "key": "editorial-768x900-dark",
+    "bbox": [
+      10,
+      413,
+      757,
+      899
+    ],
+    "count": 188569,
+    "width": 768,
+    "height": 900,
+    "before": "9f1e076ead7699658a3d56eae5520a4fa40ecc90328d3c5448029e0ee711835d",
+    "after": "4f01697589c4e9f9e5f9a3d84d0ed4bac7c7d57d9bd3dca5f0c771c30eee12f5",
+    "diff": "7a58b7963ffafb3eae58c6197aca67906863457ee6f9f4514ff0cffd7eff5e52",
+    "beforeRgba": "4d3dc119657de498d6caa4f8b906de18e11fc97e0809f2dae0c3919b17d963ea",
+    "afterRgba": "19e4f42704f2f497a62067d17dfd015e24f1c180a7f50ea197ed0eb74b458df3",
+    "referenceFailureSha": "c262dbabb62b647a7fa8beb603eeda640b44d3ee1793ea416a19e5e44a8005cc",
+    "match": true
+  },
+  {
+    "key": "editorial-768x900-light",
+    "bbox": [
+      10,
+      413,
+      757,
+      899
+    ],
+    "count": 188450,
+    "width": 768,
+    "height": 900,
+    "before": "19b6a91ffe5addb755932322bc988ad9f180ff92bf2a9848ac9629ddeb1060f7",
+    "after": "ac45c4da2a5e774f4a8c8a4f67eaba9286298914fd95c6187b209e6be58babb2",
+    "diff": "d19ce113e124d07c426a0b226a7f0b6baf264bdfe20eedc517936186e8ad11a3",
+    "beforeRgba": "f63df5fc6ffac5a1fbbd6c4f6d52bec155fffb3d1cebe8392feedb015f94fde3",
+    "afterRgba": "28d13274b9a609e4c712926dcdb19c0ac345e7eebfc1e18becdb7df772647e5c",
+    "referenceFailureSha": "1cd0faf31c9d9fcab2996d5b9695f77e17ad8334d89b0adf028646d4f423fe5b",
+    "match": true
+  }
+]
