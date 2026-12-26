@@ -489,14 +489,15 @@ test("six exact independently approved static references do not relax other visu
       browserVersion: record.browserVersion,
       baselineCommit: record.historicalBaseline,
       before: verified,
-      sourceIsAncestor: true,
+      approvedSourceCommits: new Set([record.sourceCommit]),
+      context: record.context,
     };
     assert.throws(
       () => approvedSceneReference(args),
       /historical baseline pixel hash mismatch/,
     );
     assert.equal(
-      approvedSceneReference({ ...args, sourceIsAncestor: false }),
+      approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
       null,
     );
     assert.equal(
@@ -504,6 +505,14 @@ test("six exact independently approved static references do not relax other visu
       null,
     );
     assert.equal(approvedSceneReference({ ...args, engine: "webkit" }), null);
+    for (const context of [
+      undefined,
+      { ...record.context, profile: "ubuntu-hosted-runner" },
+      { ...record.context, configuredContainerImage: "different" },
+      { ...record.context, architecture: "arm64" },
+      { ...record.context, osRelease: { ID: "ubuntu", VERSION_ID: "26.04" } },
+    ])
+      assert.equal(approvedSceneReference({ ...args, context }), null);
     assert.equal(
       approvedSceneReference({ ...args, browserVersion: "different" }),
       null,
@@ -528,4 +537,248 @@ test("six exact independently approved static references do not relax other visu
   assert.match(comparator, /reference\.image\.data/);
   assert.match(comparator, /: historicalChanged/);
   assert.match(comparator, /if \(percent > maxChangedPercent\)/);
+});
+
+test("a failed reference integrity assertion preserves actual screenshots and still rejects", async () => {
+  const { referenceWithFailureEvidence, renderContext } =
+    await import("../../scripts/ci/visual-failure-evidence.mjs");
+  const { PNG } = await import("pngjs");
+  const directory = mkdtempSync(
+    path.join(os.tmpdir(), "visual-reference-failure-"),
+  );
+  try {
+    const before = new PNG({ width: 1, height: 1 });
+    const after = new PNG({ width: 1, height: 1 });
+    const historicalDiff = new PNG({ width: 1, height: 1 });
+    before.data.fill(1);
+    after.data.fill(2);
+    historicalDiff.data.fill(3);
+    const context = await renderContext(
+      new URL("../../", import.meta.url),
+      "chromium",
+      "synthetic-test",
+    );
+    assert.match(context.sourceCommit, /^[0-9a-f]{40}$/);
+    assert.match(context.sourceTree, /^[0-9a-f]{40}$/);
+    const key = "editorial-320x900-light";
+    const error = new Error("historical baseline pixel hash mismatch");
+    const inputs = {
+      output: directory,
+      key,
+      before,
+      after,
+      historicalDiff,
+      context,
+    };
+    await assert.rejects(
+      referenceWithFailureEvidence({
+        ...inputs,
+        resolveReference() {
+          throw error;
+        },
+      }),
+      (actual) => actual === error,
+    );
+    for (const [suffix, image] of [
+      ["before", before],
+      ["after", after],
+      ["diff", historicalDiff],
+    ]) {
+      assert.deepEqual(
+        PNG.sync.read(
+          readFileSync(path.join(directory, key + "-" + suffix + ".png")),
+        ).data,
+        image.data,
+      );
+    }
+    assert.deepEqual(
+      JSON.parse(
+        readFileSync(
+          path.join(directory, key + "-reference-failure.json"),
+          "utf8",
+        ),
+      ),
+      { key, context, error: error.message },
+    );
+    assert.equal(
+      await referenceWithFailureEvidence({
+        ...inputs,
+        resolveReference() {
+          return null;
+        },
+      }),
+      null,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("reviewed source must be a strict ancestor with the recorded tree", async () => {
+  const { approvalSourceIsAncestor } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "visual-source-ancestry-"));
+  const git = (...args) => {
+    const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  try {
+    git("init", "-q");
+    git("config", "user.name", "Synthetic CI");
+    git("config", "user.email", "fixture@example.invalid");
+    git("config", "commit.gpgsign", "false");
+    git("commit", "--allow-empty", "-qm", "source");
+    const sourceCommit = git("rev-parse", "HEAD");
+    const sourceTree = git("rev-parse", "HEAD^{tree}");
+    const source = { sourceCommit, sourceTree };
+    assert.equal(approvalSourceIsAncestor(dir, source), false);
+    git("commit", "--allow-empty", "-qm", "descendant");
+    assert.equal(approvalSourceIsAncestor(dir, source), true);
+    assert.throws(
+      () =>
+        approvalSourceIsAncestor(dir, {
+          ...source,
+          sourceTree: "0".repeat(40),
+        }),
+      /approved source tree changed/,
+    );
+    assert.equal(
+      approvalSourceIsAncestor(dir, {
+        ...source,
+        sourceCommit: "0".repeat(40),
+      }),
+      false,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pinned render profiles are applied to layout as well as visual comparison", () => {
+  for (const [file, job] of [
+    [".github/workflows/ci.yml", "l1-frontend"],
+    [".github/workflows/ci.yml", "l2-frontend"],
+    [".github/workflows/quality-manual.yml", "manual-validation"],
+    [".github/workflows/quality-inspection.yml", "recurring-visual-regression"],
+  ]) {
+    const body = read(file)
+      .split("  " + job + ":\n")[1]
+      .split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
+    assert.match(
+      body,
+      /\n    env:\n      VISUAL_RENDER_PROFILE: pinned-node-trixie-container\n      VISUAL_CONTAINER_IMAGE: node:24\.15\.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7\n/,
+    );
+    assert.match(
+      body,
+      /container:\n      image: node:24\.15\.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7/,
+    );
+  }
+  assert.match(
+    read(".github/workflows/editorial-cross-engine.yml"),
+    /VISUAL_RENDER_PROFILE: ubuntu-hosted-runner/,
+  );
+});
+
+test("extended reviewed scenes retain exact image and environment identity", async () => {
+  const { approvedSceneReference, validateApproval, verifiedApprovedImage } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { default: pixelmatch } = await import("pixelmatch");
+  for (const [group, count] of [
+    ["editorial-pr49-full", 6],
+    ["editorial-pr49-firefox", 10],
+    ["editorial-pr49-webkit", 10],
+    ["editorial-pr49-matrix", 4],
+    ["editorial-pr49-matrix-diagnostic", 6],
+  ]) {
+    const folder = new URL(
+      "../fixtures/visual-reviewed/" + group + "/",
+      import.meta.url,
+    );
+    const record = JSON.parse(readFileSync(new URL("approval.json", folder)));
+    validateApproval(record);
+    assert.equal(Object.keys(record.scenes).length, count);
+    assert.throws(() => validateApproval({ ...record, sourceCommit: "HEAD" }));
+    assert.throws(() =>
+      validateApproval({ ...record, officialArtifactDigest: "wrong" }),
+    );
+    for (const [key, scene] of Object.entries(record.scenes)) {
+      const actual = verifiedApprovedImage(
+        scene,
+        readFileSync(new URL(key + "-after.png", folder)),
+      );
+      const args = {
+        key,
+        width: scene.width,
+        height: scene.height,
+        theme: scene.theme,
+        route: record.route,
+        role: record.role,
+        engine: record.engine,
+        browserVersion: record.browserVersion,
+        baselineCommit: record.historicalBaseline,
+        before: actual,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+        context: record.context,
+      };
+      assert.throws(
+        () => approvedSceneReference(args),
+        /historical baseline pixel hash mismatch/,
+      );
+      assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+      assert.equal(
+        approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({ ...args, key: "editorial-1920x900-light" }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({ ...args, browserVersion: "wrong" }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          context: { ...record.context, profile: "wrong" },
+        }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          context: { ...record.context, architecture: "arm64" },
+        }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          context: { ...record.context, configuredContainerImage: "wrong" },
+        }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          context: { ...record.context, osRelease: { ID: "wrong" } },
+        }),
+        null,
+      );
+      const changed = Buffer.from(actual.data);
+      for (let i = 0; i < changed.length; i += 4) {
+        for (let channel = 0; channel < 3; channel++)
+          changed[i + channel] = actual.data[i + channel] > 127 ? 0 : 255;
+      }
+      assert.ok(
+        (pixelmatch(actual.data, changed, null, scene.width, scene.height, {
+          threshold: 0.1,
+        }) *
+          100) /
+          (scene.width * scene.height) >
+          2,
+      );
+    }
+  }
 });

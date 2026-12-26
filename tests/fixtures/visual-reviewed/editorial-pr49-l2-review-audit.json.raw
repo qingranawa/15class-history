@@ -1,0 +1,512 @@
+[
+  {
+    "group": "full",
+    "key": "editorial-1024x900-dark",
+    "width": 1024,
+    "height": 900,
+    "bbox": [
+      10,
+      452,
+      1013,
+      899
+    ],
+    "count": 206874,
+    "match": true,
+    "before": "6e5fc502f97e25f95e9031b6ec84749881f359f9337ad4dd4d86370f7312db62",
+    "after": "a6c4f8a3c582ac2ac65282e9ba4921130a32e4da89257bee988c1891ef304270",
+    "diff": "4e4f306c58b391a48e7158b7029dd554d6599ab1e02cf50aaabac18980af09e4"
+  },
+  {
+    "group": "full",
+    "key": "editorial-1024x900-light",
+    "width": 1024,
+    "height": 900,
+    "bbox": [
+      10,
+      452,
+      1013,
+      899
+    ],
+    "count": 206881,
+    "match": true,
+    "before": "392a4f0f4149d90420ac0e74799e6ebdc74f196f13ff289e99aece123b2dcede",
+    "after": "0cd2cd0d58236c727d0fb9fbdf3437c6e3038cf3e0ca6f19acd25a5600d6bff4",
+    "diff": "f257847f30abdba5b1546507ab8e03decc3619b1d1d924dea1cc353d207a5893"
+  },
+  {
+    "group": "full",
+    "key": "editorial-360x900-dark",
+    "width": 360,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      349,
+      899
+    ],
+    "count": 66695,
+    "match": true,
+    "before": "2ca2827333bc853e40d2d39a778e2f1ea3a3a608ab47289e9b187cf4034ddae4",
+    "after": "2081b949c8931a3cf92b15e01a9202d5ff07c898b26eb896b42713078b653529",
+    "diff": "a13eff370d6a740a73ec4e30af5de1bb52fea5ed0c8a5f422a7cd354a8f70ded"
+  },
+  {
+    "group": "full",
+    "key": "editorial-360x900-light",
+    "width": 360,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      349,
+      899
+    ],
+    "count": 66703,
+    "match": true,
+    "before": "e1503d0d5cce92546a6740248a2bcaa018ee9c5780df5c9cb96e714f383662e6",
+    "after": "aa7708849431f724eceeb5b4b1f95c32d4e53e25cb9482831d0a41384e264957",
+    "diff": "4a457a69a8eb73ae6ed9977d67ec5d735a11ebceab3b4190bde96a3e0e8a2323"
+  },
+  {
+    "group": "full",
+    "key": "editorial-430x900-dark",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      427,
+      419,
+      899
+    ],
+    "count": 105903,
+    "match": true,
+    "before": "4b1bf724a4a0f8636423461fa474ba1a1832022124b7a750b4a35fdd08dfe9cd",
+    "after": "46b37c0cc511612fe284a53b90a46ce026cdcdcffe7064dfdf47b6aa1b6c3d4d",
+    "diff": "4752db9d3b3ce4540f43f56e7e12765c1cc053c2a7d5db637b1c11033e6b062c"
+  },
+  {
+    "group": "full",
+    "key": "editorial-430x900-light",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      427,
+      419,
+      899
+    ],
+    "count": 105910,
+    "match": true,
+    "before": "1a8a702478f325048825d59cbdff133a6e14b0a909d91101de46683c6b94442b",
+    "after": "30e31f33d25ab79395c239a4968aeb89c5b3a51c61ef77052393ce6d55465b23",
+    "diff": "0cdb7964508541bd46120172c8c61d39205f5219eb360ffd15c23c9c55747e41"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-320x900-dark",
+    "width": 320,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      309,
+      899
+    ],
+    "count": 59816,
+    "match": true,
+    "before": "712bdcb9b738fb143b35ae6082e8fb912b692242b80ef947100748e9d29d7b70",
+    "after": "f4118811bdad6acef9e361d82a57820291bf22d7ac761d1916cced36a291fc1a",
+    "diff": "c63f3f731cd6d5353b29a0891e82a8ab63ae5bedf83b03d568dbb317a4217390"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-320x900-light",
+    "width": 320,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      309,
+      899
+    ],
+    "count": 59815,
+    "match": true,
+    "before": "d74b1bf8bfa279a989b6c64794f3fdf34a86a522daaef057f088ede2876cb656",
+    "after": "4d52050a6c36c623bf02932595fdbf6d794843a42dec180e903c6d5a80a57069",
+    "diff": "3a4727ba34dd2dd83a3f1eacc5abd229bd5d86f2e51bb14a3bbb525665e8eaea"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-375x900-dark",
+    "width": 375,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      364,
+      899
+    ],
+    "count": 69441,
+    "match": true,
+    "before": "618b43c48e6861d59e67561da6ae10e92e0c9ae8848f557087b03a51549f62f9",
+    "after": "a5b732803077a25a16253243df6fe342c2e6a0f56bf7c19f284c1aee57c879d2",
+    "diff": "e71e39f7250c0d91d5780ca2681ff72093c951854ec528976234d885e1b850e5"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-375x900-light",
+    "width": 375,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      364,
+      899
+    ],
+    "count": 69440,
+    "match": true,
+    "before": "9b25fa6adee79c6eebf1e754da4204f7690e565960a48bea800b1e551b6b2baa",
+    "after": "20a15143d3eaac340deb5906fb0f4bfe8fe0b9cbb0b7c377b1bde9ec33a9d14d",
+    "diff": "41bc7968a4f3ec83a81e5887ef10a4cda4b21fa7ab43249ef3b8a56aeac16184"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-390x900-dark",
+    "width": 390,
+    "height": 900,
+    "bbox": [
+      10,
+      475,
+      379,
+      899
+    ],
+    "count": 81041,
+    "match": true,
+    "before": "5c66ef5eb0662b87fddbdc3fc375ebda11d639f0229bef9d32261e85e72fde1c",
+    "after": "11670dcae55c7592f74ccbf432accbf3f84634fa6d182080a20cf4847e4ae6ec",
+    "diff": "b10d91ddd8aa93439be05e4a9f456bc5de33b3e275def4768c04fa5a97c22757"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-390x900-light",
+    "width": 390,
+    "height": 900,
+    "bbox": [
+      10,
+      475,
+      379,
+      899
+    ],
+    "count": 81044,
+    "match": true,
+    "before": "3cae4b6fbf1eb93cb3a627bdf97a66a62b94e2a38039bb1409795d1e2c51d134",
+    "after": "14c6e8adcc6529f52fa27309065255709de15bfab238e4e90769421e3e0cdbec",
+    "diff": "6ec44556690f42efdbdff3d2f1121d4e01d4581ad23a908dceb39cfc5be3de46"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-430x900-dark",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      427,
+      419,
+      899
+    ],
+    "count": 105698,
+    "match": true,
+    "before": "9531b67560b9f1481b73cb691f25227ee9550b304aa02172ebc03af6a57e59a2",
+    "after": "a7762aaa77ff02834429e2b7394c62c8c0250acc4a4e4306a8efb5e9f7fb204c",
+    "diff": "2ae18df070f68f7a4158adc543677580f470a8554e74f4cc98d795896c31c6b9"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-430x900-light",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      427,
+      419,
+      899
+    ],
+    "count": 105705,
+    "match": true,
+    "before": "f8cb631f47f70cd85cf81af2fc7eca7e90f754939d0278f372177a9f6e526209",
+    "after": "e9f9381e349c060df02d2c4d2c31fcb6571ac9ada6190706fd01bfb5e3eec724",
+    "diff": "7406e85137f373c31cf30cee97bec523680b2c7134287c2bd8f2258e8fe80c3c"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-768x900-dark",
+    "width": 768,
+    "height": 900,
+    "bbox": [
+      10,
+      413,
+      757,
+      899
+    ],
+    "count": 187012,
+    "match": true,
+    "before": "77e53bc17a4a8fd1922e2bea970906b7d6674ec2f6c106c7900414adbfbb7173",
+    "after": "2d7043d2ddba3d7d2ac990fd731133a6e380522f5ddfb5225f8c0ec2b4306f90",
+    "diff": "a9028d51fcb53b68415da8113aa5b744deeb14ff5089ca970fca3f38a44e0516"
+  },
+  {
+    "group": "firefox",
+    "key": "editorial-768x900-light",
+    "width": 768,
+    "height": 900,
+    "bbox": [
+      10,
+      413,
+      757,
+      899
+    ],
+    "count": 187021,
+    "match": true,
+    "before": "d1ca820fd8d5d8897378579be8581af4a6fe417850430ef0d5fc6a307a934a14",
+    "after": "183678e0dd0e3bad01afbcb71f61c3921d714ddfe708919adc1e9d07ba9d9a56",
+    "diff": "470c1c8ccb2ecb300710579ec88727abbffea12f7498ed931d3527c639897794"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-320x900-dark",
+    "width": 320,
+    "height": 900,
+    "bbox": [
+      10,
+      485,
+      309,
+      899
+    ],
+    "count": 60146,
+    "match": true,
+    "before": "f47d910487905b798529424bdb19c12c9619d6021c5edf00015d89b9c9ebcd3e",
+    "after": "d8710ebcaf6ccac3e8d827b5830ba23a9b5f3de70e7cb84bda2a8a0b7df85c5e",
+    "diff": "1e8967d9bdf8ab020d399a80c0af140e2c29aa3affc9ec6acfb6c0119a158c9e"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-320x900-light",
+    "width": 320,
+    "height": 900,
+    "bbox": [
+      10,
+      485,
+      309,
+      899
+    ],
+    "count": 60159,
+    "match": true,
+    "before": "5c5a58b7bd8bc7c2502bdd5e4ee7a08cf4032625eb103121ec94e352e5b21cee",
+    "after": "20392397e2aad9f161873f2c839597873bdf54ba404edf8716b3c997a8b9d7c5",
+    "diff": "3d908609214a968c8fe741c251badd4acffe7e1ccb501dd3fb4d7969d9dbe6fb"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-375x900-dark",
+    "width": 375,
+    "height": 900,
+    "bbox": [
+      10,
+      485,
+      364,
+      899
+    ],
+    "count": 69771,
+    "match": true,
+    "before": "c00db90881506b0b3545e2322ee67bdae2a0f283f03d12de42b4ed631a879994",
+    "after": "9fe35179442e075bdfe2e2f26705eed447a90a43b303b4a5002cd2d4ec84e0d3",
+    "diff": "d8c89c7e108449ba92e04bd77ced4d975e8e2c1e867fc0c2a0ab42d8264284d2"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-375x900-light",
+    "width": 375,
+    "height": 900,
+    "bbox": [
+      10,
+      485,
+      364,
+      899
+    ],
+    "count": 69784,
+    "match": true,
+    "before": "77881b505a44d8bab3a038869d00a563fd3f07a5efaae11d3d55a090769526fb",
+    "after": "9751c32c3645e52b0f8f906ab75bf7ceffd984d09d64fa2d576ee9bfe04877e3",
+    "diff": "f5fc743520c3315b845c5f7ab6570eac850fcd020fb88a9a6cf0185da53473ad"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-390x900-dark",
+    "width": 390,
+    "height": 900,
+    "bbox": [
+      10,
+      462,
+      379,
+      899
+    ],
+    "count": 81459,
+    "match": true,
+    "before": "9c67016d66759a73b49f754ee8eb615ed4b39aafdbfd78c4b432b19249551fb5",
+    "after": "9930e268a9eb8be4b684592692900141a4250fc14155ac1fe2d9185fff57bb78",
+    "diff": "748e5fc0489e052a1feef9e86a78b5579d86e0ae3c7acd0f74fc7ab69705772c"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-390x900-light",
+    "width": 390,
+    "height": 900,
+    "bbox": [
+      10,
+      461,
+      379,
+      899
+    ],
+    "count": 81475,
+    "match": true,
+    "before": "ff7dcf2e01a9662032fa8ddaa48edb6dd6482adf7f78bceebd46553df249d52a",
+    "after": "9015456ab7a82ae582ab1eb6b5315d3f7c89e177991e3ec7257b260c27866436",
+    "diff": "d397c0f3e34acc18300aa82596f8de2af4324a311b51d87dbf2c27d099704da8"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-430x900-dark",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      414,
+      419,
+      899
+    ],
+    "count": 106158,
+    "match": true,
+    "before": "822f0e39ad2618f77b69b2e8f47951999e82c9cde5d72e6582fdac0df87f6ad4",
+    "after": "f2b6681918eae73bcb9ed39dfb8c15fbb5c146d4c28fcd0fe529a44ac75615ca",
+    "diff": "4e4d2949c0f4e7d0b854c01d7deb6164a755cde9d0e259dfc7e4688235ae6748"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-430x900-light",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      413,
+      419,
+      899
+    ],
+    "count": 106179,
+    "match": true,
+    "before": "d8ec076c35c6d4f7e173ed49272e76169756292471ff187671c11675543fbfc0",
+    "after": "53ef98550525dd4446d4f6c7eff2bb4f5fad8cdb9d413e0fcd82219dce825ebe",
+    "diff": "324aa5ff87c864973ee0c916bcbaeec8c6885f3d962164dbcdd33731685b775e"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-768x900-dark",
+    "width": 768,
+    "height": 900,
+    "bbox": [
+      10,
+      393,
+      757,
+      899
+    ],
+    "count": 187795,
+    "match": true,
+    "before": "c0d4f7104b242187741183aa954abc8bf0c8ba44ceb3c9a8080eefb66de357c2",
+    "after": "48078bbe38661f9a298e6305f7cd1ccd7d6e8b3a411c4b5fb1e963b1afd88490",
+    "diff": "8ab9b5caf4ccd602ecb388edacc0d166658ed604052b6ad1fd606cf9f13015de"
+  },
+  {
+    "group": "webkit",
+    "key": "editorial-768x900-light",
+    "width": 768,
+    "height": 900,
+    "bbox": [
+      10,
+      392,
+      757,
+      899
+    ],
+    "count": 187817,
+    "match": true,
+    "before": "242d708ae46468c828cb13fee86c094b16c4457c140a5a1aaa17039af6ff0ac4",
+    "after": "399c9e83078820a72c2e8f2041ccd8906d8b09c5b313550addb22e0c4e0fe51c",
+    "diff": "2235c758405a5158bceeb377f951ed936b07d5affdcec1f46932a5c15d84c261"
+  },
+  {
+    "group": "matrix",
+    "key": "editorial-375x900-dark",
+    "width": 375,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      364,
+      899
+    ],
+    "count": 70220,
+    "match": null,
+    "before": "c2d5ab4cd2cf1a3f4f20a0ec5ba526e4214014d02428faba3d094c9f6cb07073",
+    "after": "23a8e2657714e5b3ca25fb10551f5873cbf0ef01c2e3d54f681573f9c4c0d154",
+    "diff": "8a6d9044aa2e9ecd0cfe833943a0ed5891e993f5f1358b2d88c1fa1f60d6f9c5"
+  },
+  {
+    "group": "matrix",
+    "key": "editorial-375x900-light",
+    "width": 375,
+    "height": 900,
+    "bbox": [
+      10,
+      501,
+      364,
+      899
+    ],
+    "count": 70116,
+    "match": null,
+    "before": "71b01c7c556d5b92b7389f028701fad87e85412c07c95118ea61e18f7f19dae2",
+    "after": "3ac729b9387f62476262e8d37b700b316bc1d72eafc38d5c1d77bb7a1d710386",
+    "diff": "7656da56595b10374d26d024c48ec5441f40357c28e68c71043c650158fcaf4a"
+  },
+  {
+    "group": "matrix",
+    "key": "editorial-430x900-dark",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      427,
+      419,
+      899
+    ],
+    "count": 106925,
+    "match": null,
+    "before": "2ee031e09992e0c49330b434f6c2d1ccdff1cda253e7d2d72319d1dc21512e84",
+    "after": "bac25c8fea2410574cc402b9f8b620a6f18d82cd054af4cf1b418911d84cd96c",
+    "diff": "c2016c045520ab2fa6110fb91c085184d4ea7d54be48dc8398bed3d9f5dd1721"
+  },
+  {
+    "group": "matrix",
+    "key": "editorial-430x900-light",
+    "width": 430,
+    "height": 900,
+    "bbox": [
+      10,
+      427,
+      419,
+      899
+    ],
+    "count": 106807,
+    "match": null,
+    "before": "1da43e6229b461ffd810d6289e2acd7e53d38ad3a9591db436f85e4e84b661cb",
+    "after": "2c6dc78e6c36276163aa011a31a18b4c4e6d51d7ef44fd357a1ddfd012aa205b",
+    "diff": "66c8f54dfab0057ff871fb763826c2c7d36f895f402e13cf34f38f37ade0eebd"
+  }
+]

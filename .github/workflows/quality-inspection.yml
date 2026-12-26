@@ -125,6 +125,9 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+    env:
+      VISUAL_RENDER_PROFILE: pinned-node-trixie-container
+      VISUAL_CONTAINER_IMAGE: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
       run:
         shell: bash

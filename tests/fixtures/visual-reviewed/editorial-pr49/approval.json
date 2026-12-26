@@ -74,5 +74,16 @@
       "approvedAfterRgbaSha256": "931f9503d5e89eb3467a41b7527f2ab442f03e588de4890a2a6a64235731d38f",
       "historicalChangedPercent": 2.843460648148148
     }
+  },
+  "context": {
+    "profile": "pinned-node-trixie-container",
+    "configuredContainerImage": "node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7",
+    "osRelease": {
+      "ID": "debian",
+      "VERSION_ID": "13",
+      "VERSION_CODENAME": "trixie"
+    },
+    "platform": "linux",
+    "architecture": "x64"
   }
 }
