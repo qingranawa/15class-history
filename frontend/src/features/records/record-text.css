@@ -1,0 +1,11 @@
+.archive-text { line-height: 1.82; overflow-wrap: anywhere; }
+.archive-text a { color: var(--primary); text-decoration: underline; }
+.archive-text-center { text-align: center; }
+.archive-poem {
+  text-align: center;
+  font-style: italic;
+  color: var(--primary);
+  border-inline-start: 1px solid var(--primary);
+  margin-block: 1em;
+  padding-inline-start: 1em;
+}

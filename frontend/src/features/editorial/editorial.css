@@ -68,10 +68,12 @@
 .editorial-record-tools { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; color: var(--muted-foreground); font-size: .8rem; }
 .editorial-record-tools__spacer { flex: 1; }
 .editorial-record-tools button { gap: .35rem; }
-.editorial-record-preview { max-height: 20rem; overflow: auto; padding: .75rem 1rem; border-inline-start: 2px solid var(--primary); background: var(--muted); overflow-wrap: anywhere; }
+.editorial-record-preview { min-width: 0; padding: .75rem 1rem; border-inline-start: 2px solid var(--primary); background: var(--muted); overflow-wrap: anywhere; }
 .editorial-record-preview h4 { margin: 0 0 .35rem; color: var(--muted-foreground); font-size: .75rem; font-weight: 600; }
 .editorial-record-preview .archive-text { line-height: 1.8; }
 .editorial-record-preview__empty { margin: 0; color: var(--muted-foreground); font-size: .875rem; }
+.editorial-record-preview--reading { padding: 0; border: 0; background: transparent; }
+.editorial-record-preview--reading h4 { color: var(--foreground); font-size: .95rem; }
 .editorial-form__actions { position: sticky; z-index: 3; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem; margin-block-start: .25rem; padding: .75rem max(.25rem, env(safe-area-inset-right)) calc(.75rem + env(safe-area-inset-bottom)) max(.25rem, env(safe-area-inset-left)); border-top: 1px solid var(--border); background: color-mix(in srgb, var(--card) 96%, transparent); backdrop-filter: blur(8px); }
 .editorial-form__actions > [role="status"], .editorial-form__actions > [role="alert"] { margin-inline-end: auto; }
 .editorial-form label, .editorial-controls label { display: grid; gap: .25rem; min-width: 0; }
@@ -174,7 +176,6 @@ dialog.ui-dialog:has(.editorial-form) .editorial-form__actions {
     padding-block-end: calc(.75rem + env(safe-area-inset-bottom));
   }
 
-  .editorial-record-preview { max-height: 15rem; }
 }
 .ui-dialog:has(.record-relation-editor) { width: min(48rem, calc(100vw - 1.5rem)); }
 .record-relation-editor { display: grid; gap: .75rem; border-top: 1px solid var(--border); padding-top: 1rem; }

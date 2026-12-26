@@ -28,7 +28,7 @@ import { AssociationPicker, formIds } from "./SectionForms";
 import { ids } from "./section-editor-data";
 import { FieldSelect } from "@/components/ui/select";
 import { ChevronDown, Pencil, Redo2, Undo2 } from "lucide-react";
-import { RecordText } from "@/features/records/RecordText";
+import { RecordBodyPreview } from "./RecordBodyPreview";
 
 import {
   Checkbox,
@@ -474,19 +474,7 @@ function RecordForm({
               重做
             </Button>
           </div>
-          <section
-            className="editorial-record-preview"
-            aria-label="正文实时预览"
-          >
-            <h4>实时预览</h4>
-            {body ? (
-              <RecordText value={body} />
-            ) : (
-              <p className="editorial-record-preview__empty">
-                正文内容将在这里显示。
-              </p>
-            )}
-          </section>
+          <RecordBodyPreview value={body} />
           <label>
             史评及史称
             <Textarea
@@ -1008,16 +996,14 @@ function RecordDetails({
       ) : (
         <>
           {original ? (
-            <section aria-label="史事原文">
-              <h4>史事原文</h4>
-              <p className="editorial-prose">{original.body || "暂无正文"}</p>
+            <RecordBodyPreview value={original.body ?? ""} label="史事原文" heading="史事原文" reading>
               {original.commentary && (
                 <p className="editorial-prose">{original.commentary}</p>
               )}
               {original.notes && (
                 <p className="editorial-prose">{original.notes}</p>
               )}
-            </section>
+            </RecordBodyPreview>
           ) : (
             <p role="status">没有可读取的原文。未开放原文编辑或审核操作。</p>
           )}

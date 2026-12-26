@@ -394,9 +394,8 @@ test("legacy material without a positive revision is read-only", async ({
     },
   });
   await page.goto(origin + "/admin.html?tab=materials");
-  const item = page
-    .locator(".editorial-card")
-    .filter({ hasText: "合成旧素材" });
+  await page.getByRole("button", { name: "查看素材：合成旧素材" }).click();
+  const item = page.getByRole("dialog", { name: "素材详情" });
   await expect(item.getByText("此素材暂只读", { exact: false })).toBeVisible();
   await expect(item.getByRole("button", { name: "编辑" })).toBeDisabled();
   await expect(
@@ -405,7 +404,6 @@ test("legacy material without a positive revision is read-only", async ({
   await expect(
     item.getByRole("button", { name: "删除", exact: true }),
   ).toBeDisabled();
-  await item.getByText("查看素材", { exact: true }).click();
   await expect(item.getByText("仅查看正文")).toBeVisible();
   expect(
     seen.some(
@@ -953,20 +951,226 @@ test("素材附件只生成安全 HTTP 链接，原始文本按字面显示", as
     },
   });
   await page.goto(origin + "/admin?tab=materials");
-  const card = (name: string) =>
-    page.locator("li.editorial-card").filter({
-      has: page.getByRole("heading", { name, exact: true }),
-    });
-  const https = card("合成 HTTPS 附件");
-  await https.getByText("查看素材", { exact: true }).click();
+  await page.getByRole("button", { name: "查看素材：合成 HTTPS 附件" }).click();
+  const https = page.getByRole("dialog", { name: "素材详情" });
   const link = https.getByRole("link", { name: "打开附件（新窗口）" });
   await expect(link).toHaveAttribute("href", "https://example.test/paper.pdf");
   await expect(link).toHaveAttribute("rel", /\bnoopener\b/);
   await expect(https.getByText(common.content, { exact: true })).toBeVisible();
-  const invalid = card("合成非 HTTP 附件");
-  await invalid.getByText("查看素材", { exact: true }).click();
+  await https.getByRole("button", { name: "关闭对话框" }).click();
+  await page.getByRole("button", { name: "查看素材：合成非 HTTP 附件" }).click();
+  const invalid = page.getByRole("dialog", { name: "素材详情" });
   await expect(invalid.getByText("附件链接格式不受支持。")).toBeVisible();
   await expect(invalid.getByRole("link")).toHaveCount(0);
+});
+
+test("素材表格支持筛选、预览、编辑、采纳、拒绝和删除", async ({ page }, testInfo) => {
+  const rows = [{
+    id: 451, title: "合成班级活动记录", content: "第一段\n第二段",
+    material_type: "text", file_url: "", submitter_id: 1002,
+    submitter_name: "合成提交者", status: "submitted", decision: "pending",
+    created_at: "2026-12-14 10:30:00", revision: 1,
+  }];
+  const seen = await fakeApi(page, {
+    seed: true,
+    custom(req) {
+      if (req.path === "/api/auth/me" && req.bearer === `Bearer ${token("staff")}`)
+        return [200, { ...staff, role: "SupervisorGeneral" }];
+      if (req.path === "/api/materials" && req.method === "GET") return [200, rows];
+      if (req.path === "/api/materials" && req.method === "POST") {
+        const body = req.body as { title: string; content: string };
+        rows.push({ ...rows[0]!, id: 452, title: body.title, content: body.content, revision: 1 });
+        return [201, { id: 452, revision: 1 }];
+      }
+      if (req.path === "/api/materials/452" && req.method === "PUT") {
+        const body = req.body as { title: string; content: string };
+        Object.assign(rows[1]!, body, { revision: 2 });
+        return [200, { revision: 2 }];
+      }
+      if (req.path === "/api/materials/452/decision" && req.method === "PUT") {
+        const body = req.body as { decision: string };
+        Object.assign(rows[1]!, body, { revision: rows[1]!.revision + 1 });
+        return [200, { revision: rows[1]!.revision }];
+      }
+      if (req.path === "/api/materials/452" && req.method === "DELETE") {
+        rows.pop();
+        return [200, { deleted: true }];
+      }
+    },
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(origin + "/admin?tab=materials");
+  await expect(page.getByRole("table")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("素材列表.png") });
+  await page.getByLabel("搜索素材").fill("不存在");
+  await expect(page.getByText("没有符合筛选条件的素材")).toBeVisible();
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await selectSharedOption(page.getByRole("combobox", { name: "整理状态" }), "organized");
+  await expect(page.getByText("没有符合筛选条件的素材")).toBeVisible();
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await page.getByRole("button", { name: "上传新素材" }).click();
+  const create = page.getByRole("dialog", { name: "上传新素材" });
+  await create.getByLabel("标题").fill("合成新素材");
+  await create.getByLabel("内容").fill("合成正文");
+  await create.getByRole("button", { name: "保存素材" }).click();
+  await expect(create).toHaveCount(0);
+  await page.getByRole("button", { name: "查看素材：合成新素材" }).click();
+  const preview = page.getByRole("dialog", { name: "素材详情" });
+  await expect(preview.getByRole("region", { name: "素材正文" })).toContainText("合成正文");
+  await page.screenshot({ path: testInfo.outputPath("素材预览.png") });
+  await preview.getByRole("button", { name: "编辑", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "编辑素材" });
+  await expect(edit.getByLabel("标题")).toBeFocused();
+  await edit.getByLabel("标题").fill("合成修订素材");
+  await edit.getByLabel("内容").fill("修订正文");
+  await expect(edit.getByRole("region", { name: "正文实时预览" })).toContainText("修订正文");
+  await edit.getByRole("button", { name: "保存素材" }).click();
+  await expect(edit).toHaveCount(0);
+  await page.getByRole("button", { name: "查看素材：合成修订素材" }).click();
+  await preview.getByRole("button", { name: "采纳", exact: true }).click();
+  await expect(preview.getByText("已采纳", { exact: true })).toBeVisible();
+  await preview.getByRole("button", { name: "不采纳", exact: true }).click();
+  await expect(preview.getByText("未采纳", { exact: true })).toBeVisible();
+  await preview.getByRole("button", { name: "删除", exact: true }).click();
+  await preview.getByRole("button", { name: "确认删除" }).click();
+  await expect(preview).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "查看素材：合成修订素材" })).toHaveCount(0);
+  expect(seen.filter(({ method }) => method !== "GET")).toMatchObject([
+    { path: "/api/materials", method: "POST", body: { title: "合成新素材" } },
+    { path: "/api/materials/452", method: "PUT", tag: '"1"' },
+    { path: "/api/materials/452/decision", method: "PUT", tag: '"2"', body: { decision: "accepted" } },
+    { path: "/api/materials/452/decision", method: "PUT", tag: '"3"', body: { decision: "rejected" } },
+    { path: "/api/materials/452", method: "DELETE", tag: '"4"' },
+  ]);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.screenshot({ path: testInfo.outputPath("素材列表移动端.png") });
+  await page.getByRole("button", { name: "查看素材：合成班级活动记录" }).click();
+  await expect(preview.getByRole("region", { name: "素材正文" })).toBeVisible();
+  await preview.getByRole("button", { name: "关闭对话框" }).click();
+});
+
+test("素材工作区适配窄屏、深色、文字缩放和键盘操作", async ({ page }, testInfo) => {
+  const common = { submitter_id: 1002, submitter_name: "合成提交者", revision: 1, decision: "pending", status: "submitted", created_at: "2026-12-14 10:30:00" };
+  await fakeApi(page, {
+    seed: true,
+    custom(req) {
+      if (req.path === "/api/materials" && req.method === "GET") return [200, [
+        { ...common, id: 1, title: "合成文字材料", material_type: "text", content: "合成正文" },
+        { ...common, id: 2, title: "合成图片材料", material_type: "image", file_url: "https://example.test/image.png", status: "organized" },
+        { ...common, id: 3, title: "合成档案文件", material_type: "file", file_url: "https://example.test/file.pdf", decision: "accepted" },
+      ]];
+    },
+  });
+  await page.goto(origin + "/admin?tab=materials");
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible();
+  async function checkContrast() {
+    const ratios = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+      function luminance() {
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+        const linear = (n: number) => n / 255 <= .04045 ? n / 255 / 12.92 : ((n / 255 + .055) / 1.055) ** 2.4;
+        return .2126 * linear(r!) + .7152 * linear(g!) + .0722 * linear(b!);
+      }
+      return [".material-workspace__header h2", ".material-workspace__header [data-slot=button]",
+        ".material-table thead th", ".material-state", ".material-state[data-decision=accepted]"].map((selector) => {
+        const element = document.querySelector(selector)!;
+        const chain: Element[] = [];
+        for (let node: Element | null = element; node; node = node.parentElement) chain.unshift(node);
+        ctx.fillStyle = "white";
+        ctx.fillRect(0, 0, 1, 1);
+        for (const node of chain) {
+          ctx.fillStyle = getComputedStyle(node).backgroundColor;
+          ctx.fillRect(0, 0, 1, 1);
+        }
+        const background = luminance();
+        ctx.fillStyle = getComputedStyle(element).color;
+        ctx.fillRect(0, 0, 1, 1);
+        const foreground = luminance();
+        const style = getComputedStyle(element);
+        return { selector, color: style.color + " bg=" + style.backgroundColor + " duration=" + style.transitionDuration + " delay=" + style.transitionDelay, ratio: (Math.max(background, foreground) + .05) / (Math.min(background, foreground) + .05) };
+      });
+    });
+    for (const { selector, color, ratio } of ratios) expect(ratio, selector + " " + color).toBeGreaterThanOrEqual(4.5);
+  }
+  for (const width of [320, 375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const sizes = await page.locator(".admin-main").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+    expect(sizes.scroll).toBeLessThanOrEqual(sizes.client + 1);
+  }
+  await checkContrast();
+  await page.screenshot({ path: testInfo.outputPath("素材管理桌面端.png") });
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.screenshot({ path: testInfo.outputPath("素材管理移动端.png") });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await page.evaluate(async () => { await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))); });
+  await checkContrast();
+  await page.screenshot({ path: testInfo.outputPath("素材列表深色.png") });
+  const trigger = page.getByRole("button", { name: "查看素材：合成文字材料" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "素材详情" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; document.documentElement.dir = "rtl"; });
+  const sizes = await page.locator(".admin-main").evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  expect(sizes.scroll).toBeLessThanOrEqual(sizes.client + 1);
+  await page.getByRole("button", { name: "查看素材：合成图片材料" }).click();
+  await expect(dialog.getByRole("button", { name: "加载图片预览" })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "打开附件（新窗口）" })).toHaveAttribute("href", "https://example.test/image.png");
+  await page.route("https://example.test/image.png", (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="blue"/></svg>',
+  }));
+  await dialog.getByRole("button", { name: "加载图片预览" }).click();
+  const image = dialog.getByRole("img", { name: "合成图片材料" });
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(16);
+});
+
+test("素材编辑冲突保留草稿并要求显式载入最新修订", async ({ page }) => {
+  let revision = 1;
+  const seen = await fakeApi(page, {
+    seed: true,
+    custom(req) {
+      if (req.path === "/api/materials" && req.method === "GET") return [200, [{
+        id: 11, title: "合成冲突素材", content: revision === 1 ? "初始正文" : "服务器正文",
+        material_type: "text", submitter_id: 1002, status: "submitted", revision,
+      }]];
+      if (req.path === "/api/materials/11" && req.method === "PUT") {
+        revision = 2;
+        return [409, { error: "revision conflict", currentRevision: 2 }];
+      }
+    },
+  });
+  await page.goto(origin + "/admin?tab=materials");
+  await page.getByRole("button", { name: "查看素材：合成冲突素材" }).click();
+  await page.getByRole("dialog", { name: "素材详情" }).getByRole("button", { name: "编辑" }).click();
+  const editor = page.getByRole("dialog", { name: "编辑素材" });
+  await selectSharedOption(editor.getByRole("combobox", { name: "类型" }), "image");
+  const dismissed = page.waitForEvent("dialog").then((dialog) => dialog.dismiss());
+  await editor.getByRole("button", { name: "关闭对话框" }).click();
+  await dismissed;
+  await expect(editor).toBeVisible();
+  await selectSharedOption(editor.getByRole("combobox", { name: "类型" }), "text");
+  await editor.getByLabel("内容").fill("未保存的合成正文");
+  await editor.getByRole("button", { name: "保存素材" }).click();
+  await expect(editor.getByRole("alert")).toContainText("素材已变更");
+  await expect(editor.getByLabel("未保存正文")).toHaveValue("未保存的合成正文");
+  await expect(editor.getByRole("button", { name: "保存素材" })).toBeDisabled();
+  await editor.getByRole("button", { name: "重新加载素材" }).click();
+  await editor.getByRole("button", { name: "载入最新修订" }).click();
+  await expect(editor.getByLabel("内容")).toHaveValue("服务器正文");
+  await expect(editor.getByLabel("未保存正文")).toHaveValue("未保存的合成正文");
+  expect(seen.filter(({ method }) => method === "PUT")).toHaveLength(1);
 });
 
 test("an unavailable section save clears the draft, revalidates the list and does not resubmit", async ({

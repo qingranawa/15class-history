@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "./record-text.css";
 
 type Tag = "b" | "l" | "=" | "poem";
 type Node = string | { tag: Tag; children: Node[] };
