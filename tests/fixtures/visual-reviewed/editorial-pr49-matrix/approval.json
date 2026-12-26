@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+  "sourceTree": "99d4aa8b42b381ce2bf0fb55477d97600d1b8e14",
+  "runId": 51970609209,
+  "jobId": 160689393170,
+  "artifactId": 17921960488,
+  "officialArtifactDigest": "sha256:6ef122e7a74fefefaa59cdd35f9d2cdafa2769c637c3b3b5e9131e06b55c308a",
+  "officialArtifactSizeBytes": 2123437,
+  "reviewAuditSha256": "abff868b45119082567506e67676121c97d402e61b35eb4389764b35451289a0",
+  "review": "总管及独立Dot逐图审查通过，限定委员会史卡片及合成数据，不代表生产发布批准",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "chromium",
+  "browserVersion": "160.0.8195.19",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-375x900-dark": {
+      "width": 375,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "c2d5ab4cd2cf1a3f4f20a0ec5ba526e4214014d02428faba3d094c9f6cb07073",
+      "historicalBeforeRgbaSha256": "632065eae4804ae0a213f8f07bff379ae864e7c22dc1876e30518876263e99fc",
+      "approvedAfterPngSha256": "23a8e2657714e5b3ca25fb10551f5873cbf0ef01c2e3d54f681573f9c4c0d154",
+      "approvedAfterRgbaSha256": "7fb0cb96583e944ab316ff901607828c335fef60da001309bd65706c856df12f",
+      "historicalDiffPngSha256": "8a6d9044aa2e9ecd0cfe833943a0ed5891e993f5f1358b2d88c1fa1f60d6f9c5",
+      "historicalChangedPercent": 3.887111111111111,
+      "rawDifferencePixelBounds": [10, 501, 364, 899],
+      "rawDifferencePixelCount": 70220
+    },
+    "editorial-375x900-light": {
+      "width": 375,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "71b01c7c556d5b92b7389f028701fad87e85412c07c95118ea61e18f7f19dae2",
+      "historicalBeforeRgbaSha256": "94e51b20b83015176c9135c5358093fd5dcee4d60f5a9510dc6692a31bffbc0f",
+      "approvedAfterPngSha256": "3ac729b9387f62476262e8d37b700b316bc1d72eafc38d5c1d77bb7a1d710386",
+      "approvedAfterRgbaSha256": "7e3d933c64f7ce81c94403aa87da9ad2ff625b241e9960025bb2d6aee250cdbc",
+      "historicalDiffPngSha256": "7656da56595b10374d26d024c48ec5441f40357c28e68c71043c650158fcaf4a",
+      "historicalChangedPercent": 3.7905185185185184,
+      "rawDifferencePixelBounds": [10, 501, 364, 899],
+      "rawDifferencePixelCount": 70116
+    },
+    "editorial-430x900-dark": {
+      "width": 430,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "2ee031e09992e0c49330b434f6c2d1ccdff1cda253e7d2d72319d1dc21512e84",
+      "historicalBeforeRgbaSha256": "41cce6b926ce7d6f3be5063fcd8e938293a96310854cf6ed9649410d73d7d457",
+      "approvedAfterPngSha256": "bac25c8fea2410574cc402b9f8b620a6f18d82cd054af4cf1b418911d84cd96c",
+      "approvedAfterRgbaSha256": "2b9a7ad8a32a0f3fe45d49db5fbca31c7ef0a406f095a25839bb8f39f1884ca8",
+      "historicalDiffPngSha256": "c2016c045520ab2fa6110fb91c085184d4ea7d54be48dc8398bed3d9f5dd1721",
+      "historicalChangedPercent": 4.270542635658915,
+      "rawDifferencePixelBounds": [10, 427, 419, 899],
+      "rawDifferencePixelCount": 106925
+    },
+    "editorial-430x900-light": {
+      "width": 430,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "1da43e6229b461ffd810d6289e2acd7e53d38ad3a9591db436f85e4e84b661cb",
+      "historicalBeforeRgbaSha256": "aa2e9a0b488963ffe66f6d76cb5c2a3da43414937aa0939fe13e4e32a93085a6",
+      "approvedAfterPngSha256": "2c6dc78e6c36276163aa011a31a18b4c4e6d51d7ef44fd357a1ddfd012aa205b",
+      "approvedAfterRgbaSha256": "64267d0d575ee996e335dcac163bf8abc03c1a45a988166da31578d6b7e0060f",
+      "historicalDiffPngSha256": "66c8f54dfab0057ff871fb763826c2c7d36f895f402e13cf34f38f37ade0eebd",
+      "historicalChangedPercent": 4.166925064599483,
+      "rawDifferencePixelBounds": [10, 427, 419, 899],
+      "rawDifferencePixelCount": 106807
+    }
+  },
+  "renderedSourceCommit": "233f787f4ee24ceb8cef9100f2100f312b0e6121",
+  "renderedSourceTree": "99d4aa8b42b381ce2bf0fb55477d97600d1b8e14"
+}

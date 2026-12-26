@@ -1,0 +1,22 @@
+{
+  "key": "editorial-768x900-dark",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1021-aws",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "chromium",
+    "browserVersion": "160.0.8195.19",
+    "sourceCommit": "73d2a0e3fccd1923b6183d0b3fd0965a3a11bc26",
+    "sourceTree": "9da599468b395b335ab838d629d4cb4070b28a23"
+  },
+  "error": "historical baseline pixel hash mismatch\n+ actual - expected\n\n+ '4d3dc119657de498d6caa4f8b906de18e11fc97e0809f2dae0c3919b17d963ea'\n- '5dc2537be077e19c85118cfe5f07e6170decd4c90286c7935134437c44a0d7d0'\n"
+}

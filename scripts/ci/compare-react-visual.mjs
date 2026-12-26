@@ -291,7 +291,7 @@ async function capture(
 }
 
 await fs.mkdir(output, { recursive: true });
-const sourceIsAncestor = verifiedCandidateAncestry(
+const approvedSourceCommits = verifiedCandidateAncestry(
   new URL("../../", import.meta.url),
   await fs.readFile(
     new URL(
@@ -406,7 +406,8 @@ try {
                 browserVersion: browser.version(),
                 baselineCommit,
                 before,
-                sourceIsAncestor,
+                approvedSourceCommits,
+                context,
                 injecting: inject,
               }),
           });

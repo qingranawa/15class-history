@@ -27,6 +27,7 @@ type SelectProps = Omit<
   value?: string | number;
   defaultValue?: string | number;
   onChange?: (event: { currentTarget: { value: string } }) => void;
+  preserveMovedFocus?: boolean;
 };
 
 const empty = "__empty_option__";
@@ -57,6 +58,7 @@ export function FormSelect({
   required,
   children,
   className,
+  preserveMovedFocus = false,
   ...props
 }: SelectProps) {
   const options = optionsFrom(children);
@@ -105,7 +107,21 @@ export function FormSelect({
         >
           <SelectValue placeholder="请选择" />
         </SelectTrigger>
-        <SelectContent align="start">
+        <SelectContent
+          align="start"
+          onCloseAutoFocus={(event) => {
+            // Radix restores focus on a deferred unmount callback. Keep a
+            // newer, intentional focus in this form rather than stealing it.
+            const active = document.activeElement;
+            if (
+              preserveMovedFocus &&
+              active instanceof HTMLElement &&
+              active !== trigger.current &&
+              trigger.current?.closest("form")?.contains(active)
+            )
+              event.preventDefault();
+          }}
+        >
           {options.map((option) => (
             <SelectItem
               key={option.value}
