@@ -175,7 +175,7 @@ function MaterialForm({
     const data = new FormData(event.currentTarget);
     const input = {
       title: String(data.get("title") ?? ""),
-      content,
+      content: String(data.get("content") ?? ""),
       materialType: type,
       fileUrl: String(data.get("fileUrl") ?? ""),
     };
@@ -211,6 +211,7 @@ function MaterialForm({
             类型
             <Select
               aria-label="类型"
+              preserveMovedFocus
               value={type}
               onChange={(event) => {
                 setType(event.currentTarget.value as Material["material_type"]);

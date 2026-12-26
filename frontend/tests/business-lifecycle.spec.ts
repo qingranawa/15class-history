@@ -1325,6 +1325,125 @@ test("素材编辑冲突保留草稿并要求显式载入最新修订", async ({
   expect(seen.filter(({ method }) => method === "PUT")).toHaveLength(1);
 });
 
+test("素材焦点竞争诊断", async ({ page }) => {
+  let revision = 1;
+  const seen = await fakeApi(page, {
+    seed: true,
+    custom(req) {
+      if (req.path === "/api/materials" && req.method === "GET")
+        return [
+          200,
+          [
+            {
+              id: 11,
+              title: "合成冲突素材",
+              content: revision === 1 ? "初始正文" : "服务器正文",
+              material_type: "text",
+              submitter_id: 1002,
+              status: "submitted",
+              revision,
+            },
+          ],
+        ];
+      if (req.path === "/api/materials/11" && req.method === "PUT") {
+        revision = 2;
+        return [409, { error: "revision conflict", currentRevision: 2 }];
+      }
+    },
+  });
+  await page.addInitScript(() => {
+    const w = window as typeof window & {
+      __delayFocusRestore?: boolean;
+      __restoreDone?: boolean;
+    };
+    const timer = window.setTimeout.bind(window);
+    window.setTimeout = ((
+      cb: TimerHandler,
+      delay?: number,
+      ...args: unknown[]
+    ) => {
+      if (
+        w.__delayFocusRestore &&
+        typeof cb === "function" &&
+        cb.toString().includes("dispatchEvent") &&
+        cb.toString().includes("defaultPrevented") &&
+        cb.toString().includes("removeEventListener")
+      ) {
+        w.__delayFocusRestore = false;
+        return timer(() => {
+          cb(...args);
+          w.__restoreDone = true;
+        }, 350);
+      }
+      return timer(cb, delay, ...args);
+    }) as typeof window.setTimeout;
+  });
+  await page.goto(origin + "/admin?tab=materials");
+  await page.getByRole("button", { name: "查看素材：合成冲突素材" }).click();
+  await page
+    .getByRole("dialog", { name: "素材详情" })
+    .getByRole("button", { name: "编辑" })
+    .click();
+  const editor = page.getByRole("dialog", { name: "编辑素材" });
+  await selectSharedOption(
+    editor.getByRole("combobox", { name: "类型" }),
+    "image",
+  );
+  const dismissed = page
+    .waitForEvent("dialog")
+    .then((dialog) => dialog.dismiss());
+  await editor.getByRole("button", { name: "关闭对话框" }).click();
+  await dismissed;
+  await expect(editor).toBeVisible();
+  const typeSelect = editor.getByRole("combobox", { name: "类型" });
+  await typeSelect.click();
+  await page.keyboard.press("Escape");
+  await expect(typeSelect).toBeFocused();
+  await page.evaluate(() => {
+    (
+      window as typeof window & { __delayFocusRestore: boolean }
+    ).__delayFocusRestore = true;
+  });
+  await selectSharedOption(
+    editor.getByRole("combobox", { name: "类型" }),
+    "text",
+  );
+  const content = editor.getByLabel("内容");
+  await content.focus();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as typeof window & { __restoreDone?: boolean }).__restoreDone,
+      ),
+    )
+    .toBe(true);
+  await expect(content).toBeFocused();
+  await content.press("ControlOrMeta+A");
+  await page.keyboard.insertText("未保存的合成正文");
+  await expect(content).toHaveValue("未保存的合成正文");
+  await editor.getByRole("button", { name: "保存素材" }).click();
+  await expect(editor.getByRole("alert")).toContainText("素材已变更");
+  await expect(editor.getByLabel("未保存正文")).toHaveValue("未保存的合成正文");
+  expect(seen.filter(({ method }) => method === "PUT")).toHaveLength(1);
+  expect(seen.find(({ method }) => method === "PUT")).toMatchObject({
+    path: "/api/materials/11",
+    tag: '"1"',
+    body: {
+      title: "合成冲突素材",
+      content: "未保存的合成正文",
+      materialType: "text",
+      fileUrl: "",
+    },
+  });
+  await expect(editor.getByRole("button", { name: "保存素材" })).toBeDisabled();
+  await editor.getByRole("button", { name: "重新加载素材" }).click();
+  await editor.getByRole("button", { name: "载入最新修订" }).click();
+  await expect(editor.getByLabel("内容")).toHaveValue("服务器正文");
+  await expect(editor.getByLabel("未保存正文")).toHaveValue("未保存的合成正文");
+  expect(seen.filter(({ method }) => method === "PUT")).toHaveLength(1);
+});
+
 test("an unavailable section save clears the draft, revalidates the list and does not resubmit", async ({
   page,
 }) => {
