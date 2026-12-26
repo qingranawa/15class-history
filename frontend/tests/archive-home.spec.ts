@@ -1183,13 +1183,21 @@ test("revalidation clears public homepage cards on a malformed response and reco
   await expect(article(page, a.title)).toBeVisible();
   await expect(article(page, denied.title)).toHaveCount(0);
   await expect(article(page, protectedRecord.title)).toHaveCount(0);
+  // The accessible sort control also renders an empty alert live region.
+  // Select the actual listing error, not the unrelated announcement.
+  const listingError = page.getByRole("alert").filter({
+    has: page.getByRole("heading", { name: "史事加载失败", exact: true }),
+  });
+  await expect(listingError).toHaveCount(0);
   changed = true;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByRole("alert")).toContainText("史事加载失败");
+  await expect(listingError).toBeVisible();
+  await expect(listingError).toContainText("史事加载失败");
   await expect(article(page, a.title)).toHaveCount(0);
   returned = true;
-  await page.getByRole("button", { name: "重试", exact: true }).click();
+  await listingError.getByRole("button", { name: "重试", exact: true }).click();
   await expect(article(page, "重新确认的合成正史")).toBeVisible();
+  await expect(listingError).toHaveCount(0);
   expect(api.seen.every(({ bearer }) => !bearer)).toBe(true);
   expect(api.disallowed).toEqual([]);
 });
