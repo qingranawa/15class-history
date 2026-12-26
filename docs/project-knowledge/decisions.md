@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-05-24
+last_updated: 2026-12-26
 updated_by: superpowers-memory:rebuild
 triggered_by_plan: null
 ---
@@ -17,6 +17,5 @@ triggered_by_plan: null
 → [adr/ADR-002-jwt-pbkdf2-auth.md](adr/ADR-002-jwt-pbkdf2-auth.md)
 
 ## ADR-003: 静态数据回退层 data.js
-**Decision:** 前端保留 `data.js` 作为 API 不可用时的静态回退数据，`auth.js` 在 API 成功时用 API 数据覆盖全局变量。
-**Trade-off:** data.js 需手动更新与 DB 同步；但其存在确保 API 宕机时网站不白屏。
+**历史决策：** 原静态站使用 `data.js` 回退；这项架构已被全量 React 迁移取代。当前前端通过服务端 API 授权读取档案，失败时显示错误；旧档案已从页面构建产物移除。
 → [adr/ADR-003-static-fallback.md](adr/ADR-003-static-fallback.md)

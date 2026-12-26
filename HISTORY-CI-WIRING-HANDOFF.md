@@ -1,5 +1,7 @@
 # 班史首个自托管制品证据候选：实施与运行说明
 
+> 历史诊断接线记录：状态、候选分支、Runner 和操作步骤记录于原交接时点，供追溯。当前 main 的配置见 `.github/workflows/history-candidate-provenance.yml`；实际 Runner/远端状态需重新核验。
+
 **状态：独立 worktree 中已形成可审查接线。未注册 / 启用 Runner、未提交远端、未触发 CI、未发生预览或生产部署。正式 PR Acceptance、发行门槛及阶段审批均保持原状。**
 
 本补丁只新增诊断型工作流、最小入口适配、现有 B 离线护栏及定向测试。适配 A 修订版 `frontend/scripts/business-ci-provenance.mjs`（此补丁不修改 A 文件）。不是 Runner 迁移本身，也不改变五级 PR、任何旧 CI/required contexts 或冻结性能预算；构建 Linux 容器、浏览器、真机和全部 PR 门禁不能用此诊断代替。

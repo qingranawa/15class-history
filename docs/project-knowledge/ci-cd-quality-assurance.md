@@ -6,15 +6,19 @@ covers_branch: ci/quality-infrastructure
 
 # CI/CD 质量保障与验收规范
 
+2026-12-26 更新：本文件保留原分层治理规范和历史建设记录；当前目录、PR 和验证状态以 main 配置及实际运行证据核验。现行前端及发布预检以 [React Pages 构建](../operations/react-pages-build.md) 为准。
+
 ## 1. 目的和适用范围
 
 本规范规定 `qingranawa/15class-history` 的代码检查、前端回归、Workers / Pages Functions / D1 验证、发布前检查和定时巡检。目标是尽早发现界面、业务流程、权限、数据及产物问题，同时按变更影响运行测试，避免无关矩阵重复消耗。
 
-当前主线采用静态 HTML/CSS/JavaScript 页面、Cloudflare Worker、Pages Functions 与 D1。独立 React foundation 仍在另一个未合并 PR 中。本规范不得要求合并该 PR；检测到 `frontend/` 时，L0 安装其独立 lockfile 并调用 `typecheck`，L1 执行 React unit、build 和 bundle budget，上传经检查的 `frontend/dist`；L2 下载同一提交产物并运行 Chromium/Firefox/WebKit E2E。旧版静态页及 API 检查继续独立保留。React 工程须提供 `frontend/performance-budget.json`、`frontend/dist` 和 `typecheck`、`test:unit`、`build`、`test:e2e` 脚本。业务迁移必须通过 [功能对照清单](../qa/feature-parity-contract.json) 逐项补齐 React 行为测试。
+当前主线已合并全量 React 迁移（PR #44，`4b93753`）。唯一前端为 `frontend/`；检查入口见根 package.json，旧状态名仅用于兼容。L0/L1/L2 的范围判断、React 类型、单测、构建、制品扫描、真实性能预算与三浏览器检查按实际配置执行。后端及隔离 D1 测试保留。当前页面以 React 测试结果验收；上线状态另以线上证据确认。
 
 本规范适用于 PR、默认分支变更、批准后的手动发布验证及默认分支定时巡检。它不授权合并、设置 Rulesets、发布、生产迁移或生产数据库写入。
 
-## 2. 已实现状态和外部限制
+## 2. 历史建设状态和外部限制
+
+本节记录 2026-12-12 的建设阶段。当前 PR、Rulesets、远端 CI、工作流及线上状态以实际配置和运行结果核验。
 
 | 能力                        | 当前实现                                                                                             | 验证/启用状态                                                                                                                     |
 | --------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |

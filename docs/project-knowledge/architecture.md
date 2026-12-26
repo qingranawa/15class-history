@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-05-24
+last_updated: 2026-12-26
 updated_by: superpowers-memory:rebuild
 triggered_by_plan: null
 ---
@@ -8,7 +8,7 @@ triggered_by_plan: null
 
 ## Pattern Overview
 
-Serverless 单服务 + React 单页前端。Cloudflare Pages 从 `frontend/` 构建并托管 React/Vite 产物，Pages Functions 提供同源 REST API；`worker/src/` 保持 API 行为镜像并由隔离 D1 集成测试对照。`history/` 是历史回滚与兼容测试材料，不参与正式前端构建。
+Serverless 单服务 + React 单页前端。Cloudflare Pages 从 `frontend/` 构建并托管 React/Vite 产物，Pages Functions 提供同源 REST API；`worker/src/` 保持 API 行为镜像并由隔离 D1 集成测试对照。旧 `history/` 业务前端已经从本分支移除；历史版本用于追溯，兼容 URL 由 React 承接。
 
 ## System Context
 
@@ -16,7 +16,7 @@ Serverless 单服务 + React 单页前端。Cloudflare Pages 从 `frontend/` 构
 - **Cloudflare Pages** — 托管 `frontend/dist` 中的 React 资源，并运行 `functions/` API
 - **Cloudflare Workers** — `worker/src/` 维护同契约的 API 实现
 - **Cloudflare D1 (SQLite)** — 持久化数据库，通过 Worker binding 访问
-- **GitHub (qingranawa/15class-history)** — 源码仓库，Pages 通过 git push 自动部署
+- **GitHub (qingranawa/15class-history)** — 源码仓库，发布使用已核验制品并取得独立批准；生产版本以部署记录为准
 
 ## Layering
 
@@ -43,7 +43,7 @@ Serverless 单服务 + React 单页前端。Cloudflare Pages 从 `frontend/` 构
 
 ### 登录与数据加载
 
-浏览器加载 React SPA，TanStack Router 选择页面组件。账户登录通过 `/api/auth/login`
+浏览器加载 React SPA，React Router 选择页面组件。账户登录通过 `/api/auth/login`
 取得会话令牌；会话恢复时 `/api/auth/me` 校验令牌并返回当前用户、角色、班级访问等级和
 `rosterVerified`。业务数据由 React Query 通过同源 API 客户端读取，按会话身份隔离缓存。
 
@@ -122,4 +122,4 @@ stateDiagram-v2
 
 - **[全栈迁移至 Cloudflare Workers + D1]** — see ADR-001
 - **[JWT HMAC-SHA256 + PBKDF2 密码哈希]** — see ADR-002
-- **[静态数据回退层 data.js]** — see ADR-003
+- **静态数据回退层（ADR-003 历史决策）** — 现行 React 前端通过 API 读取档案，失败时显示错误状态。旧静态回退已移除。

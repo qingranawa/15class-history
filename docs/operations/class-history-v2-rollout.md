@@ -31,23 +31,17 @@ Worker 运行环境应通过 Cloudflare secret binding 提供 `JWT_SECRET`，不
 - 列传修订按快照记录的访问等级过滤；缺失或无效等级的旧快照不会通过接口返回，原始记录保留。确需恢复时，应先在隔离副本中核对并制定经授权的纠正方案。
 - 完成桌面和窄屏浏览器验收后再安排生产发布。本分支不包含部署操作。
 
-## 静态资料边界
+## 当前静态资料与预检边界
 
-仓库 `history/data.js` 仍含 16 条公开旧档案，不能直接把 `history/` 当 Pages 发布目录。现在提供两个明确分离的构建配置：
+仓库旧 `history/` 页面和 data.js 静态回退已移除。两种兼容本地/CI 构建命令 `npm run build:pages:development`、`npm run build:pages:release` 均执行严格 React 构建并暂存验证过的同一 React 产物；正式 Pages 输出为 `frontend/dist`。生产档案只由服务端 API 授权返回，禁止 SQL/SQLite 转储、真实名册、凭据和备份进入公开制品。
 
-- `npm run build:pages:development` 输出 `dist/development/`，保留 16 条公开档案，供本地开发使用。不得作为已启用非零记录等级的生产 Pages 产物。
-- `npm run build:pages:release` 输出 `dist/release/`，复制 Pages 文件时将 `data.js` 替换为空数组壳，旧档案计数必须为 0；输出发布清单和 `RELEASE-ARTIFACT-APPROVAL.txt`。构建期间会扫描最终目录，扫描失败或静态档案不为空时命令失败。SQL、SQLite、导入材料在 `history/` 之外，不会复制进 Pages 输出。
-- Cloudflare Pages 的发布构建命令必须使用 `npm run build:pages:release`，产物目录设为 `dist/release`；继续直接发布仓库根或 `history/` 会暴露旧 `data.js`，不算完成整改。
+非公开记录写入须满足两个运行时门槛 `ALLOW_RESTRICTED_RECORD_ACCESS` 和 `PUBLIC_ARTIFACT_RELEASE_APPROVED`；迁移之前须完成隔离备份恢复、数据完整性、版本继承和权限矩阵验证，生产启用须授权。现行制品检查见 [React Pages 构建](react-pages-build.md)；生产数据库迁移、门槛设置与上线状态分别以实际环境记录核验。
 
-Worker 与 Pages Functions 写入史事非零访问等级必须同时满足 `ALLOW_RESTRICTED_RECORD_ACCESS="true"` 和 `PUBLIC_ARTIFACT_RELEASE_APPROVED="true"`；缺失/其他值一律返回 409。两项运行时门槛默认均关闭。本次开发不改生产绑定。发布前应核对 Pages 已部署的 `dist/release`，比对 `RELEASE-ARTIFACT-APPROVAL.txt` 的清单摘要，再由维护人分别显式设置两项门槛；发布标记不证明 D1 已迁移。
-
-启用门槛前，生产维护人仍须在隔离副本和生产变更窗口内完成以下核对：备份 D1；确认全部 16 条旧档案及生产 D1 原有史事均已完整迁移，逐条比对正文、注释、评语和总数；确认迁移后原文版本完整且名册为空；用 release 构建发布空回退壳并再次扫描部署产物；确认历史页面在 API 失败时没有旧静态内容回退；再分别验证 Worker 与 Pages Functions 的 Lv.0 列表、详情、搜索/筛选、关系列表、年表、专题、纪念、统计和导出不会返回受限记录或其计数。任一行数、正文、版本、关系或产物检查不一致，或 API 故障时仍显示旧副本，都必须保持两项门槛关闭且不得发布非零记录等级。当前工作没有访问生产 D1/Pages；因此不能确认上述条件，也不能启用运行时门槛。
-
-Pages 公开目录禁止放入 SQL/SQLite/数据库转储、CSV 名册、激活凭据或导入备份。`npm run check:public-artifact` 检查当前源码目录并在临时目录重复构建 development/release 产物；release 必须保留空回退壳、无旧档案且发布清单可重复。该检查不会访问线上，也不能证明生产 D1 或已部署 Pages 与清单相符；运行时门槛启用仍须维护人按上述步骤人工核验。
+启用门槛前，维护人仍应备份并核对生产 D1 全量原有史事、旧档案迁移、正文/注释/评语、记录总数、原文版本及名册状态；检查实际部署的 React 制品与发布清单、API 失败时无旧档案回退、Worker 和 Pages Functions 的公开列表、详情、搜索/筛选、关系、年表、专题、纪念、统计、导出均不会返回受限记录或其计数。任何差异均应停止开启门槛。迁移验收及生产核验须分别取得实际环境证据。
 
 ## 编纂工作台浏览器验收
 
-本地先用 `python3 -m http.server 8765 --directory history --bind 127.0.0.1` 提供静态文件，再运行 `npm run test:editorial-workflow` 做 Chromium 工作流验收。安装 Playwright 浏览器后，`npm run test:editorial-cross-engine` 会用同一套合成 API 工作流依次运行 Chromium 与 Firefox。仓库的 `Editorial browser engines` GitHub Actions 工作流也会在相关 PR 文件变更时安装两种浏览器并执行该命令。本地当前环境的 Firefox 尚未验证通过；CI 路径提供可复现的跨引擎验收，不代表本地 Firefox 已通过。
+`npm run test:editorial-workflow` 与 `npm run test:editorial-cross-engine` 通过 React Playwright 套件运行隔离合成数据验证。安装所需浏览器后按配置执行 Chromium、Firefox 和 WebKit；测试入口为 React 服务，结果以实际运行报告为准。
 
 ## 紧急补迁移：旧写入路径未创建原文版本
 

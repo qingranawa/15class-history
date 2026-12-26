@@ -1,5 +1,7 @@
 # 页面导航设计 QA（含参考图调整记录）
 
+> 历史页面设计比对：旧 `.html` 路径、截图和布局测量记录当轮设计验收。现行 React 规范路由见 [React 前端架构](docs/project-knowledge/react-frontend-architecture.md)。
+
 ## 对照目标
 
 - source visual truth: `C:\Users\Jeff\AppData\Local\Temp\codex-clipboard-da48b36d-5515-45ad-ab49-f373703f733e.png`

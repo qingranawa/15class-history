@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-05-24
+last_updated: 2026-12-26
 updated_by: superpowers-memory:rebuild
 triggered_by_plan: null
 ---
@@ -12,14 +12,14 @@ triggered_by_plan: null
 
 #### 班级史事阅览
 **Enables** — 访客浏览已发布的班级历史事件（正史/外史/戏史），按学期分组、时间线展示。
-**Actors / Entry Points** — 访客 → `history/index.html` → `history/js/core/main.js` → `GET /api/records?type=&status=approved`
-**Capability Boundary** — 仅展示 `status=approved` 的稿件。提供时间线、搜索、统计图、关系图谱视图。API 不可用时回退到 `data.js` 静态数据。
+**Actors / Entry Points** — 访客 → React `/` → `frontend/src/features/records/` → `GET /api/records?type=&status=approved`
+**Capability Boundary** — 仅展示 `status=approved` 的稿件。提供时间线、搜索、统计图、关系图谱视图。API 不可用时显示错误状态；旧静态回退已移除。
 **References** — architecture.md §Record Status, ADR-003
 
 #### 用户认证
 **Enables** — 用户登录/注册/自动登录、进入账户页、激活本人班级身份、查看本人身份信息和修改密码，获取 JWT token 用于后续 API 鉴权。
-**Actors / Entry Points** — 所有用户 → React `/login.html` → `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`; 已登录用户 → React `/account` → `GET /api/auth/roster/identity`, `POST /api/auth/roster/activate`, `PUT /api/auth/password`。`/account.html` 仅以 308 兼容跳转至 `/account`。
-**Capability Boundary** — 首个注册用户自动成为 Chairperson。中文用户名被拦截。首页不再强制登录。班级身份在账户页通过准确姓名、完整考号和现有名册由服务端核验并持久化；班级身份与委员会职务是独立维度。账户页改密必须校验当前密码，不返回密码信息。支持 dev 模式跳过验证 (`?dev=true`)。
+**Actors / Entry Points** — 所有用户 → React `/login` → `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me`; 已登录用户 → React `/account` → `GET /api/auth/roster/identity`, `POST /api/auth/roster/activate`, `PUT /api/auth/password`。`/account.html` 仅以 308 兼容跳转至 `/account`。
+**Capability Boundary** — 首个注册用户自动成为 Chairperson。中文用户名被拦截。首页不再强制登录。班级身份在账户页通过准确姓名、完整考号和现有名册由服务端核验并持久化；班级身份与委员会职务是独立维度。账户页改密必须校验当前密码，不返回密码信息。开发模式同样执行服务端认证。
 **References** — architecture.md §Scenario Sequences, ADR-002
 
 #### 稿件管理（创建-编辑-审核-发布）
@@ -48,7 +48,7 @@ triggered_by_plan: null
 
 #### 普通用户投稿
 **Enables** — 任何注册用户可提交文字素材投稿，并在账户页查看编委会是否采纳。
-**Actors / Entry Points** — 所有登录用户 → React `/submit.html` → `POST /api/materials`; 已登录用户 → React `/account` → `GET /api/materials?mine=1`
+**Actors / Entry Points** — 所有登录用户 → React `/submit` → `POST /api/materials`; 已登录用户 → React `/account` → `GET /api/materials?mine=1`
 **Capability Boundary** — 投稿内容需同时填写标题和正文。投稿后进入 `submitted` 内部状态和 `pending` 采纳结果，采纳结果由 MaterialCollector 及以上角色更新。
 **References** — architecture.md §Material Status
 
@@ -66,8 +66,8 @@ triggered_by_plan: null
 **Capability Boundary** — 仅 Chairperson/ExecutiveDeputyChair 可查看日志。日志不可删除。
 **References** — `worker/src/routes/users.js` handleListLogs
 
-#### 静态数据回退
+#### API 数据与错误状态
 **Enables** — React 页面基于现有 API 客户端读取公开数据。
 **Actors / Entry Points** — 访客 → React `/` → `frontend/src` 数据 Hooks → `/api/records` 等公开 API
-**Capability Boundary** — React 是正式生产前端；`history/` 不参与 Pages 生产构建。React 根据 API 状态提供数据与错误显示，不运行旧版渲染系统。
+**Capability Boundary** — React 是唯一业务前端；旧 `history/` 源码已移除。React 根据 API 状态显示数据或错误，统一承担页面渲染。
 **References** — ADR-003

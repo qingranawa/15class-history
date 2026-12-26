@@ -2,10 +2,13 @@
 adr: 003
 title: 静态数据回退层 data.js
 date: 2025-05-23
-status: Accepted
+status: Superseded
 ---
 
 # ADR-003: 静态数据回退层 data.js
+
+
+> 历史决策，已由全量 React 迁移取代。当前前端通过 API 读取档案，故障时显示错误状态；旧 data.js 及静态回退已移除。以下保留原决策正文。
 
 ## Context
 API 优先架构下，前端依赖 Worker API 获取数据。但 API 可能因多种原因不可用：Worker 冷启动失败、D1 故障、网络问题、Cloudflare 平台故障。纯静态站点本应容灾无忧，引入 API 后反而增加了单点故障。

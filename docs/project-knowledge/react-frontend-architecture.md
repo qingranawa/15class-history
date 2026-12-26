@@ -1,8 +1,6 @@
 # React 前端架构
 
-本文记录当前生产前端的实现边界。源代码位于 `frontend/`；生产页面由
-React 组件和 TanStack Router 驱动。`history/` 中的旧页面仍保留为历史回滚
-与兼容测试输入，但不会进入 React Pages 产物。
+本文记录当前仓库前端的实现边界。源代码位于 `frontend/`；页面由 React 组件和 React Router 7 驱动。本分支统一构建 React，旧 `history/` 页面源码已删除。历史回滚使用经批准的部署或版本。
 
 ## 启动与路由
 
@@ -12,14 +10,13 @@ React 组件和 TanStack Router 驱动。`history/` 中的旧页面仍保留为�
 - `frontend/src/app/router.ts` 创建单一客户端路由树。首页 `/` 根据 URL
   搜索参数显示 11 个史事与栏目视图：正史、学期、最新、外史、戏史、人物、
   列传、委员会史、年表、专题和统计。
-- `/$legacyPath` 与 `/history/$legacyPath` 只接受
-  `frontend/src/app/legacy-routing.ts` 中登记的历史入口。旧首页 URL 会在
+- 规范路由包括 `/login`、`/account`、`/admin`、`/submit`、`/editorial`、`/principle`、`/guide`、`/contribute`、`/joinus` 与 `/records/:recordId`。根布局通过 `frontend/src/app/legacy-routing.ts` 仅转换明确登记的旧入口。旧首页 URL 会在
   React 路由内规范化到 `/` 并保留允许的查询状态；登录、账户、投稿、管理、
   编纂和说明页入口由 React 页面承接，未知或未授权入口进入站内回退页。
 - 账户页的 canonical 路径是 `/account`。`frontend/public/_redirects` 以
   308 将 `/account.html` 与 `/history/account.html` 规范到 `/account` 并保留
   查询参数；React 路由另有固定目标的兼容跳转，供本地开发与非 Pages 静态服务使用。
-- 页面之间通过 TanStack Router 导航；筛选、阅读、弹窗、表单、待保存状态及
+- 页面之间通过 React Router 导航；筛选、阅读、弹窗、表单、待保存状态及
   动态列表都由 React props、state、context 和 Hooks 更新。
 
 ## 组件与业务域
@@ -65,7 +62,7 @@ Canvas 只用于 `PeopleGraph` 的关系图绘制和 `ShareRecord` 的分享图�
 ## 生产构建
 
 根命令 `npm run build:pages:react` 安装前端 lockfile 并执行严格类型检查、Vite
-构建、产物安全扫描和完整业务体积预算。Cloudflare Pages 输出目录固定为
+构建及产物安全扫描；完整业务体积预算由 `npm --prefix frontend run build` 和独立 CI 检查执行。Cloudflare Pages 输出目录固定为
 `frontend/dist`；旧版 `history/` 与 `dist/release` 不参与生产构建。正式上传把
 该 SHA 的 Pages Functions 一并打包，生产 D1 与既有项目绑定保持不变。
 具体发布命令见

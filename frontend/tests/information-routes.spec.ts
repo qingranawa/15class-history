@@ -28,3 +28,20 @@ for (const { path, heading, title } of pages) {
     ).toBeVisible();
   });
 }
+
+test("contribute explains and links the current submission and account routes", async ({
+  page,
+}) => {
+  await page.goto("/contribute");
+  await expect(
+    page.getByRole("link", { name: "我要投稿", exact: true }).first(),
+  ).toHaveAttribute("href", "/submit");
+  await expect(
+    page.getByRole("link", { name: "账户页", exact: true }),
+  ).toHaveAttribute("href", "/account");
+  await expect(
+    page.getByText(
+      "文字可直接在线投稿；图片、截图等素材可通过邮件或联系编委会提交。",
+    ),
+  ).toBeVisible();
+});

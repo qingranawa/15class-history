@@ -1,0 +1,43 @@
+# 15班史记
+
+2025级15班的班级历史记录、档案阅览与编纂网站。真实班级档案及名册由受控系统管理，凭据通过私密配置管理。
+
+## 当前实现
+
+- 前端：`frontend/`，React 19、TypeScript、Vite、React Router 7、TanStack Query、Tailwind CSS；共享 UI 和业务域组件按职责划分。
+- API：`functions/api/[[path]].js`（Cloudflare Pages Functions）与 `worker/src/`（Cloudflare Worker），共享同一 API 契约；数据库为 Cloudflare D1。
+- 生产制品：`frontend/dist`；仓库已删除旧 `history/` 业务前端。兼容路由承接历史 URL；API 失败时显示错误状态。
+
+## 页面与入口
+
+| 路由                                             | 用途                                                 |
+| ------------------------------------------------ | ---------------------------------------------------- |
+| `/`                                              | 史事、搜索、学期、人物、列传、年表、专题与统计等栏目 |
+| `/records/:recordId`                             | 史事深层链接                                         |
+| `/login`、`/account`                             | 登录注册、账户与身份绑定                             |
+| `/submit`、`/editorial`、`/admin`                | 投稿、编纂与管理（按服务端权限及入口条件）           |
+| `/principle`、`/guide`、`/contribute`、`/joinus` | 编纂宪章、指南、投稿说明、加入方式                   |
+
+旧 `.html` 地址继续兼容；新代码优先使用规范路由。
+
+## 本地开发与验证
+
+Node.js >= 24.15.0（现行 CI 固定 24.24.0），npm。
+
+```sh
+npm ci
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+运行 API 时使用隔离的本地 Worker/D1 与合成数据（另需在 `worker/` 安装依赖）。Vite 提供前端开发服务，API 环境负责数据库和身份认证。用 `npm run check` 执行根项目质量检查，`npm run test:browser` 做 React 浏览器回归，`npm --prefix frontend run build` 构建并检查严格性能预算。相关浏览器需先安装 Playwright 运行时。
+
+## 发布与维护
+
+正式 Pages 部署入口为 `npm run build:pages:react`，上传 `frontend/dist` 及同版本 Functions；`npm run build:pages:release` 仅为本地/CI 严格预检暂存入口。线上版本以实际部署记录为准。部署、生产 D1 迁移和真实数据处理须另行授权。
+
+- [AI 编码代理与开发者工作规范](AGENTS.md)
+- [项目知识总索引](docs/project-knowledge/index.md)
+- [当前前端架构](docs/project-knowledge/react-frontend-architecture.md)
+- [构建与发布约定](docs/operations/react-pages-build.md)
+- [CI/CD 质量保障](docs/project-knowledge/ci-cd-quality-assurance.md)

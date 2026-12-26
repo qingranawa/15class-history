@@ -1,5 +1,5 @@
 ---
-last_updated: 2026-05-24
+last_updated: 2026-12-26
 updated_by: superpowers-memory:rebuild
 triggered_by_plan: null
 ---
@@ -15,7 +15,7 @@ triggered_by_plan: null
 
 - 双引号 (`"`)，分号结尾 — ESLint `quotes: ["error", "double"]`, `semi: ["error", "always"]`
 - ES2022+ 语法，`const` 优先于 `let`，禁止 `var`
-- 前端无构建工具，ES 模块 (`"sourceType": "module"`)，CDN 引入第三方库
+- 前端 React + TypeScript、Vite 构建；依赖通过 npm lockfile 管理，公共组件优先复用
 - 后端 Worker 使用 ES 模块导出 (`export default { fetch }`)
 - 注释用中文
 
@@ -25,7 +25,7 @@ triggered_by_plan: null
 - JWT Bearer token 认证（HMAC-SHA256，24 小时有效期）
 - 请求/响应均为 JSON（`Content-Type: application/json; charset=utf-8`）
 - 错误格式: `{ "error": "消息" }` + HTTP 状态码
-- CORS: 允许所有来源 (`*`)，生产环境应按需限制
+- CORS 由 API 环境配置控制，生产应限定允许的来源，并从实际部署配置核验允许列表
 
 ## 数据库规范
 
@@ -45,7 +45,7 @@ triggered_by_plan: null
 
 - Conventional Commits: `feat:`, `fix:`, `style:`, `refactor:`, `docs:`
 - 中文 commit message body
-- main 分支直接 push（单人项目）
+- 通过适用 PR 和质量检查流程集成；推送、合并、发布分别管理
 
 ## 安全规范
 

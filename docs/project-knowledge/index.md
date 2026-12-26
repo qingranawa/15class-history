@@ -1,13 +1,15 @@
 ---
-last_updated: 2026-12-17
+last_updated: 2026-12-26
 updated_by: react-migration-takeover
 triggered_by_plan: null
-covers_branch: phase6/preview-acceptance
+covers_branch: main
 ---
 
 # Project Knowledge Index
 
-- [接管审计报告（2026-12-17）](../qa/react-migration-takeover-audit.md) — **当前状态入口**：GitHub/PR/CI/Cloudflare/D1/MCP 实况、七阶段真实进度、修复与外部阻塞。
+本地 main 基线 `4b93753`（PR #44）。代理执行规范见 [AGENTS.md](../../AGENTS.md)。当前实现以 [README](../../README.md)、[React 前端架构](react-frontend-architecture.md)、[React Pages 构建](../operations/react-pages-build.md) 为入口。早期 QA 与切换回执按原时点归档；当前部署及 CI 以实际运行记录核验。
+
+- [接管审计报告（2026-12-17）](../qa/react-migration-takeover-audit.md) — **历史接管证据**：GitHub/PR/CI/Cloudflare/D1/MCP 实况、七阶段真实进度、修复与外部阻塞。
 - [七阶段验收报告（2026-12-17）](../qa/react-migration-stage-acceptance-2026-12-17.md) — 49 项任务计数、逐阶段验收证据、测试结果与需审批事项。
 - [生产切流与回滚手册](../operations/react-production-cutover-runbook.md) — **已执行（2026-12-17）**：生产快照、执行结果、生产部署、安全整改、验证与回滚演练记录。
 
@@ -18,11 +20,11 @@ covers_branch: phase6/preview-acceptance
 - [ci-cd-quality-assurance.md](ci-cd-quality-assurance.md) — CI/CD 长期质量保障规范，列明 L0—L5、触发、范围分析、验收和能力状态，已随 PR #20 合并至 main。
 - [feature-parity-contract.json](../qa/feature-parity-contract.json) — legacy 与 React 迁移的功能/测试证据清单。
 - [ci-budgets.json](../qa/ci-budgets.json) — 静态产物、视觉回归预算与矩阵基线。
-- [visual-baselines/](../../tests/visual-baselines/) — Chromium 页面、响应式视口与主题的已审阅截图基线。
-- [architecture.md](architecture.md) — Serverless 单服务 + 静态前端结构。Key points: 7角色权限系统, Record/Material 双 FSM, 登录→API→回退数据流。
-- [tech-stack.md](tech-stack.md) — Cloudflare Workers/D1 + 原生 JS 前端。Key points: wrangler ^4.0.0, Chart.js/vis-network CDN, 无构建工具。
-- [features.md](features.md) — 8 项已实现能力。Key points: 史事审核发布, 素材四步流转, 权限分级, 静态回退。
+- [React 视觉回归入口](../../scripts/ci/run-react-visual-regression.mjs) — 对规范 React 制品执行视口与主题回归。旧截图基线目录已移除。
+- [architecture.md](architecture.md) — React SPA、Pages Functions/Worker 与 D1；角色权限、状态机和会话数据流。
+- [tech-stack.md](tech-stack.md) — React、TypeScript、Vite、React Router 与 Workers/D1 的当前依赖版本。
+- [features.md](features.md) — 当前史事、投稿、编纂、账户与管理能力及 API 错误边界。
 - [conventions.md](conventions.md) — 双引号+分号 ES2022+, REST JSON API, BEM CSS, Conventional Commits。
-- [decisions.md](decisions.md) — 3 条 ADR: Workers+D1 迁移, JWT+PBKDF2 认证, 静态数据回退。
+- [decisions.md](decisions.md) — 3 条 ADR: Workers+D1 迁移, JWT+PBKDF2 认证, 历史静态回退（已被 React 迁移取代）。
 - [glossary.md](glossary.md) — 15 条领域术语: 正史/外史/戏史, 7角色, status 状态机。
 - [editorial-governance.md](editorial-governance.md) — 班史编纂治理：收录原则、史料真实性、人物尊重、史事撰写风格、排版及审核纪律。
