@@ -529,3 +529,78 @@ test("six exact independently approved static references do not relax other visu
   assert.match(comparator, /: historicalChanged/);
   assert.match(comparator, /if \(percent > maxChangedPercent\)/);
 });
+
+test("a failed reference integrity assertion preserves actual screenshots and still rejects", async () => {
+  const { referenceWithFailureEvidence, renderContext } =
+    await import("../../scripts/ci/visual-failure-evidence.mjs");
+  const { PNG } = await import("pngjs");
+  const directory = mkdtempSync(
+    path.join(os.tmpdir(), "visual-reference-failure-"),
+  );
+  try {
+    const before = new PNG({ width: 1, height: 1 });
+    const after = new PNG({ width: 1, height: 1 });
+    const historicalDiff = new PNG({ width: 1, height: 1 });
+    before.data.fill(1);
+    after.data.fill(2);
+    historicalDiff.data.fill(3);
+    const context = await renderContext(
+      new URL("../../", import.meta.url),
+      "chromium",
+      "synthetic-test",
+    );
+    assert.match(context.sourceCommit, /^[0-9a-f]{40}$/);
+    assert.match(context.sourceTree, /^[0-9a-f]{40}$/);
+    const key = "editorial-320x900-light";
+    const error = new Error("historical baseline pixel hash mismatch");
+    const inputs = {
+      output: directory,
+      key,
+      before,
+      after,
+      historicalDiff,
+      context,
+    };
+    await assert.rejects(
+      referenceWithFailureEvidence({
+        ...inputs,
+        resolveReference() {
+          throw error;
+        },
+      }),
+      (actual) => actual === error,
+    );
+    for (const [suffix, image] of [
+      ["before", before],
+      ["after", after],
+      ["diff", historicalDiff],
+    ]) {
+      assert.deepEqual(
+        PNG.sync.read(
+          readFileSync(path.join(directory, key + "-" + suffix + ".png")),
+        ).data,
+        image.data,
+      );
+    }
+    assert.deepEqual(
+      JSON.parse(
+        readFileSync(
+          path.join(directory, key + "-reference-failure.json"),
+          "utf8",
+        ),
+      ),
+      { key, context, error: error.message },
+    );
+    assert.equal(
+      await referenceWithFailureEvidence({
+        ...inputs,
+        resolveReference() {
+          return null;
+        },
+      }),
+      null,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

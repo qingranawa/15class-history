@@ -212,6 +212,8 @@ jobs:
         run: npm run test:browser
       - name: Related-page visual regression
         env:
+          VISUAL_RENDER_PROFILE: pinned-node-trixie-container
+          VISUAL_CONTAINER_IMAGE: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
           HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-artifacts
           VISUAL_PAGES: ${{ needs.scope.outputs.frontend_pages }}
           VISUAL_WIDTHS: 320,390,768,1440
@@ -366,6 +368,8 @@ jobs:
         run: npm run test:browser
       - name: Run full visual regression comparison
         env:
+          VISUAL_RENDER_PROFILE: pinned-node-trixie-container
+          VISUAL_CONTAINER_IMAGE: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
           HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-artifacts
           VISUAL_PAGES: all
           VISUAL_WIDTHS: 320,360,390,430,768,1024,1440,1920

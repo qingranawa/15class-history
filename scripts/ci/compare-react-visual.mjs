@@ -8,6 +8,10 @@ import {
   verifiedCandidateAncestry,
   approvedSceneReference,
 } from "./approved-editorial-visual.mjs";
+import {
+  renderContext,
+  referenceWithFailureEvidence,
+} from "./visual-failure-evidence.mjs";
 import { inspectLayout } from "./react-layout-probe.mjs";
 import { browserEngines } from "../../frontend/scripts/browser-engines.mjs";
 import {
@@ -303,6 +307,11 @@ const browser = await browserEngines[engineName].launch({
     ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] }
     : {}),
 });
+const context = await renderContext(
+  new URL("../../", import.meta.url),
+  engineName,
+  browser.version(),
+);
 const comparisons = [];
 const failures = [];
 try {
@@ -378,19 +387,28 @@ try {
             height,
             { threshold: pixelThreshold },
           );
-          const reference = approvedSceneReference({
+          const reference = await referenceWithFailureEvidence({
+            output,
             key,
-            width,
-            height,
-            theme,
-            route: afterPath,
-            role: role === "admin" ? "Chairperson" : role,
-            engine: engineName,
-            browserVersion: browser.version(),
-            baselineCommit,
             before,
-            sourceIsAncestor,
-            injecting: inject,
+            after,
+            historicalDiff: diff,
+            context,
+            resolveReference: () =>
+              approvedSceneReference({
+                key,
+                width,
+                height,
+                theme,
+                route: afterPath,
+                role: role === "admin" ? "Chairperson" : role,
+                engine: engineName,
+                browserVersion: browser.version(),
+                baselineCommit,
+                before,
+                sourceIsAncestor,
+                injecting: inject,
+              }),
           });
           const changed = reference
             ? pixelmatch(
@@ -449,6 +467,7 @@ await fs.writeFile(
   JSON.stringify(
     {
       browser: browser.version(),
+      renderContext: context,
       reviewedBaselines: Object.fromEntries(
         pages.map((name) => [name, reviewedBaselines[name]]),
       ),
