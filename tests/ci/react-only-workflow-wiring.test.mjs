@@ -191,3 +191,29 @@ test("CircleCI keeps the full editorial layout matrix and uploads its evidence",
   assert.match(job, /path: \/tmp\/history-editorial-artifacts/);
   assert.match(job, /path: frontend\/test-results/);
 });
+
+test("container jobs persist checkout trust in the run-step HOME", () => {
+  const locations = [
+    [".github/workflows/quality-manual.yml", "manual-validation"],
+    [".github/workflows/ci.yml", "l1-frontend"],
+    [".github/workflows/ci.yml", "l2-frontend"],
+    [".github/workflows/quality-inspection.yml", "recurring-visual-regression"],
+  ];
+  for (const [file, job] of locations) {
+    const source = read(file)
+      .split(`  ${job}:\n`)[1]
+      .split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
+    assert.ok(source.includes("container:"), job);
+    const checkout = source.indexOf("uses: actions/checkout@v4");
+    const trust = source.indexOf(
+      'git config --global --add safe.directory "$GITHUB_WORKSPACE"',
+    );
+    const gitProbe = source.indexOf("git ls-files -z > /dev/null");
+    const node = source.indexOf("uses: actions/setup-node@v4");
+    assert.ok(
+      checkout >= 0 && checkout < trust && trust < gitProbe && gitProbe < node,
+      job,
+    );
+    assert.doesNotMatch(source, /safe\.directory[^\n]*\*/, job);
+  }
+});
