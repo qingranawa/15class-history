@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   baselineOrigins,
   historicalBaseline,
+  isolatedArchiveNpmEnv,
   reviewedBaselines,
   visualPages,
   verifyBaselineProvenance,
@@ -306,5 +307,35 @@ test("reviewed visual baselines advance only the three accepted pages", () => {
   assert.match(
     comparator,
     /assert\.deepEqual\(failures, \[\], "Visual regression budget exceeded"\);/,
+  );
+});
+
+test("archived installs ignore the parent npm script workspace and prefix", () => {
+  const inherited = {
+    npm_config_local_prefix: "/candidate",
+    npm_config_prefix: "/candidate",
+    npm_config_workspace: "frontend",
+    NPM_CONFIG_WORKSPACES: "true",
+    npm_config_include_workspace_root: "true",
+    npm_package_json: "/candidate/package.json",
+    INIT_CWD: "/candidate",
+    PATH: "/bin",
+    npm_config_registry: "https://registry.npmjs.org",
+    CI: "true",
+  };
+  assert.deepEqual(isolatedArchiveNpmEnv(inherited), {
+    PATH: inherited.PATH,
+    npm_config_registry: inherited.npm_config_registry,
+    CI: inherited.CI,
+  });
+  const runner = read("scripts/ci/run-react-visual-regression.mjs");
+  assert.match(
+    runner,
+    /const archiveEnv = isolatedArchiveNpmEnv\(process.env\)/,
+  );
+  assert.match(runner, /cwd: baseline,\s*env: archiveEnv/);
+  assert.match(
+    runner,
+    /cwd: baseline,\s*env: \{ \.\.\.archiveEnv, GITHUB_SHA: commit \}/,
   );
 });

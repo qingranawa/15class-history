@@ -81,3 +81,12 @@ export function verifyBaselineProvenance(approval, commit) {
     ["production-approval=not-granted"],
   );
 }
+
+// A nested npm script must not resolve the checkout's workspace or package.
+export function isolatedArchiveNpmEnv(env) {
+  const inheritedLocation =
+    /^(?:npm_config_(?:local_prefix|prefix|workspace|workspaces|include_workspace_root)|npm_package_json|init_cwd)$/i;
+  return Object.fromEntries(
+    Object.entries(env).filter(([name]) => !inheritedLocation.test(name)),
+  );
+}

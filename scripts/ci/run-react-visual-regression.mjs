@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  isolatedArchiveNpmEnv,
   reviewedBaselines,
   visualPages,
   verifyBaselineProvenance,
@@ -54,16 +55,14 @@ try {
     command("tar", ["-xf", archive, "-C", directory]);
     await fs.rm(archive);
     const baseline = path.join(directory, "frontend");
-    command("npm", [
-      "ci",
-      "--prefix",
-      baseline,
-      "--include=dev",
-      "--no-audit",
-      "--no-fund",
-    ]);
-    command("npm", ["--prefix", baseline, "run", "build:pages:deployment"], {
-      env: { ...process.env, GITHUB_SHA: commit },
+    const archiveEnv = isolatedArchiveNpmEnv(process.env);
+    command("npm", ["ci", "--include=dev", "--no-audit", "--no-fund"], {
+      cwd: baseline,
+      env: archiveEnv,
+    });
+    command("npm", ["run", "build:pages:deployment"], {
+      cwd: baseline,
+      env: { ...archiveEnv, GITHUB_SHA: commit },
     });
     verifyBaselineProvenance(
       await fs.readFile(
