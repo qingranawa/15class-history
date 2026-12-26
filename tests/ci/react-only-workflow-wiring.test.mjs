@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   baselineOrigins,
@@ -346,17 +348,85 @@ test("L2 installs, probes and runs every browser under the same HOME", () => {
     .split("\n  l2-")[0];
   assert.ok(source);
   assert.doesNotMatch(source, /^\s*HOME:/m);
+  const configure = source.indexOf("Use the browser process owner's home");
   const install = source.indexOf(
     "playwright install --with-deps chromium firefox webkit",
   );
   const probe = source.indexOf("Verify every installed browser launches");
   const full = source.indexOf("Full React E2E in Chromium, Firefox and WebKit");
   const visual = source.indexOf("Run full visual regression comparison");
-  assert.ok(install >= 0 && install < probe && probe < full && full < visual);
+  assert.ok(
+    configure >= 0 &&
+      configure < install &&
+      install < probe &&
+      probe < full &&
+      full < visual,
+  );
+  assert.match(source, /userInfo\(\)\.homedir/);
+  assert.match(source, /! -O "\$browser_home"/);
+  assert.match(
+    source,
+    /printf 'HOME=%s\\n' "\$browser_home" >> "\$GITHUB_ENV"/,
+  );
+  assert.match(
+    source,
+    /HOME="\$browser_home" git config --global --add safe.directory "\$GITHUB_WORKSPACE"/,
+  );
+  assert.match(
+    source,
+    /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install/,
+  );
+  assert.match(source, /test -O "\$HOME"\s+node --input-type=module/);
   assert.match(
     source,
     /for \(const \[name, engine\] of Object.entries\(browserEngines\)\)/,
   );
   assert.match(source, /engine.launch\(\{ headless: true \}\)/);
   assert.match(source, /REACT_TEST_ENGINES: chromium,firefox,webkit/);
+});
+
+test("L2 refuses a missing browser home and persists only an exact trusted workspace", () => {
+  const step = read(".github/workflows/ci.yml")
+    .split("Use the browser process owner's home for all L2 browser steps")[1]
+    .split("- name: Install all three browsers")[0]
+    .split("run: |")[1];
+  const dir = mkdtempSync(path.join(os.tmpdir(), "l2-browser-home-test-"));
+  try {
+    const environmentFile = path.join(dir, "env");
+    const functions = [
+      'node() { printf "%s\\n" "$TEST_HOME"; }',
+      'git() { printf "%s|%s\\n" "$HOME" "$*"; }',
+    ].join("\n");
+    const workspace = "/synthetic/checked-out/workspace";
+    const run = (home) =>
+      spawnSync("bash", ["-e", "-c", functions + "\n" + step], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: "/synthetic/runner-home",
+          TEST_HOME: home,
+          GITHUB_WORKSPACE: workspace,
+          GITHUB_ENV: environmentFile,
+        },
+      });
+    const invalid = run(path.join(dir, "missing"));
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /needs an owned home directory/);
+    assert.equal(invalid.stdout, "");
+    assert.throws(() => readFileSync(environmentFile), /ENOENT/);
+    const valid = run(dir);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(readFileSync(environmentFile, "utf8"), "HOME=" + dir + "\n");
+    assert.equal(
+      valid.stdout,
+      dir +
+        "|config --global --add safe.directory " +
+        workspace +
+        "\n" +
+        dir +
+        "|rev-parse --verify HEAD\n",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

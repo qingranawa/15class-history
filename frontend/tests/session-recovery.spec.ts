@@ -126,18 +126,25 @@ test("failed runtime module stays closed and reloading can recover", async ({
     broken ? route.abort("failed") : route.continue(),
   );
   await page.goto(origin);
-  await page.getByLabel(/会话异常：登录组件未能加载/).click();
-  await expect(page.getByRole("alert")).toContainText("登录组件未能加载");
+  const sessionNotice = page.locator(".site-session-notice--compact");
+  await sessionNotice.getByLabel(/会话异常：登录组件未能加载/).click();
+  await expect(sessionNotice.getByRole("alert")).toContainText(
+    "登录组件未能加载",
+  );
   await expect(
-    page.getByRole("button", { name: "重试确认登录" }),
+    sessionNotice.getByRole("button", { name: "重试确认登录" }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "登录", exact: true }),
   ).toHaveCount(0);
   expect(requests).toEqual([]);
   broken = false;
-  await page.getByRole("button", { name: "重新载入页面" }).click();
+  await sessionNotice.getByRole("button", { name: "重新载入页面" }).click();
   await expect(page.getByLabel("账户菜单：restore-first")).toBeVisible();
+  await expect(sessionNotice).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(
+    0,
+  );
   expect(requests).toEqual(["synthetic-recovery-first"]);
 });
 
