@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { EmptyState, ErrorState } from "@/components/ui/states";
@@ -141,7 +147,11 @@ export function SubmitPage({
 }
 
 function MaterialForm({
-  item, pending, blocked, save, close,
+  item,
+  pending,
+  blocked,
+  save,
+  close,
 }: {
   item: Material | null;
   pending: boolean;
@@ -151,64 +161,130 @@ function MaterialForm({
 }) {
   const { markDirty } = useEditor();
   const [error, setError] = useState("");
-  const [type, setType] = useState<Material["material_type"]>(item?.material_type ?? "text");
+  const [type, setType] = useState<Material["material_type"]>(
+    item?.material_type ?? "text",
+  );
   const [content, setContent] = useState(item?.content ?? "");
   const titleRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { titleRef.current?.focus(); }, []);
+  useEffect(() => {
+    titleRef.current?.focus();
+  }, []);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || blocked) return;
     const data = new FormData(event.currentTarget);
     const input = {
-      title: String(data.get("title") ?? ""), content,
-      materialType: type, fileUrl: String(data.get("fileUrl") ?? ""),
+      title: String(data.get("title") ?? ""),
+      content,
+      materialType: type,
+      fileUrl: String(data.get("fileUrl") ?? ""),
     };
-    const title = input.title.trim(), body = input.content.trim(), value = input.fileUrl.trim();
+    const title = input.title.trim(),
+      body = input.content.trim(),
+      value = input.fileUrl.trim();
     const url = value ? fileLink(value) : "";
     if (!title || url === null || (type !== "text" && !url)) {
       setError(!title ? "请填写素材标题。" : "请填写有效的 HTTP 或 HTTPS 附件链接。");
       return;
     }
     setError("");
-    void save({ title, content: body, materialType: type, fileUrl: url }, input);
+    void save(
+      { title, content: body, materialType: type, fileUrl: url },
+      input,
+    );
   }
   return (
     <form className="editorial-form" method="post" onSubmit={submit}>
       <fieldset disabled={pending || blocked}>
         <section className="editorial-form__section">
           <h3>基本信息</h3>
-          <label>标题<Input ref={titleRef} name="title" defaultValue={item?.title ?? ""} required /></label>
-          <label>类型<Select aria-label="类型" value={type} onChange={(event) => {
-            setType(event.currentTarget.value as Material["material_type"]);
-            markDirty();
-          }}>
-            {types.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-          </Select></label>
+          <label>
+            标题
+            <Input
+              ref={titleRef}
+              name="title"
+              defaultValue={item?.title ?? ""}
+              required
+            />
+          </label>
+          <label>
+            类型
+            <Select
+              aria-label="类型"
+              value={type}
+              onChange={(event) => {
+                setType(event.currentTarget.value as Material["material_type"]);
+                markDirty();
+              }}
+            >
+              {types.map(([value, label]) => (
+                <option value={value} key={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </label>
         </section>
         <section className="editorial-form__section">
           <h3>内容与附件</h3>
-          <label>内容<Textarea name="content" value={content} onChange={(event) => setContent(event.currentTarget.value)} /></label>
+          <label>
+            内容
+            <Textarea
+              name="content"
+              value={content}
+              onChange={(event) => setContent(event.currentTarget.value)}
+            />
+          </label>
           {type === "text" && <RecordBodyPreview value={content} />}
-          <label>附件链接<Input name="fileUrl" type="url" required={type !== "text"} defaultValue={item?.file_url ?? ""} /></label>
+          <label>
+            附件链接
+            <Input
+              name="fileUrl"
+              type="url"
+              required={type !== "text"}
+              defaultValue={item?.file_url ?? ""}
+            />
+          </label>
           <small>只保存外部链接，不上传文件。</small>
         </section>
         {error && <p role="alert">{error}</p>}
       </fieldset>
       <div className="editorial-form__actions">
-        <Button variant="outline" type="button" onClick={close} disabled={pending}>取消</Button>
-        <Button type="submit" disabled={pending || blocked}>{pending ? "正在保存…" : "保存素材"}</Button>
+        <Button
+          variant="outline"
+          type="button"
+          onClick={close}
+          disabled={pending}
+        >
+          取消
+        </Button>
+        <Button type="submit" disabled={pending || blocked}>
+          {pending ? "正在保存…" : "保存素材"}
+        </Button>
       </div>
     </form>
   );
 }
 
-const typeLabel = (type: Material["material_type"]) => types.find(([value]) => value === type)?.[1] ?? type;
-const statusLabel = (status: Material["status"]) => statuses.find(([value]) => value === status)?.[1] ?? status;
-const decisionLabel = (decision: Material["decision"]) => decision === "accepted" ? "已采纳" : decision === "rejected" ? "未采纳" : "待处理";
+const typeLabel = (type: Material["material_type"]) =>
+  types.find(([value]) => value === type)?.[1] ?? type;
+const statusLabel = (status: Material["status"]) =>
+  statuses.find(([value]) => value === status)?.[1] ?? status;
+const decisionLabel = (decision: Material["decision"]) =>
+  decision === "accepted"
+    ? "已采纳"
+    : decision === "rejected"
+      ? "未采纳"
+      : "待处理";
 
 function MaterialType({ type }: { type: Material["material_type"] }) {
   const Icon = type === "text" ? FileText : type === "image" ? ImageIcon : File;
-  return <span className="material-type"><Icon size={16} aria-hidden="true" />{typeLabel(type)}</span>;
+  return (
+    <span className="material-type">
+      <Icon size={16} aria-hidden="true" />
+      {typeLabel(type)}
+    </span>
+  );
 }
 
 function MaterialPreview({ row }: { row: Material }) {
@@ -218,31 +294,82 @@ function MaterialPreview({ row }: { row: Material }) {
   return (
     <div className="material-preview">
       <dl className="material-preview__meta">
-        <div><dt>提交者</dt><dd>{row.submitter_name || "未提供"}</dd></div>
-        <div><dt>提交时间</dt><dd>{row.created_at || "未提供"}</dd></div>
-        <div><dt>素材类型</dt><dd>{typeLabel(row.material_type)}</dd></div>
-        <div><dt>整理状态</dt><dd>{statusLabel(row.status)}</dd></div>
-        <div><dt>采纳状态</dt><dd>{decisionLabel(row.decision)}</dd></div>
+        <div>
+          <dt>提交者</dt>
+          <dd>{row.submitter_name || "未提供"}</dd>
+        </div>
+        <div>
+          <dt>提交时间</dt>
+          <dd>{row.created_at || "未提供"}</dd>
+        </div>
+        <div>
+          <dt>素材类型</dt>
+          <dd>{typeLabel(row.material_type)}</dd>
+        </div>
+        <div>
+          <dt>整理状态</dt>
+          <dd>{statusLabel(row.status)}</dd>
+        </div>
+        <div>
+          <dt>采纳状态</dt>
+          <dd>{decisionLabel(row.decision)}</dd>
+        </div>
       </dl>
-      {row.material_type === "text" ? <RecordBodyPreview value={row.content ?? ""} label="素材正文" heading="正文" /> : (
+      {row.material_type === "text" ? (
+        <RecordBodyPreview
+          value={row.content ?? ""}
+          label="素材正文"
+          heading="正文"
+        />
+      ) : (
         <section className="material-preview__content">
           <h3>素材内容</h3>
           {row.content && <p className="editorial-prose">{row.content}</p>}
-          {row.material_type === "image" && attachment && (
-            imageFailed ? <p role="status">图片加载失败，请通过附件链接查看。</p>
-              : showImage ? <img src={attachment} alt={row.title} onError={() => setImageFailed(true)} referrerPolicy="no-referrer" />
-              : <Button variant="outline" type="button" onClick={() => setShowImage(true)}>加载图片预览</Button>
-          )}
+          {row.material_type === "image" &&
+            attachment &&
+            (imageFailed ? (
+              <p role="status">图片加载失败，请通过附件链接查看。</p>
+            ) : showImage ? (
+              <img
+                src={attachment}
+                alt={row.title}
+                onError={() => setImageFailed(true)}
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => setShowImage(true)}
+              >
+                加载图片预览
+              </Button>
+            ))}
         </section>
       )}
-      {attachment && <a className="text-link" href={attachment} rel="noopener noreferrer" target="_blank">打开附件（新窗口）</a>}
+      {attachment && (
+        <a
+          className="text-link"
+          href={attachment}
+          rel="noopener noreferrer"
+          target="_blank"
+        >
+          打开附件（新窗口）
+        </a>
+      )}
       {!attachment && row.file_url && <p>附件链接格式不受支持。</p>}
-      {row.revision < 1 && <p>尚无可写入的修订号。此素材暂只读，请刷新后再核对。</p>}
+      {row.revision < 1 && (
+        <p>尚无可写入的修订号。此素材暂只读，请刷新后再核对。</p>
+      )}
     </div>
   );
 }
 
-export function Materials({ initialCreate = false }: { initialCreate?: boolean }) {
+export function Materials({
+  initialCreate = false,
+}: {
+  initialCreate?: boolean;
+}) {
   const { identity, write, clearDirty, confirmDiscard } = useEditor();
   const staff = roleAtLeast(identity.role, "MaterialCollector");
   const manager = roleAtLeast(identity.role, "SupervisorGeneral");
@@ -251,21 +378,40 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
   const [status, setStatus] = useState("");
   const [decision, setDecision] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
-  const [editing, setEditing] = useState<Material | null | undefined>(initialCreate ? null : undefined);
+  const [editing, setEditing] = useState<Material | null | undefined>(
+    initialCreate ? null : undefined,
+  );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draft, setDraft] = useState<MaterialDraft | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
   const op = useOperation(write);
-  const query = useEditorQuery(["materials"], "/api/materials", materialList, staff);
+  const query = useEditorQuery(
+    ["materials"],
+    "/api/materials",
+    materialList,
+    staff,
+  );
   const rows = queryData(query);
   const blocked = op.pending || op.conflict || query.isError;
   const selectedRow = rows?.find((row) => row.id === selected);
-  const editable = editing && rows?.find((row) => row.id === editing.id && row.revision === editing.revision && row.revision > 0);
+  const editable =
+    editing &&
+    rows?.find(
+      (row) =>
+        row.id === editing.id &&
+        row.revision === editing.revision &&
+        row.revision > 0,
+    );
   const term = search.trim().toLocaleLowerCase();
-  const filtered = rows?.filter((row) =>
-    (!term || [row.title, row.submitter_name ?? ""].some((value) => value.toLocaleLowerCase().includes(term))) &&
-    (!status || row.status === status) &&
-    (!decision || (row.decision || "pending") === decision));
+  const filtered = rows?.filter(
+    (row) =>
+      (!term ||
+        [row.title, row.submitter_name ?? ""].some((value) =>
+          value.toLocaleLowerCase().includes(term),
+        )) &&
+      (!status || row.status === status) &&
+      (!decision || (row.decision || "pending") === decision),
+  );
   const nextStatus = {
     submitted: ["organized", "确认已整理"],
     organized: ["in_use", "标记已采用"],
@@ -319,9 +465,14 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
       return;
     }
     setEditing(latest.revision > 0 ? latest : undefined);
-    op.setNotice({ text: latest.revision > 0
-      ? "已载入服务器修订 " + latest.revision + "。请对照未保存草稿逐项核对，本次重新加载没有提交修改。"
-      : "此素材尚无可写修订。可复制未保存草稿，暂不能提交。" });
+    op.setNotice({
+      text:
+        latest.revision > 0
+          ? "已载入服务器修订 " +
+            latest.revision +
+            "。请对照未保存草稿逐项核对，本次重新加载没有提交修改。"
+          : "此素材尚无可写修订。可复制未保存草稿，暂不能提交。",
+    });
   }
   function requestReload() {
     if (draft) setConfirmReload(true);
@@ -329,121 +480,432 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
   }
   async function update(row: Material, extra: string, method: "PUT" | "DELETE", body: object | undefined) {
     if (row.revision < 1 || !discard()) return;
-    if (await op.perform("/api/materials/" + row.id + extra, method, body, "素材已更新。", row.revision)) {
+    if (
+      await op.perform(
+        "/api/materials/" + row.id + extra,
+        method,
+        body,
+        "素材已更新。",
+        row.revision,
+      )
+    ) {
       if (method === "DELETE") setSelected(null);
       await reload();
     }
   }
-  const draftPanel = draft && (!rows || rows.some((row) => row.id === draft.id)) && (
-    <section className="editorial-card" aria-label="未保存的素材草稿">
-      <h3>未保存的素材草稿</h3>
-      <p>以下是你基于修订 {draft.revision} 的输入。仅保留在当前页面，可以选择并复制，不会自动合并或提交。</p>
-      <div className="editorial-form">
-        <label>未保存标题<Input readOnly value={draft.fields.title} /></label>
-        <label>未保存正文<Textarea aria-label="未保存正文" readOnly value={draft.fields.content} /></label>
-        <p>原选类型：{types.find(([value]) => value === draft.fields.materialType)?.[1]}</p>
-        {draft.fields.fileUrl && <label>未保存附件链接<Input readOnly value={draft.fields.fileUrl} /></label>}
-      </div>
-      {confirmReload && <div className="editorial-actions" role="group" aria-label="确认载入服务器修订">
-        <p>载入最新修订后，请手动核对并选择需要保留的修改。</p>
-        <Button variant="outline" type="button" onClick={() => setConfirmReload(false)}>取消重新加载</Button>
-        <Button type="button" onClick={() => { void reload(draft); }}>载入最新修订</Button>
-      </div>}
-    </section>
-  );
+  const draftPanel = draft &&
+    (!rows || rows.some((row) => row.id === draft.id)) && (
+      <section className="editorial-card" aria-label="未保存的素材草稿">
+        <h3>未保存的素材草稿</h3>
+        <p>
+          以下是你基于修订 {draft.revision}{" "}
+          的输入。仅保留在当前页面，可以选择并复制，不会自动合并或提交。
+        </p>
+        <div className="editorial-form">
+          <label>
+            未保存标题
+            <Input readOnly value={draft.fields.title} />
+          </label>
+          <label>
+            未保存正文
+            <Textarea
+              aria-label="未保存正文"
+              readOnly
+              value={draft.fields.content}
+            />
+          </label>
+          <p>
+            原选类型：
+            {types.find(([value]) => value === draft.fields.materialType)?.[1]}
+          </p>
+          {draft.fields.fileUrl && (
+            <label>
+              未保存附件链接
+              <Input readOnly value={draft.fields.fileUrl} />
+            </label>
+          )}
+        </div>
+        {confirmReload && (
+          <div
+            className="editorial-actions"
+            role="group"
+            aria-label="确认载入服务器修订"
+          >
+            <p>载入最新修订后，请手动核对并选择需要保留的修改。</p>
+            <Button
+              variant="outline"
+              type="button"
+              onClick={() => setConfirmReload(false)}
+            >
+              取消重新加载
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                void reload(draft);
+              }}
+            >
+              载入最新修订
+            </Button>
+          </div>
+        )}
+      </section>
+    );
   const conflictControls = op.conflict && !confirmReload && (
-    <Button variant="outline" type="button" disabled={query.isFetching} onClick={requestReload}>重新加载素材</Button>
+    <Button
+      variant="outline"
+      type="button"
+      disabled={query.isFetching}
+      onClick={requestReload}
+    >
+      重新加载素材
+    </Button>
   );
   const modalOpen = editing !== undefined || selected !== null;
   return (
     <section className="editorial-panel material-workspace">
       <header className="material-workspace__header">
-        <div><h2>素材管理</h2><p>整理投稿，记录内容建议是否采纳。</p></div>
-        <Button type="button" disabled={blocked} onClick={() => { if (discard()) { op.setNotice(undefined); setSelected(null); setEditing(null); } }}>上传新素材</Button>
+        <div>
+          <h2>素材管理</h2>
+          <p>整理投稿，记录内容建议是否采纳。</p>
+        </div>
+        <Button
+          type="button"
+          disabled={blocked}
+          onClick={() => {
+            if (discard()) {
+              op.setNotice(undefined);
+              setSelected(null);
+              setEditing(null);
+            }
+          }}
+        >
+          上传新素材
+        </Button>
       </header>
       <div className="material-toolbar">
-        <label className="material-toolbar__search"><span>搜索素材</span><span className="material-toolbar__input">
-          <Search size={17} aria-hidden="true" /><Input value={search} onChange={(event) => setSearch(event.currentTarget.value)} placeholder="搜索标题或提交者" />
-        </span></label>
-        <label>整理状态<Select aria-label="整理状态" value={status} onChange={(event) => setStatus(event.currentTarget.value)}>
-          <option value="">全部整理状态</option>
-          {statuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </Select></label>
-        <label>采纳状态<Select aria-label="采纳状态" value={decision} onChange={(event) => setDecision(event.currentTarget.value)}>
-          <option value="">全部采纳状态</option>
-          <option value="pending">待处理</option><option value="accepted">已采纳</option><option value="rejected">未采纳</option>
-        </Select></label>
-        {(search || status || decision) && <Button variant="ghost" type="button" onClick={() => { setSearch(""); setStatus(""); setDecision(""); }}>清除筛选</Button>}
+        <label className="material-toolbar__search">
+          <span>搜索素材</span>
+          <span className="material-toolbar__input">
+            <Search size={17} aria-hidden="true" />
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.currentTarget.value)}
+              placeholder="搜索标题或提交者"
+            />
+          </span>
+        </label>
+        <label>
+          整理状态
+          <Select
+            aria-label="整理状态"
+            value={status}
+            onChange={(event) => setStatus(event.currentTarget.value)}
+          >
+            <option value="">全部整理状态</option>
+            {statuses.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label>
+          采纳状态
+          <Select
+            aria-label="采纳状态"
+            value={decision}
+            onChange={(event) => setDecision(event.currentTarget.value)}
+          >
+            <option value="">全部采纳状态</option>
+            <option value="pending">待处理</option>
+            <option value="accepted">已采纳</option>
+            <option value="rejected">未采纳</option>
+          </Select>
+        </label>
+        {(search || status || decision) && (
+          <Button
+            variant="ghost"
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setStatus("");
+              setDecision("");
+            }}
+          >
+            清除筛选
+          </Button>
+        )}
       </div>
-      {!modalOpen && <><Feedback notice={op.notice} />{conflictControls}{draftPanel}</>}
-      {query.isError ? <ErrorState title="素材加载失败" onRetry={requestReload} />
-        : !rows ? <TablePageSkeleton label="正在加载素材" className="page-skeleton--editorial-records" />
-        : !filtered?.length ? <EmptyState title={rows.length ? "没有符合筛选条件的素材" : "暂无素材资料"} />
-        : <div className="material-table-wrap">
-          <p className="material-table-count" role="status">共 {filtered.length} 条素材</p>
-          <table className="material-table">
-            <thead><tr>{["素材标题", "素材类型", "提交者", "提交时间", "整理状态", "采纳状态", "操作"].map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-            <tbody>{filtered.map((row) => <tr key={row.id}>
-              <th scope="row" className="material-table__title"><Button variant="ghost" type="button" onClick={() => openPreview(row.id)}>{row.title}</Button></th>
-              <td data-label="素材类型"><MaterialType type={row.material_type} /></td>
-              <td data-label="提交者">{row.submitter_name || "未提供"}</td>
-              <td data-label="提交时间" className="material-table__time">{row.created_at || "未提供"}</td>
-              <td data-label="整理状态"><span className="material-state">{statusLabel(row.status)}</span></td>
-              <td data-label="采纳状态"><span className="material-state" data-decision={row.decision || "pending"}>{decisionLabel(row.decision)}</span></td>
-              <td data-label="操作"><Button variant="outline" size="sm" type="button" aria-label={"查看素材：" + row.title} onClick={() => openPreview(row.id)}>查看</Button></td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
-      {modalOpen && <Dialog open title={editing !== undefined ? (editing ? "编辑素材" : "上传新素材") : "素材详情"} onOpenChange={(open) => { if (!open) close(); }}>
-        <div className="material-dialog">
+      {!modalOpen && (
+        <>
           <Feedback notice={op.notice} />
           {conflictControls}
-          {query.isError && !op.conflict && <ErrorState title="素材重新加载失败" onRetry={requestReload} />}
           {draftPanel}
-          {editing !== undefined ? (
-            editing && rows && !editable ? <p role="alert">当前素材或其修订已不可用，请重新读取。</p>
-              : (editing === null || editable) && <MaterialForm
-                key={editable ? editable.id + ":" + editable.revision : "new"}
-                item={editable || null} pending={op.pending} blocked={op.conflict || query.isError} close={close}
-                save={async (body, input) => {
-                  if (editing && !editable) return;
-                  if (await op.perform(editable ? "/api/materials/" + editable.id : "/api/materials",
-                    editable ? "PUT" : "POST", body, "素材已保存。", editable?.revision,
-                    editable ? () => setDraft({ id: editable.id, revision: editable.revision, fields: input }) : undefined)) {
-                    clearDirty();
-                    setDraft(null);
-                    setSelected(null);
-                  setEditing(undefined);
-                    await reload();
-                  }
-                }}
-              />
-          ) : selectedRow ? <>
-            <h3 className="material-preview__title">{selectedRow.title}</h3>
-            <MaterialPreview key={selectedRow.id + ":" + selectedRow.revision} row={selectedRow} />
-            <div className="material-preview__actions">
-              <Button variant="outline" type="button" disabled={blocked || selectedRow.revision < 1} onClick={() => {
-                if (discard()) { setEditing(selectedRow); setSelected(null); }
-              }}>编辑</Button>
-              <Button type="button" disabled={blocked || selectedRow.revision < 1 || selectedRow.decision === "accepted"} onClick={() => { void update(selectedRow, "/decision", "PUT", { decision: "accepted" }); }}>采纳</Button>
-              <Button variant="outline" type="button" disabled={blocked || selectedRow.revision < 1 || selectedRow.decision === "rejected"} onClick={() => { void update(selectedRow, "/decision", "PUT", { decision: "rejected" }); }}>不采纳</Button>
-            </div>
-            <div className="material-preview__secondary">
-              {collector && nextStatus[selectedRow.status] && <Button variant="outline" type="button" disabled={blocked || selectedRow.revision < 1} onClick={() => {
-                const next = nextStatus[selectedRow.status];
-                if (next) void update(selectedRow, "", "PUT", { status: next[0] });
-              }}>{nextStatus[selectedRow.status]?.[1]}</Button>}
-              {(manager || (identity.role !== "DraftWriter" && selectedRow.submitter_id === identity.id)) && (
-                confirmDelete ? <>
-                  <span role="alert">删除后无法恢复。</span>
-                  <Button variant="destructive" type="button" disabled={blocked} onClick={() => { void update(selectedRow, "", "DELETE", undefined); }}>确认删除</Button>
-                  <Button variant="outline" type="button" disabled={op.pending} onClick={() => setConfirmDelete(false)}>取消删除</Button>
-                </> : <Button className="material-preview__delete" variant="ghost" type="button" disabled={blocked || selectedRow.revision < 1} onClick={() => setConfirmDelete(true)}>删除</Button>
-              )}
-            </div>
-          </> : <p role="status">素材已不可用，请关闭详情并重新加载。</p>}
+        </>
+      )}
+      {query.isError ? (
+        <ErrorState title="素材加载失败" onRetry={requestReload} />
+      ) : !rows ? (
+        <TablePageSkeleton
+          label="正在加载素材"
+          className="page-skeleton--editorial-records"
+        />
+      ) : !filtered?.length ? (
+        <EmptyState
+          title={rows.length ? "没有符合筛选条件的素材" : "暂无素材资料"}
+        />
+      ) : (
+        <div className="material-table-wrap">
+          <p className="material-table-count" role="status">
+            共 {filtered.length} 条素材
+          </p>
+          <table className="material-table">
+            <thead>
+              <tr>
+                {[
+                  "素材标题",
+                  "素材类型",
+                  "提交者",
+                  "提交时间",
+                  "整理状态",
+                  "采纳状态",
+                  "操作",
+                ].map((label) => (
+                  <th scope="col" key={label}>
+                    {label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((row) => (
+                <tr key={row.id}>
+                  <th scope="row" className="material-table__title">
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      onClick={() => openPreview(row.id)}
+                    >
+                      {row.title}
+                    </Button>
+                  </th>
+                  <td data-label="素材类型">
+                    <MaterialType type={row.material_type} />
+                  </td>
+                  <td data-label="提交者">{row.submitter_name || "未提供"}</td>
+                  <td data-label="提交时间" className="material-table__time">
+                    {row.created_at || "未提供"}
+                  </td>
+                  <td data-label="整理状态">
+                    <span className="material-state">
+                      {statusLabel(row.status)}
+                    </span>
+                  </td>
+                  <td data-label="采纳状态">
+                    <span
+                      className="material-state"
+                      data-decision={row.decision || "pending"}
+                    >
+                      {decisionLabel(row.decision)}
+                    </span>
+                  </td>
+                  <td data-label="操作">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      aria-label={"查看素材：" + row.title}
+                      onClick={() => openPreview(row.id)}
+                    >
+                      查看
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-      </Dialog>}
+      )}
+      {modalOpen && (
+        <Dialog
+          open
+          title={
+            editing !== undefined
+              ? editing
+                ? "编辑素材"
+                : "上传新素材"
+              : "素材详情"
+          }
+          onOpenChange={(open) => {
+            if (!open) close();
+          }}
+        >
+          <div className="material-dialog">
+            <Feedback notice={op.notice} />
+            {conflictControls}
+            {query.isError && !op.conflict && (
+              <ErrorState title="素材重新加载失败" onRetry={requestReload} />
+            )}
+            {draftPanel}
+            {editing !== undefined ? (
+              editing && rows && !editable ? (
+                <p role="alert">当前素材或其修订已不可用，请重新读取。</p>
+              ) : (
+                (editing === null || editable) && (
+                  <MaterialForm
+                    key={
+                      editable ? editable.id + ":" + editable.revision : "new"
+                    }
+                    item={editable || null}
+                    pending={op.pending}
+                    blocked={op.conflict || query.isError}
+                    close={close}
+                    save={async (body, input) => {
+                      if (editing && !editable) return;
+                      if (
+                        await op.perform(
+                          editable
+                            ? "/api/materials/" + editable.id
+                            : "/api/materials",
+                          editable ? "PUT" : "POST",
+                          body,
+                          "素材已保存。",
+                          editable?.revision,
+                          editable
+                            ? () =>
+                                setDraft({
+                                  id: editable.id,
+                                  revision: editable.revision,
+                                  fields: input,
+                                })
+                            : undefined,
+                        )
+                      ) {
+                        clearDirty();
+                        setDraft(null);
+                        setSelected(null);
+                        setEditing(undefined);
+                        await reload();
+                      }
+                    }}
+                  />
+                )
+              )
+            ) : selectedRow ? (
+              <>
+                <h3 className="material-preview__title">{selectedRow.title}</h3>
+                <MaterialPreview
+                  key={selectedRow.id + ":" + selectedRow.revision}
+                  row={selectedRow}
+                />
+                <div className="material-preview__actions">
+                  <Button
+                    variant="outline"
+                    type="button"
+                    disabled={blocked || selectedRow.revision < 1}
+                    onClick={() => {
+                      if (discard()) {
+                        setEditing(selectedRow);
+                        setSelected(null);
+                      }
+                    }}
+                  >
+                    编辑
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={
+                      blocked ||
+                      selectedRow.revision < 1 ||
+                      selectedRow.decision === "accepted"
+                    }
+                    onClick={() => {
+                      void update(selectedRow, "/decision", "PUT", {
+                        decision: "accepted",
+                      });
+                    }}
+                  >
+                    采纳
+                  </Button>
+                  <Button
+                    variant="outline"
+                    type="button"
+                    disabled={
+                      blocked ||
+                      selectedRow.revision < 1 ||
+                      selectedRow.decision === "rejected"
+                    }
+                    onClick={() => {
+                      void update(selectedRow, "/decision", "PUT", {
+                        decision: "rejected",
+                      });
+                    }}
+                  >
+                    不采纳
+                  </Button>
+                </div>
+                <div className="material-preview__secondary">
+                  {collector && nextStatus[selectedRow.status] && (
+                    <Button
+                      variant="outline"
+                      type="button"
+                      disabled={blocked || selectedRow.revision < 1}
+                      onClick={() => {
+                        const next = nextStatus[selectedRow.status];
+                        if (next)
+                          void update(selectedRow, "", "PUT", {
+                            status: next[0],
+                          });
+                      }}
+                    >
+                      {nextStatus[selectedRow.status]?.[1]}
+                    </Button>
+                  )}
+                  {(manager ||
+                    (identity.role !== "DraftWriter" &&
+                      selectedRow.submitter_id === identity.id)) &&
+                    (confirmDelete ? (
+                      <>
+                        <span role="alert">删除后无法恢复。</span>
+                        <Button
+                          variant="destructive"
+                          type="button"
+                          disabled={blocked}
+                          onClick={() => {
+                            void update(selectedRow, "", "DELETE", undefined);
+                          }}
+                        >
+                          确认删除
+                        </Button>
+                        <Button
+                          variant="outline"
+                          type="button"
+                          disabled={op.pending}
+                          onClick={() => setConfirmDelete(false)}
+                        >
+                          取消删除
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        className="material-preview__delete"
+                        variant="ghost"
+                        type="button"
+                        disabled={blocked || selectedRow.revision < 1}
+                        onClick={() => setConfirmDelete(true)}
+                      >
+                        删除
+                      </Button>
+                    ))}
+                </div>
+              </>
+            ) : (
+              <p role="status">素材已不可用，请关闭详情并重新加载。</p>
+            )}
+          </div>
+        </Dialog>
+      )}
     </section>
   );
 }

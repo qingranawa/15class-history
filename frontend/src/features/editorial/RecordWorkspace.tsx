@@ -996,7 +996,12 @@ function RecordDetails({
       ) : (
         <>
           {original ? (
-            <RecordBodyPreview value={original.body ?? ""} label="史事原文" heading="史事原文" reading>
+            <RecordBodyPreview
+              value={original.body ?? ""}
+              label="史事原文"
+              heading="史事原文"
+              reading
+            >
               {original.commentary && (
                 <p className="editorial-prose">{original.commentary}</p>
               )}
