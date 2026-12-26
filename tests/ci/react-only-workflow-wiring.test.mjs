@@ -217,3 +217,23 @@ test("container jobs persist checkout trust in the run-step HOME", () => {
     assert.doesNotMatch(source, /safe\.directory[^\n]*\*/, job);
   }
 });
+
+test("Lighthouse stops when the browser executable cannot be resolved", () => {
+  const step = read(".github/workflows/quality-inspection.yml")
+    .split(
+      "- name: Run Lighthouse on the synthetic production React preview",
+    )[1]
+    .split("- name: Preserve Lighthouse reports")[0]
+    .split("run: |")[1];
+  const run = (functions) =>
+    spawnSync("bash", ["-e", "-c", functions + "\n" + step], {
+      encoding: "utf8",
+    });
+  const failed = run("node() { return 17; }; npm() { echo unexpected; }");
+  assert.equal(failed.status, 17);
+  assert.equal(failed.stdout, "");
+  const passed = run(
+    'node() { echo /synthetic/chromium; }; npm() { test "$CHROME_PATH" = /synthetic/chromium; }',
+  );
+  assert.equal(passed.status, 0);
+});

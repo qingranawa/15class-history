@@ -189,7 +189,8 @@ jobs:
       - run: npm exec --prefix frontend -- playwright install --with-deps chromium
       - name: Run Lighthouse on the synthetic production React preview
         run: |
-          export CHROME_PATH="$(node -p "require('./frontend/node_modules/playwright').chromium.executablePath()")"
+          CHROME_PATH="$(node -p "require('./frontend/node_modules/playwright').chromium.executablePath()")"
+          export CHROME_PATH
           npm run lhci -- autorun
       - name: Preserve Lighthouse reports
         if: always()
