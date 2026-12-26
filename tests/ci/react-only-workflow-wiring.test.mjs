@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import {
+  baselineOrigins,
+  historicalBaseline,
+  reviewedBaselines,
+  visualPages,
+  verifyBaselineProvenance,
+} from "../../scripts/ci/visual-reviewed-baselines.mjs";
 
 const read = (path) =>
   readFileSync(new URL("../../" + path, import.meta.url), "utf8");
@@ -236,4 +243,68 @@ test("Lighthouse stops when the browser executable cannot be resolved", () => {
     'node() { echo /synthetic/chromium; }; npm() { test "$CHROME_PATH" = /synthetic/chromium; }',
   );
   assert.equal(passed.status, 0);
+});
+
+test("reviewed visual baselines advance only the three accepted pages", () => {
+  assert.deepEqual(visualPages(), [
+    "home",
+    "guide",
+    "contribute",
+    "joinus",
+    "login",
+    "account",
+    "submit",
+    "admin",
+    "editorial",
+    "principle",
+  ]);
+  assert.deepEqual(visualPages("guide,contribute,guide"), [
+    "guide",
+    "contribute",
+  ]);
+  assert.deepEqual(visualPages("disclaimer"), ["principle"]);
+  for (const route of visualPages()) {
+    const expected =
+      route === "admin"
+        ? "87613ad3a3560213bf2ab974abf8c421f254baa6"
+        : ["guide", "contribute"].includes(route)
+          ? "6181f79afe3ccad99f083fb847a2a193cf1379e6"
+          : historicalBaseline;
+    assert.equal(reviewedBaselines[route], expected);
+  }
+  assert.throws(() => visualPages("all,admin"), /invalid VISUAL_PAGES/);
+  const selected = visualPages("guide,admin");
+  const guide = reviewedBaselines.guide,
+    admin = reviewedBaselines.admin;
+  const origins = {
+    [guide]: "http://127.0.0.1:4173",
+    [admin]: "http://127.0.0.1:4174",
+  };
+  assert.deepEqual(baselineOrigins(selected, JSON.stringify(origins)), origins);
+  for (const invalid of [
+    { [guide]: origins[guide] },
+    { ...origins, [historicalBaseline]: "http://127.0.0.1:4175" },
+    { ...origins, [admin]: "https://example.com" },
+    { ...origins, [admin]: "http://127.0.0.1:4174/path" },
+    { [guide]: origins[guide], ["0".repeat(40)]: origins[admin] },
+  ])
+    assert.throws(() => baselineOrigins(selected, JSON.stringify(invalid)));
+  const approval =
+    "source-commit=" + admin + "\nproduction-approval=not-granted\n";
+  verifyBaselineProvenance(approval, admin);
+  assert.throws(() => verifyBaselineProvenance(approval, guide));
+  assert.throws(() =>
+    verifyBaselineProvenance(approval + "source-commit=" + guide, admin),
+  );
+  assert.throws(() =>
+    verifyBaselineProvenance(approval.replace("not-granted", "granted"), admin),
+  );
+  assert.throws(() => verifyBaselineProvenance(approval, "0".repeat(40)));
+  const comparator = read("scripts/ci/compare-react-visual.mjs");
+  assert.match(comparator, /const pixelThreshold = 0\.1;/);
+  assert.match(comparator, /const maxChangedPercent = 2;/);
+  assert.match(
+    comparator,
+    /assert\.deepEqual\(failures, \[\], "Visual regression budget exceeded"\);/,
+  );
 });

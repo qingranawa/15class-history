@@ -6,13 +6,16 @@ import { PNG } from "pngjs";
 import pixelmatch from "pixelmatch";
 import { inspectLayout } from "./react-layout-probe.mjs";
 import { browserEngines } from "../../frontend/scripts/browser-engines.mjs";
+import {
+  baselineOrigins,
+  historicalBaseline,
+  localOrigin,
+  reviewedBaselines,
+  visualPages,
+} from "./visual-reviewed-baselines.mjs";
 const engineName = process.env.REACT_VISUAL_ENGINE || "chromium";
 assert.ok(["chromium", "firefox", "webkit"].includes(engineName));
 
-const baseline = localOrigin(
-  process.env.VISUAL_BASELINE_URL,
-  "VISUAL_BASELINE_URL",
-);
 const candidate = localOrigin(
   process.env.VISUAL_CANDIDATE_URL,
   "VISUAL_CANDIDATE_URL",
@@ -46,37 +49,18 @@ const routes = {
   principle: ["/principle", "/principle", "guest", /编纂宪章/],
 };
 
-function localOrigin(value, label) {
-  const url = new URL(value ?? "invalid:");
-  assert.equal(url.protocol, "http:", `${label} must use local HTTP`);
-  assert.ok(
-    ["127.0.0.1", "[::1]"].includes(url.hostname) && url.port,
-    `${label} must be an explicit loopback socket`,
-  );
-  assert.equal(
-    url.pathname + url.search + url.hash + url.username + url.password,
-    "/",
-  );
-  return url.origin;
-}
-
 function list(name, fallback) {
   return (process.env[name] ?? fallback)
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
 }
-const selection = [
-  ...new Set(
-    list("VISUAL_PAGES", "all").map((page) =>
-      page === "disclaimer" ? "principle" : page,
-    ),
-  ),
-];
-const pages =
-  selection.length === 1 && selection[0] === "all"
-    ? Object.keys(routes)
-    : selection;
+const pages = visualPages(process.env.VISUAL_PAGES);
+assert.deepEqual(
+  Object.keys(routes).sort(),
+  Object.keys(reviewedBaselines).sort(),
+);
+const origins = baselineOrigins(pages, process.env.VISUAL_BASELINE_ORIGINS);
 const widths = list("VISUAL_WIDTHS", "320,360,390,430,768,1024,1440,1920").map(
   Number,
 );
@@ -313,11 +297,12 @@ try {
       for (const theme of themes) {
         const key = `${name}-${width}x${height}-${theme}`;
         const [beforePath, afterPath, role, heading] = routes[name];
+        const baselineCommit = reviewedBaselines[name];
         try {
           const previous = await capture(
             browser,
-            baseline,
-            beforePath,
+            origins[baselineCommit],
+            baselineCommit === historicalBaseline ? beforePath : afterPath,
             width,
             height,
             theme,
@@ -380,7 +365,7 @@ try {
             { threshold: pixelThreshold },
           );
           const percent = (changed / (width * height)) * 100;
-          comparisons.push({ key, changed, percent });
+          comparisons.push({ key, baselineCommit, changed, percent });
           if (
             percent > maxChangedPercent ||
             process.env.VISUAL_SAVE_ALL === "1"
@@ -411,6 +396,9 @@ await fs.writeFile(
   JSON.stringify(
     {
       browser: browser.version(),
+      reviewedBaselines: Object.fromEntries(
+        pages.map((name) => [name, reviewedBaselines[name]]),
+      ),
       pixelThreshold,
       maxChangedPercent,
       comparisons,
