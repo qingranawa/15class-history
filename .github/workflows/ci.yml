@@ -166,6 +166,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Trust only the checked-out container workspace
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git rev-parse --verify HEAD
+          git ls-files -z > /dev/null
       - uses: actions/setup-node@v4
         with:
           node-version: 24.24.0
@@ -302,6 +307,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Trust only the checked-out container workspace
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git rev-parse --verify HEAD
+          git ls-files -z > /dev/null
       - uses: actions/setup-node@v4
         with:
           node-version: 24.24.0
@@ -311,7 +321,20 @@ jobs:
             frontend/package-lock.json
       - run: npm ci
       - run: npm ci --prefix frontend
-      - run: npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
+      - name: Use the browser process owner's home for all L2 browser steps
+        run: |
+          browser_home="$(node -p 'require("node:os").userInfo().homedir')"
+          if [[ "$browser_home" != /* || ! -d "$browser_home" || ! -O "$browser_home" ]]; then
+            echo "The L2 browser process needs an owned home directory." >&2
+            exit 1
+          fi
+          HOME="$browser_home" git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          HOME="$browser_home" git rev-parse --verify HEAD
+          printf 'HOME=%s\n' "$browser_home" >> "$GITHUB_ENV"
+      - name: Install all three browsers in the owned home
+        run: |
+          test -O "$HOME"
+          npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
       - name: Install pinned browser fonts and runtime
         run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Reuse the exact-SHA React build from L1
@@ -323,9 +346,22 @@ jobs:
         run: npm run check:public-artifact && npm run check:react-bundle-budget
       - name: Feature parity contract
         run: npm run check:feature-parity
+      - name: Verify every installed browser launches
+        run: |
+          test -O "$HOME"
+          node --input-type=module <<'NODE'
+          import { browserEngines } from "./frontend/scripts/browser-engines.mjs";
+          for (const [name, engine] of Object.entries(browserEngines)) {
+            const browser = await engine.launch({ headless: true });
+            try {
+              console.log(name + ": " + browser.version());
+            } finally {
+              await browser.close();
+            }
+          }
+          NODE
       - name: Full React E2E in Chromium, Firefox and WebKit
         env:
-          HOME: /root
           REACT_TEST_ENGINES: chromium,firefox,webkit
         run: npm run test:browser
       - name: Run full visual regression comparison

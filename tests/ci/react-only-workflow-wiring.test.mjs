@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
+import {
+  baselineOrigins,
+  historicalBaseline,
+  isolatedArchiveNpmEnv,
+  reviewedBaselines,
+  visualPages,
+  verifyBaselineProvenance,
+} from "../../scripts/ci/visual-reviewed-baselines.mjs";
 
 const read = (path) =>
   readFileSync(new URL("../../" + path, import.meta.url), "utf8");
@@ -190,4 +200,233 @@ test("CircleCI keeps the full editorial layout matrix and uploads its evidence",
   );
   assert.match(job, /path: \/tmp\/history-editorial-artifacts/);
   assert.match(job, /path: frontend\/test-results/);
+});
+
+test("container jobs persist checkout trust in the run-step HOME", () => {
+  const locations = [
+    [".github/workflows/quality-manual.yml", "manual-validation"],
+    [".github/workflows/ci.yml", "l1-frontend"],
+    [".github/workflows/ci.yml", "l2-frontend"],
+    [".github/workflows/quality-inspection.yml", "recurring-visual-regression"],
+  ];
+  for (const [file, job] of locations) {
+    const source = read(file)
+      .split(`  ${job}:\n`)[1]
+      .split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
+    assert.ok(source.includes("container:"), job);
+    const checkout = source.indexOf("uses: actions/checkout@v4");
+    const trust = source.indexOf(
+      'git config --global --add safe.directory "$GITHUB_WORKSPACE"',
+    );
+    const gitProbe = source.indexOf("git ls-files -z > /dev/null");
+    const node = source.indexOf("uses: actions/setup-node@v4");
+    assert.ok(
+      checkout >= 0 && checkout < trust && trust < gitProbe && gitProbe < node,
+      job,
+    );
+    assert.doesNotMatch(source, /safe\.directory[^\n]*\*/, job);
+  }
+});
+
+test("Lighthouse stops when the browser executable cannot be resolved", () => {
+  const step = read(".github/workflows/quality-inspection.yml")
+    .split(
+      "- name: Run Lighthouse on the synthetic production React preview",
+    )[1]
+    .split("- name: Preserve Lighthouse reports")[0]
+    .split("run: |")[1];
+  const run = (functions) =>
+    spawnSync("bash", ["-e", "-c", functions + "\n" + step], {
+      encoding: "utf8",
+    });
+  const failed = run("node() { return 17; }; npm() { echo unexpected; }");
+  assert.equal(failed.status, 17);
+  assert.equal(failed.stdout, "");
+  const passed = run(
+    'node() { echo /synthetic/chromium; }; npm() { test "$CHROME_PATH" = /synthetic/chromium; }',
+  );
+  assert.equal(passed.status, 0);
+});
+
+test("reviewed visual baselines advance only the three accepted pages", () => {
+  assert.deepEqual(visualPages(), [
+    "home",
+    "guide",
+    "contribute",
+    "joinus",
+    "login",
+    "account",
+    "submit",
+    "admin",
+    "editorial",
+    "principle",
+  ]);
+  assert.deepEqual(visualPages("guide,contribute,guide"), [
+    "guide",
+    "contribute",
+  ]);
+  assert.deepEqual(visualPages("disclaimer"), ["principle"]);
+  for (const route of visualPages()) {
+    const expected =
+      route === "admin"
+        ? "87613ad3a3560213bf2ab974abf8c421f254baa6"
+        : ["guide", "contribute"].includes(route)
+          ? "6181f79afe3ccad99f083fb847a2a193cf1379e6"
+          : historicalBaseline;
+    assert.equal(reviewedBaselines[route], expected);
+  }
+  assert.throws(() => visualPages("all,admin"), /invalid VISUAL_PAGES/);
+  const selected = visualPages("guide,admin");
+  const guide = reviewedBaselines.guide,
+    admin = reviewedBaselines.admin;
+  const origins = {
+    [guide]: "http://127.0.0.1:4173",
+    [admin]: "http://127.0.0.1:4174",
+  };
+  assert.deepEqual(baselineOrigins(selected, JSON.stringify(origins)), origins);
+  for (const invalid of [
+    { [guide]: origins[guide] },
+    { ...origins, [historicalBaseline]: "http://127.0.0.1:4175" },
+    { ...origins, [admin]: "https://example.com" },
+    { ...origins, [admin]: "http://127.0.0.1:4174/path" },
+    { [guide]: origins[guide], ["0".repeat(40)]: origins[admin] },
+  ])
+    assert.throws(() => baselineOrigins(selected, JSON.stringify(invalid)));
+  const approval =
+    "source-commit=" + admin + "\nproduction-approval=not-granted\n";
+  verifyBaselineProvenance(approval, admin);
+  assert.throws(() => verifyBaselineProvenance(approval, guide));
+  assert.throws(() =>
+    verifyBaselineProvenance(approval + "source-commit=" + guide, admin),
+  );
+  assert.throws(() =>
+    verifyBaselineProvenance(approval.replace("not-granted", "granted"), admin),
+  );
+  assert.throws(() => verifyBaselineProvenance(approval, "0".repeat(40)));
+  const comparator = read("scripts/ci/compare-react-visual.mjs");
+  assert.match(comparator, /const pixelThreshold = 0\.1;/);
+  assert.match(comparator, /const maxChangedPercent = 2;/);
+  assert.match(
+    comparator,
+    /assert\.deepEqual\(failures, \[\], "Visual regression budget exceeded"\);/,
+  );
+});
+
+test("archived installs ignore the parent npm script workspace and prefix", () => {
+  const inherited = {
+    npm_config_local_prefix: "/candidate",
+    npm_config_prefix: "/candidate",
+    npm_config_workspace: "frontend",
+    NPM_CONFIG_WORKSPACES: "true",
+    npm_config_include_workspace_root: "true",
+    npm_package_json: "/candidate/package.json",
+    INIT_CWD: "/candidate",
+    PATH: "/bin",
+    npm_config_registry: "https://registry.npmjs.org",
+    CI: "true",
+  };
+  assert.deepEqual(isolatedArchiveNpmEnv(inherited), {
+    PATH: inherited.PATH,
+    npm_config_registry: inherited.npm_config_registry,
+    CI: inherited.CI,
+  });
+  const runner = read("scripts/ci/run-react-visual-regression.mjs");
+  assert.match(
+    runner,
+    /const archiveEnv = isolatedArchiveNpmEnv\(process.env\)/,
+  );
+  assert.match(runner, /cwd: baseline,\s*env: archiveEnv/);
+  assert.match(
+    runner,
+    /cwd: baseline,\s*env: \{ \.\.\.archiveEnv, GITHUB_SHA: commit \}/,
+  );
+});
+
+test("L2 installs, probes and runs every browser under the same HOME", () => {
+  const source = read(".github/workflows/ci.yml")
+    .split("  l2-frontend:\n")[1]
+    .split("\n  l2-")[0];
+  assert.ok(source);
+  assert.doesNotMatch(source, /^\s*HOME:/m);
+  const configure = source.indexOf("Use the browser process owner's home");
+  const install = source.indexOf(
+    "playwright install --with-deps chromium firefox webkit",
+  );
+  const probe = source.indexOf("Verify every installed browser launches");
+  const full = source.indexOf("Full React E2E in Chromium, Firefox and WebKit");
+  const visual = source.indexOf("Run full visual regression comparison");
+  assert.ok(
+    configure >= 0 &&
+      configure < install &&
+      install < probe &&
+      probe < full &&
+      full < visual,
+  );
+  assert.match(source, /userInfo\(\)\.homedir/);
+  assert.match(source, /! -O "\$browser_home"/);
+  assert.match(
+    source,
+    /printf 'HOME=%s\\n' "\$browser_home" >> "\$GITHUB_ENV"/,
+  );
+  assert.match(
+    source,
+    /HOME="\$browser_home" git config --global --add safe.directory "\$GITHUB_WORKSPACE"/,
+  );
+  assert.match(
+    source,
+    /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install/,
+  );
+  assert.match(source, /test -O "\$HOME"\s+node --input-type=module/);
+  assert.match(
+    source,
+    /for \(const \[name, engine\] of Object.entries\(browserEngines\)\)/,
+  );
+  assert.match(source, /engine.launch\(\{ headless: true \}\)/);
+  assert.match(source, /REACT_TEST_ENGINES: chromium,firefox,webkit/);
+});
+
+test("L2 refuses a missing browser home and persists only an exact trusted workspace", () => {
+  const step = read(".github/workflows/ci.yml")
+    .split("Use the browser process owner's home for all L2 browser steps")[1]
+    .split("- name: Install all three browsers")[0]
+    .split("run: |")[1];
+  const dir = mkdtempSync(path.join(os.tmpdir(), "l2-browser-home-test-"));
+  try {
+    const environmentFile = path.join(dir, "env");
+    const functions = [
+      'node() { printf "%s\\n" "$TEST_HOME"; }',
+      'git() { printf "%s|%s\\n" "$HOME" "$*"; }',
+    ].join("\n");
+    const workspace = "/synthetic/checked-out/workspace";
+    const run = (home) =>
+      spawnSync("bash", ["-e", "-c", functions + "\n" + step], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          HOME: "/synthetic/runner-home",
+          TEST_HOME: home,
+          GITHUB_WORKSPACE: workspace,
+          GITHUB_ENV: environmentFile,
+        },
+      });
+    const invalid = run(path.join(dir, "missing"));
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stderr, /needs an owned home directory/);
+    assert.equal(invalid.stdout, "");
+    assert.throws(() => readFileSync(environmentFile), /ENOENT/);
+    const valid = run(dir);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(readFileSync(environmentFile, "utf8"), "HOME=" + dir + "\n");
+    assert.equal(
+      valid.stdout,
+      dir +
+        "|config --global --add safe.directory " +
+        workspace +
+        "\n" +
+        dir +
+        "|rev-parse --verify HEAD\n",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

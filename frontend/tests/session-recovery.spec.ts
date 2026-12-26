@@ -84,8 +84,9 @@ test("network interruption is not logout; explicit retry restores only verified 
     offline ? "network" : null,
   );
   await page.goto(origin);
-  await page.locator(".site-session-notice--compact > summary").click();
-  await expect(page.getByRole("alert")).toContainText(
+  const sessionNotice = page.locator(".site-session-notice--compact");
+  await sessionNotice.locator("summary").click();
+  await expect(sessionNotice.getByRole("alert")).toContainText(
     "网络问题导致登录状态未能确认",
   );
   await expect(
@@ -99,7 +100,12 @@ test("network interruption is not logout; explicit retry restores only verified 
   offline = false;
   await page.getByRole("button", { name: "重试确认登录" }).click();
   await expect(page.getByLabel("账户菜单：restore-first")).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(sessionNotice).toHaveCount(0);
+  // Empty control live regions are not session errors. A real remaining
+  // announcement with text still fails the recovery assertion.
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(
+    0,
+  );
   expect(requests).toEqual([
     "synthetic-recovery-first",
     "synthetic-recovery-first",
@@ -120,18 +126,25 @@ test("failed runtime module stays closed and reloading can recover", async ({
     broken ? route.abort("failed") : route.continue(),
   );
   await page.goto(origin);
-  await page.getByLabel(/会话异常：登录组件未能加载/).click();
-  await expect(page.getByRole("alert")).toContainText("登录组件未能加载");
+  const sessionNotice = page.locator(".site-session-notice--compact");
+  await sessionNotice.getByLabel(/会话异常：登录组件未能加载/).click();
+  await expect(sessionNotice.getByRole("alert")).toContainText(
+    "登录组件未能加载",
+  );
   await expect(
-    page.getByRole("button", { name: "重试确认登录" }),
+    sessionNotice.getByRole("button", { name: "重试确认登录" }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "登录", exact: true }),
   ).toHaveCount(0);
   expect(requests).toEqual([]);
   broken = false;
-  await page.getByRole("button", { name: "重新载入页面" }).click();
+  await sessionNotice.getByRole("button", { name: "重新载入页面" }).click();
   await expect(page.getByLabel("账户菜单：restore-first")).toBeVisible();
+  await expect(sessionNotice).toHaveCount(0);
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(
+    0,
+  );
   expect(requests).toEqual(["synthetic-recovery-first"]);
 });
 
