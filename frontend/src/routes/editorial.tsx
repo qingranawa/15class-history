@@ -5,12 +5,12 @@ import { editorialEntryMode } from "@/app/legacy-routing";
 import { NotFoundPage } from "./not-found";
 
 const SubmitPage = lazyQuerySurface(() =>
-  import("@/features/editorial/EditorialEntry").then(
+  import("@/features/editorial/PublicEditorialEntry").then(
     ({ SubmitRoute: Page }) => Page,
   ),
 );
 const EditorialPage = lazyQuerySurface(() =>
-  import("@/features/editorial/EditorialEntry").then(
+  import("@/features/editorial/PublicEditorialEntry").then(
     ({ EditorialEntry }) => EditorialEntry,
   ),
 );

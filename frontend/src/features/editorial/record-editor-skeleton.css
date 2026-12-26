@@ -1,0 +1,60 @@
+.record-editor-skeleton {
+  display: grid;
+  align-content: start;
+  gap: 1.2rem;
+  padding: 1.2rem clamp(1rem, 3vw, 2rem);
+  min-height: 0;
+  overflow: auto;
+}
+.record-editor-skeleton__heading {
+  width: 7rem;
+  height: 1.2rem;
+}
+.record-editor-skeleton__basics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.record-editor-skeleton__title {
+  grid-column: 1/-1;
+  min-height: 2.75rem;
+}
+.record-editor-skeleton__field {
+  min-height: 2.75rem;
+}
+.record-editor-skeleton__body {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.record-editor-skeleton__page {
+  min-height: 26rem;
+}
+dialog.ui-dialog.ui-dialog--record-editor {
+  width: min(94vw, 94rem);
+  height: min(94dvh, 70rem);
+  max-height: min(94dvh, 70rem);
+  overflow: hidden;
+}
+@media (max-width: 768px) {
+  .record-editor-skeleton__preview {
+    display: none;
+  }
+  .record-editor-skeleton__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .record-editor-skeleton__page {
+    min-height: 17rem;
+  }
+  .record-editor-skeleton__basics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  dialog.ui-dialog.ui-dialog--record-editor {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+}

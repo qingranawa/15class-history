@@ -1,0 +1,194 @@
+.editorial-form.record-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  background: var(--card);
+}
+.editorial-form.record-editor > .record-editor__fields {
+  display: grid;
+  align-content: start;
+  gap: 1.4rem;
+  padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 2rem;
+}
+.record-editor__basics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.record-editor__basics > h3,
+.record-editor__title-field {
+  grid-column: 1/-1;
+}
+.record-editor__basics .ui-select__trigger {
+  width: 100%;
+}
+.record-editor__title-field input {
+  font: 500 1.15rem/1.5 var(--font-display);
+}
+.record-editor__section > h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.record-editor .record-editor__body-input {
+  min-height: 26rem;
+  overflow-y: hidden;
+  resize: none;
+  font: 1rem/1.8 var(--font-display);
+  padding: 1rem 1.1rem;
+  background: var(--background);
+}
+/* Reuse the shared preview surface instead of nesting two independently styled cards. */
+.record-editor .record-editor__preview.editorial-record-preview {
+  padding: clamp(1.25rem, 3vw, 2.3rem);
+  min-height: 26rem;
+  color: var(--foreground);
+}
+.record-editor__paper {
+  font-family: var(--font-display);
+}
+.record-editor__paper header {
+  margin-bottom: 1.2rem;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--border);
+}
+.record-editor__paper header h4 {
+  margin: 0 0 0.55rem;
+  font: 500 clamp(1.5rem, 2.2vw, 1.95rem)/1.28 var(--font-display);
+  color: var(--primary);
+}
+.record-editor__paper header p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--muted-foreground);
+}
+.record-editor__paper .archive-text {
+  font-size: clamp(1.0625rem, 1rem + 0.2vw, 1.125rem);
+  line-height: 1.82;
+  line-break: strict;
+}
+.record-editor__paper .archive-text a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.record-editor__paper .archive-text-center {
+  text-align: center;
+}
+.record-editor__paper .archive-poem {
+  text-align: center;
+  font-style: italic;
+  color: var(--primary);
+  border-inline-start: 1px solid var(--primary);
+  margin-block: 1em;
+  padding-inline-start: 1em;
+}
+.record-editor__commentary,
+.record-editor__notes {
+  margin-top: 1.4rem;
+  color: var(--muted-foreground);
+  border-inline-start: 2px solid var(--primary);
+  padding-inline-start: 1rem;
+}
+.record-editor__supplement {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.record-editor__supplement > h3 {
+  grid-column: 1/-1;
+}
+.record-editor__supplement textarea {
+  min-height: 7rem;
+}
+.record-editor__support .editorial-form__section,
+.record-editor__support .record-relation-editor {
+  border: 0;
+  padding: 0;
+}
+dialog.ui-dialog.ui-dialog--record-editor:has(.record-editor)
+  > .ui-dialog__panel
+  > .ui-dialog__header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  padding: 0;
+  border: 0;
+}
+dialog.ui-dialog.ui-dialog--record-editor:has(.record-editor)
+  > .ui-dialog__panel
+  > .ui-dialog__header
+  .ui-dialog__close {
+  display: none;
+}
+dialog.ui-dialog.ui-dialog--record-editor .ui-dialog__content {
+  padding: 0;
+}
+dialog.ui-dialog--record-editor
+  .editorial-form.record-editor
+  > .record-editor__fields {
+  padding: 1.25rem clamp(1rem, 3vw, 2.5rem) 2rem;
+}
+@media (max-width: 768px) {
+  .record-editor__basics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .record-editor__basics > label:last-child {
+    grid-column: 1/-1;
+  }
+  .record-editor__supplement {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .record-editor .record-editor__body-input,
+  .record-editor .record-editor__preview.editorial-record-preview {
+    min-height: 17rem;
+  }
+  .record-editor .record-editor__preview.editorial-record-preview {
+    padding: 1.15rem;
+  }
+  dialog.ui-dialog.ui-dialog--record-editor {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-start: var(--editor-visual-top, 0px);
+    height: min(100dvh, var(--editor-visual-height, 100dvh));
+  }
+  dialog.ui-dialog--record-editor
+    .editorial-form.record-editor
+    > .record-editor__fields {
+    padding: 1rem 0.85rem max(1.5rem, env(safe-area-inset-bottom));
+  }
+}
+/* Manuscript actions remain visible at the top of the one scrolling editing surface. */
+.record-editor > .record-editor__toolbar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  flex-wrap: nowrap;
+  padding: 0.65rem 1rem;
+  background: var(--card);
+}
+.record-editor .record-editor__navigation {
+  flex-wrap: nowrap;
+}
+.record-editor .record-editor__toolbar button {
+  flex-shrink: 0;
+}
+dialog.ui-dialog--record-editor .record-editor__toolbar {
+  position: static;
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  .record-editor > .record-editor__toolbar {
+    padding: 0.5rem 0.65rem;
+    gap: 0.35rem;
+  }
+  .record-editor .record-editor__navigation {
+    gap: 0.25rem;
+  }
+  .record-editor .record-editor__navigation h3 {
+    font-size: 1rem;
+  }
+  .record-editor .record-editor__toolbar button {
+    min-height: 2.75rem;
+    padding-inline: 0.6rem;
+  }
+  dialog.ui-dialog--record-editor .record-editor__toolbar {
+    padding-block-start: max(0.5rem, env(safe-area-inset-top));
+  }
+}

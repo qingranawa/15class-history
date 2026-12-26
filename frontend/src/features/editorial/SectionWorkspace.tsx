@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { EditorialComposerToolbar } from "./EditorialComposerToolbar";
+import { EditorialManagementCard } from "./EditorialManagementCard";
+import { EditorialComposerBody, type ComposerPane } from "./EditorialComposer";
+import { RecordText } from "@/features/records/RecordText";
 import { useEditPanelFocus } from "./useEditPanelFocus";
 import { EmptyState } from "@/components/ui/states";
+import { TablePageSkeleton } from "@/components/ui/page-skeletons";
 import { Button } from "@/components/ui/button";
 import { z } from "zod";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
@@ -27,13 +32,9 @@ import {
   topics,
   type FieldValue,
 } from "./section-editor-data";
-import {
-  AssociationPicker,
-  formIds,
-  formValue,
-  levelOptions,
-  SafeForm,
-} from "./SectionForms";
+import { AssociationPicker } from "./AssociationPicker";
+import { formIds } from "./association-utils";
+import { formValue, levelOptions, SafeForm } from "./SectionForms";
 
 import {
   Checkbox,
@@ -70,6 +71,50 @@ const allowedCover = (source: string) => {
   }
 };
 
+function SectionBody({
+  initial,
+  required = false,
+}: {
+  initial: string;
+  required?: boolean;
+}) {
+  const [body, setBody] = useState(initial);
+  const [pane, setPane] = useState<ComposerPane>("edit");
+  return (
+    <EditorialComposerBody
+      pane={pane}
+      onPaneChange={setPane}
+      tools={
+        <span className="editorial-record-tools">
+          {Array.from(body).length} 字
+        </span>
+      }
+      preview={
+        <article className="record-editor__paper">
+          <RecordText value={body} />
+        </article>
+      }
+    >
+      <label>
+        正文
+        <Textarea
+          name="body"
+          aria-label="正文"
+          value={body}
+          required={required}
+          rows={14}
+          onInvalid={(event) => {
+            const field = event.currentTarget;
+            setPane("edit");
+            requestAnimationFrame(() => field.focus());
+          }}
+          onChange={(event) => setBody(event.currentTarget.value)}
+        />
+      </label>
+    </EditorialComposerBody>
+  );
+}
+
 export function EditorialSection({
   mode,
   dirty,
@@ -86,6 +131,16 @@ export function EditorialSection({
     null,
   );
   const [form, setForm] = useState(0);
+  const [expanded, setExpanded] = useState<number | null>(null);
+  const restoreTrigger = useRef<number | null>(null);
+  useEffect(() => {
+    if (item || restoreTrigger.current === null) return;
+    const trigger = document.querySelector<HTMLButtonElement>(
+      `[data-record-trigger="${restoreTrigger.current}"]`,
+    );
+    trigger?.focus();
+    restoreTrigger.current = null;
+  }, [item]);
   const editPanel = useEditPanelFocus<HTMLHeadingElement>();
   const [unavailable, setUnavailable] = useState(false);
   const base = routes[mode];
@@ -134,16 +189,43 @@ export function EditorialSection({
     return (
       <p role="alert">内容已不存在或不可访问，原表单已清除。正在核对栏目。</p>
     );
-  if (!records) return <EditorQueryState query={recordsQuery} label="史事" />;
+  const pending = (
+    <TablePageSkeleton
+      rows={5}
+      label={`正在读取${heading}`}
+      className="page-skeleton--editorial-records"
+    />
+  );
+  if (!records)
+    return recordsQuery.isPending ? (
+      pending
+    ) : (
+      <EditorQueryState query={recordsQuery} label="史事" />
+    );
   if (mode === "committee" && !people)
-    return <EditorQueryState query={peopleQuery} label="人物" />;
+    return peopleQuery.isPending ? (
+      pending
+    ) : (
+      <EditorQueryState query={peopleQuery} label="人物" />
+    );
   if (mode === "committee" && !histories)
-    return <EditorQueryState query={historiesQuery} label={heading} />;
+    return historiesQuery.isPending ? (
+      pending
+    ) : (
+      <EditorQueryState query={historiesQuery} label={heading} />
+    );
   if (mode !== "committee" && !topicRows)
-    return <EditorQueryState query={topicsQuery} label="专题" />;
-  if (mode === "commemorations" && !commemorations) {
-    return <EditorQueryState query={memorialsQuery} label={heading} />;
-  }
+    return topicsQuery.isPending ? (
+      pending
+    ) : (
+      <EditorQueryState query={topicsQuery} label="专题" />
+    );
+  if (mode === "commemorations" && !commemorations)
+    return memorialsQuery.isPending ? (
+      pending
+    ) : (
+      <EditorQueryState query={memorialsQuery} label={heading} />
+    );
   const rows =
     mode === "committee"
       ? (histories ?? []).map(mapCommittee)
@@ -177,7 +259,9 @@ export function EditorialSection({
   const maxLevel = Math.min(5, effectiveContentAccessLevel(identity));
   function select(next: typeof item) {
     if (!discard()) return;
+    if (!next && item) restoreTrigger.current = item.id;
     setItem(next && { id: next.id, revision: next.revision });
+    setExpanded(null);
     setUnavailable(false);
     setForm((current) => current + 1);
     if (next) editPanel.reveal();
@@ -244,68 +328,132 @@ export function EditorialSection({
   }
   return (
     <>
-      <section className="editorial-panel">
-        <h2>{heading}</h2>
-        <ul className="editorial-list">
-          {rows
-            .filter((row) => row.level <= effectiveContentAccessLevel(identity))
-            .map((row) => (
-              <li key={row.id} className="editorial-card">
-                <h3>
-                  {mode === "committee" &&
-                    `${row.fields.eventDate || "未定日期"} · `}
-                  {row.title}
-                </h3>
-                {mode === "commemorations" && (
-                  <p>
-                    {row.fields.month} 月 {row.fields.day} 日 ·{" "}
-                    {row.fields.yearsSince == null
-                      ? "周年待设"
-                      : `${row.fields.yearsSince} 周年`}
-                  </p>
-                )}
-                <p>
-                  Lv.{row.level} ·{" "}
-                  {typeof row.fields.status === "string" &&
+      {!item && (
+        <section className="editorial-panel">
+          <div className="editorial-actions">
+            <h2>{heading}</h2>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => editPanel.reveal()}
+            >
+              新增条目
+            </Button>
+          </div>
+          <ul className="editorial-list">
+            {rows
+              .filter(
+                (row) => row.level <= effectiveContentAccessLevel(identity),
+              )
+              .map((row) => {
+                const preview = String(
+                  row.fields.body ??
+                    row.fields.summary ??
+                    row.fields.description ??
+                    "",
+                );
+                const status =
+                  typeof row.fields.status === "string" &&
                   row.fields.status in strings
                     ? strings[row.fields.status as keyof typeof strings]
                     : row.fields.enabled
                       ? "启用"
-                      : "停用"}
-                  {mode === "topics" &&
-                    ` · ${readableIds(row.fields.recordIds).length} 条可访问史事`}
-                  {mode === "commemorations" &&
-                    ` · 关联史事 ${readableIds(row.fields.relatedRecordIds).join(", ") || "无"}`}
-                </p>
-                <p className="editorial-excerpt">
-                  {String(
-                    row.fields.body ??
-                      row.fields.summary ??
-                      row.fields.description ??
-                      "",
-                  )}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => select(row)}
-                >
-                  编辑
-                </Button>
-              </li>
-            ))}
-        </ul>
-        {!rows.length && <p>暂无条目。</p>}
-      </section>
+                      : "停用";
+                const controls = `section-preview-${mode}-${row.id}`;
+                return (
+                  <EditorialManagementCard
+                    titleHeading
+                    key={row.id}
+                    id={row.id}
+                    title={row.title}
+                    heading={
+                      mode === "committee"
+                        ? `${row.fields.eventDate || "未定日期"} · `
+                        : undefined
+                    }
+                    expanded={expanded === row.id}
+                    controls={controls}
+                    onToggle={() =>
+                      setExpanded(expanded === row.id ? null : row.id)
+                    }
+                    meta={
+                      <>
+                        {mode === "commemorations" && (
+                          <>
+                            {row.fields.month} 月 {row.fields.day} 日 ·{" "}
+                            {row.fields.yearsSince == null
+                              ? "周年待设"
+                              : `${row.fields.yearsSince} 周年`}{" "}
+                            ·{" "}
+                          </>
+                        )}
+                        Lv.{row.level} · {status}
+                        {mode === "topics" &&
+                          ` · ${readableIds(row.fields.recordIds).length} 条可访问史事`}
+                        {mode === "commemorations" &&
+                          ` · 关联史事 ${readableIds(row.fields.relatedRecordIds).join(", ") || "无"}`}
+                      </>
+                    }
+                    excerpt={preview}
+                    actions={
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => select(row)}
+                      >
+                        编辑
+                      </Button>
+                    }
+                  >
+                    {expanded === row.id && (
+                      <section
+                        className="editorial-panel"
+                        id={controls}
+                        aria-label="条目预览"
+                      >
+                        <div className="editorial-actions">
+                          <h3>{row.title}</h3>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setExpanded(null)}
+                          >
+                            关闭预览
+                          </Button>
+                        </div>
+                        <article className="record-editor__paper">
+                          <RecordText value={preview} />
+                        </article>
+                        {row.fields.notes && (
+                          <section>
+                            <h4>注释</h4>
+                            <RecordText value={String(row.fields.notes)} />
+                          </section>
+                        )}
+                        {row.fields.commentary && (
+                          <section>
+                            <h4>史评</h4>
+                            <RecordText value={String(row.fields.commentary)} />
+                          </section>
+                        )}
+                      </section>
+                    )}
+                  </EditorialManagementCard>
+                );
+              })}
+          </ul>
+          {!rows.length && <p>暂无条目。</p>}
+        </section>
+      )}
       <section className="editorial-panel">
-        <h2 ref={editPanel.ref} tabIndex={-1}>
-          {currentSelection && item
-            ? `编辑：${get("title")}`
-            : item
-              ? `重新读取${heading}`
-              : `新增${heading}`}
-        </h2>
-        {item && (
+        {!currentSelection && (
+          <h2 ref={editPanel.ref} tabIndex={-1}>
+            重新读取{heading}
+          </h2>
+        )}
+        {item && !currentSelection && (
           <div className="editorial-actions">
             <Button
               type="button"
@@ -341,8 +489,17 @@ export function EditorialSection({
             save={save}
             dirty={dirty}
             onUnavailable={clearUnavailable}
+            renderToolbar={(actions) => (
+              <EditorialComposerToolbar
+                title={item ? `编辑：${get("title")}` : `新增${heading}`}
+                titleRef={editPanel.ref}
+                {...actions}
+              />
+            )}
+            cancel={item ? () => select(null) : undefined}
             after={() => {
               saved();
+              if (item) restoreTrigger.current = item.id;
               setItem(null);
               setUnavailable(false);
               setForm((next) => next + 1);
@@ -367,10 +524,7 @@ export function EditorialSection({
                     defaultValue={get("eventDate")}
                   />
                 </label>
-                <label>
-                  正文
-                  <Textarea name="body" defaultValue={get("body")} rows={8} />
-                </label>
+                <SectionBody initial={String(get("body"))} />
                 <label>
                   注释
                   <Textarea name="notes" defaultValue={get("notes")} />
@@ -607,6 +761,7 @@ export function BiographyWorkspace({
     sourceChoices,
   );
   const [selected, setSelected] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState<number | null>(null);
   const editPanel = useEditPanelFocus<HTMLHeadingElement>();
   const [history, setHistory] = useState<number | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -655,68 +810,104 @@ export function BiographyWorkspace({
                   row.access_level <= effectiveContentAccessLevel(identity),
               )
               .map((row) => (
-                <li key={row.id} className="editorial-card">
-                  <h3>{row.title}</h3>
-                  <p>
-                    {row.person_name || "归属待核验"} · Lv.{row.access_level} ·{" "}
-                    {row.status}
-                  </p>
-                  <div className="editorial-actions">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        if (discard()) {
-                          setSelected(row.id);
-                          editPanel.reveal();
-                        }
-                      }}
+                <EditorialManagementCard
+                  titleHeading
+                  key={row.id}
+                  id={row.id}
+                  title={row.title}
+                  meta={
+                    <>
+                      {row.person_name || "归属待核验"} · Lv.{row.access_level}{" "}
+                      · {row.status}
+                    </>
+                  }
+                  excerpt={row.body}
+                  expanded={expanded === row.id}
+                  controls={`biography-preview-${row.id}`}
+                  onToggle={() =>
+                    setExpanded(expanded === row.id ? null : row.id)
+                  }
+                  actions={
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          if (discard()) {
+                            setSelected(row.id);
+                            editPanel.reveal();
+                          }
+                        }}
+                      >
+                        编辑
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setHistory(row.id)}
+                      >
+                        查看修订历史
+                      </Button>
+                      {!!row.identity_issue &&
+                        !row.person_name &&
+                        roleAtLeast(identity.role, "SupervisorGeneral") && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={operation}
+                            onClick={() => {
+                              if (
+                                !discard() ||
+                                !window.confirm(
+                                  "已核对该列传的身份失效，需要解除旧人物关联？",
+                                )
+                              )
+                                return;
+                              setOperation(true);
+                              setNotice("");
+                              void write(
+                                `/api/biographies/${row.id}`,
+                                "PUT",
+                                { characterId: null },
+                                row.revision,
+                              )
+                                .then(
+                                  () => setNotice("失效关联已解除。"),
+                                  (error: unknown) =>
+                                    setNotice(writeError(error)),
+                                )
+                                .finally(() => setOperation(false));
+                            }}
+                          >
+                            解除失效关联
+                          </Button>
+                        )}
+                    </>
+                  }
+                >
+                  {expanded === row.id && (
+                    <section
+                      className="editorial-panel"
+                      id={`biography-preview-${row.id}`}
+                      aria-label="条目预览"
                     >
-                      编辑
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setHistory(row.id)}
-                    >
-                      查看修订历史
-                    </Button>
-                    {!!row.identity_issue &&
-                      !row.person_name &&
-                      roleAtLeast(identity.role, "SupervisorGeneral") && (
+                      <div className="editorial-actions">
+                        <h3>{row.title}</h3>
                         <Button
                           type="button"
-                          variant="outline"
-                          disabled={operation}
-                          onClick={() => {
-                            if (
-                              !discard() ||
-                              !window.confirm(
-                                "已核对该列传的身份失效，需要解除旧人物关联？",
-                              )
-                            )
-                              return;
-                            setOperation(true);
-                            setNotice("");
-                            void write(
-                              `/api/biographies/${row.id}`,
-                              "PUT",
-                              { characterId: null },
-                              row.revision,
-                            )
-                              .then(
-                                () => setNotice("失效关联已解除。"),
-                                (error: unknown) =>
-                                  setNotice(writeError(error)),
-                              )
-                              .finally(() => setOperation(false));
-                          }}
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExpanded(null)}
                         >
-                          解除失效关联
+                          关闭预览
                         </Button>
-                      )}
-                  </div>
-                </li>
+                      </div>
+                      <article className="record-editor__paper">
+                        <RecordText value={row.body ?? ""} />
+                      </article>
+                    </section>
+                  )}
+                </EditorialManagementCard>
               ))}
           </ul>
         )}
@@ -733,9 +924,6 @@ export function BiographyWorkspace({
       </section>
       {(own || item) && (
         <section className="editorial-panel">
-          <h3 ref={editPanel.ref} tabIndex={-1}>
-            {item ? "编辑列传" : "创建列传"}
-          </h3>
           <SafeForm
             key={`${item?.id ?? "own-new"}:${item?.revision ?? 0}:${formKey}`}
             reload={() => {
@@ -745,6 +933,20 @@ export function BiographyWorkspace({
                   .then(() => setFormKey((next) => next + 1));
             }}
             label={item ? "保存列传" : "发布列传"}
+            renderToolbar={(actions) => (
+              <EditorialComposerToolbar
+                title={item ? "编辑列传" : "创建列传"}
+                titleRef={editPanel.ref}
+                {...actions}
+              />
+            )}
+            cancel={
+              !own
+                ? () => {
+                    if (discard()) setSelected(null);
+                  }
+                : undefined
+            }
             dirty={dirty}
             after={saved}
             save={async (data) => {
@@ -783,15 +985,7 @@ export function BiographyWorkspace({
                 defaultValue={item?.title || "列传"}
               />
             </label>
-            <label>
-              正文
-              <Textarea
-                name="body"
-                required
-                rows={10}
-                defaultValue={item?.body ?? ""}
-              />
-            </label>
+            <SectionBody initial={item?.body ?? ""} required />
             {!ownGuard && item && (
               <>
                 <label>

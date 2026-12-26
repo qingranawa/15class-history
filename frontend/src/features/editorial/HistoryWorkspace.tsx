@@ -1,37 +1,84 @@
 import { useState, type FormEvent } from "react";
+import { EditorialComposerToolbar } from "./EditorialComposerToolbar";
+import { EditorialManagementCard } from "./EditorialManagementCard";
+import { RecordText } from "@/features/records/RecordText";
 import { useEditPanelFocus } from "./useEditPanelFocus";
 import { Button } from "@/components/ui/button";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
 import {
-  EditorQueryState, queryData, sourceChoices, useEditor, useEditorQuery, writeError,
+  EditorQueryState,
+  queryData,
+  sourceChoices,
+  useEditor,
+  useEditorQuery,
+  writeError,
 } from "./lifecycle";
 import { historyItems, timeline } from "./section-editor-data";
 import { formValue, SafeForm } from "./SectionForms";
 
-import { FormField, NumberInput, Select, Textarea } from "@/components/ui/controls";
+import {
+  FormField,
+  NumberInput,
+  Select,
+  Textarea,
+} from "@/components/ui/controls";
 
 type Guard = { dirty: () => void; saved: () => void; discard: () => boolean };
 const sourceLabels = { record: "史事", committee_history: "委员会史" };
 
-export function TimelineWorkspace({ search, update, dirty, saved, discard }: Guard & {
-  search: LegacySearch; update: (filter: { year: string; semester: string; source: string }) => void;
+export function TimelineWorkspace({
+  search,
+  update,
+  dirty,
+  saved,
+  discard,
+}: Guard & {
+  search: LegacySearch;
+  update: (filter: { year: string; semester: string; source: string }) => void;
 }) {
   const { identity, write } = useEditor();
-  const year = /^\d{4}$/.test(String(search.year ?? "")) ? String(search.year) : "";
-  const semester = LEGACY_GRADES.find((value) => value === search.semester) ?? "";
-  const source = search.source === "record" || search.source === "committee_history" ? search.source : "";
+  const year = /^\d{4}$/.test(String(search.year ?? ""))
+    ? String(search.year)
+    : "";
+  const semester =
+    LEGACY_GRADES.find((value) => value === search.semester) ?? "";
+  const source =
+    search.source === "record" || search.source === "committee_history"
+      ? search.source
+      : "";
   const params = new URLSearchParams();
   if (year) params.set("year", year);
   if (semester) params.set("semester", semester);
   if (source) params.set("source", source);
   const suffix = params.size ? `?${params}` : "";
-  const listQuery = useEditorQuery(["timeline"], `/api/timeline${suffix}`, timeline);
-  const allQuery = useEditorQuery(["timeline"], "/api/timeline", timeline, !!suffix);
-  const recordsQuery = useEditorQuery(["timeline-records"], "/api/records", sourceChoices);
-  const historiesQuery = useEditorQuery(["timeline-committee"], "/api/committee-history", historyItems);
-  const [selection, setSelection] = useState<{ type: "record" | "committee_history"; id: number }>({ type: "record", id: 0 });
+  const listQuery = useEditorQuery(
+    ["timeline"],
+    `/api/timeline${suffix}`,
+    timeline,
+  );
+  const allQuery = useEditorQuery(
+    ["timeline"],
+    "/api/timeline",
+    timeline,
+    !!suffix,
+  );
+  const recordsQuery = useEditorQuery(
+    ["timeline-records"],
+    "/api/records",
+    sourceChoices,
+  );
+  const historiesQuery = useEditorQuery(
+    ["timeline-committee"],
+    "/api/committee-history",
+    historyItems,
+  );
+  const [selection, setSelection] = useState<{
+    type: "record" | "committee_history";
+    id: number;
+  }>({ type: "record", id: 0 });
   const editPanel = useEditPanelFocus<HTMLHeadingElement>();
+  const [expanded, setExpanded] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const entries = queryData(listQuery);
@@ -41,16 +88,24 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
   if (!entries) return <EditorQueryState query={listQuery} label="年表" />;
   if (!all) return <EditorQueryState query={allQuery} label="完整年表" />;
   if (!records) return <EditorQueryState query={recordsQuery} label="史事" />;
-  if (!histories) return <EditorQueryState query={historiesQuery} label="委员会史" />;
+  if (!histories)
+    return <EditorQueryState query={historiesQuery} label="委员会史" />;
   const options = (selection.type === "record" ? records : histories).filter(
     (item) => item.access_level <= effectiveContentAccessLevel(identity),
   );
-  const current = all.find((row) => row.source_type === selection.type && row.source_id === selection.id);
+  const current = all.find(
+    (row) =>
+      row.source_type === selection.type && row.source_id === selection.id,
+  );
   function applyFilter(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!discard()) return;
     const form = new FormData(event.currentTarget);
-    update({ year: formValue(form, "year"), semester: formValue(form, "semester"), source: formValue(form, "source") });
+    update({
+      year: formValue(form, "year"),
+      semester: formValue(form, "semester"),
+      source: formValue(form, "source"),
+    });
   }
   return (
     <>
@@ -112,59 +167,94 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
                 row.access_level <= effectiveContentAccessLevel(identity),
             )
             .map((row) => (
-              <li key={row.id} className="editorial-card">
-                <h3>
-                  {row.event_date || "日期未录"} · {row.title}
-                </h3>
-                <p>
-                  {sourceLabels[row.source_type]} · 重要程度 {row.importance}
-                </p>
-                <p>{row.summary}</p>
-                <div className="editorial-actions">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      if (discard()) {
-                        setSelection({
-                          type: row.source_type,
-                          id: row.source_id,
-                        });
-                        editPanel.reveal();
-                      }
-                    }}
-                  >
-                    编辑年表条目
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => {
-                      if (
-                        !discard() ||
-                        !window.confirm("移除这条年表条目？来源史事不会删除。")
-                      )
-                        return;
-                      setMessage("");
-                      setBusy(true);
-                      void write(
-                        `/api/timeline/${row.id}`,
-                        "DELETE",
-                        undefined,
-                        row.revision,
-                      )
-                        .then(
-                          () => setMessage("年表条目已移除，来源保留。"),
-                          (error: unknown) => setMessage(writeError(error)),
+              <EditorialManagementCard
+                titleHeading
+                key={row.id}
+                id={row.id}
+                title={row.title}
+                heading={`${row.event_date || "日期未录"} · `}
+                meta={
+                  <>
+                    {sourceLabels[row.source_type]} · 重要程度 {row.importance}{" "}
+                    · Lv.{row.access_level}
+                  </>
+                }
+                excerpt={row.summary}
+                expanded={expanded === row.id}
+                controls={`timeline-preview-${row.id}`}
+                onToggle={() =>
+                  setExpanded(expanded === row.id ? null : row.id)
+                }
+                actions={
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        if (discard()) {
+                          setSelection({
+                            type: row.source_type,
+                            id: row.source_id,
+                          });
+                          editPanel.reveal();
+                        }
+                      }}
+                    >
+                      编辑年表条目
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          !discard() ||
+                          !window.confirm(
+                            "移除这条年表条目？来源史事不会删除。",
+                          )
                         )
-                        .finally(() => setBusy(false));
-                    }}
+                          return;
+                        setMessage("");
+                        setBusy(true);
+                        void write(
+                          `/api/timeline/${row.id}`,
+                          "DELETE",
+                          undefined,
+                          row.revision,
+                        )
+                          .then(
+                            () => setMessage("年表条目已移除，来源保留。"),
+                            (error: unknown) => setMessage(writeError(error)),
+                          )
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      移除年表条目
+                    </Button>
+                  </>
+                }
+              >
+                {expanded === row.id && (
+                  <section
+                    className="editorial-panel"
+                    id={`timeline-preview-${row.id}`}
+                    aria-label="条目预览"
                   >
-                    移除年表条目
-                  </Button>
-                </div>
-              </li>
+                    <div className="editorial-actions">
+                      <h3>{row.title}</h3>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setExpanded(null)}
+                      >
+                        关闭预览
+                      </Button>
+                    </div>
+                    <RecordText value={row.summary ?? ""} />
+                  </section>
+                )}
+              </EditorialManagementCard>
             ))}
         </ul>
         {!entries.length && <p>暂无年表条目。</p>}
@@ -219,6 +309,12 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
             key={`${selection.type}:${selection.id}:${current?.revision ?? 0}`}
             dirty={dirty}
             after={saved}
+            renderToolbar={(actions) => (
+              <EditorialComposerToolbar title="年表条目" {...actions} />
+            )}
+            cancel={() => {
+              if (discard()) setSelection({ type: "record", id: 0 });
+            }}
             save={async (data) => {
               await write(
                 "/api/timeline",

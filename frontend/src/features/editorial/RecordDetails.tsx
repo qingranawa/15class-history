@@ -1,0 +1,508 @@
+import { useRef, useState, useLayoutEffect, type FormEvent } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
+import { ErrorState, LoadingState } from "@/components/ui/states";
+import { recordManagementLevel } from "@/session/committee-roles";
+import { roleAtLeast, useEditor } from "./lifecycle";
+import { Pencil } from "lucide-react";
+import { Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
+import { Button } from "@/components/ui/button";
+import { RecordText } from "@/features/records/RecordText";
+import { RecordBodyPreview } from "./RecordBodyPreview";
+import "./record-details.css";
+import {
+  Levels,
+  get,
+  statuses,
+  useSave,
+  canEditRecord,
+  type Mode,
+  type RecordRow,
+  type Version,
+} from "./record-workspace-common";
+type EditorTarget = "new-version" | number;
+function VersionForm({
+  row,
+  parent,
+  finish,
+}: {
+  row?: Version;
+  parent: RecordRow;
+  finish: () => Promise<unknown>;
+}) {
+  const { identity, write, clearDirty } = useEditor();
+  const save = useSave(async () => {
+    clearDirty();
+    return finish();
+  });
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const name = get(data, "name").trim();
+    const sortOrder = Number(get(data, "sortOrder"));
+    if (!name || !Number.isSafeInteger(sortOrder)) return;
+    void save.run(() =>
+      write(
+        row
+          ? `/api/record-versions/${row.id}`
+          : `/api/records/${parent.id}/versions`,
+        row ? "PUT" : "POST",
+        {
+          name,
+          sortOrder,
+          body: get(data, "body"),
+          notes: get(data, "notes"),
+          commentary: get(data, "commentary"),
+          accessLevel: Number(get(data, "level")),
+          status: get(data, "status"),
+        },
+        row?.revision,
+      ),
+    );
+  }
+  return (
+    <form className="editorial-form" onSubmit={submit}>
+      <fieldset disabled={save.blocked}>
+        <label>
+          版本名称
+          <Input
+            name="name"
+            required
+            maxLength={100}
+            defaultValue={row?.name ?? ""}
+          />
+        </label>
+        <label>
+          正文
+          <Textarea name="body" defaultValue={row?.body ?? ""} />
+        </label>
+        <label>
+          史评
+          <Textarea name="commentary" defaultValue={row?.commentary ?? ""} />
+        </label>
+        <label>
+          注释
+          <Textarea name="notes" defaultValue={row?.notes ?? ""} />
+        </label>
+        <label>
+          显示顺序
+          <NumberInput
+            name="sortOrder"
+            required
+            defaultValue={row?.sort_order ?? 1}
+          />
+        </label>
+        <Levels
+          min={parent.access_level}
+          max={recordManagementLevel(identity)}
+          value={row?.access_level ?? parent.access_level}
+        />
+        <label>
+          状态
+          <Select name="status" defaultValue={row?.status ?? "draft"}>
+            <option value="draft">草稿</option>
+            <option value="published">发布</option>
+            <option value="withdrawn">撤回</option>
+          </Select>
+        </label>
+        <Button variant="unstyled" type="submit">
+          {row ? "保存阅读版本" : "添加阅读版本"}
+        </Button>
+      </fieldset>
+      {save.note}
+    </form>
+  );
+}
+
+function VersionCard({
+  row,
+  parent,
+  defaultRevision,
+  editable,
+  finish,
+  edit,
+  leaveEditor,
+}: {
+  row: Version;
+  parent: RecordRow;
+  defaultRevision: number | undefined;
+  editable: boolean;
+  finish: () => Promise<unknown>;
+  edit: () => void;
+  leaveEditor: () => boolean;
+}) {
+  const { write } = useEditor();
+  const save = useSave(finish);
+  return (
+    <details className="editorial-card">
+      <summary>
+        {row.name} · {statuses[row.status]} · Lv.{row.access_level}
+        {row.is_default ? " · 默认版本" : ""}
+      </summary>
+      {row.body ? <RecordText value={row.body} /> : <p>暂无正文。</p>}
+      {row.commentary && <p className="editorial-prose">{row.commentary}</p>}
+      {row.notes && <p className="editorial-prose">{row.notes}</p>}
+      {editable && (
+        <div className="editorial-actions">
+          {!row.is_original && (
+            <Button variant="unstyled" type="button" onClick={edit}>
+              编辑阅读版本
+            </Button>
+          )}
+          {row.status === "published" &&
+            !row.is_default &&
+            defaultRevision !== undefined && (
+              <Button
+                variant="unstyled"
+                type="button"
+                disabled={save.blocked}
+                onClick={() => {
+                  if (!leaveEditor()) return;
+                  void save.run(() =>
+                    write(
+                      `/api/records/${parent.id}/default-version`,
+                      "PUT",
+                      { versionId: row.id, versionRevision: row.revision },
+                      defaultRevision,
+                    ),
+                  );
+                }}
+              >
+                设为默认阅读版本
+              </Button>
+            )}
+          {!row.is_original && (
+            <Button
+              variant="unstyled"
+              type="button"
+              disabled={save.blocked}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "确认删除这个阅读版本？若它是默认版本，将恢复原文。",
+                  ) &&
+                  leaveEditor()
+                ) {
+                  void save.run(() =>
+                    write(
+                      `/api/record-versions/${row.id}`,
+                      "DELETE",
+                      undefined,
+                      row.revision,
+                    ),
+                  );
+                }
+              }}
+            >
+              删除阅读版本
+            </Button>
+          )}
+          {save.note}
+        </div>
+      )}
+    </details>
+  );
+}
+
+function ReviewForm({
+  row,
+  finish,
+}: {
+  row: RecordRow;
+  finish: () => Promise<unknown>;
+}) {
+  const { write, clearDirty } = useEditor();
+  const save = useSave(async () => {
+    clearDirty();
+    return finish();
+  });
+  const [reasonRequired, setReasonRequired] = useState(false);
+  function decide(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
+    if (!(submitter instanceof HTMLButtonElement)) return;
+    const action = submitter.value;
+    if (action !== "approve" && action !== "reject") return;
+    const comment = get(new FormData(event.currentTarget), "comment").trim();
+    if (action === "reject" && !comment) {
+      const input = event.currentTarget.elements.namedItem("comment");
+      setReasonRequired(true);
+      if (input instanceof HTMLTextAreaElement) input.focus();
+      return;
+    }
+    setReasonRequired(false);
+    if (action === "approve" && !window.confirm("确认通过审核并发布原文？"))
+      return;
+    void save.run(() =>
+      write(
+        `/api/records/${row.id}/review`,
+        "POST",
+        { action, comment },
+        row.revision,
+      ),
+    );
+  }
+  return (
+    <form className="editorial-form" onSubmit={decide}>
+      <fieldset disabled={save.blocked}>
+        <label>
+          审核意见
+          <Textarea
+            name="comment"
+            aria-invalid={reasonRequired}
+            onChange={() => setReasonRequired(false)}
+          />
+        </label>
+        {reasonRequired && <p role="alert">请说明驳回原因。</p>}
+        <div className="editorial-actions">
+          <Button type="submit" value="approve">
+            通过并发布
+          </Button>
+          <Button variant="outline" type="submit" value="reject">
+            驳回并退回
+          </Button>
+        </div>
+      </fieldset>
+      {save.note}
+    </form>
+  );
+}
+
+export function RecordDetails({
+  row,
+  mode,
+  refresh,
+  panelId,
+  focusHeading,
+  close,
+  query,
+  versions,
+  onEditOriginal,
+}: {
+  row: RecordRow;
+  mode: Mode;
+  refresh: () => Promise<unknown>;
+  panelId: string;
+  focusHeading: (node: HTMLHeadingElement | null) => void;
+  close: () => void;
+  query: UseQueryResult<Version[]>;
+  versions: Version[] | undefined;
+  onEditOriginal: () => void;
+}) {
+  const { identity, write, confirmDiscard } = useEditor();
+  const [target, setTarget] = useState<EditorTarget | null>(null);
+  const original = versions?.find((version) => version.is_original);
+  const defaultRevision =
+    versions?.find((version) => version.is_default)?.default_revision ??
+    undefined;
+  const mine = row.author_id === identity.id;
+  const writer = roleAtLeast(identity.role, "DraftWriter");
+  const supervisor = roleAtLeast(identity.role, "SupervisorGeneral");
+  const draft = row.status === "draft" || row.status === "rejected";
+  const editable = mode !== "review" && canEditRecord(row, identity);
+  const versionEditable = editable;
+  const finish = async () => {
+    await Promise.all([query.refetch({ throwOnError: true }), refresh()]);
+  };
+  const save = useSave(refresh);
+  const versionEditor = useRef<HTMLElement>(null);
+  const versionTrigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (target !== null) {
+      versionEditor.current?.focus({ preventScroll: true });
+      versionEditor.current?.scrollIntoView({
+        block: "start",
+        behavior: "instant",
+      });
+    } else if (target === null && versionTrigger.current?.isConnected) {
+      versionTrigger.current.focus();
+      versionTrigger.current = null;
+    }
+  }, [target]);
+  const versionTarget =
+    typeof target === "number"
+      ? versions?.find(
+          (version) => version.id === target && !version.is_original,
+        )
+      : undefined;
+  function activate(next: EditorTarget | null) {
+    if (next === target) return true;
+    if (!confirmDiscard()) return false;
+    if (next !== null && document.activeElement instanceof HTMLElement)
+      versionTrigger.current = document.activeElement;
+    setTarget(next);
+    return true;
+  }
+  function leaveForMutation() {
+    if (!confirmDiscard()) return false;
+    setTarget(null);
+    return true;
+  }
+
+  return (
+    <section
+      className="editorial-panel record-reading"
+      id={panelId}
+      aria-labelledby={`${panelId}-title`}
+    >
+      <h3 ref={focusHeading} id={`${panelId}-title`} tabIndex={-1}>
+        {row.title}
+      </h3>
+      <div className="editorial-actions">
+        <Button variant="unstyled" type="button" onClick={close}>
+          返回史事列表
+        </Button>
+        {editable && original && (
+          <Button variant="outline" type="button" onClick={onEditOriginal}>
+            <Pencil size={16} aria-hidden="true" /> 编辑原文
+          </Button>
+        )}
+      </div>
+      {row.review_comment && (
+        <p className="editorial-prose">审核意见：{row.review_comment}</p>
+      )}
+      {query.isError ? (
+        <ErrorState
+          title="阅读版本加载失败"
+          onRetry={() => {
+            if (leaveForMutation()) void query.refetch();
+          }}
+        />
+      ) : !versions ? (
+        <LoadingState label="正在读取原文与阅读版本" />
+      ) : (
+        <>
+          {original ? (
+            <RecordBodyPreview
+              value={original.body ?? ""}
+              label="史事原文"
+              heading="史事原文"
+              reading
+            >
+              {original.commentary && (
+                <p className="editorial-prose">{original.commentary}</p>
+              )}
+              {original.notes && (
+                <p className="editorial-prose">{original.notes}</p>
+              )}
+            </RecordBodyPreview>
+          ) : (
+            <p role="status">没有可读取的原文。未开放原文编辑或审核操作。</p>
+          )}
+          {!target &&
+            original &&
+            (mode === "review" || mode === "all") &&
+            row.status === "pending_review" &&
+            roleAtLeast(identity.role, "Reviewer") && (
+              <ReviewForm row={row} finish={refresh} />
+            )}
+          <section aria-label="阅读版本">
+            <h4>阅读版本</h4>
+            {versions.map((version) => (
+              <VersionCard
+                key={`${version.id}:${version.revision}`}
+                row={version}
+                parent={row}
+                editable={versionEditable}
+                defaultRevision={defaultRevision}
+                finish={finish}
+                edit={() => {
+                  activate(version.id);
+                }}
+                leaveEditor={leaveForMutation}
+              />
+            ))}
+            {original && versionEditable && (
+              <Button
+                variant="unstyled"
+                type="button"
+                aria-expanded={target === "new-version"}
+                onClick={() => {
+                  activate(target === "new-version" ? null : "new-version");
+                }}
+              >
+                新增阅读版本
+              </Button>
+            )}
+          </section>
+          {target && (
+            <section
+              ref={versionEditor}
+              tabIndex={-1}
+              aria-label="当前编辑表单"
+            >
+              <Button
+                variant="unstyled"
+                type="button"
+                onClick={() => {
+                  activate(null);
+                }}
+              >
+                关闭当前编辑
+              </Button>
+              {target === "new-version" && original && versionEditable && (
+                <VersionForm parent={row} finish={finish} />
+              )}
+              {versionTarget && versionEditable && (
+                <VersionForm
+                  key={`${versionTarget.id}:${versionTarget.revision}`}
+                  row={versionTarget}
+                  parent={row}
+                  finish={finish}
+                />
+              )}
+            </section>
+          )}
+          {original && mine && writer && draft && (
+            <Button
+              variant="unstyled"
+              type="button"
+              disabled={save.blocked}
+              onClick={() => {
+                if (
+                  window.confirm("确认提交此稿件审核？") &&
+                  leaveForMutation()
+                ) {
+                  void save.run(() =>
+                    write(
+                      `/api/records/${row.id}/submit-review`,
+                      "POST",
+                      undefined,
+                      row.revision,
+                    ),
+                  );
+                }
+              }}
+            >
+              提交审核
+            </Button>
+          )}
+        </>
+      )}
+      {supervisor && mode !== "review" && (
+        <Button
+          variant="unstyled"
+          type="button"
+          disabled={save.blocked}
+          onClick={() => {
+            if (
+              window.confirm("确认删除此史事及其阅读版本？此操作不可撤销。") &&
+              leaveForMutation()
+            ) {
+              void save.run(() =>
+                write(
+                  `/api/records/${row.id}`,
+                  "DELETE",
+                  undefined,
+                  row.revision,
+                ),
+              );
+            }
+          }}
+        >
+          删除史事
+        </Button>
+      )}
+      {save.note}
+    </section>
+  );
+}
