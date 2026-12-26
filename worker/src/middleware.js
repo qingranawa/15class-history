@@ -1,5 +1,5 @@
 // ===================== 认证中间件 =====================
-import { verifyJWT, hasMinRole, errorResponse, jsonResponse, ROLE_LEVELS } from "./utils.js";
+import { verifyJWT, hasMinRole, ROLE_LEVELS } from "./utils.js";
 
 /** 从请求中提取 Bearer token */
 function extractToken(request) {
