@@ -2,7 +2,6 @@ import { Link } from "react-router";
 import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { Dashboard } from "./Dashboard";
 
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { type LegacySearch } from "@/app/legacy-routing";
@@ -31,10 +30,15 @@ import { useSession } from "@/session/session-context";
 import { Dialog } from "@/components/ui/dialog";
 import "@/features/editorial/editorial.css";
 import "./admin.css";
+// Dashboard loading skeleton uses the same layout tokens before its module loads.
+import "./dashboard.css";
 
 import { Menu } from "lucide-react";
 import { adminNavigation } from "@/features/editorial/navigation";
 
+const Dashboard = lazy(() =>
+  import("./Dashboard").then(({ Dashboard }) => ({ default: Dashboard })),
+);
 const AdminLogin = lazy(() =>
   import("@/features/account/LoginPage").then(({ LoginPage }) => ({
     default: LoginPage,

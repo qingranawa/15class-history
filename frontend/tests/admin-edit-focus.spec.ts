@@ -77,6 +77,7 @@ for (const fixture of fixtures) {
       ...fixture.fields,
     }));
     const writes: string[] = [];
+    const revisions: Array<string | undefined> = [];
     await page.addInitScript(() => {
       localStorage.setItem("admin_token", "synthetic-editor-focus");
     });
@@ -85,6 +86,7 @@ for (const fixture of fixtures) {
       const path = new URL(request.url()).pathname;
       if (request.method() !== "GET") {
         writes.push(path);
+        revisions.push(request.headers()["if-match"]);
         return route.fulfill({ json: { id: 1, revision: 3 } });
       }
       if (path === "/api/auth/me")
@@ -112,15 +114,49 @@ for (const fixture of fixtures) {
     await page.goto(`/admin?tab=${fixture.tab}`);
     const selected =
       fixture.tab === "materials"
-        ? page.locator("li.editorial-card").last()
+        ? page.getByRole("row").filter({
+            has: page.getByRole("button", {
+              name: "查看素材：合成条目 25",
+              exact: true,
+            }),
+          })
         : page.locator("li.editorial-card").first();
     await expect(selected).toBeVisible();
-    await selected
-      .getByRole("button", {
-        name: fixture.tab === "timeline" ? "编辑年表条目" : "编辑",
+    const openMaterialEditor = async () => {
+      const lastMaterial = selected.getByRole("button", {
+        name: "查看素材：合成条目 25",
         exact: true,
-      })
-      .click();
+      });
+      await expect(
+        page.getByRole("button", { name: /^查看素材：/ }),
+      ).toHaveCount(25);
+      await expect(
+        page.getByRole("button", { name: /^查看素材：/ }).last(),
+      ).toHaveAccessibleName("查看素材：合成条目 25");
+      await lastMaterial.click();
+      const preview = page.getByRole("dialog", { name: "素材详情" });
+      await expect(
+        preview.getByRole("heading", { name: "合成条目 25", exact: true }),
+      ).toBeVisible();
+      expect(writes).toEqual([]);
+      await preview.getByRole("button", { name: "编辑", exact: true }).click();
+      await expect(
+        page.getByRole("dialog", { name: "编辑素材" }),
+      ).toBeVisible();
+      await expect(page.getByLabel("标题", { exact: true })).toHaveValue(
+        "合成条目 25",
+      );
+    };
+    if (fixture.tab === "materials") {
+      await openMaterialEditor();
+    } else {
+      await selected
+        .getByRole("button", {
+          name: fixture.tab === "timeline" ? "编辑年表条目" : "编辑",
+          exact: true,
+        })
+        .click();
+    }
     const focus =
       fixture.tab === "materials"
         ? page.getByLabel("标题", { exact: true })
@@ -131,10 +167,12 @@ for (const fixture of fixtures) {
     if (fixture.tab === "materials") {
       await page.getByRole("button", { name: "取消", exact: true }).click();
       await expect(page.getByText("编辑素材", { exact: true })).toHaveCount(0);
-      await selected.getByRole("button", { name: "编辑", exact: true }).click();
+      expect(writes).toEqual([]);
+      await openMaterialEditor();
       await page.getByLabel("标题", { exact: true }).fill("修订合成素材");
       await page.getByRole("button", { name: "保存素材", exact: true }).click();
       await expect.poll(() => writes).toEqual(["/api/materials/25"]);
+      expect(revisions).toEqual(['"2"']);
     } else if (fixture.tab === "biography") {
       await page.getByLabel("列传标题", { exact: true }).fill("修订合成列传");
       await page.getByRole("button", { name: "保存列传", exact: true }).click();
