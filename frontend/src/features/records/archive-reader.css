@@ -158,17 +158,6 @@ dialog.archive-reader {
 .archive-reader-article .archive-commentary p { margin: 0; }
 .archive-reader-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted-foreground); font-size: .82rem; }
 .archive-reader-meta span + span::before { content: "·"; margin-inline-end: 10px; color: var(--border); }
-.archive-text { line-height: 1.82; }
-.archive-text a { color: var(--primary); text-decoration: underline; }
-.archive-text-center { text-align: center; }
-.archive-poem {
-  text-align: center;
-  font-style: italic;
-  color: var(--primary);
-  border-left: 1px solid var(--primary);
-  margin-block: 1em;
-  padding-inline-start: 1em;
-}
 .archive-reader :is(.archive-notes, .archive-relations, .archive-record-people) {
   margin-top: 26px;
   padding-top: 18px;

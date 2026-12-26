@@ -32,6 +32,8 @@ triggered_by_plan: null
 **Enables** — 素材四步内部流转：用户投稿 (submitted) → 执书委员已整理确认 (organized) → 进入编纂 (in_use) → 归档 (archived)；另有独立采纳反馈：待处理 (pending) / 已采纳 (accepted) / 未采纳 (rejected)。执笔委员查看已采用素材辅助写史。
 **Actors / Entry Points** — 所有登录用户 → `POST /api/materials`（投稿）；登录用户 → React `/account` → `GET /api/materials?mine=1`（本人投稿）；MaterialCollector → `PUT /api/materials/:id`（整理状态）和 `PUT /api/materials/:id/decision`（采纳结果）
 **Capability Boundary** — 素材类型：文字资料(text)、图片资料(image)、档案文件(file)。MaterialCollector 可管理所有素材状态和采纳结果；`mine=1` 由服务端强制按 submitter_id 过滤。
+
+管理页 `/admin?tab=materials` 以表格展示素材，支持按标题、提交者搜索及按整理、采纳状态筛选。详情和编辑在对话框中打开；文字复用史事正文预览，图片由用户主动加载预览，档案通过安全链接打开。修改仍使用原有修订号和权限检查。
 **References** — architecture.md §Material Status
 
 #### 人物档案

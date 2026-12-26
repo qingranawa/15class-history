@@ -16,6 +16,7 @@
 | `/records/:recordId`                             | 史事深层链接                                         |
 | `/login`、`/account`                             | 登录注册、账户与身份绑定                             |
 | `/submit`、`/editorial`、`/admin`                | 投稿、编纂与管理（按服务端权限及入口条件）           |
+| `/admin?tab=materials`                           | 素材列表、搜索筛选、详情预览与整理操作               |
 | `/principle`、`/guide`、`/contribute`、`/joinus` | 编纂宪章、指南、投稿说明、加入方式                   |
 
 旧 `.html` 地址继续兼容；新代码优先使用规范路由。

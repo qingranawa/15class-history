@@ -23,7 +23,7 @@ covers_branch: main
 - [React 视觉回归入口](../../scripts/ci/run-react-visual-regression.mjs) — 对规范 React 制品执行视口与主题回归。旧截图基线目录已移除。
 - [architecture.md](architecture.md) — React SPA、Pages Functions/Worker 与 D1；角色权限、状态机和会话数据流。
 - [tech-stack.md](tech-stack.md) — React、TypeScript、Vite、React Router 与 Workers/D1 的当前依赖版本。
-- [features.md](features.md) — 当前史事、投稿、编纂、账户与管理能力及 API 错误边界。
+- [features.md](features.md) — 当前史事、投稿、编纂、账户与管理能力，含素材管理工作区及 API 错误边界。
 - [conventions.md](conventions.md) — 双引号+分号 ES2022+, REST JSON API, BEM CSS, Conventional Commits。
 - [decisions.md](decisions.md) — 3 条 ADR: Workers+D1 迁移, JWT+PBKDF2 认证, 历史静态回退（已被 React 迁移取代）。
 - [glossary.md](glossary.md) — 15 条领域术语: 正史/外史/戏史, 7角色, status 状态机。
