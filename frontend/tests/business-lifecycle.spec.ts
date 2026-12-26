@@ -543,6 +543,10 @@ test("switching record editors or changing version default never silently discar
   await page.getByText(/^第二版本 · 已发布/).click();
   await page.getByRole("button", { name: "编辑阅读版本" }).click();
   const versionEditor = page.getByRole("region", { name: "当前编辑表单" });
+  await expect(versionEditor).toBeFocused();
+  await expect(
+    versionEditor.getByRole("button", { name: "关闭当前编辑" }),
+  ).toBeInViewport();
   await versionEditor.getByLabel("正文").fill("未保存的合成版本");
   page.once("dialog", (dialog) => dialog.dismiss());
   await page.getByRole("button", { name: "设为默认阅读版本" }).click();

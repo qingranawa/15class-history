@@ -24,6 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { DashboardPageSkeleton } from "@/components/ui/page-skeletons";
 import { auditActionLabel } from "./audit-labels";
+import "./dashboard.css";
 import type { LucideIcon } from "lucide-react";
 
 const recordsSchema = z.array(
@@ -58,23 +59,124 @@ function Metric({
   value,
   icon: Icon,
   tab,
+  featured = false,
 }: {
   label: string;
   value: number;
   icon: LucideIcon;
   tab?: string;
+  featured?: boolean;
 }) {
   const content = (
     <>
-      <Icon size={20} aria-hidden="true" />
-      <span>{label}</span>
+      <span className="dashboard-metric__label">
+        {label}
+        <Icon size={18} aria-hidden="true" />
+      </span>
       <strong>{value}</strong>
     </>
   );
+  const className = featured
+    ? "dashboard-metric dashboard-metric--featured"
+    : "dashboard-metric";
   return tab ? (
-    <Link to={`/admin?tab=${encodeURIComponent(tab)}`}>{content}</Link>
+    <Link className={className} to={`/admin?tab=${encodeURIComponent(tab)}`}>
+      {content}
+    </Link>
   ) : (
-    <div>{content}</div>
+    <div className={className}>{content}</div>
+  );
+}
+
+type ChartDatum = { label: string; value: number };
+
+function GradeChart({ data }: { data: ChartDatum[] }) {
+  const max = Math.max(1, ...data.map(({ value }) => value));
+  return (
+    <dl className="dashboard-bars" aria-label="各学期收录数量">
+      {data.map(({ label, value }) => (
+        <div key={label} className="dashboard-bar">
+          <dt>{label}</dt>
+          <dd>
+            <strong>{value}</strong>
+            <span aria-hidden="true" className="dashboard-bar__track">
+              <svg
+                viewBox="0 0 40 100"
+                preserveAspectRatio="none"
+                focusable="false"
+              >
+                <rect
+                  x="5"
+                  y={100 - (value / max) * 100}
+                  width="30"
+                  height={(value / max) * 100}
+                  rx="1.5"
+                />
+              </svg>
+            </span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function CategoryChart({ data }: { data: ChartDatum[] }) {
+  const total = data.reduce((sum, { value }) => sum + value, 0);
+  let offset = 0;
+  return (
+    <div className="dashboard-donut">
+      <div className="dashboard-donut__graphic">
+        <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+          <circle
+            className="dashboard-donut__track"
+            cx="60"
+            cy="60"
+            r="46"
+            fill="none"
+            strokeWidth="18"
+          />
+          {data.map(({ label, value }, index) => {
+            const length = total ? (value / total) * 100 : 0;
+            const start = offset;
+            offset += length;
+            return value > 0 ? (
+              <circle
+                key={label}
+                className={`dashboard-category--${index}`}
+                cx="60"
+                cy="60"
+                r="46"
+                fill="none"
+                strokeWidth="18"
+                pathLength="100"
+                strokeDasharray={`${length} ${100 - length}`}
+                strokeDashoffset={-start}
+                transform="rotate(-90 60 60)"
+              />
+            ) : null;
+          })}
+        </svg>
+        <div className="dashboard-donut__total">
+          <strong>{total}</strong>
+          <span>栏目合计</span>
+        </div>
+      </div>
+      <dl className="dashboard-legend" aria-label="各栏目收录数量">
+        {data.map(({ label, value }, index) => (
+          <div key={label}>
+            <dt>
+              <span
+                aria-hidden="true"
+                className={`dashboard-category--${index}`}
+              />
+              {label}
+            </dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -139,20 +241,23 @@ export function Dashboard() {
   ];
   if (!visible && !records.isError) return <DashboardPageSkeleton />;
   return (
-    <div className="admin-dashboard">
+    <div className="dashboard-overview">
       <header>
         <h1>工作台</h1>
         <p>编纂工作概览</p>
       </header>
       <section aria-labelledby="dashboard-overview">
-        <h2 id="dashboard-overview">档案概览</h2>
+        <h2 id="dashboard-overview" className="dashboard-overview__sr-only">
+          档案概览
+        </h2>
         {!visible ? (
           <EditorQueryState query={records} label="史事概览" />
         ) : (
-          <div className="admin-metrics">
+          <div className="dashboard-metrics">
             {metrics?.map(({ label, value, icon, tab }) => (
               <Metric
                 key={label}
+                featured={tab === "records"}
                 label={label}
                 value={value}
                 icon={icon}
@@ -192,8 +297,60 @@ export function Dashboard() {
           <EditorQueryState query={materials} label="素材统计" />
         )}
       </section>
-      <div className="admin-dashboard__columns">
-        <section>
+      <div className="dashboard-grid">
+        <section className="dashboard-panel dashboard-panel--grades">
+          <h2>
+            <CalendarDays size={18} aria-hidden="true" /> 学期收录
+          </h2>
+          {visible ? (
+            <GradeChart
+              data={LEGACY_GRADES.map((grade) => ({
+                label: grade,
+                value: visible.filter((r) => r.grade === grade).length,
+              }))}
+            />
+          ) : (
+            <EditorQueryState query={records} label="学期统计" />
+          )}
+        </section>
+        <section className="dashboard-panel dashboard-panel--categories">
+          <h2>栏目收录</h2>
+          {visible ? (
+            <CategoryChart
+              data={(
+                [
+                  ["zhengshi", "正史"],
+                  ["waishi", "外史"],
+                  ["xishi", "戏史"],
+                ] as const
+              ).map(([type, label]) => ({
+                label,
+                value: visible.filter((r) => r.type === type).length,
+              }))}
+            />
+          ) : (
+            <EditorQueryState query={records} label="栏目统计" />
+          )}
+        </section>
+        <section className="dashboard-panel dashboard-panel--recent">
+          <h2>最近更新</h2>
+          {recent ? (
+            recent.length ? (
+              <ul>
+                {recent.map((row) => (
+                  <li key={row.id}>
+                    {row.title} <small>{row.updated_at}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>暂无更新记录。</p>
+            )
+          ) : (
+            <EditorQueryState query={records} label="最近更新" />
+          )}
+        </section>
+        <section className="dashboard-panel dashboard-panel--tasks">
           <h2>待办事项</h2>
           {visible && roleAtLeast(identity.role, "Reviewer") ? (
             <p>
@@ -219,64 +376,8 @@ export function Dashboard() {
               </Link>
             </p>
           )}
-        </section>
-        <section>
-          <h2>最近更新</h2>
-          {recent ? (
-            recent.length ? (
-              <ul>
-                {recent.map((row) => (
-                  <li key={row.id}>
-                    {row.title} <small>{row.updated_at}</small>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>暂无更新记录。</p>
-            )
-          ) : (
-            <EditorQueryState query={records} label="最近更新" />
-          )}
-        </section>
-        <section>
-          <h2>
-            <CalendarDays size={18} /> 学期收录
-          </h2>
-          {visible ? (
-            <dl>
-              {LEGACY_GRADES.map((grade) => (
-                <div key={grade}>
-                  <dt>{grade}</dt>
-                  <dd>{visible.filter((r) => r.grade === grade).length}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <EditorQueryState query={records} label="学期统计" />
-          )}
-        </section>
-        <section>
-          <h2>栏目收录</h2>
-          {visible ? (
-            <dl>
-              {[
-                ["zhengshi", "正史"],
-                ["waishi", "外史"],
-                ["xishi", "戏史"],
-              ].map(([type, label]) => (
-                <div key={type}>
-                  <dt>{label}</dt>
-                  <dd>{visible.filter((r) => r.type === type).length}</dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <EditorQueryState query={records} label="栏目统计" />
-          )}
-        </section>
-        <section>
-          <h2>快捷操作</h2>
-          <div className="admin-dashboard__actions">
+          <h3>快捷操作</h3>
+          <div className="dashboard-actions">
             {roleAtLeast(identity.role, "DraftWriter") && (
               <Button asChild variant="outline">
                 <Link to="/admin?tab=drafts&action=create">撰写史事</Link>
@@ -299,7 +400,7 @@ export function Dashboard() {
         </section>
       </div>
       {canReadLogs && (
-        <section>
+        <section className="dashboard-panel dashboard-panel--logs">
           <h2>最近操作日志</h2>
           {queryData(logs) ? (
             <ul>

@@ -27,7 +27,7 @@ import {
 import { AssociationPicker, formIds } from "./SectionForms";
 import { ids } from "./section-editor-data";
 import { FieldSelect } from "@/components/ui/select";
-import { Pencil, Redo2, Undo2 } from "lucide-react";
+import { ChevronDown, Pencil, Redo2, Undo2 } from "lucide-react";
 import { RecordText } from "@/features/records/RecordText";
 
 import {
@@ -58,6 +58,7 @@ const recordSchema = z.object({
   status: z.string(),
   date: z.string().nullish(),
   author_name: z.string().nullish(),
+  content: z.string().nullish(),
   review_comment: z.string().nullish(),
   related_character_ids: z.union([z.string(), z.array(id)]).nullish(),
 });
@@ -93,6 +94,19 @@ const statuses: Record<string, string> = {
   published: "已发布",
   withdrawn: "已撤回",
 };
+// The list API already supplies the viewer-authorized reading version.
+function recordExcerpt(content: string | null | undefined) {
+  const plain = (content ?? "")
+    .replace(/\[(?:\/?)(?:b|l|=|poem)\]/g, "")
+    .replace(/\[([^\[\]\r\n]+)\]\(([^)\r\n]*)\)/g, "$1")
+    .replace(/\*\*([^*\r\n]+)\*\*|`([^`\r\n]+)`/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+  const characters = Array.from(plain);
+  return characters.length > 200
+    ? characters.slice(0, 200).join("") + "…"
+    : plain;
+}
 const get = (data: FormData, key: string) => String(data.get(key) ?? "");
 const bool = (data: FormData, key: string) => data.has(key);
 
@@ -797,12 +811,14 @@ function ReviewForm({
           />
         </label>
         {reasonRequired && <p role="alert">请说明驳回原因。</p>}
-        <Button variant="unstyled" type="submit" value="approve">
-          通过并发布
-        </Button>
-        <Button variant="unstyled" type="submit" value="reject">
-          驳回并退回
-        </Button>
+        <div className="editorial-actions">
+          <Button type="submit" value="approve">
+            通过并发布
+          </Button>
+          <Button variant="outline" type="submit" value="reject">
+            驳回并退回
+          </Button>
+        </div>
       </fieldset>
       {save.note}
     </form>
@@ -869,12 +885,26 @@ function RecordDetails({
   const writer = roleAtLeast(identity.role, "DraftWriter");
   const supervisor = roleAtLeast(identity.role, "SupervisorGeneral");
   const draft = row.status === "draft" || row.status === "rejected";
-  const editable = canEditRecord(row, identity);
+  const editable = mode !== "review" && canEditRecord(row, identity);
   const versionEditable = editable;
   const finish = async () => {
     await Promise.all([query.refetch({ throwOnError: true }), refresh()]);
   };
   const save = useSave(refresh);
+  const versionEditor = useRef<HTMLElement>(null);
+  const versionTrigger = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (target !== null && target !== "original") {
+      versionEditor.current?.focus({ preventScroll: true });
+      versionEditor.current?.scrollIntoView({
+        block: "start",
+        behavior: "instant",
+      });
+    } else if (target === null && versionTrigger.current?.isConnected) {
+      versionTrigger.current.focus();
+      versionTrigger.current = null;
+    }
+  }, [target]);
   const versionTarget =
     typeof target === "number"
       ? versions?.find(
@@ -884,6 +914,12 @@ function RecordDetails({
   function activate(next: EditorTarget | null) {
     if (next === target) return true;
     if (!confirmDiscard()) return false;
+    if (
+      next !== null &&
+      next !== "original" &&
+      document.activeElement instanceof HTMLElement
+    )
+      versionTrigger.current = document.activeElement;
     setTarget(next);
     return true;
   }
@@ -892,6 +928,44 @@ function RecordDetails({
     setTarget(null);
     return true;
   }
+
+  // The all-records Edit action opens only the editor, with no reading panel behind it.
+  if (startEditing && mode === "all")
+    return (
+      <Dialog
+        open
+        title="编辑史事"
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+      >
+        {query.isError ? (
+          <ErrorState
+            title="阅读版本加载失败"
+            onRetry={() => void query.refetch()}
+          />
+        ) : !versions ? (
+          <LoadingState label="正在读取原文与阅读版本" />
+        ) : original && editable ? (
+          <RecordRelationEditor recordId={row.id}>
+            {(relation) => (
+              <RecordForm
+                record={row}
+                original={original}
+                relation={relation}
+                cancel={close}
+                finish={async () => {
+                  onSaved();
+                  await refresh();
+                }}
+              />
+            )}
+          </RecordRelationEditor>
+        ) : (
+          <p role="status">没有可编辑的原文。</p>
+        )}
+      </Dialog>
+    );
 
   return (
     <section
@@ -947,6 +1021,13 @@ function RecordDetails({
           ) : (
             <p role="status">没有可读取的原文。未开放原文编辑或审核操作。</p>
           )}
+          {!target &&
+            original &&
+            (mode === "review" || mode === "all") &&
+            row.status === "pending_review" &&
+            roleAtLeast(identity.role, "Reviewer") && (
+              <ReviewForm row={row} finish={refresh} />
+            )}
           <section aria-label="阅读版本">
             <h4>阅读版本</h4>
             {versions.map((version) => (
@@ -1004,7 +1085,11 @@ function RecordDetails({
             </Dialog>
           )}
           {target && target !== "original" && (
-            <section aria-label="当前编辑表单">
+            <section
+              ref={versionEditor}
+              tabIndex={-1}
+              aria-label="当前编辑表单"
+            >
               <Button
                 variant="unstyled"
                 type="button"
@@ -1027,13 +1112,6 @@ function RecordDetails({
               )}
             </section>
           )}
-          {!target &&
-            original &&
-            (mode === "review" || mode === "all") &&
-            row.status === "pending_review" &&
-            roleAtLeast(identity.role, "Reviewer") && (
-              <ReviewForm row={row} finish={refresh} />
-            )}
           {original && mine && writer && draft && (
             <Button
               variant="unstyled"
@@ -1157,9 +1235,10 @@ export function RecordWorkspace({
   );
   const current = useRef<typeof selection>(selection);
   const list = useRef<HTMLUListElement>(null);
-  const focusOnOpen = useRef(selection !== null);
+  const focusOnOpen = useRef(selection !== null && !selection.edit);
   const panelId = useId();
   const activeId = selection?.id;
+  const compactList = mode === "all" || mode === "review";
   useLayoutEffect(() => {
     current.current = selection;
     return () => {
@@ -1169,7 +1248,7 @@ export function RecordWorkspace({
   function select(id: number | null, edit = false) {
     const next = id === null ? null : { id, edit };
     current.current = next;
-    focusOnOpen.current = next !== null;
+    focusOnOpen.current = next !== null && !(compactList && edit);
     setSelection(next);
     setUnavailable(false);
   }
@@ -1232,7 +1311,9 @@ export function RecordWorkspace({
   function closeDetails() {
     if (!confirmDiscard()) return;
     const trigger = list.current?.querySelector<HTMLButtonElement>(
-      `[data-record-trigger="${activeId}"]`,
+      compactList && selection?.edit
+        ? `[data-record-edit-trigger="${activeId}"]`
+        : `[data-record-trigger="${activeId}"]`,
     );
     select(null);
     trigger?.focus();
@@ -1264,47 +1345,95 @@ export function RecordWorkspace({
         }}
       />
     );
-  else if (!rows) items = <TablePageSkeleton rows={5} label="正在读取稿件" className="page-skeleton--editorial-records" />;
+  else if (!rows)
+    items = (
+      <TablePageSkeleton
+        rows={5}
+        label="正在读取稿件"
+        className="page-skeleton--editorial-records"
+      />
+    );
   else if (!rows.length) items = <p>暂无稿件。</p>;
   else
     items = (
       <ul ref={list} className="editorial-list">
         {rows.map((row) => (
-          <li key={row.id} className="editorial-card">
+          <li
+            key={row.id}
+            className={
+              compactList
+                ? "editorial-card editorial-card--management"
+                : "editorial-card"
+            }
+            data-expanded={
+              row.id === activeId && !selection?.edit ? "true" : undefined
+            }
+          >
             <Button
               variant="unstyled"
               type="button"
               data-record-trigger={row.id}
-              aria-pressed={row.id === activeId}
-              aria-controls={row.id === activeId ? panelId : undefined}
+              className={compactList ? "editorial-management-title" : undefined}
+              aria-pressed={
+                row.id === activeId && !(compactList && selection?.edit)
+              }
+              aria-controls={
+                row.id === activeId && !(compactList && selection?.edit)
+                  ? panelId
+                  : undefined
+              }
               onClick={() => {
                 if (!confirmDiscard()) return;
                 setCreating(false);
                 select(row.id === activeId ? null : row.id);
               }}
             >
+              {compactList && <ChevronDown size={16} aria-hidden="true" />}
               {row.title}
+              {mode === "review" && (
+                <span
+                  className="editorial-management-review-hint"
+                  aria-hidden="true"
+                >
+                  预览审核
+                </span>
+              )}
             </Button>
-            <p>
+            <p
+              className={compactList ? "editorial-management-meta" : undefined}
+            >
               {row.grade} · {typeNames[row.type]} · {statuses[row.status]} · Lv.
               {row.access_level}
               {row.author_name ? ` · ${row.author_name}` : ""}
+              {compactList && row.date ? ` · ${row.date}` : ""}
             </p>
-            {canEditRecord(row, identity) && (
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                aria-label={`编辑史事：${row.title}`}
-                onClick={() => {
-                  if (!confirmDiscard()) return;
-                  setCreating(false);
-                  select(row.id, true);
-                }}
-              >
-                <Pencil size={16} aria-hidden="true" /> 编辑
-              </Button>
+            {compactList && (
+              <p className="editorial-management-excerpt">
+                {recordExcerpt(row.content) || "暂无可预览正文"}
+              </p>
             )}
+            <div
+              className={
+                compactList ? "editorial-management-actions" : "contents"
+              }
+            >
+              {mode !== "review" && canEditRecord(row, identity) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  aria-label={`编辑史事：${row.title}`}
+                  data-record-edit-trigger={row.id}
+                  onClick={() => {
+                    if (!confirmDiscard()) return;
+                    setCreating(false);
+                    select(row.id, true);
+                  }}
+                >
+                  <Pencil size={16} aria-hidden="true" /> 编辑
+                </Button>
+              )}
+            </div>
             {row.id === activeId && (
               <RecordSelection.Provider value={{ isCurrent, retire }}>
                 <RecordDetails
@@ -1318,6 +1447,10 @@ export function RecordWorkspace({
                   close={closeDetails}
                   onSaved={() => {
                     if (isCurrent()) {
+                      if (compactList && selection?.edit) {
+                        closeDetails();
+                        return;
+                      }
                       const next = { id: row.id, edit: false };
                       current.current = next;
                       setSelection(next);

@@ -175,6 +175,16 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
     void dialog.accept();
   });
   await page.goto("/admin.html?tab=roster");
+  await expect(main.getByRole("columnheader")).toHaveText([
+    "考号",
+    "姓名",
+    "绑定状态",
+    "激活尝试次数",
+    "操作",
+  ]);
+  await expect(
+    main.getByRole("row").filter({ hasText: row.legal_name }).getByRole("cell"),
+  ).toHaveCount(5);
   const options = main.getByLabel("核验人物");
   await options.click();
   await expect(page.getByRole("option")).toHaveText([
@@ -289,11 +299,16 @@ test("受委授权的副监制不能修改平级或停用已绑定账号", async
     },
   );
   await page.goto("/admin.html?tab=users");
-  const peer = main.getByRole("listitem").filter({ hasText: "合成总监制" });
-  const delegate = main
-    .getByRole("listitem")
-    .filter({ hasText: "合成绑定委员" });
-  await expect(peer.getByRole("heading")).toBeVisible();
+  const peer = main.getByRole("row").filter({ hasText: "合成总监制" });
+  const delegate = main.getByRole("row").filter({ hasText: "合成绑定委员" });
+  await expect(peer.getByRole("cell", { name: "合成总监制" })).toBeVisible();
+  await expect(main.getByRole("columnheader")).toHaveText([
+    "账号",
+    "职务角色",
+    "访问等级",
+    "创建时间",
+    "操作",
+  ]);
   await expect(peer.getByRole("button", { name: "改角色" })).toHaveCount(0);
   await expect(delegate.getByRole("button", { name: "停用" })).toHaveCount(0);
   await delegate.getByRole("button", { name: "改角色" }).click();
@@ -337,8 +352,13 @@ test("委员会最高权限可管理其他最高层账号并创建任意委员�
     },
   );
   await page.goto("/admin.html?tab=users");
-  const director = main.getByRole("listitem").filter({ hasText: "合成主任" });
-  await expect(director.getByText("主任委员 · 委员会最高权限")).toBeVisible();
+  const director = main.getByRole("row").filter({ hasText: "合成主任" });
+  await expect(
+    director.getByRole("cell", { name: "主任委员", exact: true }),
+  ).toBeVisible();
+  await expect(
+    director.getByRole("cell", { name: "委员会最高权限" }),
+  ).toBeVisible();
   await director.getByRole("button", { name: "改角色" }).click();
   await director.getByLabel("新角色").click();
   await expect(
@@ -420,4 +440,117 @@ test("主任委员保存正式设置并按操作审计列表展示文本", async
   await expect(main.getByText(details, { exact: true })).toBeVisible();
   await expect(main.locator("img")).toHaveCount(0);
   expect(writes).toHaveLength(1);
+});
+
+test("名册与职员表格在窄屏和明暗主题中保持可访问的列关系", async ({
+  page,
+}, testInfo) => {
+  const rows = [
+    {
+      exam_no: "0424251560",
+      legal_name: "合成学生甲",
+      revision: 3,
+      username: "synthetic-bound",
+      bound_at: "2026-01-01",
+      revoked_at: null,
+      activation_attempts: 2,
+    },
+    {
+      exam_no: "0424251559",
+      legal_name: "合成学生乙",
+      revision: 1,
+      username: null,
+      bound_at: null,
+      revoked_at: null,
+      activation_attempts: 0,
+    },
+  ];
+  const { main, writes } = await setup(
+    page,
+    "ExecutiveDeputyChair",
+    5,
+    (route, url) => {
+      if (url.pathname === "/api/roster/meta")
+        return route.fulfill({ json: { revision: 1, count: rows.length } });
+      if (url.pathname === "/api/roster") return route.fulfill({ json: rows });
+      if (url.pathname === "/api/characters")
+        return route.fulfill({ json: [] });
+      if (url.pathname === "/api/users")
+        return route.fulfill({
+          json: [
+            {
+              id: 8,
+              username: "synthetic-staff",
+              role: "DraftWriter",
+              access_level: 1,
+              revision: 3,
+              created_at: "2026-01-01",
+            },
+          ],
+        });
+    },
+  );
+  for (const mobile of [false, true]) {
+    await page.setViewportSize({ width: mobile ? 390 : 1440, height: 850 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto("/admin?tab=roster");
+      const table = main.getByRole("table");
+      await expect(table.getByRole("columnheader")).toHaveCount(5);
+      const first = table.getByRole("row").filter({ hasText: "合成学生甲" });
+      await expect(first.getByRole("cell")).toHaveText([
+        "0424251560",
+        "合成学生甲",
+        "已绑定 · synthetic-bound",
+        "2",
+        /核验人物/,
+      ]);
+      const region = main.getByRole("region", { name: "班级名册表格" });
+      expect(
+        await region.evaluate(
+          (element) =>
+            element.getBoundingClientRect().right <= window.innerWidth + 1,
+        ),
+      ).toBe(true);
+      const rosterScreenshot = testInfo.outputPath(
+        "roster-" + mobile + "-" + theme + ".png",
+      );
+      await page.screenshot({ path: rosterScreenshot });
+      await testInfo.attach("roster-" + mobile + "-" + theme, {
+        path: rosterScreenshot,
+        contentType: "image/png",
+      });
+      await page.goto("/admin?tab=users");
+      await expect(main.getByRole("columnheader")).toHaveCount(5);
+      const user = main.getByRole("row").filter({ hasText: "synthetic-staff" });
+      await expect(user.getByRole("cell")).toHaveText([
+        "synthetic-staff",
+        "执笔委员",
+        "班级访问等级 Lv.1",
+        "2026-01-01",
+        /改角色/,
+      ]);
+      await user.getByRole("button", { name: "改角色" }).click();
+      await expect(user.getByLabel("新角色")).toBeVisible();
+      await user.getByRole("button", { name: "取消" }).click();
+      await expect(user.getByLabel("新角色")).toHaveCount(0);
+      expect(
+        await main
+          .getByRole("region", { name: "职员管理表格" })
+          .evaluate(
+            (element) =>
+              element.getBoundingClientRect().right <= window.innerWidth + 1,
+          ),
+      ).toBe(true);
+      const usersScreenshot = testInfo.outputPath(
+        "users-" + mobile + "-" + theme + ".png",
+      );
+      await page.screenshot({ path: usersScreenshot });
+      await testInfo.attach("users-" + mobile + "-" + theme, {
+        path: usersScreenshot,
+        contentType: "image/png",
+      });
+    }
+  }
+  expect(writes).toHaveLength(0);
 });

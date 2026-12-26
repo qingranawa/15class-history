@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useEditPanelFocus } from "./useEditPanelFocus";
 import { EmptyState } from "@/components/ui/states";
 import { Button } from "@/components/ui/button";
 import { z } from "zod";
@@ -85,6 +86,7 @@ export function EditorialSection({
     null,
   );
   const [form, setForm] = useState(0);
+  const editPanel = useEditPanelFocus<HTMLHeadingElement>();
   const [unavailable, setUnavailable] = useState(false);
   const base = routes[mode];
   const recordsQuery = useEditorQuery(
@@ -178,6 +180,7 @@ export function EditorialSection({
     setItem(next && { id: next.id, revision: next.revision });
     setUnavailable(false);
     setForm((current) => current + 1);
+    if (next) editPanel.reveal();
   }
   function clearUnavailable() {
     saved();
@@ -295,7 +298,7 @@ export function EditorialSection({
         {!rows.length && <p>暂无条目。</p>}
       </section>
       <section className="editorial-panel">
-        <h2>
+        <h2 ref={editPanel.ref} tabIndex={-1}>
           {currentSelection && item
             ? `编辑：${get("title")}`
             : item
@@ -604,6 +607,7 @@ export function BiographyWorkspace({
     sourceChoices,
   );
   const [selected, setSelected] = useState<number | null>(null);
+  const editPanel = useEditPanelFocus<HTMLHeadingElement>();
   const [history, setHistory] = useState<number | null>(null);
   const [formKey, setFormKey] = useState(0);
   const [operation, setOperation] = useState(false);
@@ -662,7 +666,10 @@ export function BiographyWorkspace({
                       type="button"
                       variant="outline"
                       onClick={() => {
-                        if (discard()) setSelected(row.id);
+                        if (discard()) {
+                          setSelected(row.id);
+                          editPanel.reveal();
+                        }
                       }}
                     >
                       编辑
@@ -726,7 +733,9 @@ export function BiographyWorkspace({
       </section>
       {(own || item) && (
         <section className="editorial-panel">
-          <h3>{item ? "编辑列传" : "创建列传"}</h3>
+          <h3 ref={editPanel.ref} tabIndex={-1}>
+            {item ? "编辑列传" : "创建列传"}
+          </h3>
           <SafeForm
             key={`${item?.id ?? "own-new"}:${item?.revision ?? 0}:${formKey}`}
             reload={() => {

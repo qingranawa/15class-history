@@ -31,9 +31,29 @@ for (const [theme, width, height] of [
         name: "编辑史事：合成已发布史事",
       });
       await expect(edit).toBeVisible();
-      await edit.click();
+      const card = page
+        .locator(".editorial-card--management")
+        .filter({ has: edit });
+      await expect(card.locator(".editorial-management-excerpt")).toContainText(
+        "合成正文",
+      );
+      const excerptBox = await card
+        .locator(".editorial-management-excerpt")
+        .boundingBox();
+      if (!excerptBox) throw new Error("正文摘要未出现");
+      await page.mouse.click(excerptBox.x + 4, excerptBox.y + 4);
+      await expect(
+        page.getByRole("region", { name: "史事原文" }),
+      ).toBeVisible();
       const dialog = page.getByRole("dialog", { name: "编辑史事" });
+      await expect(dialog).toHaveCount(0);
+      await page.getByRole("button", { name: "返回史事列表" }).click();
+      await edit.click();
       await expect(dialog).toBeVisible();
+      await expect(page.getByRole("region", { name: "史事原文" })).toHaveCount(
+        0,
+      );
+      await expect(card).not.toHaveAttribute("data-expanded", "true");
       await expect(dialog.getByLabel("标题")).toHaveValue("合成已发布史事");
       await expect(
         dialog.getByRole("combobox", { name: "学期" }),

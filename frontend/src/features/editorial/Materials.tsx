@@ -1,3 +1,4 @@
+import { useEditPanelFocus } from "./useEditPanelFocus";
 import { useRef, useState, type FormEvent, type RefObject } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
@@ -136,9 +137,20 @@ export function SubmitPage({
   );
 }
 
-function MaterialForm({ item, pending, blocked, save, close }: {
-  item: Material | null; pending: boolean; blocked: boolean;
-  save: (payload: MaterialFields, input: MaterialFields) => Promise<void>; close: () => void;
+function MaterialForm({
+  item,
+  pending,
+  blocked,
+  save,
+  close,
+  focusRef,
+}: {
+  item: Material | null;
+  pending: boolean;
+  blocked: boolean;
+  focusRef: RefObject<HTMLInputElement | null>;
+  save: (payload: MaterialFields, input: MaterialFields) => Promise<void>;
+  close: () => void;
 }) {
   const [error, setError] = useState("");
   const [type, setType] = useState<Material["material_type"]>(item?.material_type ?? "text");
@@ -163,7 +175,15 @@ function MaterialForm({ item, pending, blocked, save, close }: {
     <form className="editorial-form" method="post" onSubmit={submit}>
       <fieldset disabled={pending || blocked}>
         <legend>{item ? "编辑素材" : "新建素材"}</legend>
-        <label>标题<Input name="title" defaultValue={item?.title ?? ""} required /></label>
+        <label>
+          标题
+          <Input
+            ref={focusRef}
+            name="title"
+            defaultValue={item?.title ?? ""}
+            required
+          />
+        </label>
         <label>类型<Select value={type} onChange={(event) => setType(event.currentTarget.value as Material["material_type"])}>
           {types.map(([value, label]) => <option value={value} key={value}>{label}</option>)}
         </Select></label>
@@ -183,6 +203,7 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
   const staff = roleAtLeast(identity.role, "MaterialCollector");
   const manager = roleAtLeast(identity.role, "SupervisorGeneral");
   const collector = identity.role === "MaterialCollector";
+  const editPanel = useEditPanelFocus<HTMLInputElement>();
   const [filter, setFilter] = useState("");
   const [editing, setEditing] = useState<Material | null | undefined>(initialCreate ? null : undefined);
   const [confirmDelete, setConfirmDelete] = useState<number | null>(null);
@@ -279,6 +300,7 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
       {editing && rows && !editableRevision && <p role="alert">当前素材或其修订已不可用，请重新读取。</p>}
       {(editing === null || editableRevision) && (
         <MaterialForm
+          focusRef={editPanel.ref}
           key={editableRevision ? `${editableRevision.id}:${editableRevision.revision}` : "new"}
           item={editableRevision || null} pending={op.pending} blocked={op.conflict}
           close={() => { if (discard()) setEditing(undefined); }}
@@ -319,7 +341,19 @@ export function Materials({ initialCreate = false }: { initialCreate?: boolean }
                 </details>
                 {row.revision < 1 && <p>尚无可写入的修订号。此素材暂只读，请刷新后再核对。</p>}
                 <div className="editorial-actions">
-                  <Button variant="unstyled" type="button" disabled={frozen} onClick={() => { if (discard()) setEditing(row); }}>编辑</Button>
+                  <Button
+                    variant="unstyled"
+                    type="button"
+                    disabled={frozen}
+                    onClick={() => {
+                      if (discard()) {
+                        setEditing(row);
+                        editPanel.reveal();
+                      }
+                    }}
+                  >
+                    编辑
+                  </Button>
                   <Button variant="unstyled" type="button" disabled={frozen || row.decision === "accepted"} onClick={() => { void update(row, "/decision", "PUT", { decision: "accepted" }); }}>采纳</Button>
                   <Button variant="unstyled" type="button" disabled={blocked || row.decision === "rejected"} onClick={() => { void update(row, "/decision", "PUT", { decision: "rejected" }); }}>未采纳</Button>
                   {next && <Button variant="unstyled" type="button" disabled={frozen} onClick={() => { void update(row, "", "PUT", { status: next[0] }); }}>{next[1]}</Button>}

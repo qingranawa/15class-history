@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { useEditPanelFocus } from "./useEditPanelFocus";
 import { Button } from "@/components/ui/button";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import { LEGACY_GRADES, type LegacySearch } from "@/app/legacy-routing";
@@ -30,6 +31,7 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
   const recordsQuery = useEditorQuery(["timeline-records"], "/api/records", sourceChoices);
   const historiesQuery = useEditorQuery(["timeline-committee"], "/api/committee-history", historyItems);
   const [selection, setSelection] = useState<{ type: "record" | "committee_history"; id: number }>({ type: "record", id: 0 });
+  const editPanel = useEditPanelFocus<HTMLHeadingElement>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const entries = queryData(listQuery);
@@ -123,11 +125,13 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
                     type="button"
                     variant="outline"
                     onClick={() => {
-                      if (discard())
+                      if (discard()) {
                         setSelection({
                           type: row.source_type,
                           id: row.source_id,
                         });
+                        editPanel.reveal();
+                      }
                     }}
                   >
                     编辑年表条目
@@ -166,7 +170,9 @@ export function TimelineWorkspace({ search, update, dirty, saved, discard }: Gua
         {!entries.length && <p>暂无年表条目。</p>}
       </section>
       <section className="editorial-panel">
-        <h2>添加 / 更新年表来源</h2>
+        <h2 ref={editPanel.ref} tabIndex={-1}>
+          添加 / 更新年表来源
+        </h2>
         <div className="editorial-controls">
           <label>
             来源类型
