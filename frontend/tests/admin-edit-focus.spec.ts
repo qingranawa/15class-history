@@ -122,6 +122,17 @@ for (const fixture of fixtures) {
           })
         : page.locator("li.editorial-card").first();
     await expect(selected).toBeVisible();
+    if (fixture.tab !== "materials") {
+      await selected.getByRole("button", { name: /合成条目 1/ }).click();
+      await expect(
+        selected.getByRole("region", { name: "条目预览" }),
+      ).toBeVisible();
+      await selected.getByRole("button", { name: "关闭预览" }).click();
+      await expect(
+        selected.getByRole("region", { name: "条目预览" }),
+      ).toHaveCount(0);
+      expect(writes).toEqual([]);
+    }
     const openMaterialEditor = async () => {
       const lastMaterial = selected.getByRole("button", {
         name: "查看素材：合成条目 25",
@@ -164,6 +175,55 @@ for (const fixture of fixtures) {
     await expect(focus).toBeFocused();
     await expect(focus).toBeInViewport();
     expect(writes).toEqual([]);
+    const geometry = await page.evaluate(() => {
+      const layout = document.querySelector<HTMLElement>(".admin-layout")!;
+      const main = document.querySelector<HTMLElement>(".admin-main")!;
+      return {
+        windowScroll: window.scrollY,
+        layoutTop: layout.getBoundingClientRect().top,
+        height: layout.clientHeight,
+        mainHeight: main.clientHeight,
+        viewport: window.innerHeight,
+        documentHeight: document.documentElement.scrollHeight,
+      };
+    });
+    expect(geometry.windowScroll).toBe(0);
+    expect(geometry.layoutTop).toBe(0);
+    expect(geometry.height).toBe(geometry.viewport);
+    expect(geometry.mainHeight).toBeLessThanOrEqual(geometry.viewport);
+    expect(geometry.documentHeight).toBeLessThanOrEqual(geometry.viewport);
+    if (fixture.tab === "committee") {
+      await page
+        .getByLabel("正文", { exact: true })
+        .fill("[b]合成实时预览[/b]");
+      await expect(
+        page
+          .getByRole("region", { name: "正文实时预览" })
+          .getByText("合成实时预览", { exact: true }),
+      ).toBeVisible();
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByRole("button", { name: "取消", exact: true }).click();
+      expect(writes).toEqual([]);
+      await expect(
+        page.getByRole("heading", { name: "新增委员会史" }),
+      ).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await selected.getByRole("button", { name: "编辑", exact: true }).click();
+      await expect(
+        page.getByRole("heading", { name: /编辑：/ }),
+      ).toBeInViewport();
+      await page.getByRole("button", { name: "阅读预览", exact: true }).click();
+      await expect(
+        page.getByRole("region", { name: "正文实时预览" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "编辑正文", exact: true }).click();
+      await expect(page.getByLabel("正文", { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      await page.screenshot({
+        path: test.info().outputPath("committee-mobile-dark.png"),
+      });
+    }
     if (fixture.tab === "materials") {
       await page.getByRole("button", { name: "取消", exact: true }).click();
       await expect(page.getByText("编辑素材", { exact: true })).toHaveCount(0);

@@ -20,7 +20,7 @@ export type DialogProps = {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
-  presentation?: "default" | "reader" | "drawer";
+  presentation?: "default" | "reader" | "drawer" | "editor";
   children: ReactNode;
 };
 
@@ -90,7 +90,9 @@ export function Dialog({
           ? "ui-dialog archive-reader"
           : presentation === "drawer"
             ? "ui-dialog ui-dialog--drawer"
-            : "ui-dialog"
+            : presentation === "editor"
+              ? "ui-dialog ui-dialog--record-editor"
+              : "ui-dialog"
       }
       data-slot="dialog"
       aria-labelledby={titleId}

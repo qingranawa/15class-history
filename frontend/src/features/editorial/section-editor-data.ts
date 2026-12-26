@@ -1,16 +1,10 @@
 import { z } from "zod";
 import { accessLevel, integerId, revision, shortText } from "./lifecycle";
 
+import { ids } from "./association-utils";
+export { ids } from "./association-utils";
+
 const idList = z.union([z.array(integerId), z.string()]).nullish();
-export function ids(input: unknown): number[] {
-  let value = input;
-  if (typeof input === "string") {
-    try { value = JSON.parse(input) as unknown; } catch { return []; }
-  }
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value.filter((entry): entry is number => typeof entry === "number" &&
-    Number.isSafeInteger(entry) && entry > 0))];
-}
 
 const base = z.object({ id: integerId, title: z.string(), revision, access_level: accessLevel });
 const article = base.extend({ status: z.string(), body: shortText, related_record_ids: idList });

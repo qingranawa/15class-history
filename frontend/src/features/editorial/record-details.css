@@ -1,0 +1,20 @@
+.record-reading .archive-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.82;
+}
+.record-reading .archive-text a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.record-reading .archive-text-center {
+  text-align: center;
+}
+.record-reading .archive-poem {
+  text-align: center;
+  font-style: italic;
+  color: var(--primary);
+  border-inline-start: 1px solid var(--primary);
+  margin-block: 1em;
+  padding-inline-start: 1em;
+}

@@ -1,0 +1,93 @@
+.record-editor,
+.record-editor__fields,
+.record-editor__section {
+  min-width: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+.record-editor__fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.record-editor__section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.55rem;
+}
+.record-editor__section-heading h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.record-editor__status {
+  font-size: 0.9rem;
+}
+.record-editor__body-grid {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+  align-items: start;
+}
+.record-editor__entry {
+  min-width: 0;
+}
+.record-editor__entry textarea {
+  min-height: 22rem;
+}
+.record-editor__preview.editorial-record-preview {
+  max-height: none;
+  min-height: 22rem;
+  overflow: visible;
+  min-width: 0;
+  padding: 1rem;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.record-editor__paper {
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.record-editor__paper .archive-text {
+  line-height: 1.9;
+}
+.record-editor__switch {
+  display: none;
+}
+@media (max-width: 768px) {
+  .record-editor__body-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .record-editor__switch {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .record-editor__body-grid[data-pane="preview"] .record-editor__entry,
+  .record-editor__body-grid[data-pane="edit"] .record-editor__preview {
+    display: none;
+  }
+  .record-editor__entry textarea {
+    min-height: 17rem;
+  }
+  .record-editor__preview.editorial-record-preview {
+    min-height: 17rem;
+  }
+}
+.record-editor__paper .archive-text a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+.record-editor__paper .archive-text-center {
+  text-align: center;
+}
+.record-editor__paper .archive-poem {
+  text-align: center;
+  font-style: italic;
+  color: var(--primary);
+  border-inline-start: 1px solid var(--primary);
+  margin-block: 1em;
+  padding-inline-start: 1em;
+}

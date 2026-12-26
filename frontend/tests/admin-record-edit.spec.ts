@@ -147,14 +147,19 @@ for (const [theme, width, height] of [
         const tools = mobileDialog.locator(".editorial-record-tools");
         await tools.scrollIntoViewIfNeeded();
         const toolsBox = await tools.boundingBox();
-        const actions = mobileDialog.locator(".editorial-form__actions");
+        const actions = mobileDialog.locator(".record-editor__toolbar");
         const actionsBox = await actions.boundingBox();
         expect(toolsBox).not.toBeNull();
         expect(actionsBox).not.toBeNull();
-        expect(toolsBox!.y + toolsBox!.height).toBeLessThanOrEqual(actionsBox!.y);
+        expect(actionsBox!.y + actionsBox!.height).toBeLessThanOrEqual(
+          toolsBox!.y,
+        );
         await expect(actions).toBeInViewport();
         const save = mobileDialog.getByRole("button", { name: "保存史事原文" });
-        const cancel = mobileDialog.getByRole("button", { name: "取消", exact: true });
+        const cancel = mobileDialog.getByRole("button", {
+          name: "关闭对话框",
+          exact: true,
+        });
         expect(
           await save.evaluate((element) => getComputedStyle(element).backgroundColor),
         ).not.toBe(
@@ -168,7 +173,7 @@ for (const [theme, width, height] of [
           dialog.getByRole("heading", { name: "基本信息" }),
         ).toBeInViewport();
         await expect(
-          dialog.getByRole("button", { name: "取消", exact: true }),
+          dialog.getByRole("button", { name: "关闭对话框", exact: true }),
         ).toBeVisible();
         await page.screenshot({
           path: "test-results/uiux-editor-mobile-dark.png",

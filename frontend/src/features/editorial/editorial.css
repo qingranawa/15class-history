@@ -282,3 +282,9 @@ dialog.ui-dialog:has(.editorial-form) .editorial-form__actions {
   font-size: .75rem;
   white-space: nowrap;
 }
+
+.editorial-management-heading { grid-column: 1; min-width: 0; margin: 0; font: inherit; }
+.editorial-management-heading .editorial-management-title { width: 100%; }
+@media (max-width: 580px) {
+  .editorial-card--management:has(.editorial-management-actions > :nth-child(2)) .editorial-management-heading { grid-column: 1 / -1; }
+}
