@@ -339,3 +339,24 @@ test("archived installs ignore the parent npm script workspace and prefix", () =
     /cwd: baseline,\s*env: \{ \.\.\.archiveEnv, GITHUB_SHA: commit \}/,
   );
 });
+
+test("L2 installs, probes and runs every browser under the same HOME", () => {
+  const source = read(".github/workflows/ci.yml")
+    .split("  l2-frontend:\n")[1]
+    .split("\n  l2-")[0];
+  assert.ok(source);
+  assert.doesNotMatch(source, /^\s*HOME:/m);
+  const install = source.indexOf(
+    "playwright install --with-deps chromium firefox webkit",
+  );
+  const probe = source.indexOf("Verify every installed browser launches");
+  const full = source.indexOf("Full React E2E in Chromium, Firefox and WebKit");
+  const visual = source.indexOf("Run full visual regression comparison");
+  assert.ok(install >= 0 && install < probe && probe < full && full < visual);
+  assert.match(
+    source,
+    /for \(const \[name, engine\] of Object.entries\(browserEngines\)\)/,
+  );
+  assert.match(source, /engine.launch\(\{ headless: true \}\)/);
+  assert.match(source, /REACT_TEST_ENGINES: chromium,firefox,webkit/);
+});

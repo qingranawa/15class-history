@@ -333,9 +333,21 @@ jobs:
         run: npm run check:public-artifact && npm run check:react-bundle-budget
       - name: Feature parity contract
         run: npm run check:feature-parity
+      - name: Verify every installed browser launches
+        run: |
+          node --input-type=module <<'NODE'
+          import { browserEngines } from "./frontend/scripts/browser-engines.mjs";
+          for (const [name, engine] of Object.entries(browserEngines)) {
+            const browser = await engine.launch({ headless: true });
+            try {
+              console.log(name + ": " + browser.version());
+            } finally {
+              await browser.close();
+            }
+          }
+          NODE
       - name: Full React E2E in Chromium, Firefox and WebKit
         env:
-          HOME: /root
           REACT_TEST_ENGINES: chromium,firefox,webkit
         run: npm run test:browser
       - name: Run full visual regression comparison
