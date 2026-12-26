@@ -73,6 +73,7 @@
 .editorial-record-preview .archive-text { line-height: 1.8; }
 .editorial-record-preview__empty { margin: 0; color: var(--muted-foreground); font-size: .875rem; }
 .editorial-record-preview--reading { padding: 0; border: 0; background: transparent; }
+.editorial-record-preview--reading .archive-text { white-space: pre-wrap; }
 .editorial-record-preview--reading h4 { color: var(--foreground); font-size: .95rem; }
 .editorial-form__actions { position: sticky; z-index: 3; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem; margin-block-start: .25rem; padding: .75rem max(.25rem, env(safe-area-inset-right)) calc(.75rem + env(safe-area-inset-bottom)) max(.25rem, env(safe-area-inset-left)); border-top: 1px solid var(--border); background: color-mix(in srgb, var(--card) 96%, transparent); backdrop-filter: blur(8px); }
 .editorial-form__actions > [role="status"], .editorial-form__actions > [role="alert"] { margin-inline-end: auto; }

@@ -61,7 +61,7 @@ test("supervisor all-records filters real lifecycle states and can return a pend
             sort_order: 0,
             status: "draft",
             name: "原文",
-            body: "合成正文",
+            body: "合成正文\n保留  双空格",
           },
         ],
       });
@@ -91,9 +91,11 @@ test("supervisor all-records filters real lifecycle states and can return a pend
     main.getByRole("button", { name: rows[0]!.title, exact: true }),
   ).toHaveCount(0);
   await main.getByRole("button", { name: rows[2]!.title, exact: true }).click();
-  const body = main.getByText("合成正文").first();
+  const body = main.getByLabel("史事原文").locator(".archive-text");
   await expect(body).toBeVisible();
   await expect(body).toHaveCSS("white-space", "pre-wrap");
+  await expect(body.locator("br")).toHaveCount(1);
+  expect(await body.textContent()).toContain("保留  双空格");
   await expect(
     main.getByRole("button", { name: "提交审核", exact: true }),
   ).toHaveCount(0);
