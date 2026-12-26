@@ -9,6 +9,8 @@ import {
 } from "@/session/committee-roles";
 import { permissionLabel } from "@/session/staff-roles";
 import { auditActionLabel } from "./audit-labels";
+import "./access-workspace.css";
+import "./admin-directory-table.css";
 import { EditorQueryState, queryData, roleAtLeast, useEditor, useEditorQuery, writeError } from "@/features/editorial/lifecycle";
 
 import { Input, Select } from "@/components/ui/controls";
@@ -168,93 +170,148 @@ function UserWorkspace() {
       {!rows ? (
         <EditorQueryState query={list} label="用户" />
       ) : (
-        <ul className="editorial-list">
-          {rows.map((row) => (
-            <li key={row.id} className="editorial-card">
-              <h3>{row.username}</h3>
-              <p>
-                {labels[row.role]} ·{" "}
-                {permissionLabel(row.role, row.access_level)}
-                {row.bound ? " · 已绑定班级身份" : ""}
-              </p>
-              {row.created_at && (
-                <time dateTime={row.created_at}>{row.created_at}</time>
-              )}
-              {canManage(row) && (
-                <div className="editorial-actions">
-                  <Button variant="unstyled"
-                    type="button"
-                    disabled={action.busy || action.stale}
-                    onClick={() =>
-                      setEdit({ id: row.id, revision: row.revision })
-                    }
-                  >
-                    改角色
-                  </Button>
-                  {!row.bound && (
-                    <Button variant="unstyled"
-                      type="button"
-                      disabled={action.busy || action.stale}
-                      onClick={() => {
-                        if (window.confirm("确认停用这个账号？"))
-                          void action.run(
-                            () =>
-                              write(
-                                "/api/users/" + row.id,
-                                "DELETE",
-                                undefined,
-                                row.revision,
-                              ),
-                            "账号已停用。",
+        <div
+          className="access-workspace__scroll admin-directory-table"
+          role="region"
+          aria-label="职员管理表格"
+          tabIndex={0}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">账号</th>
+                <th scope="col">职务角色</th>
+                <th scope="col">访问等级</th>
+                <th scope="col">创建时间</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id}>
+                  <td>
+                    {row.username}
+                    {row.bound && (
+                      <small className="admin-directory-table__muted admin-directory-table__secondary">
+                        已绑定班级身份
+                      </small>
+                    )}
+                  </td>
+                  <td>{labels[row.role]}</td>
+                  <td>{permissionLabel(row.role, row.access_level)}</td>
+                  <td>
+                    {row.created_at ? (
+                      <time dateTime={row.created_at}>{row.created_at}</time>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>
+                    {canManage(row) && (
+                      <div className="admin-directory-table__actions">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          disabled={action.busy || action.stale}
+                          onClick={() =>
+                            setEdit({ id: row.id, revision: row.revision })
+                          }
+                        >
+                          改角色
+                        </Button>
+                        {!row.bound && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            disabled={action.busy || action.stale}
+                            onClick={() => {
+                              if (window.confirm("确认停用这个账号？"))
+                                void action.run(
+                                  () =>
+                                    write(
+                                      "/api/users/" + row.id,
+                                      "DELETE",
+                                      undefined,
+                                      row.revision,
+                                    ),
+                                  "账号已停用。",
+                                );
+                            }}
+                          >
+                            停用
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                    {edit?.id === row.id && canManage(row) && (
+                      <form
+                        className="editorial-form admin-directory-table__form"
+                        method="post"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          const role = userRole.safeParse(
+                            new FormData(event.currentTarget).get("role"),
                           );
-                      }}
-                    >
-                      停用
-                    </Button>
-                  )}
-                </div>
+                          if (
+                            !role.success ||
+                            !editingRoles.includes(role.data)
+                          )
+                            return;
+                          void action.run(async () => {
+                            await write(
+                              "/api/users/" + row.id + "/role",
+                              "PUT",
+                              { role: role.data },
+                              edit.revision,
+                            );
+                            setEdit(null);
+                          }, "角色已更新。");
+                        }}
+                      >
+                        <label>
+                          新角色
+                          <Select name="role" defaultValue={row.role}>
+                            {editingRoles.map((role) => (
+                              <option key={role} value={role}>
+                                {labels[role]}
+                              </option>
+                            ))}
+                          </Select>
+                        </label>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="submit"
+                          disabled={action.busy || action.stale}
+                        >
+                          保存角色
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          type="button"
+                          onClick={() => setEdit(null)}
+                        >
+                          取消
+                        </Button>
+                      </form>
+                    )}
+                    {!canManage(row) && (
+                      <span className="admin-directory-table__muted">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {!rows.length && (
+                <tr>
+                  <td colSpan={5}>暂无账号。</td>
+                </tr>
               )}
-              {edit?.id === row.id && canManage(row) && (
-                <form
-                  className="editorial-form"
-                  method="post"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const role = userRole.safeParse(
-                      new FormData(event.currentTarget).get("role"),
-                    );
-                    if (!role.success || !editingRoles.includes(role.data))
-                      return;
-                    void action.run(async () => {
-                      await write(
-                        "/api/users/" + row.id + "/role",
-                        "PUT",
-                        { role: role.data },
-                        edit.revision,
-                      );
-                      setEdit(null);
-                    }, "角色已更新。");
-                  }}
-                >
-                  <label>
-                    新角色
-                    <Select name="role" defaultValue={row.role}>
-                      {editingRoles.map((role) => (
-                        <option key={role} value={role}>
-                          {labels[role]}
-                        </option>
-                      ))}
-                    </Select>
-                  </label>
-                  <Button variant="unstyled" type="submit" disabled={action.busy || action.stale}>
-                    保存角色
-                  </Button>
-                </form>
-              )}
-            </li>
-          ))}
-          {!rows.length && <li>暂无账号。</li>}
-        </ul>
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   );

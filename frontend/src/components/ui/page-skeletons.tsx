@@ -100,7 +100,7 @@ export function ChapterPageSkeleton({ rows = 4 }: { rows?: number }) {
 export function DashboardPageSkeleton() {
   return (
     <div
-      className="page-skeleton page-skeleton--dashboard"
+      className="page-skeleton page-skeleton--dashboard dashboard-overview"
       role="status"
       aria-label="正在加载工作台"
       aria-busy="true"
@@ -109,19 +109,58 @@ export function DashboardPageSkeleton() {
         <Skeleton className="page-skeleton__dashboard-title" />
         <Skeleton className="page-skeleton__dashboard-subtitle" />
       </header>
-      <div className="page-skeleton__metrics">
-        {Array.from({ length: 5 }, (_, index) => (
-          <article key={index}>
-            <Skeleton />
-            <Skeleton />
-            <Skeleton />
-          </article>
+      <div className="dashboard-metrics">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div
+            key={index}
+            className={
+              index === 0
+                ? "dashboard-metric dashboard-metric--featured"
+                : "dashboard-metric"
+            }
+          >
+            <Skeleton className="dashboard-skeleton__label" />
+            <Skeleton className="dashboard-skeleton__number" />
+          </div>
         ))}
       </div>
-      <div className="page-skeleton__dashboard-columns">
+      <div className="dashboard-grid">
+        <section className="dashboard-panel dashboard-panel--grades">
+          <Skeleton className="dashboard-skeleton__label" />
+          <div className="dashboard-skeleton__bars">
+            {[32, 54, 80, 26, 48, 12].map((height, index) => (
+              <svg
+                aria-hidden="true"
+                key={index}
+                viewBox="0 0 40 100"
+                preserveAspectRatio="none"
+              >
+                <rect
+                  x="5"
+                  y={100 - height}
+                  width="30"
+                  height={height}
+                  rx="2"
+                />
+              </svg>
+            ))}
+          </div>
+          <Skeleton />
+        </section>
+        <section className="dashboard-panel dashboard-panel--categories">
+          <Skeleton className="dashboard-skeleton__label" />
+          <div className="dashboard-donut">
+            <Skeleton className="dashboard-skeleton__ring" />
+            <div className="dashboard-legend">
+              <Skeleton />
+              <Skeleton />
+              <Skeleton />
+            </div>
+          </div>
+        </section>
         {Array.from({ length: 2 }, (_, index) => (
-          <section key={index}>
-            <Skeleton />
+          <section key={index} className="dashboard-panel">
+            <Skeleton className="dashboard-skeleton__label" />
             <Skeleton />
             <Skeleton />
             <Skeleton />

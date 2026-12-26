@@ -7,6 +7,7 @@ import { Select, Textarea } from "@/components/ui/controls";
 
 import { Button } from "@/components/ui/button";
 import { AccessWorkspace } from "./AccessWorkspace";
+import "./admin-directory-table.css";
 
 import {
   EditorQueryState,
@@ -152,7 +153,8 @@ function Roster() {
         <p>本人登录后输入准确姓名和完整考号，即可在账户页完成身份绑定。</p>
         <p role="status">{op.notice}</p>
         <Button
-          variant="unstyled"
+          variant="outline"
+          className="admin-directory-table__toolbar"
           type="button"
           onClick={() => {
             void reload();
@@ -161,105 +163,141 @@ function Roster() {
           重新读取名册
         </Button>
         {rows.length === 0 && <p>名册为空。</p>}
-        <ul className="editorial-list">
-          {rows.map((row) => (
-            <li className="editorial-card" key={row.exam_no}>
-              <h3>
-                {row.exam_no} · {row.legal_name}
-              </h3>
-              <p>
-                {row.revoked_at
-                  ? "已撤销"
-                  : row.bound_at
-                    ? row.username || "已绑定"
-                    : "未绑定"}{" "}
-                · 激活尝试 {row.activation_attempts}
-              </p>
-              {row.bound_at && canBind && (
-                <form
-                  key={row.revision}
-                  className="editorial-form"
-                  onSubmit={(event) => {
-                    const value = form(event).get("character");
-                    const characterId = value ? Number(value) : null;
-                    if (
-                      characterId !== null &&
-                      !(people ?? []).some(
-                        (p) =>
-                          p.id === characterId && p.name === row.legal_name,
-                      )
-                    )
-                      return;
-                    if (!window.confirm("确认已核对人物档案的真实归属？"))
-                      return;
-                    void op.run(async () => {
-                      await write(
-                        "/api/roster/" + row.exam_no + "/character",
-                        "POST",
-                        {
-                          characterId,
-                          biographyRevision: row.biography_revision ?? null,
-                        },
-                        row.revision,
-                      );
-                      return "人物归属已更新。";
-                    });
-                  }}
-                >
-                  <label>
-                    核验人物
-                    <Select
-                      name="character"
-                      defaultValue={row.character_id ?? ""}
-                    >
-                      <option value="">未关联</option>
-                      {(people ?? [])
-                        .filter((p) => p.name === row.legal_name)
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} · {p.id}
-                          </option>
-                        ))}
-                    </Select>
-                  </label>
-                  <Button
-                    variant="unstyled"
-                    type="submit"
-                    disabled={op.disabled}
-                  >
-                    核验并保存
-                  </Button>
-                </form>
-              )}
-              {row.bound_at && !canBind && <p>核验人物归属需要 Lv.5。</p>}
-              {row.biography_id &&
-                row.biography_character_id !== row.character_id && (
-                  <p>列传人物归属待核对。</p>
-                )}
-              {row.bound_at && (
-                <Button
-                  variant="unstyled"
-                  type="button"
-                  disabled={op.disabled}
-                  onClick={() => {
-                    if (!window.confirm("确认撤销此身份绑定？")) return;
-                    void op.run(async () => {
-                      await write(
-                        "/api/roster/" + row.exam_no + "/revoke",
-                        "POST",
-                        {},
-                        row.revision,
-                      );
-                      return "身份绑定已撤销。";
-                    });
-                  }}
-                >
-                  撤销绑定
-                </Button>
-              )}
-            </li>
-          ))}
-        </ul>
+        <div
+          className="access-workspace__scroll admin-directory-table"
+          role="region"
+          aria-label="班级名册表格"
+          tabIndex={0}
+        >
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">考号</th>
+                <th scope="col">姓名</th>
+                <th scope="col">绑定状态</th>
+                <th scope="col">激活尝试次数</th>
+                <th scope="col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.exam_no}>
+                  <td className="admin-directory-table__numeric">
+                    {row.exam_no}
+                  </td>
+                  <td>{row.legal_name}</td>
+                  <td>
+                    {row.revoked_at
+                      ? "已撤销"
+                      : row.bound_at
+                        ? "已绑定" + (row.username ? " · " + row.username : "")
+                        : "未绑定"}
+                  </td>
+                  <td className="admin-directory-table__numeric">
+                    {row.activation_attempts}
+                  </td>
+                  <td>
+                    <div className="admin-directory-table__actions">
+                      {row.bound_at && canBind && (
+                        <form
+                          key={row.revision}
+                          className="editorial-form admin-directory-table__form"
+                          onSubmit={(event) => {
+                            const value = form(event).get("character");
+                            const characterId = value ? Number(value) : null;
+                            if (
+                              characterId !== null &&
+                              !(people ?? []).some(
+                                (p) =>
+                                  p.id === characterId &&
+                                  p.name === row.legal_name,
+                              )
+                            )
+                              return;
+                            if (
+                              !window.confirm("确认已核对人物档案的真实归属？")
+                            )
+                              return;
+                            void op.run(async () => {
+                              await write(
+                                "/api/roster/" + row.exam_no + "/character",
+                                "POST",
+                                {
+                                  characterId,
+                                  biographyRevision:
+                                    row.biography_revision ?? null,
+                                },
+                                row.revision,
+                              );
+                              return "人物归属已更新。";
+                            });
+                          }}
+                        >
+                          <label>
+                            核验人物
+                            <Select
+                              name="character"
+                              defaultValue={row.character_id ?? ""}
+                            >
+                              <option value="">未关联</option>
+                              {(people ?? [])
+                                .filter((p) => p.name === row.legal_name)
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name} · {p.id}
+                                  </option>
+                                ))}
+                            </Select>
+                          </label>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="submit"
+                            disabled={op.disabled}
+                          >
+                            核验并保存
+                          </Button>
+                        </form>
+                      )}
+                      {row.bound_at && !canBind && (
+                        <p>核验人物归属需要 Lv.5。</p>
+                      )}
+                      {row.biography_id &&
+                        row.biography_character_id !== row.character_id && (
+                          <p>列传人物归属待核对。</p>
+                        )}
+                      {row.bound_at && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          disabled={op.disabled}
+                          onClick={() => {
+                            if (!window.confirm("确认撤销此身份绑定？")) return;
+                            void op.run(async () => {
+                              await write(
+                                "/api/roster/" + row.exam_no + "/revoke",
+                                "POST",
+                                {},
+                                row.revision,
+                              );
+                              return "身份绑定已撤销。";
+                            });
+                          }}
+                        >
+                          撤销绑定
+                        </Button>
+                      )}
+                      {!row.bound_at && !row.biography_id && (
+                        <span className="admin-directory-table__muted">—</span>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>
       <section className="editorial-panel">
         <h2>批量导入 / 更新未绑定条目</h2>

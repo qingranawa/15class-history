@@ -1,0 +1,49 @@
+/* Reuse the access management table's framing, header, spacing and theme tokens. */
+.admin-directory-table {
+  margin-block: 0.75rem;
+  max-width: 100%;
+  min-width: 0;
+}
+.admin-directory-table__numeric {
+  font-variant-numeric: tabular-nums;
+}
+.admin-directory-table__muted {
+  color: var(--muted-foreground);
+}
+.admin-directory-table__secondary {
+  display: block;
+  margin-top: 0.2rem;
+}
+.admin-directory-table__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.admin-directory-table__form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem;
+  margin-block: 0.35rem;
+}
+.admin-directory-table__actions .ui-select__trigger,
+.admin-directory-table__form .ui-select__trigger {
+  min-width: 7rem;
+  width: auto;
+}
+.admin-directory-table .admin-directory-table__actions [data-slot="button"],
+.admin-directory-table .admin-directory-table__form [data-slot="button"] {
+  min-height: 2rem;
+  width: auto;
+}
+@media (max-width: 600px) {
+  .admin-directory-table {
+    /* Preserve table relationships; only the table scrolls horizontally. */
+    max-height: 58vh;
+  }
+}
+.admin-directory-table__toolbar {
+  justify-self: start;
+  width: auto;
+}

@@ -447,3 +447,117 @@ test("switching records ignores an older pending versions response", async ({
   expect(managementReads).toEqual(["101:true", "102:true"]);
   expect(unexpected).toEqual([]);
 });
+
+test("management list previews only readable content and opens review actions directly", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pending = {
+    id: 41,
+    revision: 4,
+    author_id: 20,
+    access_level: 1,
+    title: "合成预览稿件",
+    grade: "八上",
+    type: "zhengshi",
+    status: "pending_review",
+    date: "2026-09-01",
+    content:
+      "[b]合成摘要[/b] **重点** [参考](https://example.test/) \n后续正文",
+  };
+  const empty = { ...pending, id: 42, title: "无可读版本", content: "" };
+  const restricted = {
+    ...pending,
+    id: 43,
+    access_level: 6,
+    title: "不可读合成稿件",
+    content: "不可读合成正文",
+  };
+  let versionReads = 0;
+  let approvals = 0;
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-review-preview"),
+  );
+  await page.route("**/api/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          id: 10,
+          username: "合成审核员",
+          role: "Reviewer",
+          accessLevel: 2,
+          rosterVerified: false,
+        },
+      });
+    if (url.pathname === "/api/records")
+      return route.fulfill({
+        json: [pending, empty, restricted].filter(
+          (row) => row.status === "pending_review",
+        ),
+      });
+    if (url.pathname === "/api/records/41/versions") {
+      versionReads++;
+      return route.fulfill({
+        json: [
+          {
+            id: 311,
+            revision: 4,
+            record_id: 41,
+            is_original: 1,
+            is_default: 1,
+            default_revision: 1,
+            access_level: 1,
+            sort_order: 0,
+            status: "draft",
+            name: "原文",
+            body: "审核员可读合成原文",
+          },
+        ],
+      });
+    }
+    if (url.pathname === "/api/records/42/versions")
+      return route.fulfill({ json: [] });
+    if (
+      url.pathname === "/api/records/41/review" &&
+      request.method() === "POST"
+    ) {
+      approvals++;
+      expect(request.headers()["if-match"]).toBe('"4"');
+      expect(request.postDataJSON()).toEqual({
+        action: "approve",
+        comment: "",
+      });
+      pending.status = "approved";
+      return route.fulfill({ json: { status: "approved", revision: 5 } });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto("/admin?tab=review");
+  const main = page.getByLabel("管理工作区");
+  await expect(main.getByText("合成摘要 重点 参考 后续正文")).toBeVisible();
+  await expect(main.getByText("暂无可预览正文")).toBeVisible();
+  await expect(main.getByText(restricted.title)).toHaveCount(0);
+  await expect(main.getByText(restricted.content)).toHaveCount(0);
+  await expect(main.getByRole("button", { name: /^编辑史事/ })).toHaveCount(0);
+  expect(versionReads).toBe(0);
+  await main.getByRole("button", { name: "无可读版本", exact: true }).click();
+  await expect(
+    main.getByText("没有可读取的原文。未开放原文编辑或审核操作。"),
+  ).toBeVisible();
+  await expect(main.getByRole("button", { name: "通过并发布" })).toHaveCount(0);
+  await main.getByRole("button", { name: "合成预览稿件", exact: true }).click();
+  await expect(main.getByText("审核员可读合成原文").first()).toBeVisible();
+  const approve = main.getByRole("button", { name: "通过并发布" });
+  await expect(approve).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await approve.click();
+  expect(approvals).toBe(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await approve.click();
+  await expect(
+    main.getByRole("button", { name: pending.title, exact: true }),
+  ).toHaveCount(0);
+  expect(approvals).toBe(1);
+});
