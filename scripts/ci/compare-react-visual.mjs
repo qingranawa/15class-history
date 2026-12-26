@@ -4,6 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { PNG } from "pngjs";
 import pixelmatch from "pixelmatch";
+import {
+  verifiedCandidateAncestry,
+  approvedSceneReference,
+} from "./approved-editorial-visual.mjs";
 import { inspectLayout } from "./react-layout-probe.mjs";
 import { browserEngines } from "../../frontend/scripts/browser-engines.mjs";
 import {
@@ -283,6 +287,16 @@ async function capture(
 }
 
 await fs.mkdir(output, { recursive: true });
+const sourceIsAncestor = verifiedCandidateAncestry(
+  new URL("../../", import.meta.url),
+  await fs.readFile(
+    new URL(
+      "../../frontend/dist/RELEASE-ARTIFACT-APPROVAL.txt",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
 const browser = await browserEngines[engineName].launch({
   headless: true,
   ...(engineName === "chromium" && process.env.CHROMIUM_PATH
@@ -356,7 +370,7 @@ try {
           assert.deepEqual([before.width, before.height], [width, height]);
           assert.deepEqual([after.width, after.height], [width, height]);
           const diff = new PNG({ width, height });
-          const changed = pixelmatch(
+          const historicalChanged = pixelmatch(
             before.data,
             after.data,
             diff.data,
@@ -364,14 +378,53 @@ try {
             height,
             { threshold: pixelThreshold },
           );
+          const reference = approvedSceneReference({
+            key,
+            width,
+            height,
+            theme,
+            route: afterPath,
+            role: role === "admin" ? "Chairperson" : role,
+            engine: engineName,
+            browserVersion: browser.version(),
+            baselineCommit,
+            before,
+            sourceIsAncestor,
+            injecting: inject,
+          });
+          const changed = reference
+            ? pixelmatch(
+                reference.image.data,
+                after.data,
+                diff.data,
+                width,
+                height,
+                { threshold: pixelThreshold },
+              )
+            : historicalChanged;
           const percent = (changed / (width * height)) * 100;
-          comparisons.push({ key, baselineCommit, changed, percent });
+          comparisons.push({
+            key,
+            baselineCommit,
+            changed,
+            percent,
+            ...(reference
+              ? {
+                  historicalChanged,
+                  historicalPercent:
+                    (historicalChanged / (width * height)) * 100,
+                  approvedSourceCommit: reference.sourceCommit,
+                  approvedAfterPngSha256: reference.approvedAfterPngSha256,
+                }
+              : {}),
+          });
           if (
             percent > maxChangedPercent ||
             process.env.VISUAL_SAVE_ALL === "1"
           ) {
             for (const [suffix, image] of [
               ["before", before],
+              ...(reference ? [["approved", reference.image]] : []),
               ["after", after],
               ["diff", diff],
             ]) {

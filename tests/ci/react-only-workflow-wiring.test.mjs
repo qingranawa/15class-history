@@ -430,3 +430,102 @@ test("L2 refuses a missing browser home and persists only an exact trusted works
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("six exact independently approved static references do not relax other visual cases", async () => {
+  const {
+    approvedSceneReference,
+    verifiedApprovedImage,
+    approvalSourceIsAncestor,
+  } = await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const folder = new URL(
+    "../fixtures/visual-reviewed/editorial-pr49/",
+    import.meta.url,
+  );
+  const record = JSON.parse(readFileSync(new URL("approval.json", folder)));
+  const { default: pixelmatch } = await import("pixelmatch");
+  assert.equal(Object.keys(record.scenes).length, 6);
+  for (const [key, scene] of Object.entries(record.scenes)) {
+    const bytes = readFileSync(new URL(key + "-after.png", folder));
+    const verified = verifiedApprovedImage(scene, bytes);
+    assert.equal(
+      pixelmatch(
+        verified.data,
+        verified.data,
+        null,
+        scene.width,
+        scene.height,
+        { threshold: 0.1 },
+      ),
+      0,
+    );
+    const corrupt = Buffer.from(bytes);
+    corrupt[corrupt.length - 1] ^= 1;
+    assert.throws(
+      () => verifiedApprovedImage(scene, corrupt),
+      /approved PNG hash mismatch/,
+    );
+    const changed = Buffer.from(verified.data);
+    for (let i = 0; i < changed.length; i += 4) {
+      changed[i] = verified.data[i] > 127 ? 0 : 255;
+      changed[i + 1] = verified.data[i + 1] > 127 ? 0 : 255;
+      changed[i + 2] = verified.data[i + 2] > 127 ? 0 : 255;
+    }
+    assert.ok(
+      (pixelmatch(verified.data, changed, null, scene.width, scene.height, {
+        threshold: 0.1,
+      }) /
+        (scene.width * scene.height)) *
+        100 >
+        2,
+    );
+    const args = {
+      key,
+      width: scene.width,
+      height: scene.height,
+      theme: scene.theme,
+      route: record.route,
+      role: record.role,
+      engine: record.engine,
+      browserVersion: record.browserVersion,
+      baselineCommit: record.historicalBaseline,
+      before: verified,
+      sourceIsAncestor: true,
+    };
+    assert.throws(
+      () => approvedSceneReference(args),
+      /historical baseline pixel hash mismatch/,
+    );
+    assert.equal(
+      approvedSceneReference({ ...args, sourceIsAncestor: false }),
+      null,
+    );
+    assert.equal(
+      approvedSceneReference({ ...args, key: "editorial-1440x900-light" }),
+      null,
+    );
+    assert.equal(approvedSceneReference({ ...args, engine: "webkit" }), null);
+    assert.equal(
+      approvedSceneReference({ ...args, browserVersion: "different" }),
+      null,
+    );
+    assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+    assert.throws(
+      () => approvedSceneReference({ ...args, role: "user" }),
+      /role mismatch/,
+    );
+    assert.throws(
+      () => approvedSceneReference({ ...args, route: "/" }),
+      /route mismatch/,
+    );
+  }
+  assert.equal(
+    typeof approvalSourceIsAncestor(new URL("../../", import.meta.url)),
+    "boolean",
+  );
+  const comparator = read("scripts/ci/compare-react-visual.mjs");
+  assert.match(comparator, /const pixelThreshold = 0\.1;/);
+  assert.match(comparator, /const maxChangedPercent = 2;/);
+  assert.match(comparator, /reference\.image\.data/);
+  assert.match(comparator, /: historicalChanged/);
+  assert.match(comparator, /if \(percent > maxChangedPercent\)/);
+});
