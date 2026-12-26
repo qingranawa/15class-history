@@ -135,12 +135,6 @@
   color: var(--primary);
 }
 
-.home-view-navigation .site-navigation__list {
-  justify-content: flex-start;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
 .site-menu-toggle {
   display: none;
   align-items: center;

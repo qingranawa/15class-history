@@ -20,7 +20,6 @@ import { handlePluginCredentials, handleRevokeSession } from '../_lib/routes/plu
 
 export async function onRequest(context) {
   const { request, env, params } = context;
-  const url = new URL(request.url);
   const method = request.method;
   // 从 catch-all params 重建路径
   const pathParts = params.path || [];

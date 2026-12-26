@@ -8,7 +8,8 @@ package.json
 !worker/package.json
 .eslintcache
 .cspell.json
-.markdownlint.json# 根目录前端质量检查配置及锁文件
+.markdownlint.json
+# 根目录前端质量检查配置及锁文件
 !/package.json
 !/package-lock.json
 !/eslint.config.mjs
@@ -18,3 +19,10 @@ frontend/test-results/
 frontend/.ui-review/
 frontend/playwright-report/
 !/worker/package-lock.json
+
+# 本地生成的页面取证制品；已跟踪的历史记录继续保留。
+/output/playwright/
+
+# Python 工程验收缓存。
+__pycache__/
+*.py[cod]

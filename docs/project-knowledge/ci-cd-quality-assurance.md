@@ -102,12 +102,12 @@ flowchart TD
 
 | 路径/影响                                                   | 直接分类                    | 间接扩展与风险                                                                          |
 | ----------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
-| `history/**`、`frontend/**`                                 | 前端                        | 组件、页面、样式、浏览器；`frontend/` 出现后探测 React TypeScript/build 脚本            |
+| `frontend/**`（旧 `history/**` 变更也触发检查）             | 前端                        | 组件、页面、样式、浏览器、React TypeScript/build；旧业务前端已退出                      |
 | `worker/**`、`functions/**`                                 | 后端                        | Worker 与 Pages Functions 同契约集成；改共享路由/工具扩展后端范围                       |
 | `worker/schema.sql`、`worker/migration*.sql`、迁移 SQL      | 数据库 + 后端，高风险       | 迁移回放、实体关系、版本/审计一致性、API 集成；L2 完整后端验收                          |
 | auth、permission、role、middleware、credential、roster 路径 | 权限，高风险                | 角色矩阵、身份/访问等级、本人/他人和管理员边界、审计完整性                              |
 | MCP/plugin credential 路径                                  | MCP + 后端，高风险          | scope、过期、撤销、幂等及工具/API 契约；依赖 MCP 接口的消费者                           |
-| `package.json`、lockfile、工具链                            | 依赖 + 前后端，高风险       | npm audit、依赖许可、格式/构建；若 React lockfile 出现则单独审查                        |
+| `package.json`、lockfile、工具链                            | 依赖 + 前后端，高风险       | npm audit、依赖许可、格式/构建；审查 React 独立 lockfile                                |
 | `.github/**`、`scripts/**`、`tests/**`、根级配置            | CI/共享基础设施             | 前后端扩展；Action、范围分析和门禁逻辑自身的反向测试                                    |
 | `docs/**` 和纯 Markdown（`docs/qa/**` 机器读取配置除外）    | 文档                        | 只生成 PR Acceptance 并执行 Secret Scan，不启动不相关代码检查；质量预算配置会扩展前后端 |
 | 未识别路径或 base 不可用                                    | 全前后端 + 基础设施，高风险 | fail closed：扩大测试，不缩小范围                                                       |
@@ -118,23 +118,23 @@ flowchart TD
 
 ### 前端专项
 
-| 检查                          | 实际覆盖/命令                                                                                                                          | 触发与风险                            | 通过标准和误报边界                                                                                                                |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Component Tests               | `tests/component-regression.cjs`；空/单条/120 条人物和史事、统计/关系图/导出；若 React 工程存在则 L1 执行 `frontend` unit suite        | `history/**`、React feature 变更；中  | 组件状态、交互和数据断言成功；使用固定 CDN 版本与合成数据；React 必须使用独立 lockfile                                            |
-| Layout Integrity              | `tests/layout-integrity.cjs`；所有页面 320/390/768/1440px 与 light/dark；admin/editorial 使用合成委员身份并断言受保护应用已加载        | 前端 PR L1；中                        | 报告具体页面、浏览器、尺寸及 tag/id/class/bounds；未授权越界失败                                                                  |
-| Viewport / Container Overflow | 根 `scrollWidth`、视口内元素几何、可见控件遮挡、`tests/ui-matrix.cjs`                                                                  | CSS、页面、组件改动；中               | 页面不横向溢出；仅明确横向 `overflow:auto/scroll` 区域允许内部内容滚动；hidden/clip 不自动豁免                                    |
-| Unexpected Overlap            | `layout-integrity.cjs` 的主要组件矩形和控件覆盖检查；UI matrix 的面向组件断言                                                          | 弹窗、筛选器、工作台；中              | 记录相交双方 id/class 与覆盖者；带 `[data-ci-allow-overlap]` 等明确 overlay 选择器的设计覆盖不作为异常                            |
-| Text Clipping                 | 组件测试验证完整输入值；长预览断言受控行数、正文完整保留；视觉 diff                                                                    | 正文、标题、预览、编辑器改动；中      | 编辑态不得丢字；预览的 line clamp/省略号仅限明确设计的预览区域；新截断需加有理由的 selector allowlist 和可访问完整文本            |
-| Responsive Layout             | L1 选择视口；L2 320/375/390/430/768/1440px                                                                                             | 页面/布局组件改动；中，高风险 UI 为高 | 所有选中断点核心控件可见且交互通过；横向滚动容器按其产品设计允许                                                                  |
-| Interaction Regression        | `interaction-regression.cjs`、`login-regression.cjs`、`failure-regression.cjs`、UI matrix                                              | 相应交互/状态改动；中                 | 点击、键盘、关闭/返回、错误和重试断言成功；交互不可见或控制失效失败                                                               |
-| Theme Compatibility           | UI/layout matrix `colorScheme=light,dark`                                                                                              | CSS/theme/token 改动；中              | 两主题颜色/控件状态/焦点断言通过；系统色彩差异不做像素级单点推断                                                                  |
-| Accessibility                 | UI matrix 焦点可见、键盘行为、4.5:1 文本/语义对比断言、Lighthouse 月检                                                                 | 交互/文案/主题/组件；中               | 键盘可达、焦点可见、主要文本对比符合断言；完整 Axe/人工屏幕阅读器审查仍需逐页扩充                                                 |
-| Visual Regression             | `tests/visual-compare.cjs` 对照仓库内审阅过的 `tests/visual-baselines/*.png`；页面 × 8 个宽度 × light/dark；L1 仅变更相关页、L2 全页面 | L1 相关页面和 L2/月度全巡检；高       | 改变像素比例超过 2% 失败，上传 baseline/current/diff；更新截图须审阅当前图和 diff 并说明 UI 意图，不能关闭断言                    |
-| Content Stress                | 0/1/120 项、超长正文、合成历史内容                                                                                                     | 列表/正文/卡片改动；中                | 空态、单项、长列表、长文、换行/链接/危险 HTML 均满足断言；正文不能被预览省略规则改写                                              |
-| Browser Compatibility         | Chromium/Firefox/WebKit Playwright                                                                                                     | L2 前端；高                           | 三引擎对应 suite 全绿；WebKit 不等于真实 Safari，最低系统版本与实机尚待设备验收                                                   |
-| Console Error                 | 页面 `pageerror`、组件/UI 脚本的错误监听                                                                                               | 前端测试；中                          | 不允许未断言的页面运行错误；测试主动合成的 401/503 和网络 fixture 要明确处理                                                      |
-| Feature Parity                | `docs/qa/feature-parity-contract.json` + `check:feature-parity` + 当前旧版 E2E                                                         | React 路由/领域迁移；高               | 9 项产品能力保留 legacy 证据；React 实现一项能力前必须补对应 React 行为测试并更新清单                                             |
-| Bundle Size                   | `docs/qa/ci-budgets.json` + `check:bundle-budget`；React 使用 `frontend/performance-budget.json` + `check:react-bundle-budget`         | 产物、依赖、页面入口改动；中          | Legacy release JS/CSS/HTML 总计 ≤2,000,000 bytes、单 JS ≤750,000 bytes；React L1 构建并检查 `frontend/dist`，L2 复用其同 SHA 产物 |
+| 检查                          | 实际覆盖/命令                                                                                            | 触发与风险                            | 通过标准和误报边界                                                                                                     |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Component Tests               | `npm run test:components` 与 `npm run test:unit --prefix frontend`；React 组件、请求状态、交互和公共数据 | React feature 变更；中                | 组件状态、交互和数据断言成功；使用合成数据及独立 lockfile                                                              |
+| Layout Integrity              | `npm run test:layout`；React 页面 320/390/768/1440px 与 light/dark；使用合成身份                         | 前端 PR L1；中                        | 报告具体页面、浏览器、尺寸及 tag/id/class/bounds；未授权越界失败                                                       |
+| Viewport / Container Overflow | 根 `scrollWidth`、视口内元素几何、可见控件遮挡、React layout probe 与响应式 E2E                          | CSS、页面、组件改动；中               | 页面不横向溢出；仅明确横向 `overflow:auto/scroll` 区域允许内部内容滚动；hidden/clip 不自动豁免                         |
+| Unexpected Overlap            | React layout probe 的主要组件矩形和控件覆盖检查；响应式 E2E                                              | 弹窗、筛选器、工作台；中              | 记录相交双方 id/class 与覆盖者；带 `[data-ci-allow-overlap]` 等明确 overlay 选择器的设计覆盖不作为异常                 |
+| Text Clipping                 | 组件测试验证完整输入值；长预览断言受控行数、正文完整保留；视觉 diff                                      | 正文、标题、预览、编辑器改动；中      | 编辑态不得丢字；预览的 line clamp/省略号仅限明确设计的预览区域；新截断需加有理由的 selector allowlist 和可访问完整文本 |
+| Responsive Layout             | L1 选择视口；L2 320/375/390/430/768/1440px                                                               | 页面/布局组件改动；中，高风险 UI 为高 | 所有选中断点核心控件可见且交互通过；横向滚动容器按其产品设计允许                                                       |
+| Interaction Regression        | `npm run test:browser`、`npm run test:components`；会话恢复、路由及交互回归                              | 相应交互/状态改动；中                 | 点击、键盘、关闭/返回、错误和重试断言成功；交互不可见或控制失效失败                                                    |
+| Theme Compatibility           | UI/layout matrix `colorScheme=light,dark`                                                                | CSS/theme/token 改动；中              | 两主题颜色/控件状态/焦点断言通过；系统色彩差异不做像素级单点推断                                                       |
+| Accessibility                 | UI matrix 焦点可见、键盘行为、4.5:1 文本/语义对比断言、Lighthouse 月检                                   | 交互/文案/主题/组件；中               | 键盘可达、焦点可见、主要文本对比符合断言；完整 Axe/人工屏幕阅读器审查仍需逐页扩充                                      |
+| Visual Regression             | `npm run test:visual` 对照冻结 Git 版本的 React 基线制品；页面、视口及 light/dark 由实际矩阵配置选择     | L1 相关页面和 L2/月度全巡检；高       | 改变像素比例超过 2% 失败，上传 baseline/current/diff；更新截图须审阅当前图和 diff 并说明 UI 意图，不能关闭断言         |
+| Content Stress                | 0/1/120 项、超长正文、合成历史内容                                                                       | 列表/正文/卡片改动；中                | 空态、单项、长列表、长文、换行/链接/危险 HTML 均满足断言；正文不能被预览省略规则改写                                   |
+| Browser Compatibility         | Chromium/Firefox/WebKit Playwright                                                                       | L2 前端；高                           | 三引擎对应 suite 全绿；WebKit 不等于真实 Safari，最低系统版本与实机尚待设备验收                                        |
+| Console Error                 | 页面 `pageerror`、组件/UI 脚本的错误监听                                                                 | 前端测试；中                          | 不允许未断言的页面运行错误；测试主动合成的 401/503 和网络 fixture 要明确处理                                           |
+| Feature Parity                | `docs/qa/feature-parity-contract.json` + `check:feature-parity` + React 行为证据                         | React 路由/领域迁移；高               | 13 项 React UI 能力及 1 项 API-only 契约均须保留相应证据；历史路径只用于追溯                                           |
+| Bundle Size                   | `check:bundle-budget` 与 `check:react-bundle-budget`；预算见 `frontend/performance-budget.json`          | 产物、依赖、页面入口改动；中          | 严格 React 构建及暂存哈希和冻结预算核验；L1 检查 `frontend/dist`，L2 复用同 SHA 产物                                   |
 
 版面扫描只把可见元素、viewport 固定/粘附控件和文档总宽度纳入几何断言。`hidden`、`display:none`、`visibility:hidden`、透明元素及明确横向滚动容器内部内容不按视口越界处理；`overflow:hidden/clip` 不会自动免除检查。当前 `.page-nav` 是设计上的全宽导航，只在 `#mainContent.container` 和 `.info-page-container` 中作为全宽子元素时豁免父容器宽度比较，文档整体仍检查屏幕溢出。正文裁切、控件被遮挡和主要布局组件重叠都会报告组件定位。文本裁切允许项是 `[data-ci-allow-clip]`、`.is-truncated`、`.editorial-card__preview`、`.result-preview` 和带 `.is-overflowing` 的时间线摘要；设计覆盖允许项通过 `[data-ci-allow-overlap]` 或明确的模态/下拉组件 selector 声明。新增例外须有组件断言和完整替代文本/操作路径；禁止用全局 ignore、扩大阈值或 `continue-on-error` 消除异常。
 
@@ -162,25 +162,25 @@ flowchart TD
 
 ### L2 正式 PR 验收
 
-| 检查                      | 触发范围                                       | 通过标准                                                                                                                                                           |
-| ------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Full E2E / Feature Parity | 前端或页面契约变化                             | legacy 浏览、检索、管理交互及 feature contract 全部通过；React typecheck 由 L0、unit/build/bundle budget 由 L1 执行；L2 复用构建并运行 Chromium/Firefox/WebKit E2E |
-| Cross-browser Matrix      | 有前端影响的正式 PR                            | Chromium/Firefox/WebKit 各执行编纂工作流与 UI suite；浏览器安装失败视为失败，不视为跳过通过                                                                        |
-| Responsive Matrix         | 有前端影响                                     | UI suite 使用 320/375/390/430/768/1440px；L1 轻量布局检查使用 320/390/768/1440px                                                                                   |
-| Theme Matrix              | 有前端影响                                     | light/dark 均运行；由 CSS/system palette 产生但被 contract 明确允许的差异不误判                                                                                    |
-| Visual Regression Suite   | L1 变更相关页面；L2 正式 PR 全页面；每月全巡检 | L1 相关页 × 320/390/768/1440px，L2/L4 全部 10 个页面 × 320/360/390/430/768/1024/1440/1920px，全部 light/dark；每个矩阵 diff ≤2%，超限上传图片并失败                |
-| Permission Matrix         | API、MCP、身份或敏感数据影响                   | 所有适用角色及资源等级正/反向断言通过，拒绝请求无写入                                                                                                              |
-| Full Backend Integration  | 后端影响                                       | L1 已在同 SHA、同依赖下运行完整 `npm run test:integration`；L2 复用该证据，不重复跑同一集成集；再执行高频查询计划检查                                              |
-| Migration Rehearsal       | 数据模型影响                                   | L1/L2 集成套件在隔离旧 schema 和新 schema 上重放；线上迁移不在 PR Job 运行                                                                                         |
-| Performance Budget        | bundle/API/query 影响                          | release 产物预算满足；查询计划使用现有索引；React build 执行其性能预算                                                                                             |
-| PR Acceptance             | 每个 PR                                        | 必需检查为 success；失败、取消、缺失、适用项 skip 均失败；只有经范围分析确认的不适用项可标 N/A                                                                     |
+| 检查                      | 触发范围                                       | 通过标准                                                                                                                                                          |
+| ------------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Full E2E / Feature Parity | 前端或页面契约变化                             | React 浏览、检索、管理交互及 feature contract 全部通过；React typecheck 由 L0、unit/build/bundle budget 由 L1 执行；L2 复用构建并运行 Chromium/Firefox/WebKit E2E |
+| Cross-browser Matrix      | 有前端影响的正式 PR                            | Chromium/Firefox/WebKit 各执行编纂工作流与 UI suite；浏览器安装失败视为失败，不视为跳过通过                                                                       |
+| Responsive Matrix         | 有前端影响                                     | UI suite 使用 320/375/390/430/768/1440px；L1 轻量布局检查使用 320/390/768/1440px                                                                                  |
+| Theme Matrix              | 有前端影响                                     | light/dark 均运行；由 CSS/system palette 产生但被 contract 明确允许的差异不误判                                                                                   |
+| Visual Regression Suite   | L1 变更相关页面；L2 正式 PR 全页面；每月全巡检 | L1 相关页 × 320/390/768/1440px，L2/L4 全部 10 个页面 × 320/360/390/430/768/1024/1440/1920px，全部 light/dark；每个矩阵 diff ≤2%，超限上传图片并失败               |
+| Permission Matrix         | API、MCP、身份或敏感数据影响                   | 所有适用角色及资源等级正/反向断言通过，拒绝请求无写入                                                                                                             |
+| Full Backend Integration  | 后端影响                                       | L1 已在同 SHA、同依赖下运行完整 `npm run test:integration`；L2 复用该证据，不重复跑同一集成集；再执行高频查询计划检查                                             |
+| Migration Rehearsal       | 数据模型影响                                   | L1/L2 集成套件在隔离旧 schema 和新 schema 上重放；线上迁移不在 PR Job 运行                                                                                        |
+| Performance Budget        | bundle/API/query 影响                          | release 产物预算满足；查询计划使用现有索引；React build 执行其性能预算                                                                                            |
+| PR Acceptance             | 每个 PR                                        | 必需检查为 success；失败、取消、缺失、适用项 skip 均失败；只有经范围分析确认的不适用项可标 N/A                                                                    |
 
 ## 7. L0 检查细则
 
 - **Lint:** ESLint、Stylelint、HTML Validate 使用锁定依赖。
 - **Format Check:** Prettier 检查 PR base/head 间所有变更的受支持源文件；不重排未改文件。
-- **Type Check:** 当前 legacy 项目没有 TypeScript，明确记为“未适用”；若 `frontend/tsconfig.json` 与 `frontend/package.json` 存在，L0 先按独立 lockfile 安装前端依赖，再调用 `npm run typecheck --prefix frontend`；缺少 lockfile 或脚本即失败。
-- **Build:** `npm run build:pages:release` 只复制并清理 `dist/release`；React 项目存在时 L1 build 并上传预算检查后的 `frontend/dist`，L2 在相同 SHA 下载复用。CI 不调用 Wrangler deploy 或 Pages 发布。
+- **Type Check:** L0 先按独立 lockfile 安装 React 前端依赖，再调用 `npm run check:type`（执行前端 TypeScript 检查）；缺少 React 项目文件、lockfile 或脚本即失败。
+- **Build:** `npm run build:pages:release` 执行严格 React 构建并逐文件暂存同一已验证产物；L1 构建并上传预算检查后的 `frontend/dist`，L2 在相同 SHA 下载复用。CI 不调用 Wrangler deploy 或 Pages 发布。
 - **Core Unit Tests:** Node test runner 下的单元、静态链接、管理工具、图数据、变更范围/PR Acceptance 反向用例及 feature parity 清单。
 - **Architecture Check:** 确认无 PR path filter、PR Acceptance 存在、权限只读、取消旧 run 开启，且所有 quality Workflow 不含 deploy 或远程 D1 执行。
 - **Artifact Integrity:** release profile 静态数据清空；禁止敏感扩展名/文件名和符号链接；生成 SHA-256 build manifest；脚本二次扫描；运行产物体积预算。

@@ -94,68 +94,6 @@ a {
   text-decoration: none;
 }
 
-.site-account-status__name {
-  max-width: 12rem;
-  overflow: hidden;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.site-account-status__permission {
-  color: var(--muted-foreground);
-  font-size: 0.6875rem;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-.site-account-menu { display: none; position: relative; }
-.site-account-menu > summary {
-  display: grid;
-  width: 44px;
-  min-height: 44px;
-  place-items: center;
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  color: var(--foreground);
-  cursor: pointer;
-  font-size: 1.375rem;
-  line-height: 1;
-  list-style: none;
-}
-.site-account-menu > summary::-webkit-details-marker { display: none; }
-.site-account-menu__popover {
-  position: absolute;
-  z-index: 60;
-  inset-block-start: calc(100% + 0.5rem);
-  inset-inline-end: 0;
-  display: grid;
-  width: 12rem;
-  border: 1px solid var(--border);
-  border-radius: 0.625rem;
-  background: var(--card);
-  padding: 0.375rem;
-  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 14%);
-}
-.site-account-menu__popover a,
-.site-account-menu__signout {
-  display: flex;
-  min-height: 44px;
-  align-items: center;
-  border: 0;
-  border-radius: 0.375rem;
-  padding: 0.5rem 0.75rem;
-  color: var(--foreground);
-  background: transparent;
-  font: inherit;
-  text-align: start;
-  text-decoration: none;
-}
-.site-account-menu__popover a:hover,
-.site-account-menu__signout:hover { background: var(--muted); }
-.site-account-menu__signout { cursor: pointer; }
-
 .site-account-status__button {
   min-height: 44px;
   border: 1px solid var(--border);
@@ -177,13 +115,6 @@ a {
   align-items: center;
   flex-wrap: wrap;
   gap: 0.375rem;
-}
-
-.site-grade-select {
-  min-height: 44px;
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
-  padding: 0.35rem 0.6rem;
 }
 
 .main-content {
@@ -215,30 +146,6 @@ a {
 .eyebrow {
   margin: 0;
   letter-spacing: 0.06em;
-}
-
-.route-state {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-block: 1.5rem;
-}
-
-.route-state > div {
-  min-width: 9rem;
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
-  padding: 0.625rem 0.75rem;
-}
-
-.route-state dt {
-  color: var(--muted-foreground);
-  font-size: 0.8rem;
-}
-
-.route-state dd {
-  margin: 0.125rem 0 0;
-  font-weight: 600;
 }
 
 .text-link {
@@ -286,9 +193,6 @@ a {
   }
 }
 
-.site-account-status__entry { display: inline-flex; align-items: center; min-height: 36px; color: var(--primary); white-space: nowrap; }
-.site-account-status__entry[aria-current="page"], .site-account-status__entry:hover { text-decoration: underline; }
-
 .site-session-notice--compact {
   position: relative;
   flex: none;
@@ -324,8 +228,7 @@ a {
   padding: 1rem;
   box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 14%);
 }
-.site-session-notice--compact:not([open]) > .site-session-notice__popover,
-.site-account-menu:not([open]) > .site-account-menu__popover { display: none; }
+.site-session-notice--compact:not([open]) > .site-session-notice__popover { display: none; }
 
 .site-session-notice__message { margin: 0; color: var(--foreground); font-size: 0.875rem; }
 .site-session-notice__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -342,18 +245,9 @@ a {
 @media (max-width: 68rem) {
   .site-account-status { gap: 0.375rem; }
   .site-account-status__identity { max-width: min(25vw, 10rem); padding-inline: 0.25rem; }
-  .site-account-status__name {
-    max-width: 100%;
-    font-size: 0;
-  }
-  .site-account-status__name::before {
-    content: attr(data-username);
-    font-size: 0.75rem;
-  }
-  .site-account-status__permission { display: none; }
-  .site-account-status__entry,
+
   .site-account-status > .site-account-status__button { display: none; }
-  .site-account-menu { display: block; flex: none; }
+
   .site-session-status { max-width: 4.5rem; overflow: hidden; text-overflow: ellipsis; }
     .site-session-notice--compact { position: static; }
     .site-session-notice__popover { inset-inline-end: 1rem; inset-block-start: calc(100% + .5rem); }

@@ -1,5 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { analyzePaths } from "../scripts/ci/quality-scope.mjs";
 import { evaluateAcceptance } from "../scripts/ci/pr-acceptance.mjs";
 import { isFormatCheckSupported } from "../scripts/ci/format-check-policy.mjs";
@@ -13,6 +18,34 @@ test("format check only selects files with a configured Prettier parser", () => 
     true,
   );
   assert.equal(isFormatCheckSupported("docs/quality.md"), true);
+});
+
+test("typecheck fails when the required React TypeScript project is absent", () => {
+  const directory = mkdtempSync(join(tmpdir(), "class-history-typecheck-"));
+  try {
+    const wrapper = fileURLToPath(
+      new URL("../scripts/ci/typecheck.mjs", import.meta.url),
+    );
+    const run = () =>
+      spawnSync(process.execPath, [wrapper], {
+        cwd: directory,
+        encoding: "utf8",
+      });
+    const missing = run();
+    assert.equal(missing.status, 1);
+    assert.match(
+      missing.stderr,
+      /Required React TypeScript project is missing/,
+    );
+    mkdirSync(join(directory, "frontend"));
+    writeFileSync(join(directory, "frontend", "tsconfig.json"), "{}");
+    writeFileSync(join(directory, "frontend", "package.json"), "{}");
+    const noScript = run();
+    assert.equal(noScript.status, 1);
+    assert.match(noScript.stderr, /has no typecheck script/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("documentation-only changes skip code suites", () => {

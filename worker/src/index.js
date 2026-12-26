@@ -1,5 +1,5 @@
 // ===================== 15class-history Worker 入口 =====================
-import { corsHeaders, handleCORS, errorResponse, jsonResponse } from "./utils.js";
+import { handleCORS, errorResponse, jsonResponse } from "./utils.js";
 import {
   handleLogin,
   handleRegister,

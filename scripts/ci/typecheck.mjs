@@ -4,10 +4,8 @@ import { spawnSync } from "node:child_process";
 
 const frontendPackagePath = "frontend/package.json";
 if (!existsSync("frontend/tsconfig.json") || !existsSync(frontendPackagePath)) {
-  process.stdout.write(
-    "Type Check: not applicable (the tracked application is JavaScript; no TypeScript project exists).\n",
-  );
-  process.exit(0);
+  process.stderr.write("Required React TypeScript project is missing.\n");
+  process.exit(1);
 }
 const manifest = JSON.parse(readFileSync(frontendPackagePath, "utf8"));
 if (!manifest.scripts?.typecheck) {

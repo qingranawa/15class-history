@@ -9,13 +9,12 @@
   gap: 12px;
 }
 .archive-search-bar,
-.archive-search-modes,
 .archive-search-dates {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.archive-search-modes, .archive-search-dates { flex-wrap: wrap; }
+.archive-search-dates { flex-wrap: wrap; }
 .archive-search-form :is(input, select) {
   min-width: 0;
   max-width: 100%;
@@ -90,8 +89,8 @@
   border-radius: .12rem;
 }
 @media (max-width: 540px) {
-  .archive-search-bar, .archive-search-modes { gap: 6px; }
-  .archive-search-bar button, .archive-search-modes button { padding-inline: .625rem; }
+  .archive-search-bar { gap: 6px; }
+  .archive-search-bar button { padding-inline: .625rem; }
   .archive-search-form input { padding-inline: 8px; }
   .archive-search-dates {
     display: grid;

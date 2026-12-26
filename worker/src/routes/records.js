@@ -1,11 +1,15 @@
 // ===================== 史事记录路由 =====================
-import { jsonResponse, errorResponse, parseBody, getQueryParams, matchRoute } from "../utils.js";
+import {
+  jsonResponse,
+  errorResponse,
+  parseBody,
+  getQueryParams,
+} from "../utils.js";
 import {
   withAuth,
   requireRole,
   requireRecordAccessLevel,
   getRecordAccessLevel,
-  createAuditLog,
 } from "../middleware.js";
 import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
 

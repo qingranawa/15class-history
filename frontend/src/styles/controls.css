@@ -10,21 +10,7 @@
 }
 
 .ui-control--input,
-.ui-control--number,
-.ui-control--select { padding: 0.55rem 0.75rem; }
-
-.ui-control--select {
-  appearance: none;
-  padding-inline-end: 2.25rem;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
-    linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
-  background-position:
-    calc(100% - 1rem) 1.05rem,
-    calc(100% - 0.7rem) 1.05rem;
-  background-repeat: no-repeat;
-  background-size: 0.3rem 0.3rem;
-}
+.ui-control--number { padding: 0.55rem 0.75rem; }
 
 .ui-control--textarea {
   display: block;
