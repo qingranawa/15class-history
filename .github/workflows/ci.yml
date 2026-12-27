@@ -426,6 +426,7 @@ jobs:
         scope,
         l0,
         secret-scan,
+        l1-component-states,
         l1-frontend,
         l1-backend,
         dependency-review,

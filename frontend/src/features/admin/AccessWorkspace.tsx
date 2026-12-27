@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { Pencil, RefreshCw } from "lucide-react";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
@@ -15,6 +15,7 @@ import {
 import {
   EditorQueryState,
   integerId,
+  queryData,
   revision,
   shortText,
   useEditor,
@@ -89,8 +90,12 @@ function reason(error: unknown) {
   return writeError(error);
 }
 
+function isAccessDenied(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
+
 export function AccessWorkspace() {
-  const { identity, write, refreshQueries } = useEditor();
+  const { identity, write, refreshQueries, runPending } = useEditor();
   const [tab, setTab] = useState("users");
   const usersQuery = useEditorQuery(["access-users"], "/api/users", userSchema);
   const recordsQuery = useEditorQuery(
@@ -114,8 +119,26 @@ export function AccessWorkspace() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const users = usersQuery.data ?? [];
-  const records = recordsQuery.data ?? [];
+  const users = queryData(usersQuery) ?? [];
+  const records = queryData(recordsQuery) ?? [];
+  const recordsDenied = isAccessDenied(recordsQuery.error);
+  const usersDenied = isAccessDenied(usersQuery.error);
+  useEffect(() => {
+    // A denied read is not a transient failure: discard local selections and
+    // results instead of keeping a path to the previously visible records.
+    if (recordsDenied) {
+      setSelected([]);
+      setBulkLevel("");
+    }
+    if (recordsDenied || usersDenied) setResults(null);
+    if (recordsQuery.isError || usersQuery.isError)
+      setTarget((current) =>
+        current &&
+        (current.kind === "records" ? recordsQuery.isError : usersQuery.isError)
+          ? null
+          : current,
+      );
+  }, [recordsDenied, usersDenied, recordsQuery.isError, usersQuery.isError]);
   const visibleUsers = users.filter(
     (row) =>
       (!userSearch.trim() ||
@@ -151,12 +174,14 @@ export function AccessWorkspace() {
     setBulkLevel("");
   }
   function openUser(row: User) {
+    if (usersQuery.isError) return;
     setLevel(String(row.access_level));
     setTarget({ kind: "user", row });
     setNotice("");
     setResults(null);
   }
   function openRecords(rows: RecordRow[], next: string) {
+    if (recordsQuery.isError) return;
     setLevel(next);
     setTarget({ kind: "records", rows });
     setNotice("");
@@ -169,7 +194,13 @@ export function AccessWorkspace() {
     return isHighestCommitteeRole(identity.role) || other < actor;
   }
   async function submit() {
-    if (!target || level === "" || busyRef.current) return;
+    if (
+      !target ||
+      level === "" ||
+      busyRef.current ||
+      (target.kind === "user" ? usersQuery.isError : recordsQuery.isError)
+    )
+      return;
     const value = Number(level);
     if (
       target.kind === "user"
@@ -181,56 +212,58 @@ export function AccessWorkspace() {
     setBusy(true);
     const outcome: Result[] = [];
     try {
-      if (target.kind === "user") {
-        try {
-          await write(
-            "/api/users/" + target.row.id + "/access-level",
-            "PUT",
-            { accessLevel: value },
-            target.row.revision,
-            true,
-          );
-          outcome.push({ id: target.row.id, title: target.row.username });
-        } catch (error) {
-          outcome.push({
-            id: target.row.id,
-            title: target.row.username,
-            error: reason(error),
-          });
-        }
-      } else {
-        for (const row of target.rows) {
+      await runPending(async () => {
+        if (target.kind === "user") {
           try {
             await write(
-              "/api/records/" + row.id,
+              "/api/users/" + target.row.id + "/access-level",
               "PUT",
               { accessLevel: value },
-              row.revision,
+              target.row.revision,
               true,
             );
-            outcome.push({ id: row.id, title: row.title });
+            outcome.push({ id: target.row.id, title: target.row.username });
           } catch (error) {
             outcome.push({
-              id: row.id,
-              title: row.title,
+              id: target.row.id,
+              title: target.row.username,
               error: reason(error),
             });
           }
+        } else {
+          for (const row of target.rows) {
+            try {
+              await write(
+                "/api/records/" + row.id,
+                "PUT",
+                { accessLevel: value },
+                row.revision,
+                true,
+              );
+              outcome.push({ id: row.id, title: row.title });
+            } catch (error) {
+              outcome.push({
+                id: row.id,
+                title: row.title,
+                error: reason(error),
+              });
+            }
+          }
         }
-      }
-      const refreshed = await (target.kind === "user"
-        ? usersQuery.refetch()
-        : recordsQuery.refetch());
-      refreshQueries();
-      setResults(outcome);
-      setNotice(
-        refreshed.isSuccess
-          ? "已重新读取数据。"
-          : "重新读取失败，请使用重新读取按钮核对结果。",
-      );
-      setSelected([]);
-      setBulkLevel("");
-      setTarget(null);
+        const refreshed = await (target.kind === "user"
+          ? usersQuery.refetch()
+          : recordsQuery.refetch());
+        refreshQueries();
+        setResults(isAccessDenied(refreshed.error) ? null : outcome);
+        setNotice(
+          refreshed.isSuccess
+            ? "已重新读取数据。"
+            : "重新读取失败，请使用重新读取按钮核对结果。",
+        );
+        setSelected([]);
+        setBulkLevel("");
+        setTarget(null);
+      });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -259,6 +292,8 @@ export function AccessWorkspace() {
     }
   }
   const targetCount = target?.kind === "records" ? target.rows.length : 1;
+  const targetQueryError =
+    target?.kind === "user" ? usersQuery.isError : recordsQuery.isError;
   return (
     <section className="editorial-panel access-workspace">
       <header className="access-workspace__heading">
@@ -279,7 +314,7 @@ export function AccessWorkspace() {
         </Button>
       </header>
       {notice && <p role="status">{notice}</p>}
-      {results && (
+      {results && !recordsDenied && !usersDenied && (
         <div className="access-workspace__result" role="status">
           <p>
             成功 {results.filter((r) => !r.error).length} 条，失败{" "}
@@ -428,7 +463,12 @@ export function AccessWorkspace() {
               <Button
                 type="button"
                 size="sm"
-                disabled={busy || bulkLevel === "" || selectedRows.length > 250}
+                disabled={
+                  busy ||
+                  recordsQuery.isError ||
+                  bulkLevel === "" ||
+                  selectedRows.length > 250
+                }
                 onClick={() => openRecords(selectedRows, bulkLevel)}
               >
                 应用调整
@@ -534,7 +574,7 @@ export function AccessWorkspace() {
         </TabsContent>
       </Tabs>
       <Dialog
-        open={!!target}
+        open={!!target && !targetQueryError}
         onOpenChange={(open) => {
           if (!open && !busy) setTarget(null);
         }}
@@ -542,7 +582,7 @@ export function AccessWorkspace() {
           target?.kind === "user" ? "调整用户访问等级" : "调整史事访问等级"
         }
       >
-        {target && (
+        {target && !targetQueryError && (
           <div className="access-workspace__dialog">
             <p>
               {target.kind === "user"
@@ -584,6 +624,9 @@ export function AccessWorkspace() {
                 disabled={
                   busy ||
                   level === "" ||
+                  (target.kind === "user"
+                    ? usersQuery.isError
+                    : recordsQuery.isError) ||
                   (target.kind === "user" &&
                     (level === String(target.row.access_level) ||
                       (level === "1" && !target.row.roster_exam_no) ||

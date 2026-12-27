@@ -47,7 +47,7 @@ GitHub `pull_request` 事件已在本仓库 PR #20 实际运行分支版 `CI`：
 | `Quality Release Validation`   | `workflow_dispatch`                                                                                                    | 本地生产构建、产物扫描、迁移与备份演练；可选在线 GET 烟测                           | 在线部分只访问用户填写的 Pages 和 Worker URL；需要版本字段才通过      |
 | `Quality Scheduled Inspection` | 每周一 06:17 UTC、每月 1 日 07:17 UTC；也可手动选择巡检套件                                                            | 周期独立依赖检查，月度全回归、浏览器、视觉、安全、性能、许可证和恢复演练            | 仅默认分支自动调度；本地/合成验证；无生产写入                         |
 
-L1 的组件状态与内容压力测试在独立的 `l1-component-states`（`ubuntu-latest`）Job 运行；该套件验证空数据、单条数据、超长集合、图表交互和 PNG 下载，不比较像素。依赖固定字体的截图基线检查继续在固定 Trixie 容器执行。 失败时会输出数据集计数及断言栈，并将页面截图和 Playwright trace 保存为保留 14 天的证据 artifact。`l1-frontend` 依赖组件 Job 成功，因此组件失败会使前端 L1、L2 和 PR Acceptance 失败。
+L1 的组件状态与内容压力测试在独立的 `l1-component-states`（`ubuntu-latest`）Job 运行；该套件验证空数据、单条数据、超长集合、图表交互和 PNG 下载，不比较像素。依赖固定字体的截图基线检查继续在固定 Trixie 容器执行。 失败时会输出数据集计数及断言栈，并将页面截图和 Playwright trace 保存为保留 14 天的证据 artifact。`l1-frontend` 依赖组件 Job 成功，PR Acceptance 同时直接要求适用的组件 Job 成功；组件失败、取消、缺失或跳过均不能放行，不增加重复执行。验收依据 scope Job 返回的路径列表复算必要检查，路径列表缺失、计划标志不一致均失败关闭；`docs/qa/` 的 Markdown 验收材料与其它质量数据同样纳入现有全量适用门禁，不误判为普通文档。
 
 主 CI 不配置顶层 `paths` 过滤，避免 GitHub 永久等待一个从未创建的必需检查；纯文档变更由 scope Job 判断后跳过不适用代码套件。当前项目没有自动部署 Workflow，因此不使用 `workflow_run` 作为发布后门槛；加入真实部署流水线时，应在不触发此分支生产写入的前提下单独评估关联方式。所有 PR 都创建 Change scope 和 PR Acceptance；只跳过有明确“不适用”证明的代码套件。Workflow 内使用 `if` 和 `needs` 表达 Job 依赖，复用的浏览器流程使用 `workflow_call`。PR concurrency group 使用 PR number 并取消过期运行。失败日志、截图和矩阵证据保留 14 天；月度报告保留 30 天。
 
@@ -174,6 +174,16 @@ flowchart TD
 | Migration Rehearsal       | 数据模型影响                                   | L1/L2 集成套件在隔离旧 schema 和新 schema 上重放；线上迁移不在 PR Job 运行                                                                                        |
 | Performance Budget        | bundle/API/query 影响                          | release 产物预算满足；查询计划使用现有索引；React build 执行其性能预算                                                                                            |
 | PR Acceptance             | 每个 PR                                        | 必需检查为 success；失败、取消、缺失、适用项 skip 均失败；只有经范围分析确认的不适用项可标 N/A                                                                    |
+
+### 后台交互回归审查要求
+
+后台新缺陷或交互改动沿用现有 `test:browser`（L1、本次 L2 全浏览器、月度全量回归），不另建重复的浏览器任务。按变更涉及的行为补真实失败和恢复断言：
+
+- 脏表单关闭、取消、切换、刷新及保存：失败不得清除非敏感草稿；仅确认放弃或成功保存才可清除。修订冲突需读取成功才解除锁。
+- 操作进行中：同步锁防止提交或刷新重复请求；失效、冲突、过期结果不得覆盖当前页面状态；非成功响应不得显示成功。
+- 键盘与状态语义：验证 Tab / Shift+Tab、Escape、焦点恢复、程序化可访问名称、表格滚动及混合选中状态；错误、加载、成功、审核及编辑等非默认状态按实际交互核验。
+- 视觉与证据：合成数据、固定浏览器和视口、稳定字体、冻结动画；不因回归测试失败重建未经审议的视觉基线。对默认测试管理预览，Playwright 将失败截图与现有 trace 一同保存在 `frontend/test-results/`，由现有 L1/L2 artifact 机制保留 14 天；显式指定外部 URL 时不新增截图。
+- 复审记录注明源 SHA、修复前复现、修复后正反向结果、实际浏览器、预设跳过及阻塞。自动语义测试和截图不能代替人工屏幕阅读器验证或 WCAG 全面认证；生产独立采用安全的只读证据，不使用真实业务资料或账号作测试。
 
 ## 7. L0 检查细则
 

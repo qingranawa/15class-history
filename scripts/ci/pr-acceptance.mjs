@@ -1,11 +1,42 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
+import { analyzePaths } from "./quality-scope.mjs";
+
+// Re-evaluate routing from the scope job's serialized path list. A malformed
+// plan must fail closed rather than making an applicable job disappear.
+function validatePlan(plan) {
+  if (
+    !plan ||
+    !Array.isArray(plan.changedFiles) ||
+    !plan.changedFiles.every(
+      (file) => typeof file === "string" && file.length > 0,
+    )
+  )
+    return ["scope plan has no valid changedFiles list"];
+  const expected = analyzePaths(plan.changedFiles);
+  return [
+    "docsOnly",
+    "frontend",
+    "backend",
+    "dependencies",
+    "infrastructure",
+    "l1Frontend",
+    "l1Backend",
+    "l2Required",
+  ]
+    .filter((field) => plan[field] !== expected[field])
+    .map((field) => `scope plan mismatch: ${field}`);
+}
 
 export function evaluateAcceptance(plan, needs, { eventName, draft }) {
+  const planErrors = validatePlan(plan);
+  if (planErrors.length) return { passed: false, checks: [], planErrors };
+
   const checks = [
     ["scope", true],
     ["l0", !plan.docsOnly],
     ["secret-scan", true],
+    ["l1-component-states", plan.l1Frontend],
     ["l1-frontend", plan.l1Frontend],
     ["l1-backend", plan.l1Backend],
     ["dependency-review", plan.dependencies],
@@ -47,6 +78,7 @@ export function evaluateAcceptance(plan, needs, { eventName, draft }) {
       (check) => !check.applicable || check.state === "passed",
     ),
     checks,
+    planErrors,
   };
 }
 

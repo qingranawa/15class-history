@@ -4,6 +4,11 @@ html:has(.admin-layout), body:has(.admin-layout) { overflow: hidden; }
   display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: 15rem minmax(0, 1fr); height: 100vh; height: 100dvh;
   min-width: 0; background: var(--background);
 }
+.admin-skip-link {
+  position: absolute; z-index: 51; top: .5rem; left: .5rem; transform: translateY(-160%);
+  border-radius: .375rem; background: var(--foreground); color: var(--background); padding: .625rem .875rem;
+}
+.admin-skip-link:focus { transform: translateY(0); }
 .admin-sidebar {
   display: flex; flex-direction: column; gap: 1rem; min-height: 0; min-width: 0;
   background: var(--card); border-inline-end: 1px solid var(--border);

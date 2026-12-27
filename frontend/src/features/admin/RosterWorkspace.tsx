@@ -60,7 +60,10 @@ function form(event: FormEvent<HTMLFormElement>) {
   return new FormData(event.currentTarget);
 }
 
+class RosterReadbackFailure extends Error {}
+
 function useOperation() {
+  const { runPending } = useEditor();
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -71,9 +74,13 @@ function useOperation() {
     setBusy(true);
     setNotice("");
     try {
-      setNotice(await action());
+      setNotice(await runPending(action));
     } catch (error) {
-      setNotice(writeError(error));
+      setNotice(
+        error instanceof RosterReadbackFailure
+          ? error.message
+          : writeError(error),
+      );
       if (
         !(error instanceof ApiError) ||
         error.status === 409 ||
@@ -90,10 +97,12 @@ function useOperation() {
     busyRef.current = true;
     setBusy(true);
     try {
-      if (await read()) {
+      if (await runPending(read)) {
         setConflict(false);
         setNotice("已重新读取，请核对后再提交。");
       } else setNotice("重新读取失败，暂不保存。");
+    } catch {
+      setNotice("重新读取失败，暂不保存。");
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -239,6 +248,7 @@ function Roster() {
                             核验人物
                             <Select
                               name="character"
+                              disabled={op.busy}
                               defaultValue={row.character_id ?? ""}
                             >
                               <option value="">未关联</option>
@@ -343,15 +353,21 @@ function Roster() {
               });
               pending.current = null;
               element.reset();
-              void rowsQuery.refetch();
-              void metaQuery.refetch();
-              return (
+              const summary =
                 "已更新 " +
                 result.issuedCount +
                 " 条，跳过 " +
                 result.skippedCount +
-                " 条。"
-              );
+                " 条。";
+              const refreshed = await Promise.all([
+                rowsQuery.refetch(),
+                metaQuery.refetch(),
+              ]);
+              if (!refreshed.every((query) => query.isSuccess))
+                throw new RosterReadbackFailure(
+                  summary + "重新读取失败，请重新读取名册核对结果。",
+                );
+              return summary;
             });
           }}
         >
@@ -359,6 +375,7 @@ function Roster() {
             名册 JSON（entries: [&#123;examNo, legalName&#125;]）
             <Textarea
               name="entries"
+              disabled={op.busy}
               rows={6}
               autoComplete="off"
               spellCheck={false}

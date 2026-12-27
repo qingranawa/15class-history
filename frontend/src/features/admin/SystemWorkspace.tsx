@@ -85,6 +85,7 @@ class VerifiedCreationMismatch extends Error {}
 const level = (role: string) => COMMITTEE_ROLE_LEVELS[role] ?? 0;
 
 function useAction() {
+  const { runPending } = useEditor();
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -102,7 +103,7 @@ function useAction() {
     setBusy(true);
     setFeedback(undefined);
     try {
-      await action();
+      await runPending(action);
       setFeedback({ message: success, error: false });
     } catch (error) {
       if (
@@ -134,7 +135,7 @@ function useAction() {
     lock.current = true;
     setBusy(true);
     try {
-      if (await read()) {
+      if (await runPending(read)) {
         setStale(false);
         setFeedback({ message: "已重新读取，请核对后再提交。", error: false });
       } else setFeedback({ message: "重新读取失败，暂不保存。", error: true });

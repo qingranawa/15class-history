@@ -55,6 +55,9 @@ export default defineConfig({
     browserName: "chromium",
     headless: true,
     launchOptions: engineList === undefined ? launchOptions("chromium") : {},
+    // Only the test-managed fixture servers may receive extra screenshot
+    // diagnostics. An explicitly supplied URL can point outside that boundary.
+    screenshot: externalBaseURL === undefined ? "only-on-failure" : "off",
     trace: "retain-on-failure",
   },
   webServer: externalBaseURL

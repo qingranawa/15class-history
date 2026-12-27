@@ -1,4 +1,10 @@
-import { useRef, useState, useLayoutEffect, type FormEvent } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  useLayoutEffect,
+  type FormEvent,
+} from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { recordManagementLevel } from "@/session/committee-roles";
@@ -216,6 +222,7 @@ function ReviewForm({
     return finish();
   });
   const [reasonRequired, setReasonRequired] = useState(false);
+  const reasonErrorId = useId();
   function decide(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -249,10 +256,15 @@ function ReviewForm({
           <Textarea
             name="comment"
             aria-invalid={reasonRequired}
+            aria-describedby={reasonRequired ? reasonErrorId : undefined}
             onChange={() => setReasonRequired(false)}
           />
         </label>
-        {reasonRequired && <p role="alert">请说明驳回原因。</p>}
+        {reasonRequired && (
+          <p id={reasonErrorId} role="alert">
+            请说明驳回原因。
+          </p>
+        )}
         <div className="editorial-actions">
           <Button type="submit" value="approve">
             通过并发布
