@@ -6,6 +6,7 @@ import {
   type RefObject,
 } from "react";
 import { z } from "zod";
+import { Link } from "react-router";
 import { ApiError } from "@/api/client";
 import { EmptyState, ErrorState } from "@/components/ui/states";
 import { TablePageSkeleton } from "@/components/ui/page-skeletons";
@@ -94,6 +95,7 @@ export function SubmitPage({
 }) {
   const { write, clearDirty } = useEditor();
   const op = useOperation(write);
+  const [characterCount, setCharacterCount] = useState(0);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -104,43 +106,103 @@ export function SubmitPage({
       op.setNotice({ error: true, text: "请填写投稿标题和正文。" });
       return;
     }
-    if (await op.perform("/api/materials", "POST", { title, content, materialType: "text" },
-      "投稿成功！执书委员整理后交给执笔委员写史。")) { clearDirty(); form.reset(); }
+    if (
+      await op.perform(
+        "/api/materials",
+        "POST",
+        { title, content, materialType: "text" },
+        "投稿成功！执书委员整理后交给执笔委员写史。",
+      )
+    ) {
+      clearDirty();
+      form.reset();
+    }
   }
   return (
-    <section className="editorial-panel">
-      <h1>我要投稿</h1>
+    <section className="submission-page" aria-labelledby="submission-heading">
+      <header className="submission-header">
+        <p className="submission-eyebrow" lang="en">
+          MANUSCRIPT SUBMISSION
+        </p>
+        <h1 id="submission-heading">
+          提交草稿<span>。</span>
+        </h1>
+        <p className="submission-intro">记录你所见、所闻、所经历的班级往事。</p>
+        <div className="submission-meta">
+          <p>壹拾伍班班史编纂委员会 · 投稿处</p>
+          <Link to="/contribute">
+            投稿指南 <span aria-hidden="true">↗</span>
+          </Link>
+        </div>
+      </header>
       <form
         ref={formRef}
         method="post"
-        className="editorial-form"
+        className="editorial-form submission-form"
+        onReset={() => setCharacterCount(0)}
         onSubmit={(event) => {
           void submit(event);
         }}
       >
-        <label>
-          投稿标题
+        <div className="submission-field">
+          <label htmlFor="submission-title">
+            稿件标题 <span aria-hidden="true">*</span>
+          </label>
           <Input
+            id="submission-title"
+            className="submission-title"
             name="title"
-            placeholder="投稿标题（必填）"
+            placeholder="为这段往事拟一个标题"
             required
             readOnly={op.pending}
           />
-        </label>
-        <label>
-          投稿内容
+        </div>
+        <div className="submission-field">
+          <label htmlFor="submission-content">
+            稿件正文 <span aria-hidden="true">*</span>
+          </label>
           <Textarea
+            id="submission-content"
+            className="submission-paper"
             name="content"
-            placeholder="描述你观察到或经历的值得记录的事情"
+            placeholder="从这里开始记录……"
+            aria-describedby="submission-content-help"
             required
             readOnly={op.pending}
+            onChange={(event) =>
+              setCharacterCount(Array.from(event.currentTarget.value).length)
+            }
           />
-        </label>
-        <Button variant="unstyled" type="submit" disabled={op.pending || op.conflict}>
-          {op.pending ? "正在提交…" : "提交投稿"}
-        </Button>
+          <div className="submission-meta">
+            <p id="submission-content-help">
+              建议写明事件时间、经过及相关事实。
+            </p>
+            <span className="submission-count" aria-label="正文字数">
+              {characterCount} 字
+            </span>
+          </div>
+        </div>
+        <div className="submission-actions">
+          <p>
+            请尊重事实，遵守<Link to="/principle">编纂宪章</Link>。
+          </p>
+          <Button
+            className="submission-action"
+            variant="unstyled"
+            type="submit"
+            disabled={op.pending || op.conflict}
+          >
+            {op.pending ? (
+              "正在提交…"
+            ) : (
+              <>
+                提交草稿 <span aria-hidden="true">→</span>
+              </>
+            )}
+          </Button>
+        </div>
         <Feedback notice={op.notice} />
-        {op.conflict && <a href="/account">到账户核对投稿记录</a>}
+        {op.conflict && <Link to="/account">到账户核对投稿记录</Link>}
       </form>
     </section>
   );

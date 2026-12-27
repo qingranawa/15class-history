@@ -37,7 +37,7 @@ export function SubmitRoute() {
   // while a lazy destination is loading. Discard fields when confirmed.
   const discardDraft = useCallback(() => form.current?.reset(), []);
   useEffect(() => {
-    document.title = "我要投稿 · 15班史记";
+    document.title = "提交草稿 · 15班史记";
   }, []);
   return (
     <div className="editorial-shell editorial-submission">
@@ -50,8 +50,18 @@ export function SubmitRoute() {
           </Suspense>
         </EditorProvider>
       ) : (
-        <article className="editorial-panel">
-          <h1>我要投稿</h1>
+        <article className="submission-page">
+          <header className="submission-header">
+            <p className="submission-eyebrow" lang="en">
+              MANUSCRIPT SUBMISSION
+            </p>
+            <h1>
+              提交草稿<span>。</span>
+            </h1>
+            <p className="submission-intro">
+              记录你所见、所闻、所经历的班级往事。
+            </p>
+          </header>
           <p>
             投稿需要登录。
             <Link className="text-link" to={loginUrl(location)}>

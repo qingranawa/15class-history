@@ -13,3 +13,188 @@
 .archive-information .info-contact-card { padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); }
 .archive-information .info-contact-card__name { font-weight: 700; color: var(--primary); }
 .archive-information .info-contact-card p { margin: 0; }
+
+/* Only the contribution page uses this layout.
+ * The existing guide retains its reviewed layout and styles. */
+.archive-information--editorial {
+  max-width: 64rem;
+  margin-block: 0;
+}
+
+.editorial-info {
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.editorial-info__header {
+  max-width: 49rem;
+  margin-block-end: clamp(1.5rem, 4vw, 2.5rem);
+}
+
+.editorial-info .editorial-info__eyebrow {
+  margin: 0 0 .45rem;
+  color: var(--primary);
+  font-size: .875rem;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+
+.editorial-info h1 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: clamp(2rem, 5vw, 2.75rem);
+  line-height: 1.2;
+}
+
+.editorial-info .editorial-info__lead {
+  margin: .875rem 0 0;
+  color: var(--muted-foreground);
+  line-height: 1.7;
+}
+
+.editorial-info__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2rem);
+}
+
+.editorial-info__section {
+  min-width: 0;
+}
+
+.editorial-info__section h2 {
+  margin: 0 0 .75rem;
+  color: var(--foreground);
+  font-size: 1.125rem;
+  line-height: 1.4;
+}
+
+.editorial-info__methods {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.editorial-info__method,
+.editorial-info__note {
+  display: flex;
+  align-items: flex-start;
+  gap: .875rem;
+  padding: 1rem clamp(1rem, 3vw, 1.5rem);
+}
+
+.editorial-info__method + .editorial-info__method {
+  border-block-start: 1px solid var(--border);
+}
+
+.editorial-info__method--primary {
+  padding-block: 1.25rem;
+}
+
+.editorial-info__icon {
+  flex: 0 0 auto;
+  margin-block-start: .12rem;
+  color: var(--primary);
+}
+
+.editorial-info__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.editorial-info__body h3 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1rem;
+  line-height: 1.4;
+  font-weight: 700;
+}
+
+.editorial-info .editorial-info__body p {
+  margin: .35rem 0 0;
+  color: var(--muted-foreground);
+  line-height: 1.65;
+}
+
+.editorial-info .editorial-info__action {
+  margin-block-start: .875rem;
+  color: var(--primary-foreground);
+  text-decoration: none;
+}
+
+.editorial-info .editorial-info__steps {
+  display: grid;
+  gap: .875rem;
+  margin: 0;
+  padding: 1.25rem clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  list-style: none;
+  counter-reset: editorial-step;
+}
+
+.editorial-info .editorial-info__steps li {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  align-items: start;
+  gap: .65rem;
+  margin: 0;
+  line-height: 1.65;
+  counter-increment: editorial-step;
+}
+
+.editorial-info__steps li::before {
+  content: counter(editorial-step, decimal-leading-zero);
+  padding-block-start: .16rem;
+  color: var(--primary);
+  font-size: .75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.editorial-info__note {
+  margin-block-start: 1rem;
+  border-inline-start: 2px solid var(--primary);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  background: var(--muted);
+}
+
+.editorial-info .editorial-info__note p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.editorial-info .info-page__mono {
+  overflow-wrap: anywhere;
+}
+
+.editorial-info a:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: .125rem;
+}
+
+@media (max-width: 50rem) {
+  .editorial-info__columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+}
+
+@media (max-width: 25rem) {
+  .editorial-info__method,
+  .editorial-info__note {
+    gap: .65rem;
+  }
+
+  .editorial-info .editorial-info__action {
+    width: 100%;
+  }
+
+  .editorial-info .info-page__mono {
+    display: block;
+    font-size: .875rem;
+  }
+}

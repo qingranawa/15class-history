@@ -288,3 +288,123 @@ dialog.ui-dialog:has(.editorial-form) .editorial-form__actions {
 @media (max-width: 580px) {
   .editorial-card--management:has(.editorial-management-actions > :nth-child(2)) .editorial-management-heading { grid-column: 1 / -1; }
 }
+
+/* Public /submit only. The global paper and typography tokens are inherited. */
+.editorial-shell.editorial-submission {
+  --submission-accent: #943e34;
+  --submission-button: #943e34;
+  --submission-button-hover: #793229;
+  --submission-paper: #fdfbf6;
+  --submission-rule: #d8d2c5;
+  --submission-control: #938879;
+  max-width: 51rem;
+  padding-block: 0 .75rem;
+}
+:root[data-theme="dark"] .editorial-shell.editorial-submission {
+  --submission-accent: #f09c8a;
+  --submission-button: #a7493c;
+  --submission-button-hover: #b24e40;
+  --submission-paper: #272623;
+  --submission-rule: #55554e;
+  --submission-control: #827b70;
+}
+.editorial-submission .submission-page {
+  color: var(--foreground);
+  display: grid;
+  gap: 1.7rem;
+}
+.editorial-submission .submission-header {
+  display: grid;
+  gap: .75rem;
+  border-bottom: 1px solid var(--submission-rule);
+  padding-bottom: 1.2rem;
+}
+.editorial-submission .submission-header h1 {
+  color: var(--foreground);
+  font: 700 clamp(2rem, 5vw, 3rem)/1.25 var(--font-display);
+  margin: 0;
+}
+.editorial-submission .submission-header h1 span,
+.editorial-submission .submission-field label span,
+.editorial-submission .submission-eyebrow {
+  color: var(--submission-accent);
+}
+.editorial-submission .submission-eyebrow {
+  font-size: .72rem;
+  font-weight: 650;
+  letter-spacing: .16em;
+}
+.editorial-submission .submission-intro { font-size: 1rem; line-height: 1.8; }
+.editorial-submission .submission-meta,
+.editorial-submission .submission-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .6rem 1.35rem;
+  color: var(--muted-foreground);
+  font-size: .85rem;
+  line-height: 1.6;
+}
+.editorial-submission .submission-page p { margin: 0; }
+.editorial-submission .submission-page a {
+  color: var(--submission-accent);
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+.editorial-submission .submission-page a:focus-visible,
+.editorial-submission .submission-form .submission-action:focus-visible {
+  outline: 2px solid var(--submission-accent);
+  outline-offset: 4px;
+}
+.editorial-submission .submission-form { display: grid; gap: 1.6rem; }
+.editorial-submission .submission-field { display: grid; gap: .65rem; min-width: 0; }
+.editorial-submission .submission-field > label { display: block; font-size: .92rem; font-weight: 650; }
+.editorial-submission .submission-form input.submission-title {
+  border: 0;
+  border-bottom: 1px solid var(--submission-control);
+  border-radius: 0;
+  background: transparent;
+  min-height: 3rem;
+  padding: .45rem 0 .75rem;
+  font: 500 clamp(1.3rem, 3vw, 1.7rem)/1.45 var(--font-display);
+}
+.editorial-submission .submission-form textarea.submission-paper {
+  background: var(--submission-paper);
+  border: 1px solid var(--submission-control);
+  border-radius: 2px;
+  min-height: 17rem;
+  padding: clamp(.9rem, 3vw, 1.4rem);
+  font-size: 1rem;
+  line-height: 1.9;
+}
+.editorial-submission .submission-field :is(input, textarea)::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+.editorial-submission .submission-field :is(input, textarea):focus {
+  border-color: var(--submission-accent);
+  outline-color: var(--submission-accent);
+}
+.editorial-submission .submission-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.editorial-submission .submission-actions {
+  border-top: 1px solid var(--submission-rule);
+  padding-top: 1.2rem;
+}
+.editorial-submission .submission-form .submission-action {
+  background: var(--submission-button);
+  color: #fffefa;
+  border-radius: 2px;
+  min-height: 3rem;
+  padding-inline: 1.5rem;
+  font-size: .95rem;
+  font-weight: 600;
+}
+.editorial-submission .submission-form .submission-action:not(:disabled):hover {
+  background: var(--submission-button-hover);
+}
+.editorial-submission .submission-form .submission-action:disabled { opacity: .65; }
+@media (max-width: 480px) {
+  .editorial-submission .submission-actions .submission-action { width: 100%; }
+  .editorial-submission .submission-field .submission-meta { align-items: baseline; }
+}

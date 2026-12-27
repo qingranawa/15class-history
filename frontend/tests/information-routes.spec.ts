@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 const pages = [
   { path: "/guide", heading: "📘 新手指南", title: "使用指南" },
-  { path: "/contribute", heading: "📝 如何投稿", title: "投稿说明" },
+  { path: "/contribute", heading: "如何投稿", title: "投稿说明" },
   { path: "/joinus", heading: /执笔当下，\s*留史未来。/, title: "加入我们" },
 ] as const;
 
@@ -92,4 +92,59 @@ test("join recruitment provides real role inquiries without sending a fake appli
     ),
   ).toBe(true);
   expect(writes).toBe(0);
+});
+
+test("contribution uses responsive semantic sections and connected routes", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) await route.abort();
+    else if (url.pathname.startsWith("/api/")) {
+      await route.fulfill({ status: 401, json: { error: "合成匿名会话" } });
+    } else await route.continue();
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/contribute");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "如何投稿", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "投稿方式" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "投稿要求" }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "我要投稿" })).toHaveAttribute(
+    "href",
+    "/submit",
+  );
+  await expect(page.getByRole("link", { name: "账户页" })).toHaveAttribute(
+    "href",
+    "/account",
+  );
+  const joinLink = page
+    .getByRole("main")
+    .getByRole("link", { name: "加入我们", exact: true });
+  await page.keyboard.press("Tab");
+  await joinLink.focus();
+  expect(
+    await joinLink.evaluate(
+      (element) =>
+        element.matches(":focus-visible") &&
+        getComputedStyle(element).outlineStyle !== "none",
+    ),
+  ).toBe(true);
+  await expect(page.getByRole("main")).toHaveCount(1);
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+  await joinLink.press("Enter");
+  await expect(page).toHaveURL(/\/joinus$/);
+  await expect(page.getByRole("main")).toHaveCount(1);
 });

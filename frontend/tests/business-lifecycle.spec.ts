@@ -154,7 +154,7 @@ test("anonymous legacy submission returns to the canonical form after site login
   const returnPath = "/submit?source=synthetic#draft";
   await page.goto(origin + "/history/submit.html?source=synthetic#draft");
   await expect(page).toHaveURL(origin + returnPath);
-  await expect(page.getByLabel("投稿内容")).toHaveCount(0);
+  await expect(page.getByLabel("稿件正文")).toHaveCount(0);
   await page.getByRole("link", { name: "登录账户", exact: true }).click();
   await expect(page).toHaveURL(
     origin + "/login?redirect=" + encodeURIComponent(returnPath),
@@ -166,8 +166,8 @@ test("anonymous legacy submission returns to the canonical form after site login
     .fill("synthetic-password/not-real");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(origin + returnPath);
-  await expect(page.getByLabel("投稿标题")).toBeVisible();
-  await expect(page.getByLabel("投稿内容")).toBeVisible();
+  await expect(page.getByLabel("稿件标题")).toBeVisible();
+  await expect(page.getByLabel("稿件正文")).toBeVisible();
   expect(
     seen
       .filter(({ method }) => method === "POST")
@@ -248,15 +248,21 @@ test("public submission reuses the same operation ID after an uncertain response
     },
   });
   await page.goto(origin + "/submit.html");
-  await page.getByLabel("投稿标题").fill("合成标题");
-  await page.getByLabel("投稿内容").fill("合成正文");
-  await page.getByRole("button", { name: "提交投稿" }).click();
+  await page.getByLabel("稿件标题").fill("合成标题");
+  await page.getByLabel("稿件正文").fill("合成正文");
+  await page.getByRole("button", { name: "提交草稿" }).click();
   await expect(page.getByRole("alert")).toContainText("操作未获确认");
+  await expect(page.getByLabel("稿件标题")).toHaveValue("合成标题");
+  await expect(page.getByLabel("稿件正文")).toHaveValue("合成正文");
+  await expect(page.locator(".submission-count")).toHaveText("4 字");
   expect(writes).toBe(1);
-  await page.getByRole("button", { name: "提交投稿" }).click();
+  await page.getByRole("button", { name: "提交草稿" }).click();
   await expect(
     page.getByRole("status").filter({ hasText: "投稿成功" }),
   ).toBeVisible();
+  await expect(page.getByLabel("稿件标题")).toHaveValue("");
+  await expect(page.getByLabel("稿件正文")).toHaveValue("");
+  await expect(page.locator(".submission-count")).toHaveText("0 字");
   const requests = seen.filter(({ method }) => method === "POST");
   expect(requests).toHaveLength(2);
   expect(requests[0]!.key).toMatch(/^[\w-]{16,128}$/);
@@ -265,6 +271,41 @@ test("public submission reuses the same operation ID after an uncertain response
     bearer: `Bearer ${token("site")}`,
     body: { materialType: "text" },
   });
+});
+
+test("submission editor preserves validation, counts and links at narrow width", async ({
+  page,
+}) => {
+  const seen = await fakeApi(page, { seed: true });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto(origin + "/submit");
+  const title = page.getByLabel("稿件标题");
+  const body = page.getByLabel("稿件正文");
+  const button = page.getByRole("button", { name: "提交草稿" });
+  const count = page.locator(".submission-count");
+  await expect(page.getByRole("heading", { name: "提交草稿。" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "投稿指南" })).toHaveAttribute(
+    "href",
+    "/contribute",
+  );
+  await expect(
+    page.locator(".submission-actions").getByRole("link", { name: "编纂宪章" }),
+  ).toHaveAttribute("href", "/principle");
+  await expect(count).toHaveText("0 字");
+  await button.click();
+  await expect(title).toBeFocused();
+  await title.fill("合成标题");
+  await body.fill(" ");
+  await button.click();
+  await expect(page.getByRole("alert")).toHaveText("请填写投稿标题和正文。");
+  await body.fill("往事🙂".repeat(500));
+  await expect(count).toHaveText("1500 字");
+  await expect(body).toHaveValue("往事🙂".repeat(500));
+  await expect(page.locator("main")).toHaveCount(1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(320);
+  expect(seen.filter(({ method }) => method !== "GET")).toHaveLength(0);
 });
 
 test("review conflicts do not resubmit until an explicit refresh; new decision gets new revision and ID", async ({
@@ -1930,7 +1971,7 @@ test("submission guards dirty and pending work on same-document navigation", asy
   await page.goto(origin + "/submit.html");
   await expect(page).toHaveURL(origin + "/submit");
   const home = page.getByRole("link", { name: "15班史记", exact: true });
-  const body = page.getByLabel("投稿内容");
+  const body = page.getByLabel("稿件正文");
   const prompts: string[] = [];
   let confirmDiscard = false;
   page.on("dialog", async (dialog) => {
@@ -1938,7 +1979,7 @@ test("submission guards dirty and pending work on same-document navigation", asy
     if (confirmDiscard) await dialog.accept();
     else await dialog.dismiss();
   });
-  const title = page.getByLabel("投稿标题");
+  const title = page.getByLabel("稿件标题");
   await title.fill("合成初始标题");
   await body.fill("合成未保存投稿");
   await home.click();
@@ -1990,12 +2031,15 @@ test("submission guards dirty and pending work on same-document navigation", asy
   await expect(body).toHaveValue("合成必须保护的投稿");
   expect(prompts).toHaveLength(3);
 
-  await page.getByLabel("投稿标题").fill("合成标题");
+  await page.getByLabel("稿件标题").fill("合成标题");
   const dispatched = page.waitForRequest(
     (req) => req.url() === origin + "/api/materials" && req.method() === "POST",
   );
-  await page.getByRole("button", { name: "提交投稿" }).click();
+  await page.getByRole("button", { name: "提交草稿" }).click();
   await dispatched;
+  await expect(page.getByRole("button", { name: "正在提交…" })).toBeDisabled();
+  await expect(body).toHaveAttribute("readonly", "");
+  await expect(title).toHaveAttribute("readonly", "");
   await home.click();
   await expect(page).toHaveURL(origin + "/submit");
   expect(prompts).toHaveLength(3);
