@@ -994,7 +994,7 @@ function McpConnectionPanel({ code }: { code: string | null }) {
 export function AccountPage() {
   const { snapshot } = useSession();
   const { pathname, search, hash } = useLocation();
-  const mcpLink = new URLSearchParams(search).get("mcp_link");
+  const mcpLink = new URLSearchParams(search).get("mcp_link") || "manage";
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
   useEffect(() => {
@@ -1060,7 +1060,7 @@ export function AccountPage() {
             </Button>
           )}
         </Panel>
-        {mcpLink && <McpConnectionPanel key={mcpLink} code={mcpLink} />}
+        <McpConnectionPanel key={mcpLink} code={mcpLink} />
         <ClassIdentityPanel />
         <Panel
           heading="账户安全"
