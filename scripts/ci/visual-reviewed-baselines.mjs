@@ -7,11 +7,11 @@ export const historicalBaseline = "1e683f8115e61322626e9aa77bf2064f31d35244";
 export const reviewedBaselines = Object.freeze({
   home: historicalBaseline,
   guide: "6181f79afe3ccad99f083fb847a2a193cf1379e6",
-  contribute: "6181f79afe3ccad99f083fb847a2a193cf1379e6",
+  contribute: "5c087e1c56d73bb0d24d61fbcfb774ded86c8af9",
   joinus: "87358d5dcbdd706586d3737beb0a71a45f76bb9e",
   login: historicalBaseline,
   account: "41cbb1589c696dd23735042551c1eae48bbe6c19",
-  submit: historicalBaseline,
+  submit: "af5f2b056ef9662c10784bb768e4be9a0121fd82",
   admin: "87613ad3a3560213bf2ab974abf8c421f254baa6",
   editorial: historicalBaseline,
   principle: historicalBaseline,

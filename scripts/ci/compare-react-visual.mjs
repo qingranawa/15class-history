@@ -47,7 +47,7 @@ const routes = {
   joinus: ["/joinus.html", "/joinus", "guest", /加入我们/],
   login: ["/login", "/login", "guest", /15班史记/],
   account: ["/account", "/account", "member", /账户设置/],
-  submit: ["/submit.html", "/submit", "guest", /我要投稿/],
+  submit: ["/submit.html", "/submit", "guest", /提交草稿/],
   admin: ["/admin", "/admin", "admin", null],
   editorial: [
     "/editorial.html?embedded=1",
