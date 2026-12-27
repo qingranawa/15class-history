@@ -1,6 +1,13 @@
-import { Link } from "react-router";
+import { Link, useLocation, useNavigationType } from "react-router";
 import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
@@ -117,6 +124,67 @@ function AdminWorkspace() {
     (search.tab === "published" && roleAtLeast(identity.role, "Reviewer")
       ? "published"
       : "dashboard");
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const main = useRef<HTMLElement>(null);
+  const positions = useRef(new Map<string, number>());
+  const view =
+    active === "system" && search.tab === "logs"
+      ? "logs"
+      : active === "records" && search.tab === "published"
+        ? "published"
+        : active;
+  const previousView = useRef(view);
+  const previousLocation = useRef(location.key);
+  function rememberScroll() {
+    if (!main.current) return;
+    const saved = positions.current;
+    saved.set(previousLocation.current, main.current.scrollTop);
+    if (saved.size > 64) {
+      const oldest = saved.keys().next().value;
+      if (oldest !== undefined) saved.delete(oldest);
+    }
+  }
+  useLayoutEffect(() => {
+    const node = main.current;
+    if (!node) return;
+    const changed = previousView.current !== view;
+    previousView.current = view;
+    previousLocation.current = location.key;
+    if (!changed) return; // Filters within a workbench retain its position.
+    const top =
+      navigationType === "POP" ? (positions.current.get(location.key) ?? 0) : 0;
+    node.scrollTop = top;
+    if (node.scrollTop === top) return;
+    // A returning lazy workspace may still show a shorter loading skeleton.
+    // Restore after its content mounts, but never override the user's input.
+    let observer: MutationObserver | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame = 0;
+    const cancel = () => {
+      observer?.disconnect();
+      if (timer !== undefined) clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      node.removeEventListener("wheel", cancel);
+      node.removeEventListener("touchstart", cancel);
+      node.removeEventListener("keydown", cancel);
+      node.removeEventListener("pointerdown", cancel);
+    };
+    observer = new MutationObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        node.scrollTop = top;
+        if (node.scrollTop === top) cancel();
+      });
+    });
+    observer.observe(node, { childList: true, subtree: true });
+    timer = setTimeout(cancel, 3000);
+    node.addEventListener("wheel", cancel, { passive: true });
+    node.addEventListener("touchstart", cancel, { passive: true });
+    node.addEventListener("keydown", cancel);
+    node.addEventListener("pointerdown", cancel, { passive: true });
+    return cancel;
+  }, [view, location.key, navigationType]);
   const requestedEditId =
     typeof search.editRecord === "number" ||
     typeof search.editRecord === "string"
@@ -196,7 +264,10 @@ function AdminWorkspace() {
                 <Link
                   key={id}
                   to={`/admin?tab=${id}`}
-                  onClick={() => setOpened(false)}
+                  onClick={() => {
+                    rememberScroll();
+                    setOpened(false);
+                  }}
                   aria-current={active === id ? "page" : undefined}
                 >
                   <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
@@ -239,7 +310,12 @@ function AdminWorkspace() {
         )}
       </Dialog>
 
-      <main className="admin-main" aria-label="管理工作区">
+      <main
+        ref={main}
+        onScroll={rememberScroll}
+        className="admin-main"
+        aria-label="管理工作区"
+      >
         <Suspense
           fallback={
             active === "dashboard" ? (

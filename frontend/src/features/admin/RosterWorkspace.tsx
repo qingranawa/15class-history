@@ -101,6 +101,7 @@ function useOperation() {
   }
   return {
     disabled: busy || conflict,
+    busy,
     run,
     reload,
     notice,
@@ -156,6 +157,7 @@ function Roster() {
           variant="outline"
           className="admin-directory-table__toolbar"
           type="button"
+          disabled={op.busy}
           onClick={() => {
             void reload();
           }}

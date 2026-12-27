@@ -37,7 +37,7 @@ type Editor = {
   epoch: number;
   markDirty(): void;
   clearDirty(): void;
-  confirmDiscard(): boolean;
+  confirmDiscard(keepDirty?: boolean): boolean;
   refreshQueries(): void;
 };
 const EditorContext = createContext<Editor | null>(null);
@@ -248,12 +248,12 @@ export function EditorProvider({
       clearDirty: () => {
         dirty.current = false;
       },
-      confirmDiscard: () => {
+      confirmDiscard: (keepDirty = false) => {
         if ([...writes.current.values()].some((item) => item.busy))
           return false;
         if (dirty.current && !window.confirm("当前编辑尚未保存，确定放弃吗？"))
           return false;
-        dirty.current = false;
+        if (!keepDirty) dirty.current = false;
         return true;
       },
     };

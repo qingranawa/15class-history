@@ -52,15 +52,18 @@ function PersonEditor({
 }: {
   row?: Character;
   onSaved: () => void;
-  reload: () => void;
+  reload: () => void | Promise<boolean>;
 }) {
-  const { identity, write } = useEditor();
+  const { identity, write, clearDirty } = useEditor();
   const rename = !row || effectiveContentAccessLevel(identity) >= 5;
   return (
     <SafeForm
       key={row ? `${row.id}:${row.revision}` : "new-person"}
       label={row ? "保存人物" : "添加人物"}
-      after={onSaved}
+      after={() => {
+        clearDirty();
+        onSaved();
+      }}
       reload={reload}
       save={async (data) => {
         const name = rename ? formValue(data, "name").trim() : row?.name;
@@ -152,7 +155,7 @@ export function CharactersWorkspace({
 }: {
   initialCreate?: boolean;
 }) {
-  const { identity, write } = useEditor();
+  const { identity, write, confirmDiscard, clearDirty } = useEditor();
   const allowed = roleAtLeast(identity.role, "SupervisorGeneral");
   const query = useEditorQuery(
     ["admin-characters"],
@@ -290,14 +293,18 @@ export function CharactersWorkspace({
                 : "编辑人物"
           }
           onOpenChange={(open) => {
-            if (!open) setEditor(null);
+            if (!open && (editor.mode === "view" || confirmDiscard()))
+              setEditor(null);
           }}
         >
           <div className="editorial-shell editorial-dialog-body">
             {editor.mode === "new" ? (
               <PersonEditor
                 onSaved={() => setEditor(null)}
-                reload={() => setReset(reset + 1)}
+                reload={() => {
+                  clearDirty();
+                  setReset((next) => next + 1);
+                }}
                 key={reset}
               />
             ) : !rows ? (
@@ -310,8 +317,12 @@ export function CharactersWorkspace({
               <PersonEditor
                 onSaved={() => setEditor(null)}
                 row={editable}
-                reload={() => {
-                  void query.refetch().then(() => setReset((next) => next + 1));
+                reload={async () => {
+                  const result = await query.refetch();
+                  if (!result.isSuccess) return false;
+                  clearDirty();
+                  setReset((next) => next + 1);
+                  return true;
                 }}
                 key={reset}
               />
@@ -324,6 +335,7 @@ export function CharactersWorkspace({
 }
 
 function QuickPersonForm({ id, close }: { id: number; close: () => void }) {
+  const { clearDirty } = useEditor();
   const query = useEditorQuery(
     ["quick-character", id],
     "/api/characters",
@@ -341,8 +353,12 @@ function QuickPersonForm({ id, close }: { id: number; close: () => void }) {
           row={row}
           key={reset}
           onSaved={close}
-          reload={() => {
-            void query.refetch().then(() => setReset((next) => next + 1));
+          reload={async () => {
+            const result = await query.refetch();
+            if (!result.isSuccess) return false;
+            clearDirty();
+            setReset((next) => next + 1);
+            return true;
           }}
         />
       ) : (

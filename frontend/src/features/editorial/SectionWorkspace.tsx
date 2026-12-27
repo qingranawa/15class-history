@@ -740,7 +740,7 @@ export function BiographyWorkspace({
   own: boolean;
   dirty: () => void;
   saved: () => void;
-  discard: () => boolean;
+  discard: (keepDirty?: boolean) => boolean;
 }) {
   const { identity, write } = useEditor();
   const ownedQuery = useEditorQuery(
@@ -926,11 +926,13 @@ export function BiographyWorkspace({
         <section className="editorial-panel">
           <SafeForm
             key={`${item?.id ?? "own-new"}:${item?.revision ?? 0}:${formKey}`}
-            reload={() => {
-              if (discard())
-                void (own ? ownedQuery : listQuery)
-                  .refetch()
-                  .then(() => setFormKey((next) => next + 1));
+            reload={async () => {
+              if (!discard(true)) return true;
+              const result = await (own ? ownedQuery : listQuery).refetch();
+              if (!result.isSuccess) return false;
+              saved();
+              setFormKey((next) => next + 1);
+              return true;
             }}
             label={item ? "保存列传" : "发布列传"}
             renderToolbar={(actions) => (
