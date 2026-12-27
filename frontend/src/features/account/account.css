@@ -56,3 +56,57 @@
   .login-tabs { gap: 3px; }
   .login-tabs .ui-tabs-trigger { padding-inline: .5rem; }
 }
+
+/* MCP connection management; the surrounding account layout remains shared. */
+.mcp-panel-content { display: grid; gap: 1rem; }
+.mcp-panel-content h3 { margin: 0; color: var(--foreground); font: 700 1.05rem/1.45 var(--font-display); }
+.mcp-panel-content strong { color: var(--foreground); font-weight: 650; }
+.mcp-account-line, .mcp-safety-note { display: flex; gap: .75rem; align-items: start; }
+.mcp-account-line { align-items: center; }
+.mcp-credential-icon { display: grid; flex: none; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .6rem; color: var(--primary); background: var(--muted); }
+.mcp-credential-body { display: grid; min-width: 0; gap: .25rem; }
+.mcp-label, .mcp-credential-meta { color: var(--muted-foreground); font-size: .82rem; line-height: 1.5; }
+.mcp-status { display: inline-flex; flex: none; align-items: center; gap: .35rem; padding: .25rem .55rem; color: var(--muted-foreground); background: var(--muted); border-radius: 999px; font-size: .75rem; line-height: 1.35; white-space: nowrap; }
+.mcp-status[data-active="true"] { color: var(--primary); }
+.mcp-panel-status { align-self: start; }
+.mcp-safety-note { border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); padding: .75rem; font-size: .85rem; line-height: 1.55; }
+.mcp-safety-note > svg { color: var(--primary); flex: none; margin-top: .1rem; }
+.mcp-safety-note p { color: var(--muted-foreground); margin: .2rem 0 0; }
+.mcp-approval, .mcp-connections { display: grid; min-width: 0; gap: .75rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.mcp-approval > button { justify-self: start; }
+.mcp-scope-list { display: flex; flex-wrap: wrap; gap: .35rem; padding: .35rem 0 0; margin: 0; list-style: none; }
+.mcp-scope-list li { max-width: 100%; overflow-wrap: anywhere; padding: .25rem .5rem; border-radius: .35rem; background: var(--muted); color: var(--foreground); font-size: .8rem; line-height: 1.4; }
+.mcp-raw-scope-list li { font: .755rem/1.4 ui-monospace, monospace; }
+.mcp-expiry { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; margin: 0; }
+.mcp-panel-content .mcp-expiry > div { display: grid; gap: .15rem; min-width: 0; }
+.mcp-expiry dt { font-size: .82rem; }
+.mcp-expiry dd { color: var(--foreground); font-size: .9rem; font-weight: 600; }
+.mcp-section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+.mcp-credential-list { margin: 0; padding: 0; list-style: none; border: 1px solid var(--border); border-radius: var(--radius); }
+.mcp-credential { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: start; gap: .75rem; padding: .75rem; min-width: 0; }
+.mcp-credential + .mcp-credential { border-top: 1px solid var(--border); }
+.mcp-credential-title { display: flex; flex-wrap: wrap; gap: .35rem .55rem; align-items: center; }
+.mcp-credential-title strong { font-size: .9rem; letter-spacing: .015em; }
+.mcp-credential-meta { display: flex; align-items: center; gap: .3rem; margin: 0; }
+.mcp-credential-meta svg { flex: none; }
+.mcp-credential-controls { display: flex; justify-content: space-between; align-items: start; gap: .5rem; min-width: 0; }
+.mcp-scope-details { flex: 1; min-width: 0; }
+.mcp-revoke { color: var(--destructive); flex: none; white-space: nowrap; }
+.mcp-scope-details summary, .mcp-raw-scopes summary, .mcp-history > summary { cursor: pointer; color: var(--primary); min-height: 44px; display: list-item; align-content: center; font-size: .82rem; }
+.mcp-history > summary, .mcp-raw-scopes summary { color: var(--muted-foreground); }
+.mcp-empty { display: flex; gap: .75rem; align-items: center; border: 1px solid var(--border); border-radius: var(--radius); padding: .8rem; color: var(--muted-foreground); font-size: .85rem; }
+.mcp-empty > svg { flex: none; color: var(--primary); }
+.mcp-feedback { display: flex; align-items: start; gap: .4rem; font-size: .9rem; }
+.mcp-feedback svg { flex: none; }
+.mcp-feedback-error { color: var(--destructive); }
+.mcp-confirm-revoke { color: var(--background); }
+.mcp-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.mcp-scope-details summary:focus-visible, .mcp-raw-scopes summary:focus-visible, .mcp-history > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: .2rem; }
+
+@media (max-width: 520px) {
+  .mcp-credential { grid-template-columns: auto minmax(0,1fr); gap: .5rem .65rem; padding: .65rem; }
+  .mcp-revoke { padding-inline: .45rem; }
+  .mcp-credential-icon { width: 2.15rem; height: 2.15rem; }
+  .mcp-expiry { grid-template-columns: minmax(0,1fr); }
+  .mcp-panel-status { font-size: .7rem; }
+}
