@@ -248,7 +248,7 @@ test("Lighthouse stops when the browser executable cannot be resolved", () => {
   assert.equal(passed.status, 0);
 });
 
-test("reviewed visual baselines advance only the three accepted pages", () => {
+test("reviewed visual baselines advance only explicitly accepted routes", () => {
   assert.deepEqual(visualPages(), [
     "home",
     "guide",
@@ -272,9 +272,11 @@ test("reviewed visual baselines advance only the three accepted pages", () => {
         ? "87613ad3a3560213bf2ab974abf8c421f254baa6"
         : route === "account"
           ? "41cbb1589c696dd23735042551c1eae48bbe6c19"
-          : ["guide", "contribute"].includes(route)
-            ? "6181f79afe3ccad99f083fb847a2a193cf1379e6"
-            : historicalBaseline;
+          : route === "joinus"
+            ? "87358d5dcbdd706586d3737beb0a71a45f76bb9e"
+            : ["guide", "contribute"].includes(route)
+              ? "6181f79afe3ccad99f083fb847a2a193cf1379e6"
+              : historicalBaseline;
     assert.equal(reviewedBaselines[route], expected);
   }
   assert.throws(() => visualPages("all,admin"), /invalid VISUAL_PAGES/);
