@@ -238,16 +238,25 @@ export function AccessWorkspace() {
   }
   async function reload() {
     if (busyRef.current) return;
-    const result = await Promise.all([
-      usersQuery.refetch(),
-      recordsQuery.refetch(),
-    ]);
-    setNotice(
-      result.every((r) => r.isSuccess)
-        ? "已重新读取数据。"
-        : "重新读取失败，请稍后重试。",
-    );
-    setSelected([]);
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const result = await Promise.all([
+        usersQuery.refetch(),
+        recordsQuery.refetch(),
+      ]);
+      const success = result.every((r) => r.isSuccess);
+      setNotice(success ? "已重新读取数据。" : "重新读取失败，请稍后重试。");
+      if (success) {
+        setSelected([]);
+        setBulkLevel("");
+      }
+    } catch {
+      setNotice("重新读取失败，请稍后重试。");
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
   }
   const targetCount = target?.kind === "records" ? target.rows.length : 1;
   return (
@@ -318,16 +327,21 @@ export function AccessWorkspace() {
           {usersQuery.isError || !usersQuery.data ? (
             <EditorQueryState query={usersQuery} label="用户等级" />
           ) : (
-            <div className="access-workspace__scroll">
+            <div
+              className="access-workspace__scroll"
+              role="region"
+              aria-label="用户访问等级表格"
+              tabIndex={0}
+            >
               <table>
                 <thead>
                   <tr>
-                    <th>用户名</th>
-                    <th>角色</th>
-                    <th>班级身份</th>
-                    <th>当前等级</th>
-                    <th>实际访问权限</th>
-                    <th>操作</th>
+                    <th scope="col">用户名</th>
+                    <th scope="col">角色</th>
+                    <th scope="col">班级身份</th>
+                    <th scope="col">当前等级</th>
+                    <th scope="col">实际访问权限</th>
+                    <th scope="col">操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -434,14 +448,24 @@ export function AccessWorkspace() {
           {recordsQuery.isError || !recordsQuery.data ? (
             <EditorQueryState query={recordsQuery} label="史事等级" />
           ) : (
-            <div className="access-workspace__scroll">
+            <div
+              className="access-workspace__scroll"
+              role="region"
+              aria-label="史事访问等级表格"
+              tabIndex={0}
+            >
               <table>
                 <thead>
                   <tr>
-                    <th>
+                    <th scope="col">
                       <Checkbox
                         aria-label="选择当前筛选的全部史事"
                         checked={allSelected}
+                        ref={(element) => {
+                          if (element)
+                            element.indeterminate =
+                              selectedRows.length > 0 && !allSelected;
+                        }}
                         disabled={busy || !visibleRecords.length}
                         onChange={(e) =>
                           setSelected(
@@ -452,13 +476,13 @@ export function AccessWorkspace() {
                         }
                       />
                     </th>
-                    <th>编号</th>
-                    <th>史事标题</th>
-                    <th>学期</th>
-                    <th>栏目</th>
-                    <th>审核状态</th>
-                    <th>访问等级</th>
-                    <th>操作</th>
+                    <th scope="col">编号</th>
+                    <th scope="col">史事标题</th>
+                    <th scope="col">学期</th>
+                    <th scope="col">栏目</th>
+                    <th scope="col">审核状态</th>
+                    <th scope="col">访问等级</th>
+                    <th scope="col">操作</th>
                   </tr>
                 </thead>
                 <tbody>

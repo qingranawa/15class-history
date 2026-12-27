@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { writeError } from "./lifecycle";
@@ -19,7 +19,7 @@ export function SafeForm({
   after?: () => void;
   label?: string;
   dirty?: () => void;
-  reload?: () => void;
+  reload?: () => void | Promise<boolean>;
   onUnavailable?: () => void;
   renderToolbar?: (actions: {
     returnAction: ReactNode;
@@ -27,7 +27,9 @@ export function SafeForm({
   }) => ReactNode;
   cancel?: (() => void) | undefined;
 }) {
+  const operation = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [reloading, setReloading] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [retired, setRetired] = useState(false);
   const [notice, setNotice] = useState<{
@@ -36,7 +38,8 @@ export function SafeForm({
   } | null>(null);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || conflict) return;
+    if (operation.current || conflict) return;
+    operation.current = true;
     const data = new FormData(event.currentTarget);
     setNotice(null);
     setBusy(true);
@@ -55,7 +58,22 @@ export function SafeForm({
       }
       setNotice({ failed: true, text: writeError(error) });
     } finally {
+      operation.current = false;
       setBusy(false);
+    }
+  }
+  async function reloadLatest() {
+    if (!reload || operation.current) return;
+    operation.current = true;
+    setReloading(true);
+    try {
+      if ((await reload()) === false)
+        setNotice({ failed: true, text: "重新读取失败，请稍后重试。" });
+    } catch {
+      setNotice({ failed: true, text: "重新读取失败，请稍后重试。" });
+    } finally {
+      operation.current = false;
+      setReloading(false);
     }
   }
   if (retired)
@@ -76,19 +94,19 @@ export function SafeForm({
           <Button
             type="button"
             variant="outline"
-            disabled={busy}
+            disabled={busy || reloading}
             onClick={cancel}
           >
             取消
           </Button>
         ),
         submitAction: (
-          <Button type="submit" disabled={busy || conflict}>
+          <Button type="submit" disabled={busy || reloading || conflict}>
             {busy ? "正在保存…" : label}
           </Button>
         ),
       })}
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || reloading}>
         {children}
         {!renderToolbar && (
           <Button type="submit" disabled={conflict}>
@@ -96,8 +114,12 @@ export function SafeForm({
           </Button>
         )}
         {conflict && reload && (
-          <Button type="button" variant="outline" onClick={reload}>
-            重新读取
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void reloadLatest()}
+          >
+            {reloading ? "正在读取…" : "重新读取"}
           </Button>
         )}
       </fieldset>
