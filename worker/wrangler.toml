@@ -2,6 +2,7 @@ name = "15class-history-worker"
 main = "src/index.js"
 compatibility_date = "2025-05-23"
 compatibility_flags = ["nodejs_compat"]
+preview_urls = false
 
 [[d1_databases]]
 binding = "DB"
