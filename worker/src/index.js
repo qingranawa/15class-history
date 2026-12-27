@@ -15,6 +15,7 @@ import { handleCharactersRoute } from "./routes/characters.js";
 import { handleMaterialsRoute } from "./routes/materials.js";
 import { handleUsersRoute } from "./routes/users.js";
 import { handleRosterRoute, handleUpdateAccessLevel } from "./routes/roster.js";
+import { handlePublicMcp, isPublicMcpPath } from "./routes/mcp-public-oauth.js";
 import { handleMcpDevice } from "./routes/mcp-device.js";
 import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
 
@@ -24,6 +25,8 @@ export default {
     const path = url.pathname;
     const method = request.method;
     const origin = env.CORS_ORIGIN || "*";
+
+    if (isPublicMcpPath(path)) return handlePublicMcp(request, env, path);
 
     // CORS 预检
     if (method === "OPTIONS") return handleCORS(request, env);

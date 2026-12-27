@@ -31,6 +31,7 @@ import { isStaffRole, permissionLabel, roleLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
 import { accountError } from "./account-errors";
+import { PublicOAuthManagement } from "./PublicOAuthPage";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 
@@ -1061,6 +1062,7 @@ export function AccountPage() {
           )}
         </Panel>
         <McpConnectionPanel key={mcpLink} code={mcpLink} />
+        <PublicOAuthManagement />
         <ClassIdentityPanel />
         <Panel
           heading="账户安全"

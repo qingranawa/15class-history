@@ -45,6 +45,10 @@ function routeArchive(page: Page, options: {
           role: options.role ?? "Reviewer", accessLevel: bearer.endsWith("first") ? 2 : 0, rosterVerified: false,
         });
       case "/api/auth/revoke-session": return respond({ revoked: true });
+      case "/api/plugin-credentials":
+        return respond([]);
+      case "/api/mcp/public/grants":
+        return respond({ enabled: true, grants: [] });
       case "/api/config/public": return respond({ defaultGrade: options.term ?? "八上" });
       case "/api/commemorations/today": return respond([]);
       case "/api/characters": return respond([{ id: 72, name: "松鼠", nicknames: ["小松"] }]);

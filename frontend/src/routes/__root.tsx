@@ -39,7 +39,9 @@ export function RootLayout() {
 
   return (
     <div id="app-root" data-route-path={pathname}>
-      {pathname === "/login" || pathname === "/admin" ? (
+      {pathname === "/login" ||
+      pathname === "/admin" ||
+      pathname === "/authorize-agent" ? (
         outlet
       ) : (
         <Suspense fallback={<LoadingState label="正在加载班史页面" />}>

@@ -63,6 +63,9 @@ test("legacy login registration uses only public username/password and clears pa
     async (route) => {
       const request = route.request();
       switch (new URL(request.url()).pathname) {
+        case "/api/mcp/public/grants":
+          expect(request.method()).toBe("GET");
+          return route.fulfill({ json: { enabled: true, grants: [] } });
         case "/api/auth/me":
           return route.fulfill({
             status: 200,
@@ -137,6 +140,10 @@ test("class activation is managed from Account, validates exact roster identity,
     async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -254,6 +261,10 @@ test("ExecutiveDeputyChair is shown as committee highest permission at class lev
     async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -304,6 +315,10 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -353,6 +368,9 @@ test("password change uses the site credential; wrong current password keeps a v
       const request = route.request();
       const authorization = request.headers().authorization ?? null;
       switch (new URL(request.url()).pathname) {
+        case "/api/mcp/public/grants":
+          expect(request.method()).toBe("GET");
+          return route.fulfill({ json: { enabled: true, grants: [] } });
         case "/api/auth/me":
           if (authorization !== "Bearer " + siteToken)
             return route.fulfill({ status: 401, json: { error: "未登录" } });
@@ -509,6 +527,10 @@ test("login retains the destination of a canonical account entry", async ({
     (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/login" && request.method() === "POST") {
         expect(request.headers().authorization).toBeUndefined();
         return route.fulfill({ json: { token: siteToken, user: { id: 71 } } });
@@ -604,6 +626,10 @@ test("MCP device linking requires explicit website confirmation and never sends 
     async (route) => {
       const req = route.request(),
         path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -717,6 +743,10 @@ test("MCP management distinguishes existing credentials, keeps history, and hand
     async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -824,6 +854,10 @@ test("MCP approval rejects expired or malformed requests, shows unknown scopes, 
     async (route) => {
       const req = route.request(),
         path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -906,6 +940,10 @@ test("ordinary account exposes MCP management before linking and never automatic
     async (route) => {
       const req = route.request(),
         path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {

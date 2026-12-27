@@ -144,6 +144,8 @@ function routeAPI(route, role, url) {
       accessLevel: role === "admin" ? 5 : 1,
       rosterVerified: true,
     };
+  } else if (api === "/api/mcp/public/grants") {
+    data = { enabled: true, grants: [] };
   } else if (api === "/api/config/public") {
     data = { defaultGrade: "八上" };
   } else if (api === "/api/config" || api === "/api/roster/meta") {
