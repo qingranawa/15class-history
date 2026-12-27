@@ -372,7 +372,7 @@ dialog.ui-dialog:has(.editorial-form) .editorial-form__actions {
 .editorial-submission .submission-form textarea.submission-paper {
   background: var(--submission-paper);
   border: 1px solid var(--submission-control);
-  border-radius: 2px;
+  border-radius: var(--radius);
   min-height: 17rem;
   padding: clamp(.9rem, 3vw, 1.4rem);
   font-size: 1rem;
