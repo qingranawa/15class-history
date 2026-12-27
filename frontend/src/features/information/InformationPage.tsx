@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link } from "react-router";
 import "./information.css";
+import { JoinRecruitmentPage } from "./JoinRecruitmentPage";
 
 const pages = {
   guide: (
@@ -63,23 +64,7 @@ const pages = {
       </p>
     </>
   ),
-  joinus: (
-    <>
-      <h1>🤝 加入我们</h1>
-      <p>欢迎加入班史编纂委员会！请联系以下负责人：</p>
-      <div className="info-contact-list">
-        <article className="info-contact-card">
-          <p className="info-contact-card__name">主任</p>
-          <p className="info-contact-card__wechat">微信号：mojingran0109</p>
-        </article>
-        <article className="info-contact-card">
-          <p className="info-contact-card__name">副主任</p>
-          <p className="info-contact-card__wechat">微信号：H2816401189</p>
-        </article>
-      </div>
-      <p className="info-page__note">请搜索微信号添加好友，备注“班史加入”。</p>
-    </>
-  ),
+  joinus: null,
 };
 
 export type InformationPagePath = keyof typeof pages;
@@ -98,6 +83,8 @@ export function InformationPage({ page }: { page: InformationPagePath }) {
       document.title = previousTitle;
     };
   }, [page]);
+
+  if (page === "joinus") return <JoinRecruitmentPage />;
 
   return (
     <section className="archive-information">
