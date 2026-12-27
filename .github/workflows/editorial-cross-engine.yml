@@ -52,6 +52,10 @@ jobs:
           case "$REACT_ENGINE" in chromium|firefox|webkit) ;; *) exit 2 ;; esac
           npm exec --prefix frontend -- playwright install --with-deps "$REACT_ENGINE"
           bash scripts/ci/install-test-browser-runtime.sh
+          if [[ "$REACT_ENGINE" == webkit ]]; then
+            sudo apt-get install --quiet --yes --no-install-recommends libfaketime
+            test -r /usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1
+          fi
       - name: Build the React acceptance artifact
         run: npm run build:pages:deployment --prefix frontend
       - name: Run selected editorial workflows and responsive matrix
