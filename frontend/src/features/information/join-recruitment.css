@@ -1,3 +1,14 @@
+/* Noto Serif SC, SIL OFL 1.1 (see /licenses/OFL-NotoSerifSC.txt).
+   Official Google Fonts single-glyph subset; bundled locally for mobile consistency. */
+@font-face {
+  font-family: "Join History Mark";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./fonts/noto-serif-sc-shi.woff2") format("woff2");
+  unicode-range: U+53F2;
+}
+
 .join-recruitment {
   --join-paper: #f8f6f0;
   --join-ink: #282923;
@@ -102,9 +113,13 @@
   user-select: none;
   pointer-events: none;
   color: var(--join-mark);
-  font: 700 clamp(12rem, 29vw, 22rem)/1 var(--font-display, serif);
+  font:
+    700 clamp(15rem, 35vw, 27rem)/0.8 "Join History Mark",
+    "Songti SC",
+    SimSun,
+    var(--font-display, serif);
   text-align: center;
-  letter-spacing: -0.1em;
+  letter-spacing: 0;
 }
 
 .join-actions {
@@ -303,7 +318,8 @@
     position: absolute;
     z-index: -1;
     inset-inline-end: 0;
-    font-size: clamp(10rem, 30vw, 16rem);
+    font-size: clamp(13rem, 38vw, 20rem);
+    line-height: 1;
   }
   .join-hero__content {
     max-width: 35rem;
@@ -331,7 +347,7 @@
   }
   .join-hero__mark {
     inset-block-start: 0.2rem;
-    font-size: 10rem;
+    font-size: 12rem;
     opacity: 0.6;
   }
   .join-recruitment .join-hero h1 {
