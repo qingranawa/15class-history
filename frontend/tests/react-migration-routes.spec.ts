@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 const pages = [
   { route: "guide", title: /新手指南/, body: /随机品读/ },
   { route: "contribute", title: /如何投稿/, body: /投稿要求/ },
-  { route: "joinus", title: /加入我们/, body: /班史编纂委员会/ },
+  { route: "joinus", title: /执笔当下，\s*留史未来。/, body: /班史编纂委员会/ },
 ] as const;
 
 test.beforeEach(async ({ page, baseURL }) => {
