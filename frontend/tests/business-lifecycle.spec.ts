@@ -102,6 +102,11 @@ async function fakeApi(
         return route.fulfill({ json: { defaultGrade: "八上" } });
       if (url.pathname === "/api/biographies/me")
         return route.fulfill({ json: null });
+      if (
+        url.pathname === "/api/mcp/public/grants" &&
+        exchange.method === "GET"
+      )
+        return route.fulfill({ json: { enabled: true, grants: [] } });
       if (exchange.method === "GET") return route.fulfill({ json: [] });
       return route.fulfill({
         status: 404,

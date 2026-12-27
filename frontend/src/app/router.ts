@@ -64,6 +64,16 @@ export const router = createBrowserRouter([
       { path: "account", caseSensitive: true, Component: AccountRoute },
       { path: "admin", caseSensitive: true, Component: AdminRoute },
       { path: "login", caseSensitive: true, Component: LoginRoute },
+      {
+        path: "mcp-connect",
+        caseSensitive: true,
+        Component: AccountRoute,
+      },
+      {
+        path: "authorize-agent",
+        caseSensitive: true,
+        Component: AccountRoute,
+      },
       { path: "principle", caseSensitive: true, Component: PrincipleRoute },
       { path: "submit", caseSensitive: true, Component: SubmitRoute },
       { path: "editorial", caseSensitive: true, Component: EditorialRoute },

@@ -42,3 +42,5 @@ npm --prefix frontend run dev
 - [当前前端架构](docs/project-knowledge/react-frontend-architecture.md)
 - [构建与发布约定](docs/operations/react-pages-build.md)
 - [CI/CD 质量保障](docs/project-knowledge/ci-cd-quality-assurance.md)
+
+- [标准远程 Agent MCP 接入及授权](docs/api/public-agent-mcp.md)（候选安装入口：`/mcp-connect`）

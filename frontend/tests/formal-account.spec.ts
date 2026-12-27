@@ -16,6 +16,14 @@ async function seed(page: Page, signedIn = false) {
 test("/account is canonical and legacy account URLs redirect while preserving query and fragment", async ({
   page,
 }) => {
+  let credentialRequests = 0;
+  await page.route(
+    (url) => url.pathname === "/api/plugin-credentials",
+    async (route) => {
+      credentialRequests++;
+      return route.fulfill({ status: 401, json: { error: "signed out" } });
+    },
+  );
   for (const path of [
     "/account",
     "/account.html?source=old#profile",
@@ -23,6 +31,9 @@ test("/account is canonical and legacy account URLs redirect while preserving qu
   ]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "账户" })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "连接班史 MCP" }),
+    ).toHaveCount(0);
     const url = new URL(page.url());
     expect(url.pathname).toBe("/account");
     if (path.includes("account.html")) {
@@ -39,6 +50,7 @@ test("/account is canonical and legacy account URLs redirect while preserving qu
         ),
     ).not.toContain("/account.html");
   }
+  expect(credentialRequests).toBe(0);
 });
 
 test("legacy login registration uses only public username/password and clears password", async ({
@@ -51,6 +63,9 @@ test("legacy login registration uses only public username/password and clears pa
     async (route) => {
       const request = route.request();
       switch (new URL(request.url()).pathname) {
+        case "/api/mcp/public/grants":
+          expect(request.method()).toBe("GET");
+          return route.fulfill({ json: { enabled: true, grants: [] } });
         case "/api/auth/me":
           return route.fulfill({
             status: 200,
@@ -125,6 +140,10 @@ test("class activation is managed from Account, validates exact roster identity,
     async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -144,7 +163,8 @@ test("class activation is managed from Account, validates exact roster identity,
               : null,
           },
         });
-      if (path === "/api/materials") return route.fulfill({ json: [] });
+      if (path === "/api/materials" || path === "/api/plugin-credentials")
+        return route.fulfill({ json: [] });
       if (path !== "/api/auth/roster/activate") return route.abort();
       const body = request.postDataJSON() as typeof synthetic;
       calls.push({
@@ -241,6 +261,10 @@ test("ExecutiveDeputyChair is shown as committee highest permission at class lev
     async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -291,6 +315,10 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
       const path = new URL(route.request().url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -301,7 +329,8 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
             rosterVerified: false,
           },
         });
-      if (path === "/api/materials") return route.fulfill({ json: [] });
+      if (path === "/api/materials" || path === "/api/plugin-credentials")
+        return route.fulfill({ json: [] });
       return route.abort();
     },
   );
@@ -339,6 +368,9 @@ test("password change uses the site credential; wrong current password keeps a v
       const request = route.request();
       const authorization = request.headers().authorization ?? null;
       switch (new URL(request.url()).pathname) {
+        case "/api/mcp/public/grants":
+          expect(request.method()).toBe("GET");
+          return route.fulfill({ json: { enabled: true, grants: [] } });
         case "/api/auth/me":
           if (authorization !== "Bearer " + siteToken)
             return route.fulfill({ status: 401, json: { error: "未登录" } });
@@ -353,6 +385,7 @@ test("password change uses the site credential; wrong current password keeps a v
             },
           });
         case "/api/materials":
+        case "/api/plugin-credentials":
           return route.fulfill({ json: [] });
         case "/api/biographies/me":
           return route.fulfill({ json: null });
@@ -494,6 +527,10 @@ test("login retains the destination of a canonical account entry", async ({
     (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/login" && request.method() === "POST") {
         expect(request.headers().authorization).toBeUndefined();
         return route.fulfill({ json: { token: siteToken, user: { id: 71 } } });
@@ -589,6 +626,10 @@ test("MCP device linking requires explicit website confirmation and never sends 
     async (route) => {
       const req = route.request(),
         path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -702,6 +743,10 @@ test("MCP management distinguishes existing credentials, keeps history, and hand
     async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -752,7 +797,8 @@ test("MCP management distinguishes existing credentials, keeps history, and hand
       return route.abort();
     },
   );
-  await page.goto("/account?mcp_link=manage");
+  await page.goto("/account");
+  await expect(page).toHaveURL("/account");
   const panel = page.getByRole("region", { name: "连接班史 MCP" });
   await expect(
     panel.getByText("凭证列表读取失败", { exact: true }),
@@ -808,6 +854,10 @@ test("MCP approval rejects expired or malformed requests, shows unknown scopes, 
     async (route) => {
       const req = route.request(),
         path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
       if (path === "/api/auth/me")
         return route.fulfill({
           json: {
@@ -878,4 +928,57 @@ test("MCP approval rejects expired or malformed requests, shows unknown scopes, 
     panel.getByText("已确认。请返回 ChatGPT 完成连接。"),
   ).toHaveCount(0);
   expect(calls).toEqual(["POST"]);
+});
+
+test("ordinary account exposes MCP management before linking and never automatically authorizes", async ({
+  page,
+}) => {
+  await seed(page, true);
+  const methods: string[] = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const req = route.request(),
+        path = new URL(req.url()).pathname;
+      if (path === "/api/mcp/public/grants") {
+        expect(route.request().method()).toBe("GET");
+        return route.fulfill({ json: { enabled: true, grants: [] } });
+      }
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 71,
+            username: "synthetic_mcp",
+            role: "user",
+            accessLevel: 0,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/plugin-credentials") {
+        methods.push(req.method());
+        expect(req.headers().authorization).toBe("Bearer " + siteToken);
+        return route.fulfill({ json: [] });
+      }
+      if (path.startsWith("/api/mcp/device/")) {
+        methods.push(req.method());
+        return route.abort();
+      }
+      if (path === "/api/materials") return route.fulfill({ json: [] });
+      if (path === "/api/auth/roster/identity")
+        return route.fulfill({ json: { rosterIdentity: null } });
+      return route.abort();
+    },
+  );
+  await page.goto("/account");
+  await expect(page).toHaveURL("/account");
+  const panel = page.getByRole("region", { name: "连接班史 MCP" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText("尚未连接", { exact: true })).toBeVisible();
+  await expect(
+    panel.getByText("暂无有效连接。你可以在 ChatGPT 发起新的配对。"),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "确认授权当前账户" }),
+  ).toHaveCount(0);
+  expect(methods).toEqual(["GET"]);
 });

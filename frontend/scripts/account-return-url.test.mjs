@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountReturnPath } from "../src/features/account/return-url.ts";
+import {
+  accountReturnPath,
+  publicOAuthCanonicalManagement,
+} from "../src/features/account/return-url.ts";
 
 const current = "https://history.example.test/login";
 
@@ -61,4 +64,30 @@ test("keeps sign-in returns limited to explicit application pages", () => {
   ]) {
     assert.equal(accountReturnPath(path, current), "/");
   }
+});
+
+test("returns to only a validated opaque Agent authorization request", () => {
+  const value = "/authorize-agent?request=" + "a".repeat(64);
+  assert.equal(accountReturnPath(value, current), value);
+  for (const target of [
+    value + "&next=https://evil.invalid",
+    value + "#token",
+    value + "&request=" + "b".repeat(64),
+    "/authorize-agent?request=wrong",
+    "https://other.example.test" + value,
+  ])
+    assert.equal(accountReturnPath(target, current), "/");
+});
+
+test("alternate production origin directs the user to canonical account without credentials", () => {
+  assert.equal(
+    publicOAuthCanonicalManagement("history.qing-ran.cn"),
+    "https://history.qingran.vip/account",
+  );
+  for (const host of [
+    "history.qingran.vip",
+    "localhost",
+    "history.qing-ran.cn.evil.invalid",
+  ])
+    assert.equal(publicOAuthCanonicalManagement(host), null);
 });

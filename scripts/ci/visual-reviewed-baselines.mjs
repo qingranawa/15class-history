@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 
 // Preserve the reviewed migration baseline for every unrelated page.
-// The three explicit revisions are the already-integrated, separately
-// authorized content refresh and administration redesign.
+// The explicit revisions are the separately authorized content refresh,
+// administration redesign, and account connection-management review.
 export const historicalBaseline = "1e683f8115e61322626e9aa77bf2064f31d35244";
 export const reviewedBaselines = Object.freeze({
   home: historicalBaseline,
@@ -10,7 +10,7 @@ export const reviewedBaselines = Object.freeze({
   contribute: "6181f79afe3ccad99f083fb847a2a193cf1379e6",
   joinus: historicalBaseline,
   login: historicalBaseline,
-  account: historicalBaseline,
+  account: "41cbb1589c696dd23735042551c1eae48bbe6c19",
   submit: historicalBaseline,
   admin: "87613ad3a3560213bf2ab974abf8c421f254baa6",
   editorial: historicalBaseline,

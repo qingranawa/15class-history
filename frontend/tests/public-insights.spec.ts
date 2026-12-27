@@ -40,6 +40,8 @@ async function setup(page: Page, options: {
       } });
     }
     if (url.pathname === "/api/config/public") return route.fulfill({ json: { defaultGrade: "八上" } });
+    if (url.pathname === "/api/mcp/public/grants" && request.method() === "GET")
+      return route.fulfill({ json: { enabled: true, grants: [] } });
     if (url.pathname === "/api/characters") {
       await options.holdPeople?.();
       return route.fulfill({ json: persons });

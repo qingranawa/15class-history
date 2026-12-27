@@ -32,6 +32,14 @@ export function accountReturnPath(value: unknown, current: string): string {
         ? destination.pathname + destination.search + destination.hash
         : "/";
     }
+    if (destination.pathname === "/authorize-agent") {
+      const parameters = destination.searchParams;
+      return [...parameters.keys()].length === 1 &&
+        /^[0-9a-f]{64}$/.test(parameters.get("request") || "") &&
+        !destination.hash
+        ? destination.pathname + destination.search
+        : "/";
+    }
     if (canonicalReturnPaths.has(destination.pathname)) {
       return destination.pathname + destination.search + destination.hash;
     }
@@ -49,4 +57,12 @@ export function accountReturnPath(value: unknown, current: string): string {
   } catch {
     return "/";
   }
+}
+
+// The primary and alternate domains have separate browser credential stores.
+// Never send a session bearer to the other origin to manage public OAuth grants.
+export function publicOAuthCanonicalManagement(hostname: string): string | null {
+  return hostname === "history.qing-ran.cn"
+    ? "https://history.qingran.vip/account"
+    : null;
 }

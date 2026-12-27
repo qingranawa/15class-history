@@ -16,6 +16,10 @@ import { handleCharactersRoute } from '../_lib/routes/characters.js';
 import { handleMaterialsRoute } from '../_lib/routes/materials.js';
 import { handleUsersRoute } from '../_lib/routes/users.js';
 import { handleRosterRoute, handleUpdateAccessLevel } from '../_lib/routes/roster.js';
+import {
+  handlePublicMcp,
+  isPublicMcpPath,
+} from "../_lib/routes/mcp-public-oauth.js";
 import { handleMcpDevice } from "../_lib/routes/mcp-device.js";
 import { handlePluginCredentials, handleRevokeSession } from '../_lib/routes/plugin-credentials.js';
 
@@ -26,6 +30,8 @@ export async function onRequest(context) {
   const pathParts = params.path || [];
   const path = '/api/' + (Array.isArray(pathParts) ? pathParts.join('/') : pathParts);
   const origin = env.CORS_ORIGIN || '*';
+
+  if (isPublicMcpPath(path)) return handlePublicMcp(request, env, path);
 
   // CORS 预检
   if (method === 'OPTIONS') {

@@ -1,0 +1,64 @@
+.oauth-authorization {
+  max-width: 39rem;
+  padding: clamp(1rem, 4vw, 2rem);
+}
+.oauth-card {
+  display: grid;
+  gap: 1.1rem;
+}
+.oauth-brand-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.8rem;
+  color: var(--primary);
+  background: var(--muted);
+}
+.oauth-card > .oauth-heading {
+  display: grid;
+  justify-content: start;
+  gap: 0.45rem;
+  margin: 0;
+}
+.oauth-action-group {
+  display: grid;
+  gap: 1rem;
+}
+.oauth-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+.oauth-account > svg {
+  flex: none;
+  color: var(--primary);
+}
+.oauth-permissions {
+  list-style-type: disc;
+  margin-block: 0.55rem;
+  padding-inline-start: 1.2rem;
+}
+.oauth-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.oauth-actions > * {
+  flex: 1 1 9rem;
+}
+.oauth-revoke {
+  justify-self: start;
+  margin-top: 0.5rem;
+  color: var(--destructive);
+}
+.oauth-management .mcp-credential-body {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 360px) {
+  .oauth-actions > * {
+    flex-basis: 100%;
+  }
+}
