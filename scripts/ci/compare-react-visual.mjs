@@ -14,6 +14,7 @@ import {
 } from "./visual-failure-evidence.mjs";
 import { inspectLayout } from "./react-layout-probe.mjs";
 import { browserEngines } from "../../frontend/scripts/browser-engines.mjs";
+import { nativeClockBrowserEnv } from "./visual-native-clock.mjs";
 import {
   baselineOrigins,
   historicalBaseline,
@@ -301,8 +302,10 @@ const approvedSourceCommits = verifiedCandidateAncestry(
     "utf8",
   ),
 );
+const nativeClockEnv = nativeClockBrowserEnv(engineName);
 const browser = await browserEngines[engineName].launch({
   headless: true,
+  ...(nativeClockEnv ? { env: nativeClockEnv } : {}),
   ...(engineName === "chromium" && process.env.CHROMIUM_PATH
     ? { executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] }
     : {}),

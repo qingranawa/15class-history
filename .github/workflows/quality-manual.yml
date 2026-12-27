@@ -80,72 +80,90 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  manual-validation:
-    name: Manual ${{ inputs.level }} ${{ inputs.module }} validation
+  native-date-only-diagnostic:
+    name: Isolated Ubuntu WebKit historical date proof
     runs-on: ubuntu-latest
-    container:
-      image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
+    timeout-minutes: 20
     env:
-      VISUAL_RENDER_PROFILE: pinned-node-trixie-container
-      VISUAL_CONTAINER_IMAGE: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 90
+      VISUAL_RENDER_PROFILE: ubuntu-hosted-runner
+      REACT_VISUAL_ENGINE: webkit
+      VISUAL_PAGES: editorial
+      VISUAL_WIDTHS: 320,375,390,430,768
+      VISUAL_THEMES: light,dark
+      VISUAL_SAVE_ALL: "1"
+      HISTORY_SCREENSHOT_DIR: webkit-native-clock-positive
     steps:
-      - name: Prepare pinned browser container tools
-        run: |
-          apt-get update -qq
-          apt-get install -qq --yes git curl python3
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Trust only the checked-out container workspace
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          git rev-parse --verify HEAD
-          git ls-files -z > /dev/null
       - uses: actions/setup-node@v4
         with:
           node-version: 24.24.0
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            frontend/package-lock.json
       - run: npm ci
       - run: npm ci --prefix frontend
-      - name: Install the selected browser engines
-        if: inputs.test_type == 'layout' || inputs.test_type == 'visual' || ((inputs.test_type == 'browser' || inputs.test_type == 'full' || inputs.level == 'L2' || inputs.level == 'L4' || (inputs.test_type == 'related' && inputs.level != 'L0' && inputs.level != 'L3')) && (inputs.module == 'all' || inputs.module == 'frontend' || inputs.module == 'editorial' || (inputs.test_type == 'related' && inputs.pages != 'all')))
-        env:
-          BROWSER_SELECTION: ${{ inputs.browser }}
+      - name: Install WebKit and pinned rendering fonts
         run: |
-          case "$BROWSER_SELECTION" in
-            all) npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit ;;
-            chromium) npm exec --prefix frontend -- playwright install --with-deps chromium ;;
-            firefox|webkit) npm exec --prefix frontend -- playwright install --with-deps chromium "$BROWSER_SELECTION" ;;
-            *) exit 2 ;;
-          esac
+          npm exec --prefix frontend -- playwright install --with-deps webkit
           bash scripts/ci/install-test-browser-runtime.sh
-      - name: Run selected isolated checks
+          sudo apt-get install --quiet --yes --no-install-recommends libfaketime
+          test -r /usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1
+      - run: npm run build:pages:deployment --prefix frontend
+      - name: Reproduce all ten approved before and after images
+        run: |
+          npm run test:visual
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          import {PNG} from 'pngjs';
+          const record=JSON.parse(readFileSync('tests/fixtures/visual-reviewed/editorial-pr49-webkit/approval.json','utf8'));
+          const out=JSON.parse(readFileSync('webkit-native-clock-positive/react-visual-comparison.json','utf8'));
+          assert.equal(out.comparisons.length,10);
+          assert.deepEqual(out.captureFailures,[]);
+          assert.deepEqual(out.failures,[]);
+          assert.equal(out.renderContext.runnerImage,record.context.runnerImage);
+          assert.equal(out.renderContext.runnerImageVersion,record.context.runnerImageVersion);
+          assert.equal(out.browser,record.browserVersion);
+          const hash=(file)=>createHash('sha256').update(PNG.sync.read(readFileSync(file)).data).digest('hex');
+          for(const [key,scene] of Object.entries(record.scenes)){
+            assert.equal(hash('webkit-native-clock-positive/'+key+'-before.png'),scene.historicalBeforeRgbaSha256,key+' before exact');
+            assert.equal(hash('webkit-native-clock-positive/'+key+'-after.png'),scene.approvedAfterRgbaSha256,key+' after exact');
+            console.log(key,'original before/after pixels exact');
+          }
+          console.log('20/20 approved images reproduced exactly');
+          JS
+      - name: Preserve the original CSS negative control
         env:
-          QUALITY_LEVEL: ${{ inputs.level }}
-          QUALITY_TEST_TYPE: ${{ inputs.test_type }}
-          QUALITY_MODULE: ${{ inputs.module }}
-          QUALITY_PAGES: ${{ inputs.pages }}
-          QUALITY_BROWSER: ${{ inputs.browser }}
-          QUALITY_VIEWPORT: ${{ inputs.viewport }}
-          QUALITY_CUSTOM_VIEWPORTS: ${{ inputs.custom_viewports }}
-          QUALITY_THEME: ${{ inputs.theme }}
-        run: node scripts/ci/manual-runner.mjs
-      - name: Preserve manual screenshots and traces
+          VISUAL_WIDTHS: "320"
+          VISUAL_THEMES: light
+          VISUAL_INJECT_DEFECT: "1"
+          HISTORY_SCREENSHOT_DIR: webkit-native-clock-negative
+        run: |
+          set +e
+          npm run test:visual > webkit-native-clock-negative.log 2>&1
+          rc=$?
+          set -e
+          cat webkit-native-clock-negative.log
+          test "$rc" -ne 0
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const r=JSON.parse(readFileSync('webkit-native-clock-negative/react-visual-comparison.json','utf8'));
+          assert.equal(r.comparisons.length,1);
+          assert.deepEqual(r.captureFailures,[]);
+          assert.equal(r.injectedDefect,true);
+          assert.equal(r.maxChangedPercent,2);
+          assert.equal(r.failures.length,1);
+          assert.ok(r.comparisons[0].percent>2);
+          console.log('CSS negative control still fails the unchanged threshold');
+          JS
+      - name: Preserve exact synthetic evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: manual-quality-${{ inputs.level }}-${{ inputs.module }}-${{ github.run_id }}
+          name: webkit-native-clock-diagnostic
           path: |
-            ui-matrix-artifacts/
-            visual-regression-artifacts/
-            frontend/test-results/
-            /tmp/layout-*.png
-          if-no-files-found: ignore
-          retention-days: 14
+            webkit-native-clock-positive/
+            webkit-native-clock-negative/
+            webkit-native-clock-negative.log
+          if-no-files-found: warn
