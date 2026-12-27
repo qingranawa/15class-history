@@ -450,6 +450,145 @@ function ClassIdentityPanel() {
   );
 }
 
+const mcpDeviceInfo = z.object({
+  scopes: z.array(z.string()),
+  expires_at: z.number(),
+  credential_ttl: z.number(),
+});
+const mcpCredentials = z.array(
+  z.object({
+    id: z.string(),
+    scopes: z.string(),
+    expires_at: z.number(),
+    revoked_at: z.number().nullable(),
+  }),
+);
+
+function McpConnectionPanel({ code }: { code: string | null }) {
+  const { snapshot, request } = useSession();
+  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState(false);
+  const validCode = code && /^[0-9a-f]{32}$/.test(code) ? code : null;
+  const query = useQuery({
+    queryKey: [
+      "account",
+      "mcp-device",
+      snapshot.identity?.id,
+      snapshot.epoch,
+      validCode,
+    ],
+    enabled: !!request && !!validCode && !notice,
+    retry: false,
+    queryFn: ({ signal }) =>
+      request!(`/api/mcp/device/${validCode}`, mcpDeviceInfo, { signal }),
+  });
+  const credentials = useQuery({
+    queryKey: [
+      "account",
+      "mcp-credentials",
+      snapshot.identity?.id,
+      snapshot.epoch,
+    ],
+    enabled: !!request && (!!validCode || code === "manage"),
+    retry: false,
+    queryFn: ({ signal }) =>
+      request!("/api/plugin-credentials", mcpCredentials, { signal }),
+  });
+  if (!code) return null;
+  return (
+    <Panel
+      heading="连接班史 MCP"
+      description="仅允许为你亲自开启的班史 MCP 配对批准，不要批准他人发来的链接。"
+    >
+      <p>
+        连接账户：{snapshot.identity?.username}
+        。用途为在 ChatGPT 使用班史 MCP
+        查询或执行你明确批准的业务操作。授权仅限以下范围，服务端会继续检查你的角色、访问等级和资源所有权。
+      </p>
+      {code === "manage" ? null : !validCode || query.isError ? (
+        <p role="alert">连接申请无效、过期或已使用。</p>
+      ) : query.data && !notice ? (
+        <>
+          <ul>
+            {query.data.scopes.map((scope) => (
+              <li key={scope}>{scope}</li>
+            ))}
+          </ul>
+          <p>凭证有效期：{Math.ceil(query.data.credential_ttl / 60)} 分钟。</p>
+          <Button
+            type="button"
+            disabled={pending}
+            onClick={async () => {
+              setPending(true);
+              try {
+                await request!(
+                  `/api/mcp/device/${validCode}`,
+                  z.object({ approved: z.literal(true) }),
+                  {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ approve: true }),
+                  },
+                );
+                setNotice("已确认。请返回 ChatGPT 完成连接。");
+              } catch {
+                setNotice("连接确认失败，请重新发起连接。");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            确认授权当前账户
+          </Button>
+        </>
+      ) : !notice ? (
+        <p>正在读取申请…</p>
+      ) : null}
+      {notice && <p role="status">{notice}</p>}
+      <h3>撤销已有插件凭证</h3>
+      {credentials.isError ? (
+        <p role="alert">凭证列表读取失败。</p>
+      ) : (
+        credentials.data
+          ?.filter(
+            (item) =>
+              item.revoked_at === null && item.expires_at > Date.now() / 1000,
+          )
+          .map((item) => (
+            <div className="account-setting-row" key={item.id}>
+              <span>
+                有效期至{" "}
+                {new Date(item.expires_at * 1000).toLocaleString("zh-CN")}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={async () => {
+                  setPending(true);
+                  try {
+                    await request!(
+                      `/api/plugin-credentials/${item.id}`,
+                      z.object({ revoked: z.literal(true) }),
+                      { method: "DELETE" },
+                    );
+                    await credentials.refetch();
+                  } catch {
+                    setNotice("撤销失败，请重新加载。");
+                  } finally {
+                    setPending(false);
+                  }
+                }}
+              >
+                撤销连接
+              </Button>
+            </div>
+          ))
+      )}
+    </Panel>
+  );
+}
+
 export function AccountPage() {
   const { snapshot } = useSession();
   const { pathname, search, hash } = useLocation();
@@ -518,6 +657,9 @@ export function AccountPage() {
             </Button>
           )}
         </Panel>
+        <McpConnectionPanel
+          code={new URLSearchParams(search).get("mcp_link")}
+        />
         <ClassIdentityPanel />
         <Panel
           heading="账户安全"

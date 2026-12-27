@@ -295,3 +295,49 @@ test("isolated D1 migration restores a pre-migration backup and preserves every 
     fs.rmSync(temporaryRoot, { recursive: true, force: true });
   }
 });
+
+test("editorial archival migration preserves old rows, edges, and revision history", () => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    database.exec("PRAGMA foreign_keys=ON;");
+    const fresh = fs.readFileSync(path.join(root, "worker/schema.sql"), "utf8");
+    const previous = fresh.replaceAll("    deleted_at TEXT,\n", "");
+    database.exec(previous);
+    database.exec(`INSERT INTO users(id,username,password_hash,role) VALUES(1,'synthetic','test-only','Chairperson');
+      INSERT INTO committee_history(id,title,body) VALUES(1,'synthetic','original');
+      INSERT INTO biographies(id,owner_user_id,title,body) VALUES(1,1,'synthetic','original');
+      INSERT INTO biography_revisions(biography_id,editor_user_id,editor_kind,snapshot) VALUES(1,1,'owner','{"accessLevel":0}');
+      INSERT INTO topics(id,title,summary) VALUES(1,'synthetic','original');
+      INSERT INTO commemorations(id,title,month,day,description,related_topic_ids) VALUES(901,'synthetic',1,1,'original','[1]');
+      INSERT INTO timeline_entries(source_type,source_id,summary) VALUES('committee_history',1,'original');`);
+    const tables = [
+      "committee_history",
+      "biographies",
+      "topics",
+      "commemorations",
+      "biography_revisions",
+      "timeline_entries",
+    ];
+    const before = tables.map((table) =>
+      database.prepare(`SELECT * FROM ${table}`).all(),
+    );
+    database.exec(
+      fs.readFileSync(
+        path.join(root, "worker/migration-editorial-deletion.sql"),
+        "utf8",
+      ),
+    );
+    for (const [index, table] of tables.entries()) {
+      const rows = database.prepare(`SELECT * FROM ${table}`).all();
+      for (const row of rows)
+        if (Object.hasOwn(row, "deleted_at")) {
+          assert.equal(row.deleted_at, null);
+          delete row.deleted_at;
+        }
+      assert.deepEqual(rows, before[index]);
+    }
+    assert.deepEqual(database.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    database.close();
+  }
+});

@@ -575,3 +575,92 @@ test("failed site sign-in neither installs a session nor retains the password", 
   ).toEqual({ token: null, legacyUser: null, legacyAuth: false });
   expect(loginAttempts).toBe(1);
 });
+
+test("MCP device linking requires explicit website confirmation and never sends private device credentials", async ({
+  page,
+}) => {
+  await seed(page, true);
+  const code = "ab".repeat(16);
+  const calls: unknown[] = [];
+  const id = "12345678-1234-4434-8234-123456789abc";
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const req = route.request(),
+        path = new URL(req.url()).pathname;
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 71,
+            username: "synthetic_mcp",
+            role: "user",
+            accessLevel: 0,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/auth/roster/identity")
+        return route.fulfill({
+          json: { rosterVerified: false, rosterIdentity: null },
+        });
+      if (path === "/api/materials") return route.fulfill({ json: [] });
+      if (path === "/api/plugin-credentials")
+        return route.fulfill({
+          json: [
+            {
+              id,
+              scopes: '["identity:read"]',
+              expires_at: Math.floor(Date.now() / 1000) + 3600,
+              revoked_at: null,
+            },
+          ],
+        });
+      if (path === "/api/plugin-credentials/" + id) {
+        calls.push({
+          method: req.method(),
+          authorization: req.headers().authorization,
+        });
+        return route.fulfill({ json: { id, revoked: true } });
+      }
+      if (path === "/api/mcp/device/" + code) {
+        if (req.method() === "GET")
+          return route.fulfill({
+            json: {
+              scopes: ["identity:read", "roster:read"],
+              expires_at: Math.floor(Date.now() / 1000) + 600,
+              credential_ttl: 3600,
+            },
+          });
+        calls.push({
+          method: req.method(),
+          authorization: req.headers().authorization,
+          body: req.postDataJSON(),
+        });
+        return route.fulfill({ json: { approved: true } });
+      }
+      return route.abort();
+    },
+  );
+  await page.goto("/account?mcp_link=" + code);
+  await expect(
+    page.getByRole("heading", { name: "连接班史 MCP" }),
+  ).toBeVisible();
+  await expect(page.getByText("roster:read", { exact: true })).toBeVisible();
+  expect(calls).toEqual([]);
+  await page.getByRole("button", { name: "确认授权当前账户" }).click();
+  await expect(
+    page.getByText("已确认。请返回 ChatGPT 完成连接。"),
+  ).toBeVisible();
+  expect(calls).toEqual([
+    {
+      method: "POST",
+      authorization: "Bearer " + siteToken,
+      body: { approve: true },
+    },
+  ]);
+  await page.goto("/account?mcp_link=manage");
+  await page.getByRole("button", { name: "撤销连接" }).click();
+  expect(calls.at(-1)).toEqual({
+    method: "DELETE",
+    authorization: "Bearer " + siteToken,
+  });
+});
