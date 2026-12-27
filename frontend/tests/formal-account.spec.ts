@@ -583,6 +583,7 @@ test("MCP device linking requires explicit website confirmation and never sends 
   const code = "ab".repeat(16);
   const calls: unknown[] = [];
   const id = "12345678-1234-4434-8234-123456789abc";
+  let revokedAt: number | null = null;
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -610,11 +611,12 @@ test("MCP device linking requires explicit website confirmation and never sends 
               id,
               scopes: '["identity:read"]',
               expires_at: Math.floor(Date.now() / 1000) + 3600,
-              revoked_at: null,
+              revoked_at: revokedAt,
             },
           ],
         });
       if (path === "/api/plugin-credentials/" + id) {
+        revokedAt = Math.floor(Date.now() / 1000);
         calls.push({
           method: req.method(),
           authorization: req.headers().authorization,
@@ -644,7 +646,14 @@ test("MCP device linking requires explicit website confirmation and never sends 
   await expect(
     page.getByRole("heading", { name: "连接班史 MCP" }),
   ).toBeVisible();
-  await expect(page.getByText("roster:read", { exact: true })).toBeVisible();
+  const requestPanel = page.getByRole("region", { name: "连接申请" });
+  await expect(
+    requestPanel.getByText("查看名册摘要", { exact: true }),
+  ).toBeVisible();
+  await requestPanel.getByText("查看权限标识", { exact: true }).click();
+  await expect(
+    requestPanel.getByText("roster:read", { exact: true }),
+  ).toBeVisible();
   expect(calls).toEqual([]);
   await page.getByRole("button", { name: "确认授权当前账户" }).click();
   await expect(
@@ -658,9 +667,215 @@ test("MCP device linking requires explicit website confirmation and never sends 
     },
   ]);
   await page.goto("/account?mcp_link=manage");
-  await page.getByRole("button", { name: "撤销连接" }).click();
+  await page.getByRole("button", { name: /撤销连接，凭证/ }).click();
+  await expect(
+    page.getByRole("dialog", { name: "撤销此连接？" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  expect(calls).toHaveLength(1);
+  await page.getByRole("button", { name: /撤销连接，凭证/ }).click();
+  await page.getByRole("button", { name: "确认撤销" }).click();
+  await expect(
+    page.getByText("连接已撤销。该凭证不能再访问班史 MCP。"),
+  ).toBeVisible();
+  await expect(
+    page.getByText("暂无有效连接。你可以在 ChatGPT 发起新的配对。"),
+  ).toBeVisible();
   expect(calls.at(-1)).toEqual({
     method: "DELETE",
     authorization: "Bearer " + siteToken,
   });
+});
+
+test("MCP management distinguishes existing credentials, keeps history, and handles failed revoke without mutation", async ({
+  page,
+}) => {
+  await seed(page, true);
+  await page.setViewportSize({ width: 320, height: 790 });
+  const calls: string[] = [];
+  const now = Math.floor(Date.now() / 1000);
+  const active = "12345678-1234-4434-8234-123456789abc";
+  const expired = "12345678-1234-4434-8234-123456789def";
+  let rejectList = true;
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 71,
+            username: "synthetic_long_mcp_account",
+            role: "user",
+            accessLevel: 0,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/auth/roster/identity")
+        return route.fulfill({ json: { rosterIdentity: null } });
+      if (path === "/api/materials") return route.fulfill({ json: [] });
+      if (path === "/api/plugin-credentials") {
+        if (rejectList)
+          return route.fulfill({
+            status: 503,
+            json: { error: "synthetic failure" },
+          });
+        return route.fulfill({
+          json: [
+            {
+              id: active,
+              scopes: '["identity:read","records:read"]',
+              created_at: now - 100,
+              expires_at: now + 600,
+              revoked_at: null,
+            },
+            {
+              id: expired,
+              scopes: '["identity:read"]',
+              created_at: now - 2000,
+              expires_at: now - 1,
+              revoked_at: null,
+            },
+          ],
+        });
+      }
+      if (path.startsWith("/api/plugin-credentials/")) {
+        expect(req.method()).toBe("DELETE");
+        expect(req.headers().authorization).toBe("Bearer " + siteToken);
+        calls.push(path);
+        return route.fulfill({
+          status: 503,
+          json: { error: "synthetic revoke failure" },
+        });
+      }
+      return route.abort();
+    },
+  );
+  await page.goto("/account?mcp_link=manage");
+  const panel = page.getByRole("region", { name: "连接班史 MCP" });
+  await expect(
+    panel.getByText("凭证列表读取失败", { exact: true }),
+  ).toBeVisible();
+  rejectList = false;
+  await panel.getByRole("button", { name: "重试", exact: true }).click();
+  const current = panel.getByRole("list", { name: "有效凭证" });
+  await expect(current.getByText("凭证 · 56789abc")).toBeVisible();
+  const expand = current.getByText("授权范围 · 2 项");
+  await expand.focus();
+  await page.keyboard.press("Enter");
+  await expect(current.getByText("读取史事", { exact: true })).toBeVisible();
+  await current.getByText("查看权限标识", { exact: true }).click();
+  await expect(
+    current.getByText("records:read", { exact: true }),
+  ).toBeVisible();
+  await panel.getByText("历史凭证 · 1 项").click();
+  const history = panel.getByRole("list", { name: "历史凭证" });
+  await expect(history.getByText("已过期", { exact: true })).toBeVisible();
+  await expect(history.getByRole("button", { name: /撤销连接/ })).toHaveCount(
+    0,
+  );
+  const action = current.getByRole("button", {
+    name: "撤销连接，凭证 56789abc",
+  });
+  await expect(action).toBeVisible();
+  await action.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "撤销此连接？" });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(action).toBeFocused();
+  expect(calls).toEqual([]);
+  await action.click();
+  await dialog.getByRole("button", { name: "确认撤销" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("撤销失败");
+  expect(calls).toEqual(["/api/plugin-credentials/" + active]);
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(current.getByText("凭证 · 56789abc")).toBeVisible();
+  expect(
+    await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+});
+
+test("MCP approval rejects expired or malformed requests, shows unknown scopes, respects server rejection", async ({
+  page,
+}) => {
+  await seed(page, true);
+  const calls: string[] = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const req = route.request(),
+        path = new URL(req.url()).pathname;
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 71,
+            username: "synthetic_mcp",
+            role: "user",
+            accessLevel: 0,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/auth/roster/identity")
+        return route.fulfill({ json: { rosterIdentity: null } });
+      if (path === "/api/materials" || path === "/api/plugin-credentials")
+        return route.fulfill({ json: [] });
+      if (path.startsWith("/api/mcp/device/")) {
+        if (req.method() !== "GET") {
+          calls.push(req.method());
+          expect(req.postDataJSON()).toEqual({ approve: true });
+          return route.fulfill({
+            status: 403,
+            json: { error: "invalid scope" },
+          });
+        }
+        if (path.endsWith("cd".repeat(16))) {
+          return route.fulfill({
+            json: {
+              scopes: ["identity:read", "future:example", "constructor"],
+              expires_at: Math.floor(Date.now() / 1000) + 600,
+              credential_ttl: 3600,
+            },
+          });
+        }
+        return route.fulfill({
+          json: {
+            scopes: ["identity:read"],
+            expires_at: Math.floor(Date.now() / 1000) - 1,
+            credential_ttl: 3600,
+          },
+        });
+      }
+      return route.abort();
+    },
+  );
+  for (const code of ["ab".repeat(16), "malformed"]) {
+    await page.goto("/account?mcp_link=" + code);
+    const panel = page.getByRole("region", { name: "连接班史 MCP" });
+    await expect(panel.getByRole("alert")).toContainText(
+      "连接申请无效、过期或已使用",
+    );
+    await expect(
+      panel.getByRole("button", { name: "确认授权当前账户" }),
+    ).toHaveCount(0);
+  }
+  expect(calls).toEqual([]);
+  await page.goto("/account?mcp_link=" + "cd".repeat(16));
+  const panel = page.getByRole("region", { name: "连接班史 MCP" });
+  await expect(panel.getByText("查看账户身份", { exact: true })).toBeVisible();
+  await expect(
+    panel.getByText("future:example", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    panel.getByText("constructor", { exact: true }).first(),
+  ).toBeVisible();
+  expect(calls).toEqual([]);
+  await panel.getByRole("button", { name: "确认授权当前账户" }).click();
+  await expect(panel.getByRole("alert")).toContainText("连接确认失败");
+  await expect(
+    panel.getByText("已确认。请返回 ChatGPT 完成连接。"),
+  ).toHaveCount(0);
+  expect(calls).toEqual(["POST"]);
 });

@@ -1,4 +1,10 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -10,9 +16,13 @@ import {
   BookUser,
   UserRound,
   ShieldCheck,
+  CircleAlert,
+  Clock3,
+  Link2,
+  Unlink2,
 } from "lucide-react";
 import { Link, useLocation } from "react-router";
-import { EmptyState, ErrorState } from "@/components/ui/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import {
   AccountPageSkeleton,
   TablePageSkeleton,
@@ -71,7 +81,7 @@ function Panel({
   children: ReactNode;
   caption?: ReactNode;
 }) {
-  const id = `personal-panel-${heading}`;
+  const id = `personal-panel-${heading.replace(/\s+/g, "-")}`;
   return (
     <section className="account-panel" aria-labelledby={id}>
       <header>
@@ -460,15 +470,179 @@ const mcpCredentials = z.array(
     id: z.string(),
     scopes: z.string(),
     expires_at: z.number(),
+    created_at: z.number().optional(),
     revoked_at: z.number().nullable(),
   }),
 );
 
+type McpCredential = z.infer<typeof mcpCredentials>[number];
+type McpNotice = { text: string; error?: boolean };
+
+const credentialTimeFormat = new Intl.DateTimeFormat("zh-CN", {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+function credentialTime(value: number) {
+  const date = new Date(value * 1000);
+  return Number.isNaN(date.getTime())
+    ? "时间未知"
+    : credentialTimeFormat.format(date);
+}
+
+function credentialScopes(value: string): string[] | null {
+  try {
+    const parsed: unknown = JSON.parse(value);
+    const scopes = z.array(z.string()).safeParse(parsed);
+    return scopes.success ? scopes.data : null;
+  } catch {
+    return null;
+  }
+}
+
+// Labels describe the existing scope names, not additional granted rights.
+const scopeLabels = new Map([
+  ["identity:read", "查看账户身份"],
+  ["identity:password", "账户密码操作"],
+  ["users:create", "创建账户"],
+  ["users:read", "读取账户"],
+  ["users:role", "调整账户角色"],
+  ["users:delete", "删除账户"],
+  ["records:read", "读取史事"],
+  ["records:create", "创建史事"],
+  ["records:update", "编辑史事"],
+  ["records:delete", "删除史事"],
+  ["records:submit", "提交稿件"],
+  ["records:review", "审核稿件"],
+  ["editorial:read", "读取编纂栏目"],
+  ["editorial:create", "创建编纂内容"],
+  ["editorial:update", "编辑编纂内容"],
+  ["editorial:delete", "删除编纂内容"],
+  ["roster:read", "查看名册摘要"],
+  ["roster:write", "名册管理"],
+  ["characters:read", "读取人物"],
+  ["characters:create", "新增人物"],
+  ["characters:update", "编辑人物"],
+  ["characters:delete", "删除人物"],
+  ["materials:read", "读取投稿素材"],
+  ["materials:create", "提交投稿素材"],
+  ["materials:update", "编辑投稿素材"],
+  ["materials:delete", "删除投稿素材"],
+  ["materials:decision", "处理投稿素材"],
+  ["comments:read", "读取评论"],
+  ["comments:create", "发表评论"],
+  ["comments:delete", "删除评论"],
+  ["audit:read", "查看审计"],
+  ["config:read", "读取配置"],
+  ["config:update", "修改配置"],
+]);
+
+function ScopeList({ scopes }: { scopes: string[] }) {
+  return (
+    <>
+      <ul className="mcp-scope-list" aria-label="授权范围">
+        {scopes.map((scope, index) => (
+          <li key={index + ":" + scope}>{scopeLabels.get(scope) ?? scope}</li>
+        ))}
+      </ul>
+      {scopes.some((scope) => scopeLabels.has(scope)) && (
+        <details className="mcp-raw-scopes">
+          <summary>查看权限标识</summary>
+          <ul
+            className="mcp-scope-list mcp-raw-scope-list"
+            aria-label="原始权限标识"
+          >
+            {scopes.map((scope, index) => (
+              <li key={index + ":" + scope}>{scope}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+function CredentialRow({
+  item,
+  now,
+  disabled,
+  onRevoke,
+}: {
+  item: McpCredential;
+  now: number;
+  disabled: boolean;
+  onRevoke: (item: McpCredential) => void;
+}) {
+  const state =
+    item.revoked_at !== null
+      ? "已撤销"
+      : item.expires_at <= now
+        ? "已过期"
+        : "有效";
+  const scopes = credentialScopes(item.scopes);
+  return (
+    <li className="mcp-credential">
+      <span className="mcp-credential-icon" aria-hidden="true">
+        <KeyRound size={19} />
+      </span>
+      <div className="mcp-credential-body">
+        <div className="mcp-credential-title">
+          <strong>凭证 · {item.id.slice(-8)}</strong>
+          <span className="mcp-status" data-active={state === "有效"}>
+            {state}
+          </span>
+        </div>
+        <p className="mcp-credential-meta">
+          <Clock3 size={14} aria-hidden="true" /> 有效期至{" "}
+          {credentialTime(item.expires_at)}
+        </p>
+        {item.created_at !== undefined && (
+          <p className="mcp-credential-meta">
+            创建于 {credentialTime(item.created_at)}
+          </p>
+        )}
+        {item.revoked_at !== null && (
+          <p className="mcp-credential-meta">
+            撤销于 {credentialTime(item.revoked_at)}
+          </p>
+        )}
+        <div className="mcp-credential-controls">
+          {scopes ? (
+            <details className="mcp-scope-details">
+              <summary>授权范围 · {scopes.length} 项</summary>
+              <ScopeList scopes={scopes} />
+            </details>
+          ) : (
+            <p className="mcp-credential-meta">授权范围无法读取</p>
+          )}
+          {state === "有效" && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mcp-revoke"
+              disabled={disabled}
+              aria-label={"撤销连接，凭证 " + item.id.slice(-8)}
+              onClick={() => onRevoke(item)}
+            >
+              <Unlink2 size={16} aria-hidden="true" /> 撤销连接
+            </Button>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 function McpConnectionPanel({ code }: { code: string | null }) {
   const { snapshot, request } = useSession();
-  const [notice, setNotice] = useState("");
+  const [approvalNotice, setApprovalNotice] = useState<McpNotice | null>(null);
+  const [revokeNotice, setRevokeNotice] = useState<McpNotice | null>(null);
+  const [selected, setSelected] = useState<McpCredential | null>(null);
+  const credentialsHeading = useRef<HTMLHeadingElement>(null);
   const [pending, setPending] = useState(false);
+  const [now, setNow] = useState(() => Date.now() / 1000);
   const validCode = code && /^[0-9a-f]{32}$/.test(code) ? code : null;
+  const manage = code === "manage";
   const query = useQuery({
     queryKey: [
       "account",
@@ -477,7 +651,7 @@ function McpConnectionPanel({ code }: { code: string | null }) {
       snapshot.epoch,
       validCode,
     ],
-    enabled: !!request && !!validCode && !notice,
+    enabled: !!request && !!validCode && !approvalNotice,
     retry: false,
     queryFn: ({ signal }) =>
       request!(`/api/mcp/device/${validCode}`, mcpDeviceInfo, { signal }),
@@ -489,102 +663,330 @@ function McpConnectionPanel({ code }: { code: string | null }) {
       snapshot.identity?.id,
       snapshot.epoch,
     ],
-    enabled: !!request && (!!validCode || code === "manage"),
+    enabled: !!request && (!!validCode || manage),
     retry: false,
     queryFn: ({ signal }) =>
       request!("/api/plugin-credentials", mcpCredentials, { signal }),
   });
+  useEffect(() => {
+    // The UI only needs to update when an actual deadline changes state.
+    let next = query.data?.expires_at ?? Infinity;
+    if (next <= now || approvalNotice) next = Infinity;
+    for (const item of credentials.data ?? []) {
+      if (item.revoked_at === null && item.expires_at > now)
+        next = Math.min(next, item.expires_at);
+    }
+    if (!Number.isFinite(next)) return;
+    const delay = Math.min(
+      2_147_483_647,
+      Math.max(0, (next - Date.now() / 1000) * 1000),
+    );
+    const timer = window.setTimeout(() => setNow(Date.now() / 1000), delay);
+    return () => window.clearTimeout(timer);
+  }, [approvalNotice, credentials.data, now, query.data?.expires_at]);
   if (!code) return null;
+
+  const active =
+    credentials.data?.filter(
+      (item) => item.revoked_at === null && item.expires_at > now,
+    ) ?? [];
+  const inactive =
+    credentials.data?.filter(
+      (item) => item.revoked_at !== null || item.expires_at <= now,
+    ) ?? [];
+  const expired = query.data !== undefined && query.data.expires_at <= now;
+  const invalid =
+    !validCode ||
+    expired ||
+    (query.error instanceof ApiError &&
+      [400, 403, 404, 410].includes(query.error.status));
+  const status = manage
+    ? credentials.isError
+      ? "读取失败"
+      : credentials.data
+        ? active.length
+          ? `${active.length} 项有效`
+          : "尚未连接"
+        : "读取中"
+    : approvalNotice
+      ? approvalNotice.error
+        ? "授权失败"
+        : "已确认"
+      : invalid
+        ? "申请无效"
+        : query.isError
+          ? "读取失败"
+          : query.data
+            ? "待确认"
+            : "读取中";
+
+  async function approve() {
+    if (!request || !validCode || !query.data || pending) return;
+    if (query.data.expires_at <= Date.now() / 1000) {
+      setApprovalNotice({
+        text: "连接申请已过期，请重新发起连接。",
+        error: true,
+      });
+      return;
+    }
+    setPending(true);
+    try {
+      await request(
+        `/api/mcp/device/${validCode}`,
+        z.object({ approved: z.literal(true) }),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ approve: true }),
+        },
+      );
+      setApprovalNotice({ text: "已确认。请返回 ChatGPT 完成连接。" });
+    } catch {
+      setApprovalNotice({
+        text: "连接确认失败，请重新发起连接。",
+        error: true,
+      });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function revoke() {
+    if (!request || !selected || pending) return;
+    setPending(true);
+    setRevokeNotice(null);
+    try {
+      await request(
+        `/api/plugin-credentials/${selected.id}`,
+        z.object({ revoked: z.literal(true) }),
+        { method: "DELETE" },
+      );
+      setSelected(null);
+      setRevokeNotice({ text: "连接已撤销。该凭证不能再访问班史 MCP。" });
+      await credentials.refetch();
+      window.requestAnimationFrame(() =>
+        credentialsHeading.current?.focus({ preventScroll: true }),
+      );
+    } catch {
+      setRevokeNotice({
+        text: "撤销失败，请重试或重新加载凭证。",
+        error: true,
+      });
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
     <Panel
       heading="连接班史 MCP"
-      description="仅允许为你亲自开启的班史 MCP 配对批准，不要批准他人发来的链接。"
+      description="在 ChatGPT 使用当前账户查询或办理已授权的班史事务。"
+      caption={
+        <span
+          className="mcp-status mcp-panel-status"
+          data-active={
+            manage
+              ? !credentials.isError && active.length > 0
+              : !!approvalNotice && !approvalNotice.error
+          }
+        >
+          <Link2 size={14} aria-hidden="true" />
+          {status}
+        </span>
+      }
     >
-      <p>
-        连接账户：{snapshot.identity?.username}
-        。用途为在 ChatGPT 使用班史 MCP
-        查询或执行你明确批准的业务操作。授权仅限以下范围，服务端会继续检查你的角色、访问等级和资源所有权。
-      </p>
-      {code === "manage" ? null : !validCode || query.isError ? (
-        <p role="alert">连接申请无效、过期或已使用。</p>
-      ) : query.data && !notice ? (
-        <>
-          <ul>
-            {query.data.scopes.map((scope) => (
-              <li key={scope}>{scope}</li>
-            ))}
-          </ul>
-          <p>凭证有效期：{Math.ceil(query.data.credential_ttl / 60)} 分钟。</p>
-          <Button
-            type="button"
-            disabled={pending}
-            onClick={async () => {
-              setPending(true);
-              try {
-                await request!(
-                  `/api/mcp/device/${validCode}`,
-                  z.object({ approved: z.literal(true) }),
-                  {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ approve: true }),
-                  },
-                );
-                setNotice("已确认。请返回 ChatGPT 完成连接。");
-              } catch {
-                setNotice("连接确认失败，请重新发起连接。");
-              } finally {
-                setPending(false);
+      <div className="mcp-panel-content">
+        <div className="mcp-account-line">
+          <span className="mcp-credential-icon">
+            <UserRound size={19} aria-hidden="true" />
+          </span>
+          <div className="mcp-credential-body">
+            <span className="mcp-label">连接账户</span>
+            <strong>{snapshot.identity?.username}</strong>
+          </div>
+        </div>
+        <div className="mcp-safety-note">
+          <ShieldCheck size={20} aria-hidden="true" />
+          <div>
+            <strong>由你确认，权限不变</strong>
+            <p>
+              仅批准你在 ChatGPT
+              主动发起的配对，不批准他人发来的链接。服务端仍检查角色、访问等级及资源所有权。
+            </p>
+          </div>
+        </div>
+
+        {!manage && (
+          <section className="mcp-approval" aria-label="连接申请">
+            <h3>本次连接申请</h3>
+            {approvalNotice ? (
+              <p
+                className="account-notice mcp-feedback"
+                role={approvalNotice.error ? "alert" : "status"}
+              >
+                {approvalNotice.text}
+              </p>
+            ) : invalid ? (
+              <p role="alert" className="mcp-feedback mcp-feedback-error">
+                <CircleAlert size={18} aria-hidden="true" />{" "}
+                连接申请无效、过期或已使用。
+              </p>
+            ) : query.isError ? (
+              <ErrorState
+                title="连接申请读取失败"
+                onRetry={() => void query.refetch()}
+              />
+            ) : query.data ? (
+              <>
+                <div>
+                  <p className="mcp-label">授权范围</p>
+                  <ScopeList scopes={query.data.scopes} />
+                </div>
+                <dl className="mcp-expiry">
+                  <div>
+                    <dt>申请有效期至</dt>
+                    <dd>{credentialTime(query.data.expires_at)}</dd>
+                  </div>
+                  <div>
+                    <dt>凭证有效期</dt>
+                    <dd>{Math.ceil(query.data.credential_ttl / 60)} 分钟</dd>
+                  </div>
+                </dl>
+                <Button
+                  type="button"
+                  disabled={pending || !request}
+                  onClick={() => void approve()}
+                >
+                  <BadgeCheck size={17} aria-hidden="true" />
+                  {pending ? "正在授权…" : "确认授权当前账户"}
+                </Button>
+              </>
+            ) : (
+              <LoadingState label="正在读取申请…" />
+            )}
+          </section>
+        )}
+
+        {(manage || validCode) && (
+          <section
+            className="mcp-connections"
+            aria-labelledby="mcp-connections-heading"
+          >
+            <div className="mcp-section-heading">
+              <h3
+                id="mcp-connections-heading"
+                ref={credentialsHeading}
+                tabIndex={-1}
+              >
+                连接凭证
+              </h3>
+              {!manage && !credentials.isError && credentials.data && (
+                <span className="mcp-label">{active.length} 项有效</span>
+              )}
+            </div>
+            <p className="mcp-label">
+              查看授权范围和有效期，也可以随时撤销不再使用的凭证。
+            </p>
+            {revokeNotice && !selected && (
+              <p
+                className="account-notice mcp-feedback"
+                role={revokeNotice.error ? "alert" : "status"}
+              >
+                {revokeNotice.text}
+              </p>
+            )}
+            {credentials.isError ? (
+              <ErrorState
+                title="凭证列表读取失败"
+                onRetry={() => void credentials.refetch()}
+              />
+            ) : !credentials.data ? (
+              <LoadingState label="正在读取凭证…" />
+            ) : (
+              <>
+                {active.length > 0 ? (
+                  <ul className="mcp-credential-list" aria-label="有效凭证">
+                    {active.map((item) => (
+                      <CredentialRow
+                        key={item.id}
+                        item={item}
+                        now={now}
+                        disabled={pending}
+                        onRevoke={(item) => {
+                          setRevokeNotice(null);
+                          setSelected(item);
+                        }}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <div className="mcp-empty">
+                    <Link2 size={20} aria-hidden="true" />
+                    <p>暂无有效连接。你可以在 ChatGPT 发起新的配对。</p>
+                  </div>
+                )}
+                {inactive.length > 0 && (
+                  <details className="mcp-history">
+                    <summary>历史凭证 · {inactive.length} 项</summary>
+                    <ul className="mcp-credential-list" aria-label="历史凭证">
+                      {inactive.map((item) => (
+                        <CredentialRow
+                          key={item.id}
+                          item={item}
+                          now={now}
+                          disabled={pending}
+                          onRevoke={setSelected}
+                        />
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
+            )}
+          </section>
+        )}
+        {selected && (
+          <Dialog
+            open={true}
+            onOpenChange={(open) => {
+              if (!open && !pending) {
+                setSelected(null);
+                setRevokeNotice(null);
               }
             }}
+            title="撤销此连接？"
+            description={`凭证 · ${selected.id.slice(-8)} 将立即失效。其他连接与网站登录不会受到影响。`}
           >
-            确认授权当前账户
-          </Button>
-        </>
-      ) : !notice ? (
-        <p>正在读取申请…</p>
-      ) : null}
-      {notice && <p role="status">{notice}</p>}
-      <h3>撤销已有插件凭证</h3>
-      {credentials.isError ? (
-        <p role="alert">凭证列表读取失败。</p>
-      ) : (
-        credentials.data
-          ?.filter(
-            (item) =>
-              item.revoked_at === null && item.expires_at > Date.now() / 1000,
-          )
-          .map((item) => (
-            <div className="account-setting-row" key={item.id}>
-              <span>
-                有效期至{" "}
-                {new Date(item.expires_at * 1000).toLocaleString("zh-CN")}
-              </span>
+            {revokeNotice && (
+              <p role="alert" className="account-notice">
+                {revokeNotice.text}
+              </p>
+            )}
+            <div className="mcp-dialog-actions">
               <Button
                 type="button"
                 variant="outline"
                 disabled={pending}
-                onClick={async () => {
-                  setPending(true);
-                  try {
-                    await request!(
-                      `/api/plugin-credentials/${item.id}`,
-                      z.object({ revoked: z.literal(true) }),
-                      { method: "DELETE" },
-                    );
-                    await credentials.refetch();
-                  } catch {
-                    setNotice("撤销失败，请重新加载。");
-                  } finally {
-                    setPending(false);
-                  }
+                onClick={() => {
+                  setSelected(null);
+                  setRevokeNotice(null);
                 }}
               >
-                撤销连接
+                取消
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                className="mcp-confirm-revoke"
+                disabled={pending}
+                onClick={() => void revoke()}
+              >
+                {pending ? "正在撤销…" : "确认撤销"}
               </Button>
             </div>
-          ))
-      )}
+          </Dialog>
+        )}
+      </div>
     </Panel>
   );
 }
@@ -592,6 +994,7 @@ function McpConnectionPanel({ code }: { code: string | null }) {
 export function AccountPage() {
   const { snapshot } = useSession();
   const { pathname, search, hash } = useLocation();
+  const mcpLink = new URLSearchParams(search).get("mcp_link");
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
   useEffect(() => {
@@ -657,9 +1060,7 @@ export function AccountPage() {
             </Button>
           )}
         </Panel>
-        <McpConnectionPanel
-          code={new URLSearchParams(search).get("mcp_link")}
-        />
+        {mcpLink && <McpConnectionPanel key={mcpLink} code={mcpLink} />}
         <ClassIdentityPanel />
         <Panel
           heading="账户安全"
