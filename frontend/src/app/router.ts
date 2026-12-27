@@ -22,16 +22,6 @@ const AccountRoute = lazy(() =>
 const AdminRoute = lazy(() =>
   import("../routes/admin").then(({ AdminRoute }) => ({ default: AdminRoute })),
 );
-const PublicMcpInfoRoute = lazy(() =>
-  import("@/features/account/PublicOAuthPage").then(
-    ({ PublicMcpInfoPage }) => ({ default: PublicMcpInfoPage }),
-  ),
-);
-const PublicOAuthRoute = lazy(() =>
-  import("@/features/account/PublicOAuthPage").then(({ PublicOAuthPage }) => ({
-    default: PublicOAuthPage,
-  })),
-);
 const LoginRoute = lazy(() =>
   import("@/features/account/LoginPage").then(({ LoginPage }) => ({
     default: LoginPage,
@@ -77,12 +67,12 @@ export const router = createBrowserRouter([
       {
         path: "mcp-connect",
         caseSensitive: true,
-        Component: PublicMcpInfoRoute,
+        Component: AccountRoute,
       },
       {
         path: "authorize-agent",
         caseSensitive: true,
-        Component: PublicOAuthRoute,
+        Component: AccountRoute,
       },
       { path: "principle", caseSensitive: true, Component: PrincipleRoute },
       { path: "submit", caseSensitive: true, Component: SubmitRoute },

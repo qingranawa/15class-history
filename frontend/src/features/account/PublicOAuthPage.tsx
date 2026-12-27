@@ -45,6 +45,16 @@ function requestId(search: string) {
     : null;
 }
 
+// Both routes share their lazily loaded authorization module.
+export function PublicMcpRoute() {
+  const { pathname } = useLocation();
+  return /^\/mcp-connect\/*$/.test(pathname) ? (
+    <PublicMcpInfoPage />
+  ) : (
+    <PublicOAuthPage />
+  );
+}
+
 // Public discovery/registration instructions contain no account or archive data.
 export function PublicMcpInfoPage() {
   const title = useId();

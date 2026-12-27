@@ -259,3 +259,18 @@ test("public installation instructions are discoverable without logging in or re
   ).toHaveAttribute("href", "/contribute");
   expect(publicDataCalls).toBe(0);
 });
+
+test("shared lazy account route retains the account and public installation paths with a trailing slash", async ({
+  page,
+}) => {
+  await fixture(page, true);
+  await page.goto("/account/");
+  await expect(
+    page.getByRole("region", { name: "公开智能体授权" }),
+  ).toBeVisible();
+  await page.goto("/mcp-connect/");
+  await expect(
+    page.getByRole("heading", { name: "Agent MCP 接入" }),
+  ).toBeVisible();
+  await expect(page.getByRole("main")).toHaveCount(1);
+});
