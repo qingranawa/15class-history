@@ -36,20 +36,29 @@ function ReadingProgress() {
           : 0,
       );
     };
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
     update();
-    dialog.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    dialog.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
     const observer =
       typeof ResizeObserver === "undefined"
         ? undefined
-        : new ResizeObserver(update);
+        : new ResizeObserver(schedule);
     observer?.observe(dialog);
     const content = dialog.querySelector(".ui-dialog__content");
     if (content) observer?.observe(content);
     return () => {
-      dialog.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      dialog.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
       observer?.disconnect();
+      cancelAnimationFrame(frame);
     };
   }, []);
   return (
