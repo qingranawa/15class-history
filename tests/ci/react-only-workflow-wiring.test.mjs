@@ -782,3 +782,64 @@ test("extended reviewed scenes retain exact image and environment identity", asy
     }
   }
 });
+
+test("only Linux hosted WebKit visual browser receives the native date anchor", async () => {
+  const { nativeClockBrowserEnv } =
+    await import("../../scripts/ci/visual-native-clock.mjs");
+  const env = {
+    PATH: "/usr/bin",
+    VISUAL_RENDER_PROFILE: "ubuntu-hosted-runner",
+  };
+  const calls = [];
+  const readable = (file) => calls.push(file);
+  const fixed = nativeClockBrowserEnv("webkit", env, "linux", "x64", readable);
+  assert.deepEqual(calls, [
+    "/usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1",
+  ]);
+  assert.deepEqual(fixed, {
+    ...env,
+    LD_PRELOAD: calls[0],
+    FAKETIME: "@2026-12-26 12:00:00",
+    FAKETIME_DONT_FAKE_MONOTONIC: "1",
+    NO_FAKE_STAT: "1",
+    TZ: "UTC",
+  });
+  assert.equal(env.LD_PRELOAD, undefined);
+  for (const [engine, platform, arch, profile] of [
+    ["chromium", "linux", "x64", "ubuntu-hosted-runner"],
+    ["firefox", "linux", "x64", "ubuntu-hosted-runner"],
+    ["webkit", "darwin", "x64", "ubuntu-hosted-runner"],
+    ["webkit", "linux", "arm64", "ubuntu-hosted-runner"],
+    ["webkit", "linux", "x64", "pinned-node-trixie-container"],
+  ])
+    assert.equal(
+      nativeClockBrowserEnv(
+        engine,
+        { ...env, VISUAL_RENDER_PROFILE: profile },
+        platform,
+        arch,
+        () => {
+          throw new Error("must not load library");
+        },
+      ),
+      undefined,
+    );
+  assert.throws(
+    () =>
+      nativeClockBrowserEnv("webkit", env, "linux", "x64", () => {
+        throw new Error("libfaketime missing");
+      }),
+    /libfaketime missing/,
+  );
+  const workflow = read(".github/workflows/editorial-cross-engine.yml");
+  assert.ok(workflow.includes('if [[ "$REACT_ENGINE" == webkit ]]; then'));
+  assert.ok(
+    workflow.includes(
+      "sudo apt-get install --quiet --yes --no-install-recommends libfaketime",
+    ),
+  );
+  assert.match(
+    read("scripts/ci/compare-react-visual.mjs"),
+    /nativeClockEnv \? \{ env: nativeClockEnv \} : \{\}/,
+  );
+});

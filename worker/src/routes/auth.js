@@ -31,6 +31,9 @@ export async function handleLogin(request, env) {
 }
 
 export async function handleRegister(request, env) {
+  if (request.headers.get("Authorization")?.startsWith("Bearer hpc_")) {
+    return errorResponse("插件凭证不能直接注册用户，请使用网站私有会话", 403);
+  }
   const body = await parseBody(request);
   if (!body || !body.username || !body.password) {
     return errorResponse("用户名和密码为必填项", 400);

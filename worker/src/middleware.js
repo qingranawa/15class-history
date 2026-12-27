@@ -13,39 +13,76 @@ export function pluginScope(request) {
   const path = new URL(request.url).pathname;
   const method = request.method;
   if (path === "/api/roster/meta" && method === "GET") return "roster:read";
-  if (path === "/api/roster" && method === "GET") return "roster:read";
-  if (path === "/api/roster" && method === "POST") return "roster:write";
-  if (/^\/api\/roster\/04242515(?:0[1-9]|[1-5][0-9]|60)\/(?:revoke|character)$/.test(path) && method === "POST") return "roster:write";
+  if (path === "/api/roster/summary" && method === "GET") return "roster:read";
   if (path === "/api/auth/me" && method === "GET") return "identity:read";
-  if (path === "/api/auth/password" && method === "PUT") return "identity:password";
-  if (path === "/api/auth/register" && method === "POST") return "users:create";
   if (path === "/api/records" && method === "GET") return "records:read";
   if (path === "/api/records" && method === "POST") return "records:create";
-  if (/^\/api\/records\/\d+$/.test(path) && method === "PUT") return "records:update";
-  if (/^\/api\/records\/\d+$/.test(path) && method === "DELETE") return "records:delete";
-  if (/^\/api\/records\/\d+\/submit-review$/.test(path) && method === "POST") return "records:submit";
-  if (/^\/api\/records\/\d+\/review$/.test(path) && method === "POST") return "records:review";
-  if (path === "/api/records/access-level" && method === "PUT") return "records:update";
+  if (/^\/api\/records\/\d+$/.test(path) && method === "PUT")
+    return "records:update";
+  if (/^\/api\/records\/\d+$/.test(path) && method === "DELETE")
+    return "records:delete";
+  if (/^\/api\/records\/\d+\/submit-review$/.test(path) && method === "POST")
+    return "records:submit";
+  if (/^\/api\/records\/\d+\/review$/.test(path) && method === "POST")
+    return "records:review";
+  if (path === "/api/records/access-level" && method === "PUT")
+    return "records:update";
   if (path === "/api/characters" && method === "GET") return "characters:read";
-  if (path === "/api/characters" && method === "POST") return "characters:create";
-  if (/^\/api\/characters\/\d+$/.test(path) && method === "PUT") return "characters:update";
-  if (/^\/api\/characters\/\d+$/.test(path) && method === "DELETE") return "characters:delete";
+  if (path === "/api/characters" && method === "POST")
+    return "characters:create";
+  if (/^\/api\/characters\/\d+$/.test(path) && method === "PUT")
+    return "characters:update";
+  if (/^\/api\/characters\/\d+$/.test(path) && method === "DELETE")
+    return "characters:delete";
   if (path === "/api/materials" && method === "GET") return "materials:read";
   if (path === "/api/materials" && method === "POST") return "materials:create";
-  if (/^\/api\/materials\/\d+$/.test(path) && method === "PUT") return "materials:update";
-  if (/^\/api\/materials\/\d+$/.test(path) && method === "DELETE") return "materials:delete";
-  if (/^\/api\/materials\/\d+\/decision$/.test(path) && method === "PUT") return "materials:decision";
+  if (/^\/api\/materials\/\d+$/.test(path) && method === "PUT")
+    return "materials:update";
+  if (/^\/api\/materials\/\d+$/.test(path) && method === "DELETE")
+    return "materials:delete";
+  if (/^\/api\/materials\/\d+\/decision$/.test(path) && method === "PUT")
+    return "materials:decision";
   if (path === "/api/users" && method === "GET") return "users:read";
-  if (/^\/api\/users\/\d+\/role$/.test(path) && method === "PUT") return "users:role";
-  if (/^\/api\/users\/\d+\/access-level$/.test(path) && method === "PUT") return "users:role";
-  if (/^\/api\/users\/\d+$/.test(path) && method === "DELETE") return "users:delete";
-  if (method === "GET" && /^\/api\/(?:committee-history(?:\/\d+)?|biographies(?:\/me|\/\d+\/revisions)?|topics|timeline|commemorations(?:\/today)?|records\/\d+\/(?:versions|relations)|record-versions\/\d+)$/.test(path)) return "editorial:read";
-  if (method === "POST" && (/^\/api\/(?:committee-history|biographies\/me|topics|timeline|commemorations)$/.test(path) ||
-      /^\/api\/records\/\d+\/(?:versions|relations)$/.test(path))) return "editorial:create";
-  if ((method === "PUT" && /^\/api\/(?:committee-history|biographies|topics|commemorations)\/\d+$/.test(path)) ||
-      (method === "POST" && /^\/api\/commemorations\/\d+$/.test(path)) ||
-      (method === "PUT" && /^\/api\/(?:record-versions\/\d+|records\/\d+\/default-version)$/.test(path))) return "editorial:update";
-  if (method === "DELETE" && /^\/api\/(?:record-versions|relations|timeline)\/\d+$/.test(path)) return "editorial:delete";
+  if (/^\/api\/users\/\d+\/role$/.test(path) && method === "PUT")
+    return "users:role";
+  if (/^\/api\/users\/\d+\/access-level$/.test(path) && method === "PUT")
+    return "users:role";
+  if (/^\/api\/users\/\d+$/.test(path) && method === "DELETE")
+    return "users:delete";
+  if (
+    method === "GET" &&
+    /^\/api\/(?:committee-history(?:\/\d+)?|biographies(?:\/me|\/\d+\/revisions)?|topics|timeline|commemorations(?:\/today)?|records\/\d+\/(?:versions|relations)|record-versions\/\d+)$/.test(
+      path,
+    )
+  )
+    return "editorial:read";
+  if (
+    method === "POST" &&
+    (/^\/api\/(?:committee-history|biographies\/me|topics|timeline|commemorations)$/.test(
+      path,
+    ) ||
+      /^\/api\/records\/\d+\/(?:versions|relations)$/.test(path))
+  )
+    return "editorial:create";
+  if (
+    (method === "PUT" &&
+      /^\/api\/(?:committee-history|biographies|topics|commemorations)\/\d+$/.test(
+        path,
+      )) ||
+    (method === "POST" && /^\/api\/commemorations\/\d+$/.test(path)) ||
+    (method === "PUT" &&
+      /^\/api\/(?:record-versions\/\d+|records\/\d+\/default-version)$/.test(
+        path,
+      ))
+  )
+    return "editorial:update";
+  if (
+    method === "DELETE" &&
+    /^\/api\/(?:record-versions|relations|timeline|committee-history|biographies|topics|commemorations)\/\d+$/.test(
+      path,
+    )
+  )
+    return "editorial:delete";
   if (path === "/api/logs" && method === "GET") return "audit:read";
   if (path === "/api/config" && method === "GET") return "config:read";
   if (path === "/api/config" && method === "PUT") return "config:update";
@@ -67,41 +104,82 @@ export async function withAuth(request, env) {
   if (!token) return { error: "未提供认证令牌", status: 401 };
 
   if (token.startsWith("hpc_")) {
-    if (!/^hpc_[0-9a-f]{64}$/.test(token)) return { error: "插件凭证无效", status: 401 };
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-    const tokenHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-    const credential = await env.DB.prepare(`SELECT user_id, scopes, expires_at, revoked_at
-      FROM plugin_credentials WHERE token_hash=?`).bind(tokenHash).first();
-    if (!credential || credential.revoked_at != null || credential.expires_at <= Math.floor(Date.now() / 1000)) {
+    if (!/^hpc_[0-9a-f]{64}$/.test(token))
+      return { error: "插件凭证无效", status: 401 };
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(token),
+    );
+    const tokenHash = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+    const credential = await env.DB.prepare(
+      `SELECT user_id, scopes, expires_at, revoked_at
+      FROM plugin_credentials WHERE token_hash=?`,
+    )
+      .bind(tokenHash)
+      .first();
+    if (
+      !credential ||
+      credential.revoked_at != null ||
+      credential.expires_at <= Math.floor(Date.now() / 1000)
+    ) {
       return { error: "插件凭证已失效", status: 401 };
     }
     const requiredScope = pluginScope(request);
     let scopes;
-    try { scopes = JSON.parse(credential.scopes); } catch { return { error: "插件凭证无效", status: 401 }; }
-    const acceptedScopes = COMPATIBLE_PLUGIN_SCOPES[requiredScope] || [requiredScope];
-    if (!requiredScope || !Array.isArray(scopes) || !acceptedScopes.some(scope => scopes.includes(scope))) {
+    try {
+      scopes = JSON.parse(credential.scopes);
+    } catch {
+      return { error: "插件凭证无效", status: 401 };
+    }
+    const acceptedScopes = COMPATIBLE_PLUGIN_SCOPES[requiredScope] || [
+      requiredScope,
+    ];
+    if (
+      !requiredScope ||
+      !Array.isArray(scopes) ||
+      !acceptedScopes.some((scope) => scopes.includes(scope))
+    ) {
       return { error: "插件凭证权限不足", status: 403 };
     }
-    const user = await env.DB.prepare(`SELECT id, username, role, access_level, roster_exam_no, is_active
-      FROM users WHERE id=?`).bind(credential.user_id).first();
-    if (!user || user.is_active === 0) return { error: "用户不存在或已停用", status: 401 };
+    const user = await env.DB.prepare(
+      `SELECT id, username, role, access_level, roster_exam_no, is_active
+      FROM users WHERE id=?`,
+    )
+      .bind(credential.user_id)
+      .first();
+    if (!user || user.is_active === 0)
+      return { error: "用户不存在或已停用", status: 401 };
     return { user, credentialType: "plugin" };
   }
 
   const payload = await verifyJWT(token, env.JWT_SECRET);
   if (!payload) return { error: "认证已过期或无效，请重新登录", status: 401 };
 
-  const sessionDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  const sessionHash = [...new Uint8Array(sessionDigest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
-  const revoked = await env.DB.prepare("SELECT token_hash FROM revoked_session_tokens WHERE token_hash=?").bind(sessionHash).first();
+  const sessionDigest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  );
+  const sessionHash = [...new Uint8Array(sessionDigest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  const revoked = await env.DB.prepare(
+    "SELECT token_hash FROM revoked_session_tokens WHERE token_hash=?",
+  )
+    .bind(sessionHash)
+    .first();
   if (revoked) return { error: "认证已撤销，请重新登录", status: 401 };
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no, is_active FROM users WHERE id = ?"
-  ).bind(payload.userId).first();
+    "SELECT id, username, role, access_level, roster_exam_no, is_active FROM users WHERE id = ?",
+  )
+    .bind(payload.userId)
+    .first();
 
-  if (!user || user.is_active === 0) return { error: "用户不存在或已停用", status: 401 };
+  if (!user || user.is_active === 0)
+    return { error: "用户不存在或已停用", status: 401 };
 
   return { user };
 }
@@ -124,19 +202,31 @@ export function canManageUser(actor, target) {
   if (targetLevel >= actorLevel) return false;
 
   // DeputySupervisor 不能管理 SupervisorGeneral
-  if (actor.role === "DeputySupervisor" && target.role === "SupervisorGeneral") return false;
+  if (actor.role === "DeputySupervisor" && target.role === "SupervisorGeneral")
+    return false;
 
   // ExecutiveDeputyChair 不能管理 Chairperson
-  if (actor.role === "ExecutiveDeputyChair" && target.role === "Chairperson") return false;
+  if (actor.role === "ExecutiveDeputyChair" && target.role === "Chairperson")
+    return false;
 
   return true;
 }
 
 /** 审计日志 */
-export async function createAuditLog(db, userId, action, targetType = null, targetId = null, details = null) {
-  await db.prepare(
-    "INSERT INTO audit_logs (user_id, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)"
-  ).bind(userId, action, targetType, targetId, details).run();
+export async function createAuditLog(
+  db,
+  userId,
+  action,
+  targetType = null,
+  targetId = null,
+  details = null,
+) {
+  await db
+    .prepare(
+      "INSERT INTO audit_logs (user_id, action, target_type, target_id, details) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(userId, action, targetType, targetId, details)
+    .run();
 }
 
 /** 读取等级字段时限定在有效域；异常值按公开级别处理，避免越界授权。 */
@@ -155,23 +245,37 @@ export function getAccessLevel(user) {
 /** 内容访问等级与管理角色分离；等级 0 为公开，等级 1–5 向下继承。 */
 export function canReadLevel(user, requiredLevel = 0) {
   const level = getAccessLevel(user);
-  return Number.isInteger(level) && level >= 0 && level <= 5 &&
-    Number.isInteger(requiredLevel) && requiredLevel >= 0 && requiredLevel <= 5 && level >= requiredLevel;
+  return (
+    Number.isInteger(level) &&
+    level >= 0 &&
+    level <= 5 &&
+    Number.isInteger(requiredLevel) &&
+    requiredLevel >= 0 &&
+    requiredLevel <= 5 &&
+    level >= requiredLevel
+  );
 }
 
 export function requireAccessLevel(user, requiredLevel) {
-  return canReadLevel(user, requiredLevel) ? null : { error: "权限不足，无法访问此内容", status: 403 };
+  return canReadLevel(user, requiredLevel)
+    ? null
+    : { error: "权限不足，无法访问此内容", status: 403 };
 }
 
 // 仅在明确的史事管理请求中使用委员会权限，普通阅读仍遵守内容等级。
 export function getRecordAccessLevel(user, request) {
-  if (user && request.headers.get("X-Record-Management") === "true" &&
-      !requireRole(user, "SupervisorGeneral")) return 6;
+  if (
+    user &&
+    request.headers.get("X-Record-Management") === "true" &&
+    !requireRole(user, "SupervisorGeneral")
+  )
+    return 6;
   return getAccessLevel(user);
 }
 
 export function requireRecordAccessLevel(user, level, request) {
   const allowed = getRecordAccessLevel(user, request);
   return Number.isInteger(level) && level >= 0 && level <= allowed
-    ? null : { error: "权限不足，无法访问此内容", status: 403 };
+    ? null
+    : { error: "权限不足，无法访问此内容", status: 403 };
 }

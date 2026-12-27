@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS roster_character_bindings (
 -- ===================== 2.0 编纂栏目与结构化关系 =====================
 CREATE TABLE IF NOT EXISTS committee_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    deleted_at TEXT,
     title TEXT NOT NULL,
     body TEXT NOT NULL DEFAULT '',
     event_date TEXT NOT NULL DEFAULT '',
@@ -182,6 +183,7 @@ CREATE TABLE IF NOT EXISTS committee_history (
 
 CREATE TABLE IF NOT EXISTS biographies (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    deleted_at TEXT,
     character_id INTEGER UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
     owner_user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
@@ -252,6 +254,7 @@ CREATE TABLE IF NOT EXISTS record_relations (
 
 CREATE TABLE IF NOT EXISTS topics (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    deleted_at TEXT,
     title TEXT NOT NULL,
     summary TEXT NOT NULL DEFAULT '',
     cover_image TEXT NOT NULL DEFAULT '',
@@ -288,6 +291,7 @@ CREATE TABLE IF NOT EXISTS timeline_entries (
 
 CREATE TABLE IF NOT EXISTS commemorations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    deleted_at TEXT,
     title TEXT NOT NULL,
     month INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
     day INTEGER NOT NULL CHECK (day BETWEEN 1 AND 31),
@@ -326,3 +330,16 @@ CREATE INDEX IF NOT EXISTS idx_editorial_mutations_created ON editorial_mutation
 
 INSERT OR IGNORE INTO commemorations (id, title, month, day, event_year, description, enabled)
 VALUES (1, '班史编纂委员会成立纪念', 4, 2, 2026, '班史编纂委员会于 2026 年 4 月 2 日成立。', 1);
+
+-- Private MCP authorization device flow: store only secret hashes.
+CREATE TABLE IF NOT EXISTS mcp_device_links (
+  user_code TEXT PRIMARY KEY NOT NULL,
+  secret_hash TEXT UNIQUE NOT NULL,
+  scopes TEXT NOT NULL,
+  credential_ttl INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  approved_user_id INTEGER REFERENCES users(id),
+  consumed_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_device_links_expiry ON mcp_device_links(expires_at);

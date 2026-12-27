@@ -1,3 +1,4 @@
+import { collectionRows } from "./editorial.js";
 // ===================== 用户管理路由 =====================
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 import {
@@ -6,12 +7,20 @@ import {
   canManageUser,
   getAccessLevel,
 } from "../middleware.js";
-import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
+import {
+  executeIdempotentMutation,
+  expectedRevision,
+  revisionConflict,
+} from "./editorial.js";
 
 const ADMIN_ROLES = [
-  "MaterialCollector", "DraftWriter", "Reviewer",
-  "SupervisorGeneral", "DeputySupervisor",
-  "Chairperson", "ExecutiveDeputyChair",
+  "MaterialCollector",
+  "DraftWriter",
+  "Reviewer",
+  "SupervisorGeneral",
+  "DeputySupervisor",
+  "Chairperson",
+  "ExecutiveDeputyChair",
 ];
 const DEFAULT_GRADE = "八上";
 const VALID_GRADES = ["七上", "七下", "八上", "八下", "九上", "九下"];
@@ -19,9 +28,11 @@ const VALID_GRADES = ["七上", "七下", "八上", "八下", "九上", "九下"
 async function getDefaultGrade(env) {
   try {
     const config = await env.DB.prepare(
-      "SELECT config_value FROM system_config WHERE config_key = 'default_grade'"
+      "SELECT config_value FROM system_config WHERE config_key = 'default_grade'",
     ).first();
-    return VALID_GRADES.includes(config?.config_value) ? config.config_value : DEFAULT_GRADE;
+    return VALID_GRADES.includes(config?.config_value)
+      ? config.config_value
+      : DEFAULT_GRADE;
   } catch {
     return DEFAULT_GRADE;
   }
@@ -35,11 +46,21 @@ export async function handleListUsers(request, env) {
   const roleErr = requireRole(auth.user, "SupervisorGeneral");
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
-  const { results } = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no, revision, created_at, updated_at FROM users WHERE is_active=1 ORDER BY id ASC"
-  ).all();
-
-  return jsonResponse(results);
+  const page = await collectionRows(
+    env.DB,
+    request,
+    "SELECT id, username, role, access_level, roster_exam_no, revision, created_at, updated_at FROM users WHERE is_active=1 ORDER BY id ASC",
+    [],
+  );
+  if (page.response) return page.response;
+  const rows =
+    auth.credentialType === "plugin"
+      ? page.results.map(({ roster_exam_no, ...row }) => ({
+          ...row,
+          roster_verified: Boolean(roster_exam_no),
+        }))
+      : page.results;
+  return page.respond(rows);
 }
 
 /** PUT /api/users/:id/role —— 修改用户角色 */
@@ -121,34 +142,53 @@ export async function handleDeleteUser(request, env, userId) {
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
   const target = await env.DB.prepare(
-    "SELECT id, role, roster_exam_no, revision FROM users WHERE id = ?"
-  ).bind(userId).first();
+    "SELECT id, role, roster_exam_no, revision FROM users WHERE id = ?",
+  )
+    .bind(userId)
+    .first();
   if (!target) return errorResponse("用户不存在", 404);
 
   if (!canManageUser(auth.user, target)) {
     return errorResponse("无权删除此用户", 403);
   }
-  if (target.roster_exam_no) return errorResponse("请先在名册安全表单撤销班级身份绑定", 409);
+  if (target.roster_exam_no)
+    return errorResponse("请先在名册安全表单撤销班级身份绑定", 409);
   const expected = expectedRevision(request);
   if (expected.response) return expected.response;
   return executeIdempotentMutation(request, env, auth.user, async () => {
-    if (expected.value !== Number(target.revision)) return revisionConflict(target.revision);
+    if (expected.value !== Number(target.revision))
+      return revisionConflict(target.revision);
     const key = request.headers.get("Idempotency-Key");
     const results = await env.DB.batch([
-      env.DB.prepare(`UPDATE users SET is_active=0, deleted_at=datetime('now'), revision=revision+1,
+      env.DB.prepare(
+        `UPDATE users SET is_active=0, deleted_at=datetime('now'), revision=revision+1,
         last_mutation_token=?, updated_at=datetime('now')
-        WHERE id=? AND role=? AND revision=? AND roster_exam_no IS NULL AND is_active=1`).bind(key, userId, target.role, expected.value),
-      env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+        WHERE id=? AND role=? AND revision=? AND roster_exam_no IS NULL AND is_active=1`,
+      ).bind(key, userId, target.role, expected.value),
+      env.DB.prepare(
+        `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
         SELECT ?, 'delete_user', 'user', ?, '删除账号'
-        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`)
-        .bind(auth.user.id, userId, userId, expected.value + 1, key),
+        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`,
+      ).bind(auth.user.id, userId, userId, expected.value + 1, key),
     ]);
     if (Number(results[0]?.meta?.changes || 0) !== 1) {
-      const latest = await env.DB.prepare("SELECT revision FROM users WHERE id=?").bind(userId).first();
+      const latest = await env.DB.prepare(
+        "SELECT revision FROM users WHERE id=?",
+      )
+        .bind(userId)
+        .first();
       return revisionConflict(latest?.revision);
     }
-    return jsonResponse({ message: "账号已停用", id: userId, deleted: true, revision: expected.value + 1 }, 200,
-      { "Cache-Control": "private, no-store" });
+    return jsonResponse(
+      {
+        message: "账号已停用",
+        id: userId,
+        deleted: true,
+        revision: expected.value + 1,
+      },
+      200,
+      { "Cache-Control": "private, no-store" },
+    );
   });
 }
 
@@ -164,17 +204,38 @@ export async function handleListLogs(request, env) {
     );
   }
 
-  const url = new URL(request.url);
-  const limit = parseInt(url.searchParams.get("limit") || "100");
-  const offset = parseInt(url.searchParams.get("offset") || "0");
-
-  const { results } = await env.DB.prepare(
-    `SELECT al.*, u.username FROM audit_logs al
-     LEFT JOIN users u ON al.user_id = u.id
-     ORDER BY al.created_at DESC LIMIT ? OFFSET ?`
-  ).bind(Math.min(limit, 500), offset).all();
-
-  return jsonResponse(results);
+  const query = new URL(request.url).searchParams;
+  const sql = `SELECT al.*, u.username FROM audit_logs al
+     LEFT JOIN users u ON al.user_id = u.id ORDER BY al.created_at DESC, al.id DESC`;
+  const redact = (rows) =>
+    auth.credentialType === "plugin"
+      ? rows.map((row) => ({
+          ...row,
+          details: "原始审计详情仅在网站私有会话可见",
+        }))
+      : rows;
+  if (query.has("page") || query.has("pageSize")) {
+    if (query.has("limit") || query.has("offset"))
+      return errorResponse("不得混用分页参数", 400);
+    const page = await collectionRows(env.DB, request, sql, []);
+    return page.response ?? page.respond(redact(page.results));
+  }
+  const limit = query.get("limit") ?? "100";
+  const offset = query.get("offset") ?? "0";
+  if (
+    query.getAll("limit").length > 1 ||
+    query.getAll("offset").length > 1 ||
+    !/^[1-9]\d*$/.test(limit) ||
+    !/^(0|[1-9]\d*)$/.test(offset) ||
+    !Number.isSafeInteger(Number(limit)) ||
+    !Number.isSafeInteger(Number(offset))
+  ) {
+    return errorResponse("分页参数无效", 400);
+  }
+  const { results } = await env.DB.prepare(sql + " LIMIT ? OFFSET ?")
+    .bind(Math.min(Number(limit), 500), Number(offset))
+    .all();
+  return jsonResponse(redact(results));
 }
 
 /** GET /api/config/public —— 获取访客需要的公开配置 */
@@ -192,15 +253,21 @@ export async function handleGetConfig(request, env) {
   }
 
   // 返回系统统计信息
-  const userCount = await env.DB.prepare("SELECT COUNT(*) as count FROM users").first();
+  const userCount = await env.DB.prepare(
+    "SELECT COUNT(*) as count FROM users",
+  ).first();
   const recordCount = await env.DB.prepare(
     "SELECT COUNT(*) as count FROM records WHERE access_level <= ?",
   )
     .bind(getAccessLevel(auth.user))
     .first();
-  const materialCount = await env.DB.prepare("SELECT COUNT(*) as count FROM materials").first();
-  const configRevision = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
-    WHERE target_type='config' AND action='update_config'`).first();
+  const materialCount = await env.DB.prepare(
+    "SELECT COUNT(*) as count FROM materials",
+  ).first();
+  const configRevision = await env.DB.prepare(
+    `SELECT COUNT(*) AS revision FROM audit_logs
+    WHERE target_type='config' AND action='update_config'`,
+  ).first();
 
   return jsonResponse({
     users: userCount.count,
@@ -226,55 +293,89 @@ export async function handleUpdateConfig(request, env) {
     return errorResponse("默认年级无效", 400);
   }
 
-  const strict = auth.credentialType === "plugin" || request.headers.has("Idempotency-Key") || request.headers.has("If-Match");
-  const expected = strict ? expectedRevision(request, true) : { value: undefined };
+  const strict =
+    auth.credentialType === "plugin" ||
+    request.headers.has("Idempotency-Key") ||
+    request.headers.has("If-Match");
+  const expected = strict
+    ? expectedRevision(request, true)
+    : { value: undefined };
   if (expected.response) return expected.response;
-  const current = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
-    WHERE target_type='config' AND action='update_config'`).first();
+  const current = await env.DB.prepare(
+    `SELECT COUNT(*) AS revision FROM audit_logs
+    WHERE target_type='config' AND action='update_config'`,
+  ).first();
   const currentRevision = Number(current?.revision || 0);
-  if (expected.value !== undefined && expected.value !== currentRevision) return revisionConflict(currentRevision);
+  if (expected.value !== undefined && expected.value !== currentRevision)
+    return revisionConflict(currentRevision);
 
-  const statements = expected.value === undefined
-    ? [
-        env.DB.prepare(`INSERT INTO system_config (config_key, config_value, updated_at)
+  const statements =
+    expected.value === undefined
+      ? [
+          env.DB.prepare(
+            `INSERT INTO system_config (config_key, config_value, updated_at)
           VALUES ('default_grade', ?, datetime('now')) ON CONFLICT(config_key)
-          DO UPDATE SET config_value=excluded.config_value, updated_at=datetime('now')`).bind(body.defaultGrade),
-        env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-          VALUES (?, 'update_config', 'config', NULL, ?)`).bind(auth.user.id, `将首页默认年级更新为 ${body.defaultGrade}`),
-      ]
-    : [
-        env.DB.prepare(`INSERT INTO system_config (config_key, config_value, updated_at)
+          DO UPDATE SET config_value=excluded.config_value, updated_at=datetime('now')`,
+          ).bind(body.defaultGrade),
+          env.DB.prepare(
+            `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+          VALUES (?, 'update_config', 'config', NULL, ?)`,
+          ).bind(auth.user.id, `将首页默认年级更新为 ${body.defaultGrade}`),
+        ]
+      : [
+          env.DB.prepare(
+            `INSERT INTO system_config (config_key, config_value, updated_at)
           SELECT 'default_grade', ?, datetime('now') WHERE (SELECT COUNT(*) FROM audit_logs
             WHERE target_type='config' AND action='update_config')=?
-          ON CONFLICT(config_key) DO UPDATE SET config_value=excluded.config_value, updated_at=datetime('now')`)
-          .bind(body.defaultGrade, expected.value),
-        env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-          SELECT ?, 'update_config', 'config', NULL, ? WHERE changes()=1`)
-          .bind(auth.user.id, `将首页默认年级更新为 ${body.defaultGrade}`),
-      ];
+          ON CONFLICT(config_key) DO UPDATE SET config_value=excluded.config_value, updated_at=datetime('now')`,
+          ).bind(body.defaultGrade, expected.value),
+          env.DB.prepare(
+            `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+          SELECT ?, 'update_config', 'config', NULL, ? WHERE changes()=1`,
+          ).bind(auth.user.id, `将首页默认年级更新为 ${body.defaultGrade}`),
+        ];
   const result = await env.DB.batch(statements);
-  if (expected.value !== undefined && Number(result[0]?.meta?.changes || 0) !== 1) {
-    const latest = await env.DB.prepare(`SELECT COUNT(*) AS revision FROM audit_logs
-      WHERE target_type='config' AND action='update_config'`).first();
+  if (
+    expected.value !== undefined &&
+    Number(result[0]?.meta?.changes || 0) !== 1
+  ) {
+    const latest = await env.DB.prepare(
+      `SELECT COUNT(*) AS revision FROM audit_logs
+      WHERE target_type='config' AND action='update_config'`,
+    ).first();
     return revisionConflict(latest?.revision);
   }
 
-  return jsonResponse({ message: "首页默认年级已更新", defaultGrade: body.defaultGrade, revision: currentRevision + 1 });
+  return jsonResponse({
+    message: "首页默认年级已更新",
+    defaultGrade: body.defaultGrade,
+    revision: currentRevision + 1,
+  });
 }
 
 /** 路由分发 */
 export async function handleUsersRoute(request, env, path) {
   const method = request.method;
 
-  if (method === "GET" && path === "/api/config/public") return handleGetPublicConfig(request, env);
-  if (method === "GET" && path === "/api/users") return handleListUsers(request, env);
-  if (method === "GET" && path === "/api/logs") return handleListLogs(request, env);
-  if (method === "GET" && path === "/api/config") return handleGetConfig(request, env);
+  if (method === "GET" && path === "/api/config/public")
+    return handleGetPublicConfig(request, env);
+  if (method === "GET" && path === "/api/users")
+    return handleListUsers(request, env);
+  if (method === "GET" && path === "/api/logs")
+    return handleListLogs(request, env);
+  if (method === "GET" && path === "/api/config")
+    return handleGetConfig(request, env);
   if (method === "PUT" && path === "/api/config") {
     const auth = await withAuth(request, env);
     if (auth.error) return errorResponse(auth.error, auth.status);
-    if (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key") || request.headers.has("If-Match")) {
-      return executeIdempotentMutation(request, env, auth.user, () => handleUpdateConfig(request, env));
+    if (
+      auth.credentialType === "plugin" ||
+      request.headers.has("Idempotency-Key") ||
+      request.headers.has("If-Match")
+    ) {
+      return executeIdempotentMutation(request, env, auth.user, () =>
+        handleUpdateConfig(request, env),
+      );
     }
     return handleUpdateConfig(request, env);
   }

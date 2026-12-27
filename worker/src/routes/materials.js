@@ -1,12 +1,21 @@
 // ===================== 素材资料路由 =====================
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 import { withAuth, requireRole } from "../middleware.js";
-import { executeIdempotentMutation, expectedRevision, revisionConflict } from "./editorial.js";
+import {
+  collectionRows,
+  executeIdempotentMutation,
+  expectedRevision,
+  revisionConflict,
+} from "./editorial.js";
 
 async function materialRevision(db, materialId) {
-  const row = await db.prepare(`SELECT COUNT(*) AS revision FROM audit_logs WHERE target_type='material' AND target_id=?
-    AND action IN ('create_material','update_material','update_material_decision','delete_material')`)
-    .bind(materialId).first();
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS revision FROM audit_logs WHERE target_type='material' AND target_id=?
+    AND action IN ('create_material','update_material','update_material_decision','delete_material')`,
+    )
+    .bind(materialId)
+    .first();
   return Number(row?.revision || 0);
 }
 
@@ -36,10 +45,10 @@ export async function handleListMaterials(request, env) {
     binds.push(status);
   }
 
-  sql += " ORDER BY m.created_at DESC";
+  sql += " ORDER BY m.created_at DESC, m.id DESC";
 
-  const { results } = await env.DB.prepare(sql).bind(...binds).all();
-  return jsonResponse(results);
+  const page = await collectionRows(env.DB, request, sql, binds);
+  return page.response ?? page.respond();
 }
 
 /** POST /api/materials —— 上传素材（任何登录用户均可投稿） */
@@ -56,15 +65,26 @@ export async function handleCreateMaterial(request, env) {
   }
 
   const result = await env.DB.batch([
-    env.DB.prepare(`INSERT INTO materials (title, content, material_type, file_url, submitter_id)
-      VALUES (?, ?, ?, ?, ?)`)
-      .bind(body.title, body.content || "", materialType, body.fileUrl || null, auth.user.id),
-    env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-      VALUES (?, 'create_material', 'material', last_insert_rowid(), ?)`)
-      .bind(auth.user.id, `上传素材「${body.title}」`),
+    env.DB.prepare(
+      `INSERT INTO materials (title, content, material_type, file_url, submitter_id)
+      VALUES (?, ?, ?, ?, ?)`,
+    ).bind(
+      body.title,
+      body.content || "",
+      materialType,
+      body.fileUrl || null,
+      auth.user.id,
+    ),
+    env.DB.prepare(
+      `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+      VALUES (?, 'create_material', 'material', last_insert_rowid(), ?)`,
+    ).bind(auth.user.id, `上传素材「${body.title}」`),
   ]);
 
-  return jsonResponse({ id: result[0].meta.last_row_id, message: "投稿成功", revision: 1 }, 201);
+  return jsonResponse(
+    { id: result[0].meta.last_row_id, message: "投稿成功", revision: 1 },
+    201,
+  );
 }
 
 /** PUT /api/materials/:id —— 修改素材（提交者本人或管理员） */
@@ -72,12 +92,19 @@ export async function handleUpdateMaterial(request, env, matId) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  const existing = await env.DB.prepare("SELECT * FROM materials WHERE id = ?").bind(matId).first();
+  const existing = await env.DB.prepare("SELECT * FROM materials WHERE id = ?")
+    .bind(matId)
+    .first();
   if (!existing) return errorResponse("素材不存在", 404);
   const revision = await materialRevision(env.DB, matId);
   const expected = expectedRevision(request);
-  if (expected.response && (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key"))) return expected.response;
-  if (expected.value !== undefined && expected.value !== revision) return revisionConflict(revision);
+  if (
+    expected.response &&
+    (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key"))
+  )
+    return expected.response;
+  if (expected.value !== undefined && expected.value !== revision)
+    return revisionConflict(revision);
 
   // 本人可改自己的，执书委员+可改所有
   const isOwner = existing.submitter_id === auth.user.id;
@@ -91,25 +118,44 @@ export async function handleUpdateMaterial(request, env, matId) {
 
   const title = body.title !== undefined ? body.title : existing.title;
   const content = body.content !== undefined ? body.content : existing.content;
-  const materialType = body.materialType !== undefined ? body.materialType : existing.material_type;
+  const materialType =
+    body.materialType !== undefined
+      ? body.materialType
+      : existing.material_type;
   const fileUrl = body.fileUrl !== undefined ? body.fileUrl : existing.file_url;
   const status = body.status !== undefined ? body.status : existing.status;
-  if (!['text', 'image', 'file'].includes(materialType)) return errorResponse("素材类型无效", 400);
-  if (!['submitted', 'organized', 'in_use', 'archived'].includes(status)) return errorResponse("素材状态无效", 400);
+  if (!["text", "image", "file"].includes(materialType))
+    return errorResponse("素材类型无效", 400);
+  if (!["submitted", "organized", "in_use", "archived"].includes(status))
+    return errorResponse("素材状态无效", 400);
 
   const updated = await env.DB.batch([
-    env.DB.prepare(`UPDATE materials SET title=?, content=?, material_type=?, file_url=?, status=?, updated_at=datetime('now')
+    env.DB.prepare(
+      `UPDATE materials SET title=?, content=?, material_type=?, file_url=?, status=?, updated_at=datetime('now')
       WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-        AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`)
-      .bind(title, content, materialType, fileUrl, status, matId, matId, expected.value ?? revision),
-    env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-      SELECT ?, 'update_material', 'material', ?, ? WHERE changes()=1`)
-      .bind(auth.user.id, matId, `修改素材「${title}」`),
+        AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`,
+    ).bind(
+      title,
+      content,
+      materialType,
+      fileUrl,
+      status,
+      matId,
+      matId,
+      expected.value ?? revision,
+    ),
+    env.DB.prepare(
+      `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+      SELECT ?, 'update_material', 'material', ?, ? WHERE changes()=1`,
+    ).bind(auth.user.id, matId, `修改素材「${title}」`),
   ]);
   if (Number(updated[1]?.meta?.changes || 0) !== 1)
     return revisionConflict(await materialRevision(env.DB, matId));
 
-  return jsonResponse({ message: "素材修改成功", revision: (expected.value ?? revision) + 1 });
+  return jsonResponse({
+    message: "素材修改成功",
+    revision: (expected.value ?? revision) + 1,
+  });
 }
 
 /** PUT /api/materials/:id/decision —— 标记投稿采纳结果 */
@@ -121,13 +167,20 @@ export async function handleUpdateMaterialDecision(request, env, matId) {
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
   const existing = await env.DB.prepare(
-    "SELECT id, title FROM materials WHERE id = ?"
-  ).bind(matId).first();
+    "SELECT id, title FROM materials WHERE id = ?",
+  )
+    .bind(matId)
+    .first();
   if (!existing) return errorResponse("素材不存在", 404);
   const revision = await materialRevision(env.DB, matId);
   const expected = expectedRevision(request);
-  if (expected.response && (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key"))) return expected.response;
-  if (expected.value !== undefined && expected.value !== revision) return revisionConflict(revision);
+  if (
+    expected.response &&
+    (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key"))
+  )
+    return expected.response;
+  if (expected.value !== undefined && expected.value !== revision)
+    return revisionConflict(revision);
 
   const body = await parseBody(request);
   const decision = body?.decision;
@@ -137,18 +190,28 @@ export async function handleUpdateMaterialDecision(request, env, matId) {
 
   const decisionLabel = decision === "accepted" ? "采纳" : "未采纳";
   const updated = await env.DB.batch([
-    env.DB.prepare(`UPDATE materials SET decision=?, decision_by=?, decision_at=datetime('now'), updated_at=datetime('now')
+    env.DB.prepare(
+      `UPDATE materials SET decision=?, decision_by=?, decision_at=datetime('now'), updated_at=datetime('now')
       WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-        AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`)
-      .bind(decision, auth.user.id, matId, matId, expected.value ?? revision),
-    env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-      SELECT ?, 'update_material_decision', 'material', ?, ? WHERE changes()=1`)
-      .bind(auth.user.id, matId, `将素材「${existing.title}」标记为${decisionLabel}`),
+        AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`,
+    ).bind(decision, auth.user.id, matId, matId, expected.value ?? revision),
+    env.DB.prepare(
+      `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+      SELECT ?, 'update_material_decision', 'material', ?, ? WHERE changes()=1`,
+    ).bind(
+      auth.user.id,
+      matId,
+      `将素材「${existing.title}」标记为${decisionLabel}`,
+    ),
   ]);
   if (Number(updated[1]?.meta?.changes || 0) !== 1)
     return revisionConflict(await materialRevision(env.DB, matId));
 
-  return jsonResponse({ message: `投稿已标记为${decisionLabel}`, decision, revision: (expected.value ?? revision) + 1 });
+  return jsonResponse({
+    message: `投稿已标记为${decisionLabel}`,
+    decision,
+    revision: (expected.value ?? revision) + 1,
+  });
 }
 
 /** DELETE /api/materials/:id —— 删除素材 */
@@ -156,12 +219,19 @@ export async function handleDeleteMaterial(request, env, matId) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
 
-  const existing = await env.DB.prepare("SELECT * FROM materials WHERE id = ?").bind(matId).first();
+  const existing = await env.DB.prepare("SELECT * FROM materials WHERE id = ?")
+    .bind(matId)
+    .first();
   if (!existing) return errorResponse("素材不存在", 404);
   const revision = await materialRevision(env.DB, matId);
   const expected = expectedRevision(request);
-  if (expected.response && (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key"))) return expected.response;
-  if (expected.value !== undefined && expected.value !== revision) return revisionConflict(revision);
+  if (
+    expected.response &&
+    (auth.credentialType === "plugin" || request.headers.has("Idempotency-Key"))
+  )
+    return expected.response;
+  if (expected.value !== undefined && expected.value !== revision)
+    return revisionConflict(revision);
 
   // 执书委员只能删除自己的；DraftWriter 不可删除；管理员可删除任何
   const isOwner = existing.submitter_id === auth.user.id;
@@ -175,12 +245,14 @@ export async function handleDeleteMaterial(request, env, matId) {
   }
 
   const deleted = await env.DB.batch([
-    env.DB.prepare(`DELETE FROM materials WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-      AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`)
-      .bind(matId, matId, expected.value ?? revision),
-    env.DB.prepare(`INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-      SELECT ?, 'delete_material', 'material', ?, ? WHERE changes()=1`)
-      .bind(auth.user.id, matId, `删除素材「${existing.title}」`),
+    env.DB.prepare(
+      `DELETE FROM materials WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
+      AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`,
+    ).bind(matId, matId, expected.value ?? revision),
+    env.DB.prepare(
+      `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
+      SELECT ?, 'delete_material', 'material', ?, ? WHERE changes()=1`,
+    ).bind(auth.user.id, matId, `删除素材「${existing.title}」`),
   ]);
   if (Number(deleted[1]?.meta?.changes || 0) !== 1) {
     const current = await env.DB.prepare("SELECT id FROM materials WHERE id=?")
@@ -206,7 +278,11 @@ async function dispatchMaterialsRoute(request, env, path) {
 
   const decisionMatch = path.match(/^\/api\/materials\/(\d+)\/decision$/);
   if (decisionMatch && method === "PUT") {
-    return handleUpdateMaterialDecision(request, env, parseInt(decisionMatch[1]));
+    return handleUpdateMaterialDecision(
+      request,
+      env,
+      parseInt(decisionMatch[1]),
+    );
   }
 
   const idMatch = path.match(/^\/api\/materials\/(\d+)$/);
@@ -221,14 +297,22 @@ async function dispatchMaterialsRoute(request, env, path) {
 
 export async function handleMaterialsRoute(request, env, path) {
   const method = request.method;
-  const mutating = (method === "POST" && path === "/api/materials") ||
-    ((method === "PUT" || method === "DELETE") && /^\/api\/materials\/\d+$/.test(path)) ||
+  const mutating =
+    (method === "POST" && path === "/api/materials") ||
+    ((method === "PUT" || method === "DELETE") &&
+      /^\/api\/materials\/\d+$/.test(path)) ||
     (method === "PUT" && /^\/api\/materials\/\d+\/decision$/.test(path));
   if (!mutating) return dispatchMaterialsRoute(request, env, path);
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
-  if (auth.credentialType !== "plugin" && !request.headers.has("Idempotency-Key") && !request.headers.has("If-Match")) {
+  if (
+    auth.credentialType !== "plugin" &&
+    !request.headers.has("Idempotency-Key") &&
+    !request.headers.has("If-Match")
+  ) {
     return dispatchMaterialsRoute(request, env, path);
   }
-  return executeIdempotentMutation(request, env, auth.user, () => dispatchMaterialsRoute(request, env, path));
+  return executeIdempotentMutation(request, env, auth.user, () =>
+    dispatchMaterialsRoute(request, env, path),
+  );
 }

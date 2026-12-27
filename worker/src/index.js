@@ -15,6 +15,7 @@ import { handleCharactersRoute } from "./routes/characters.js";
 import { handleMaterialsRoute } from "./routes/materials.js";
 import { handleUsersRoute } from "./routes/users.js";
 import { handleRosterRoute, handleUpdateAccessLevel } from "./routes/roster.js";
+import { handleMcpDevice } from "./routes/mcp-device.js";
 import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
 
 export default {
@@ -30,7 +31,9 @@ export default {
     // API 路由
     let response;
     try {
-      if (
+      if (path.startsWith("/api/mcp/device/")) {
+        response = await handleMcpDevice(request, env, path);
+      } else if (
         path === "/api/plugin-credentials" ||
         path.startsWith("/api/plugin-credentials/")
       ) {

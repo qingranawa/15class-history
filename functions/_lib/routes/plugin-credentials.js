@@ -1,7 +1,7 @@
 import { withAuth } from "../middleware.js";
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 
-const allowedScopes = new Set([
+export const allowedScopes = new Set([
   "identity:read", "identity:password", "users:create", "users:read", "users:role", "users:delete",
   "records:read", "records:create", "records:update", "records:delete", "records:submit", "records:review",
   "editorial:read", "editorial:create", "editorial:update", "editorial:delete", "roster:read", "roster:write",
