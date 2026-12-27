@@ -113,7 +113,11 @@
   user-select: none;
   pointer-events: none;
   color: var(--join-mark);
-  font: 700 clamp(15rem, 35vw, 27rem)/0.8 "Join History Mark", "Songti SC", SimSun, var(--font-display, serif);
+  font:
+    700 clamp(15rem, 35vw, 27rem)/0.8 "Join History Mark",
+    "Songti SC",
+    SimSun,
+    var(--font-display, serif);
   text-align: center;
   letter-spacing: 0;
 }
