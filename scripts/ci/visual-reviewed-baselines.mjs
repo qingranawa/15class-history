@@ -8,7 +8,7 @@ export const reviewedBaselines = Object.freeze({
   home: historicalBaseline,
   guide: "6181f79afe3ccad99f083fb847a2a193cf1379e6",
   contribute: "6181f79afe3ccad99f083fb847a2a193cf1379e6",
-  joinus: historicalBaseline,
+  joinus: "87358d5dcbdd706586d3737beb0a71a45f76bb9e",
   login: historicalBaseline,
   account: "41cbb1589c696dd23735042551c1eae48bbe6c19",
   submit: historicalBaseline,
