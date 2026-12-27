@@ -31,6 +31,10 @@ export class IsolatedD1 {
     return {
       ...bind([]),
       bind(...values) {
+        if (values.length > 100)
+          throw new Error(
+            "D1 limit: maximum 100 bound parameters per SQL query",
+          );
         return bind(values);
       },
     };

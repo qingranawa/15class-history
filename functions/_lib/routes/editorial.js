@@ -648,10 +648,10 @@ async function readableRecordIds(
     return { value: ids.value || [] };
   const { results } = await db
     .prepare(
-      `SELECT id FROM records WHERE id IN (${ids.value.map(() => "?").join(",")})
+      `SELECT id FROM records WHERE id IN (SELECT value FROM json_each(?))
     AND access_level <= ? ${includeDrafts ? "" : "AND status='approved'"}`,
     )
-    .bind(...ids.value, level)
+    .bind(JSON.stringify(ids.value), level)
     .all();
   if (requireAll && results.length !== ids.value.length)
     return { error: "关联史事不存在或当前不可访问" };
@@ -697,10 +697,10 @@ async function filterRecordIdLists(
     const chunk = ids.slice(offset, offset + 400);
     const { results } = await db
       .prepare(
-        `SELECT id FROM records WHERE id IN (${chunk.map(() => "?").join(",")})
+        `SELECT id FROM records WHERE id IN (SELECT value FROM json_each(?))
       AND access_level<=? ${includeDrafts ? "" : "AND status='approved'"}`,
       )
-      .bind(...chunk, level)
+      .bind(JSON.stringify(chunk), level)
       .all();
     for (const record of results) readable.add(record.id);
   }
@@ -722,10 +722,10 @@ async function filterPublishedTopicIdLists(db, rows, column, level) {
     const chunk = ids.slice(offset, offset + 400);
     const { results } = await db
       .prepare(
-        `SELECT id FROM topics WHERE id IN (${chunk.map(() => "?").join(",")})
+        `SELECT id FROM topics WHERE id IN (SELECT value FROM json_each(?))
       AND access_level<=? AND status='published' AND deleted_at IS NULL`,
       )
-      .bind(...chunk, level)
+      .bind(JSON.stringify(chunk), level)
       .all();
     for (const topic of results) readable.add(topic.id);
   }
@@ -1890,14 +1890,16 @@ async function topicsRoute(request, env, path) {
         `SELECT tr.topic_id, r.id, r.title, r.date, r.grade, r.type, tr.display_order
         FROM topic_records tr JOIN topics t ON t.id=tr.topic_id JOIN records r ON r.id=tr.record_id
         WHERE t.deleted_at IS NULL AND t.access_level<=? ${manager ? "" : "AND t.status='published'"}
-          ${pagination(request) ? `AND t.id IN (${results.map(() => "?").join(",")})` : ""} AND r.access_level<=? ${manager ? "" : "AND r.status='approved'"}
+          ${pagination(request) ? `AND t.id IN (SELECT value FROM json_each(?))` : ""} AND r.access_level<=? ${manager ? "" : "AND r.status='approved'"}
         ORDER BY tr.topic_id,
           CASE WHEN t.sort_mode='custom' THEN tr.display_order END,
           CASE WHEN t.sort_mode!='custom' THEN r.date END, r.id`,
       )
         .bind(
           level,
-          ...(pagination(request) ? results.map((t) => t.id) : []),
+          ...(pagination(request)
+            ? [JSON.stringify(results.map((t) => t.id))]
+            : []),
           level,
         )
         .all();
@@ -2471,9 +2473,9 @@ async function commemorationsRoute(request, env, path) {
     if (body.relatedTopicIds !== undefined || !existing) {
       if (topics.value.length) {
         const found = await env.DB.prepare(
-          `SELECT id FROM topics WHERE id IN (${topics.value.map(() => "?").join(",")}) AND access_level<=? AND status='published' AND deleted_at IS NULL`,
+          `SELECT id FROM topics WHERE id IN (SELECT value FROM json_each(?)) AND access_level<=? AND status='published' AND deleted_at IS NULL`,
         )
-          .bind(...topics.value, level)
+          .bind(JSON.stringify(topics.value), level)
           .all();
         if (found.results.length !== topics.value.length)
           return errorResponse("关联专题不存在或不可访问", 400);

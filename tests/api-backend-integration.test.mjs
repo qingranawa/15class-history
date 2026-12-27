@@ -4555,3 +4555,120 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name} maximum page and linked collections respect real D1 bind limit`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import("../worker/src/utils.js");
+    const tokens = { 1: await signJWT({ userId: 1 }, JWT_SECRET) };
+    const impl = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (path, user = null) => appCall(impl, env, "GET", path, user);
+    try {
+      assert.throws(
+        () => adapter.prepare("SELECT 1").bind(...Array(101).fill(1)),
+        /maximum 100 bound/,
+      );
+      const insertRecord = adapter.database
+        .prepare(`INSERT INTO records(id,title,grade,content,date,type,status,access_level,author_id)
+        VALUES(?,'SYNTHETIC','八上','SYNTHETIC','2026-04-02','zhengshi','approved',?,1)`);
+      const insertVersion = adapter.database
+        .prepare(`INSERT INTO record_versions(record_id,name,body,access_level,status,is_original)
+        VALUES(?,'原文','SYNTHETIC',?,'published',1)`);
+      const insertTopic = adapter.database.prepare(
+        `INSERT INTO topics(id,title,status,access_level) VALUES(?,'SYNTHETIC','published',?)`,
+      );
+      const insertRelation = adapter.database.prepare(
+        "INSERT INTO topic_records(topic_id,record_id,display_order) VALUES(?,?,0)",
+      );
+      const ids = [];
+      for (let i = 0; i < 110; i++) {
+        const recordId = 1000 + i,
+          topicId = 2000 + i,
+          level = i === 109 ? 2 : 0;
+        insertRecord.run(recordId, level);
+        insertVersion.run(recordId, level);
+        insertTopic.run(topicId, level);
+        insertRelation.run(topicId, recordId);
+        ids.push(recordId);
+      }
+      adapter.database
+        .prepare(
+          "INSERT INTO committee_history(id,title,related_record_ids,access_level,status) VALUES(53,'SYNTHETIC',?,0,'published')",
+        )
+        .run(JSON.stringify(ids));
+      for (const [path, total] of [
+        ["/records", 110],
+        ["/topics", 110],
+      ]) {
+        const response = await call(path + "?page=1&pageSize=100");
+        assert.equal(response.status, 200, path);
+        const first = await response.json();
+        assert.equal(first.total, total, path);
+        assert.equal(first.items.length, 100, path);
+        assert.ok(first.hasMore, path);
+        assert.ok(
+          first.items.every((row) =>
+            path === "/records"
+              ? typeof row.content === "string"
+              : Array.isArray(row.records),
+          ),
+          path,
+        );
+        const second = await (await call(path + "?page=2&pageSize=100")).json();
+        assert.equal(second.total, total, path);
+        assert.equal(second.items.length, 10, path);
+        assert.ok(!second.hasMore, path);
+        assert.equal(
+          new Set([...first.items, ...second.items].map((x) => x.id)).size,
+          total,
+          path,
+        );
+      }
+      const committee = await (
+        await call("/committee-history?page=1&pageSize=100")
+      ).json();
+      assert.deepEqual(
+        committee.items.find((row) => row.id === 53).related_record_ids,
+        ids.slice(0, 109),
+      );
+      const oldList = await (await call("/records")).json();
+      assert.equal(oldList.length, 110);
+      env.ALLOW_RESTRICTED_RECORD_ACCESS = "true";
+      env.PUBLIC_ARTIFACT_RELEASE_APPROVED = "true";
+      const updated = await appCall(
+        impl,
+        env,
+        "PUT",
+        "/records/access-level",
+        1,
+        { recordIds: ids, accessLevel: 1 },
+      );
+      assert.equal(updated.status, 200);
+      assert.equal((await updated.json()).updated, 110);
+      assert.equal(
+        adapter.database
+          .prepare(
+            "SELECT COUNT(*) AS n FROM audit_logs WHERE action='change_access_level' AND target_type='record'",
+          )
+          .get().n,
+        110,
+      );
+      assert.equal(
+        adapter.database
+          .prepare(
+            "SELECT COUNT(*) AS n FROM record_versions WHERE record_id>=1000 AND access_level=1",
+          )
+          .get().n,
+        110,
+      );
+    } finally {
+      adapter.close();
+    }
+  });
+}

@@ -186,7 +186,7 @@ async function attachReadableVersions(db, records, user, request) {
   const level = getRecordAccessLevel(user, request);
   const canReadAllUnpublished = !requireRole(user, "Reviewer");
   const versionsByRecord = new Map();
-  // Keep below SQLite/D1 bind limits while replacing the former per-record query.
+  // Use one JSON-array bind for each chunk (D1 has a 100-parameter ceiling).
   for (let offset = 0; offset < records.length; offset += 400) {
     const ids = records.slice(offset, offset + 400).map((record) => record.id);
     const { results } = await db
@@ -198,14 +198,14 @@ async function attachReadableVersions(db, records, user, request) {
       FROM records r
       JOIN record_versions v ON v.record_id=r.id
       LEFT JOIN record_default_versions d ON d.record_id=r.id
-      WHERE r.id IN (${ids.map(() => "?").join(",")})
+      WHERE r.id IN (SELECT value FROM json_each(?))
         AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
         AND (?=1 OR r.author_id=? OR (r.status='approved' AND v.status='published'))
     )
     SELECT record_id, body, notes, commentary FROM ranked_versions WHERE version_rank=1`,
       )
       .bind(
-        ...ids,
+        JSON.stringify(ids),
         level,
         level,
         canReadAllUnpublished ? 1 : 0,
@@ -244,9 +244,9 @@ async function validateRelatedCharacters(db, value) {
   if (ids.length) {
     const { results } = await db
       .prepare(
-        `SELECT id FROM characters WHERE id IN (${ids.map(() => "?").join(",")})`,
+        `SELECT id FROM characters WHERE id IN (SELECT value FROM json_each(?))`,
       )
-      .bind(...ids)
+      .bind(JSON.stringify(ids))
       .all();
     if (results.length !== ids.length)
       return { error: "关联人物不存在，请刷新后重试" };
@@ -1042,9 +1042,9 @@ export async function handleBulkAccessLevel(request, env) {
     return errorResponse(targetAccessError.error, targetAccessError.status);
   const { results } = await env.DB.prepare(
     `SELECT id, title, access_level, revision FROM records
-    WHERE id IN (${ids.map(() => "?").join(",")}) AND access_level<=?`,
+    WHERE id IN (SELECT value FROM json_each(?)) AND access_level<=?`,
   )
-    .bind(...ids, getRecordAccessLevel(auth.user, request))
+    .bind(JSON.stringify(ids), getRecordAccessLevel(auth.user, request))
     .all();
   if (results.length !== ids.length)
     return errorResponse("部分史事不存在或当前不可访问", 404);
