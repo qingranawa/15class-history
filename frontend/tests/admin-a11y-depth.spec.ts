@@ -17,7 +17,10 @@ async function isolatedAdmin(page: Page) {
   return fixture;
 }
 
-test("管理工作区可用键盘绕过重复的侧栏导航", async ({ page }, testInfo) => {
+test("管理工作区可用键盘绕过重复的侧栏导航", async ({
+  page,
+  browserName,
+}, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const fixture = await isolatedAdmin(page);
   try {
@@ -33,7 +36,13 @@ test("管理工作区可用键盘绕过重复的侧栏导航", async ({ page }, 
     });
     await page.keyboard.press("Enter");
     await expect(main).toBeFocused();
-    await page.keyboard.press("Tab");
+    // macOS WebKit's default link traversal is Option+Tab. The skip link
+    // itself must still be reachable through the ordinary Tab above.
+    await page.keyboard.press(
+      process.platform === "darwin" && browserName === "webkit"
+        ? "Alt+Tab"
+        : "Tab",
+    );
     await expect
       .poll(() => main.evaluate((el) => el.contains(document.activeElement)))
       .toBe(true);

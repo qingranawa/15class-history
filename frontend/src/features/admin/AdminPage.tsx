@@ -287,6 +287,7 @@ function AdminWorkspace() {
       <a
         className="admin-skip-link"
         href="#admin-main-content"
+        tabIndex={0}
         onClick={(event) => {
           event.preventDefault();
           main.current?.focus({ preventScroll: true });
