@@ -1,11 +1,11 @@
-/* Ma Shan Zheng, SIL OFL 1.1 (see /licenses/OFL-MaShanZheng.txt).
+/* Long Cang, SIL OFL 1.1 (see /licenses/OFL-LongCang.txt).
    Official Google Fonts single-glyph subset; bundled locally for mobile consistency. */
 @font-face {
   font-family: "Join History Mark";
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("./fonts/ma-shan-zheng-shi.woff2") format("woff2");
+  src: url("./fonts/long-cang-shi.woff2") format("woff2");
   unicode-range: U+53F2;
 }
 
@@ -113,7 +113,7 @@
   user-select: none;
   pointer-events: none;
   color: var(--join-mark);
-  font: 400 clamp(15rem, 35vw, 27rem)/0.8 "Join History Mark", "Kaiti SC", KaiTi, var(--font-display, serif);
+  font: 400 clamp(18rem, 42vw, 32rem)/0.675 "Join History Mark", "Kaiti SC", KaiTi, var(--font-display, serif);
   text-align: center;
   letter-spacing: 0;
 }
@@ -314,7 +314,7 @@
     position: absolute;
     z-index: -1;
     inset-inline-end: 0;
-    font-size: clamp(13rem, 38vw, 20rem);
+    font-size: clamp(15.6rem, 45.6vw, 24rem);
     line-height: 1;
   }
   .join-hero__content {
@@ -343,7 +343,7 @@
   }
   .join-hero__mark {
     inset-block-start: 0.2rem;
-    font-size: 12rem;
+    font-size: 14rem;
     opacity: 0.6;
   }
   .join-recruitment .join-hero h1 {

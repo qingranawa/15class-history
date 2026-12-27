@@ -394,7 +394,7 @@ dialog.ui-dialog:has(.editorial-form) .editorial-form__actions {
 .editorial-submission .submission-form .submission-action {
   background: var(--submission-button);
   color: #fffefa;
-  border-radius: 2px;
+  border-radius: var(--radius);
   min-height: 3rem;
   padding-inline: 1.5rem;
   font-size: .95rem;
