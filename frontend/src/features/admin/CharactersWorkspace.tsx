@@ -300,7 +300,10 @@ export function CharactersWorkspace({
           <div className="editorial-shell editorial-dialog-body">
             {editor.mode === "new" ? (
               <PersonEditor
-                onSaved={() => setEditor(null)}
+                onSaved={() => {
+                  setNotice({ error: false, text: "已添加人物。" });
+                  setEditor(null);
+                }}
                 reload={() => {
                   clearDirty();
                   setReset((next) => next + 1);
@@ -315,7 +318,10 @@ export function CharactersWorkspace({
               <CharacterDetail row={editable} />
             ) : (
               <PersonEditor
-                onSaved={() => setEditor(null)}
+                onSaved={() => {
+                  setNotice({ error: false, text: "已保存人物。" });
+                  setEditor(null);
+                }}
                 row={editable}
                 reload={async () => {
                   const result = await query.refetch();

@@ -8,6 +8,7 @@ import { editorialEntryMode } from "@/app/legacy-routing";
 import {
   createContext,
   useContext,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -39,6 +40,7 @@ type Editor = {
   clearDirty(): void;
   confirmDiscard(keepDirty?: boolean): boolean;
   refreshQueries(): void;
+  runPending<T>(action: () => Promise<T>): Promise<T>;
 };
 const EditorContext = createContext<Editor | null>(null);
 const response = z.object({});
@@ -55,6 +57,15 @@ export function EditorProvider({
   // In-flight and uncertain request identities are kept in memory only, scoped
   // to this panel and account. An explicitly repeated request uses the same key.
   const writes = useRef(new Map<string, { key: string; busy: boolean }>());
+  // A multi-step operation can outlive its individual request (e.g. register
+  // then verify a list). Do not let navigation discard the in-flight workflow.
+  const operations = useRef(new Set<symbol>());
+  const hasPending = useCallback(
+    () =>
+      operations.current.size > 0 ||
+      [...writes.current.values()].some((item) => item.busy),
+    [],
+  );
   const abort = useRef(new AbortController());
   const dirty = useRef(false);
   const committedLocation = useLocation();
@@ -75,14 +86,12 @@ export function EditorProvider({
       editorialEntryMode(nextLocation.pathname, nextLocation.search);
     return (
       (changedPage || changedTab || changedEditorialMode) &&
-      (dirty.current || [...writes.current.values()].some((item) => item.busy))
+      (dirty.current || hasPending())
     );
   });
   useEffect(() => {
     if (blocker.state !== "blocked") return;
-    const pending = () =>
-      [...writes.current.values()].some((item) => item.busy);
-    const writingAtBlock = pending();
+    const writingAtBlock = hasPending();
     const onCommittedEntry = () =>
       (window.history.state?.key ?? "default") === committedLocation.key &&
       window.location.pathname === committedLocation.pathname &&
@@ -93,7 +102,7 @@ export function EditorProvider({
       window.removeEventListener("popstate", resolveBlockedExit);
       if (
         writingAtBlock ||
-        pending() ||
+        hasPending() ||
         (dirty.current && !window.confirm("当前编辑尚未保存，确定退出吗？"))
       ) {
         blocker.reset();
@@ -110,20 +119,18 @@ export function EditorProvider({
     window.addEventListener("popstate", resolveBlockedExit);
     resolveBlockedExit();
     return () => window.removeEventListener("popstate", resolveBlockedExit);
-  }, [blocker, committedLocation, onNavigationDiscard]);
+  }, [blocker, committedLocation, onNavigationDiscard, hasPending]);
   useEffect(() => {
     const controller = new AbortController();
     abort.current = controller;
-    const pending = () =>
-      [...writes.current.values()].some((item) => item.busy);
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (dirty.current || pending()) {
+      if (dirty.current || hasPending()) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     const shouldBlockExit = () =>
-      pending() ||
+      hasPending() ||
       (dirty.current && !window.confirm("当前编辑尚未保存，确定退出吗？"));
     const beforeExit = (event: Event) => {
       if (shouldBlockExit()) event.preventDefault();
@@ -142,11 +149,12 @@ export function EditorProvider({
       document.removeEventListener("form-select-change", selectChanged);
       controller.abort();
       writes.current.clear();
+      operations.current.clear();
       dirty.current = false;
       window.removeEventListener("beforeunload", beforeUnload);
       window.removeEventListener("archive-editor-before-sign-out", beforeExit);
     };
-  }, [snapshot.epoch]);
+  }, [snapshot.epoch, hasPending]);
   const memo = useMemo<Editor | null>(() => {
     const identity = snapshot.identity;
     if (!identity || !request || snapshot.status !== "authenticated")
@@ -242,6 +250,15 @@ export function EditorProvider({
       read,
       write,
       refreshQueries,
+      runPending: async (action) => {
+        const operation = Symbol();
+        operations.current.add(operation);
+        try {
+          return await action();
+        } finally {
+          operations.current.delete(operation);
+        }
+      },
       markDirty: () => {
         dirty.current = true;
       },
@@ -249,15 +266,14 @@ export function EditorProvider({
         dirty.current = false;
       },
       confirmDiscard: (keepDirty = false) => {
-        if ([...writes.current.values()].some((item) => item.busy))
-          return false;
+        if (hasPending()) return false;
         if (dirty.current && !window.confirm("当前编辑尚未保存，确定放弃吗？"))
           return false;
         if (!keepDirty) dirty.current = false;
         return true;
       },
     };
-  }, [queryClient, request, snapshot]);
+  }, [queryClient, request, snapshot, hasPending]);
   return memo ? (
     <EditorContext.Provider value={memo}>
       <div

@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -229,4 +235,121 @@ test("acceptance rejects missing required states and leaves draft L2 suites not 
     missingResult.checks.find((check) => check.name === "l1-backend").state,
     "missing",
   );
+});
+
+test("admin UI quality evidence cannot be classified as ordinary documentation", () => {
+  const plan = analyzePaths(["docs/qa/admin-usability-2026-12-27.md"]);
+  assert.equal(plan.docsOnly, false);
+  assert.equal(plan.infrastructure, true);
+  assert.equal(plan.l1Frontend, true);
+  assert.equal(plan.l2Required, true);
+  assert.equal(
+    analyzePaths(["docs/project-knowledge/index.md"]).docsOnly,
+    true,
+  );
+});
+
+test("component state and stress results are directly required on frontend acceptance", () => {
+  const plan = analyzePaths(["frontend/tests/admin-usability.spec.ts"]);
+  const needs = {
+    scope: { result: "success" },
+    l0: { result: "success" },
+    "secret-scan": { result: "success" },
+    "l1-frontend": { result: "success" },
+    "l1-backend": { result: "skipped" },
+    "dependency-review": { result: "skipped" },
+    "l2-frontend": { result: "success" },
+    "l2-backend": { result: "skipped" },
+    "l2-cross-browser": { result: "success" },
+  };
+  const context = { eventName: "pull_request", draft: false };
+  for (const result of ["missing", "failure", "cancelled", "skipped"]) {
+    if (result === "missing") delete needs["l1-component-states"];
+    else needs["l1-component-states"] = { result };
+    const outcome = evaluateAcceptance(plan, needs, context);
+    assert.equal(outcome.passed, false, result);
+    assert.equal(
+      outcome.checks.find((check) => check.name === "l1-component-states")
+        .result,
+      result,
+    );
+  }
+  needs["l1-component-states"] = { result: "success" };
+  assert.equal(evaluateAcceptance(plan, needs, context).passed, true);
+});
+
+test("PR acceptance reads the existing component state job directly without adding a job", () => {
+  const source = readFileSync(
+    new URL("../.github/workflows/ci.yml", import.meta.url),
+    "utf8",
+  );
+  const acceptance = source.split("\n  pr-acceptance:\n")[1];
+  assert.ok(acceptance);
+  const needs = acceptance.split("\n    runs-on:")[0];
+  assert.match(needs, /(?:^|\n)\s*l1-component-states,\s*(?:\n|$)/);
+  assert.equal((source.match(/^  l1-component-states:$/gm) || []).length, 1);
+});
+
+test("missing or internally inconsistent scope plans cannot waive a quality check", () => {
+  const plan = analyzePaths(["frontend/tests/admin-usability.spec.ts"]);
+  const needs = {
+    scope: { result: "success" },
+    l0: { result: "success" },
+    "secret-scan": { result: "success" },
+    "l1-component-states": { result: "success" },
+    "l1-frontend": { result: "success" },
+    "l2-frontend": { result: "success" },
+    "l2-cross-browser": { result: "success" },
+  };
+  const context = { eventName: "pull_request", draft: false };
+  const partial = { ...plan };
+  delete partial.frontend;
+  const badPlans = [
+    { docsOnly: true },
+    partial,
+    { ...plan, l1Frontend: false },
+    { ...plan, l2Required: false },
+    { ...plan, docsOnly: true },
+    { ...plan, frontend: "true" },
+  ];
+  for (const candidate of badPlans) {
+    const result = evaluateAcceptance(candidate, needs, context);
+    assert.equal(result.passed, false, JSON.stringify(candidate));
+    assert.ok(result.planErrors.length, JSON.stringify(candidate));
+  }
+});
+
+test("failure screenshots use the managed fixture preview, never an external base URL", () => {
+  const config = new URL("../frontend/playwright.config.ts", import.meta.url)
+    .href;
+  const readPolicy = (external) => {
+    const env = { ...process.env };
+    delete env.REACT_TEST_BASE_URL;
+    if (external) env.REACT_TEST_BASE_URL = external;
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        "const {default: config} = await import(" +
+          JSON.stringify(config) +
+          "); console.log(JSON.stringify({screenshot: config.use.screenshot, trace: config.use.trace}));",
+      ],
+      { env, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.deepEqual(readPolicy(), {
+    screenshot: "only-on-failure",
+    trace: "retain-on-failure",
+  });
+  assert.deepEqual(readPolicy("https://example.invalid"), {
+    screenshot: "off",
+    trace: "retain-on-failure",
+  });
+  assert.deepEqual(readPolicy("http://127.0.0.1:19001"), {
+    screenshot: "off",
+    trace: "retain-on-failure",
+  });
 });

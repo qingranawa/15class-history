@@ -284,6 +284,16 @@ function AdminWorkspace() {
   );
   return (
     <div className="admin-layout">
+      <a
+        className="admin-skip-link"
+        href="#admin-main-content"
+        onClick={(event) => {
+          event.preventDefault();
+          main.current?.focus({ preventScroll: true });
+        }}
+      >
+        跳转到管理工作区
+      </a>
       <Button
         ref={toggle}
         type="button"
@@ -311,6 +321,8 @@ function AdminWorkspace() {
       </Dialog>
 
       <main
+        id="admin-main-content"
+        tabIndex={-1}
         ref={main}
         onScroll={rememberScroll}
         className="admin-main"

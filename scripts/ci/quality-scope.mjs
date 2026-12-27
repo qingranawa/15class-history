@@ -44,10 +44,11 @@ export function analyzePaths(paths) {
     files.length > 0 &&
     files.every(
       (path) =>
-        (path.startsWith("docs/") && !path.startsWith("docs/qa/")) ||
-        (path.endsWith(".md") &&
-          !path.startsWith(".github/") &&
-          !["AGENTS.md", "CLAUDE.md"].includes(path)),
+        !path.startsWith("docs/qa/") &&
+        (path.startsWith("docs/") ||
+          (path.endsWith(".md") &&
+            !path.startsWith(".github/") &&
+            !["AGENTS.md", "CLAUDE.md"].includes(path))),
     );
   const plan = {
     changedFiles: files,
