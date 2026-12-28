@@ -12,7 +12,8 @@ export const reviewedBaselines = Object.freeze({
   joinus: "97d7c50e97c46036632564293216616e25ab78b7",
   login: historicalBaseline,
   account: "41cbb1589c696dd23735042551c1eae48bbe6c19",
-  submit: "a7bd3077922426fd97926b2f7a4d02c679e97cc8",
+  // Reviewed compact public footer: 320px light/dark changes are footer-only.
+  submit: "dddfc4ea64ee95be2055626dcf286ff6fc2ba5d5",
   admin: "87613ad3a3560213bf2ab974abf8c421f254baa6",
   editorial: historicalBaseline,
   principle: historicalBaseline,

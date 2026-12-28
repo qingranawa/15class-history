@@ -144,6 +144,32 @@ for (const count of [0, 1, 120] as const) {
             .getByRole("button", { name: expectedLabel, exact: true })
             .focus();
           await expect(frame.getByRole("status")).toHaveText(expectedLabel);
+          if (count === 120 && mode === "人物榜" && width === 320) {
+            const focused = frame.getByRole("button", {
+              name: expectedLabel,
+              exact: true,
+            });
+            const otherLabel = "合成人物009：2 条";
+            const other = frame.getByRole("button", {
+              name: otherLabel,
+              exact: true,
+            });
+            // Layout changes can dispatch a boundary event without mouse motion.
+            await other.dispatchEvent("pointerover", { pointerType: "mouse" });
+            await expect(focused).toBeFocused();
+            await expect(frame.getByRole("status")).toHaveText(expectedLabel);
+            await other.hover();
+            await expect(frame.getByRole("status")).toHaveText(otherLabel);
+            // Hover does not move DOM focus; actually transfer it before
+            // checking that keyboard focus can regain the readout.
+            await other.focus();
+            await focused.focus();
+            await expect(frame.getByRole("status")).toHaveText(expectedLabel);
+            await other.click();
+            await expect(frame.getByRole("status")).toHaveText(otherLabel);
+            await focused.focus();
+            await expect(frame.getByRole("status")).toHaveText(expectedLabel);
+          }
           const geometry = await panel.evaluate((element) => {
             const chart = element
               .querySelector(".archive-stat-chart")!

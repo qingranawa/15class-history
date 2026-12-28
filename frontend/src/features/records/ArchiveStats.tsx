@@ -104,7 +104,11 @@ function StatPlot({ rows, mode }: { rows: DataRow[]; mode: Mode }) {
       type: "button" as const,
       "aria-label": row.summary,
       "data-active": row.key === activeKey || undefined,
-      onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => { if (event.pointerType === "mouse") read(); },
+      // A scroll or a layout shift can fire pointerenter under a stationary
+      // mouse. Only actual mouse movement should replace the focused reading.
+      onPointerMove: (event: PointerEvent<HTMLButtonElement>) => {
+        if (event.pointerType === "mouse") read();
+      },
       onFocus: ({ currentTarget }: FocusEvent<HTMLButtonElement>) => {
         read();
         const scroller = currentTarget.closest<HTMLElement>(".archive-stat-scroll");
