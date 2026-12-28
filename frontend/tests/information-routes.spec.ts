@@ -403,10 +403,10 @@ for (const viewport of [
   { width: 390, height: 844 },
   { width: 320, height: 600 },
 ]) {
-  test(`join recruitment balances a left-aligned full-height hero at ${viewport.width}px`, async ({
+  test(`join recruitment keeps the compact original left-aligned hero at ${viewport.width}px`, async ({
     page,
     baseURL,
-  }) => {
+  }, testInfo) => {
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== new URL(baseURL!).origin) return route.abort();
@@ -445,6 +445,7 @@ for (const viewport of [
           mission: box(".join-mission"),
           header: box(".site-header"),
           textAlign: getComputedStyle(element).textAlign,
+          minHeight: getComputedStyle(element).minHeight,
           paddingInlineStart: parseFloat(
             getComputedStyle(element).paddingInlineStart,
           ),
@@ -454,37 +455,38 @@ for (const viewport of [
           docWidth: document.documentElement.scrollWidth,
         };
       });
-      expect(geometry.hero.y).toBeCloseTo(geometry.header.bottom, 0);
-      expect(geometry.hero.bottom).toBeGreaterThanOrEqual(viewport.height - 1);
-      expect(geometry.mission.y).toBeGreaterThanOrEqual(viewport.height - 1);
+      expect(geometry.hero.y).toBeGreaterThanOrEqual(
+        geometry.header.bottom - 1,
+      );
+      if (viewport.width >= 390) {
+        expect(geometry.hero.bottom).toBeLessThan(viewport.height);
+        expect(geometry.mission.y).toBeLessThan(viewport.height);
+      }
       expect(["start", "left"]).toContain(geometry.textAlign);
-      expect(
-        Math.abs(geometry.paddingInlineStart - geometry.paddingInlineEnd),
-      ).toBeLessThanOrEqual(1);
-      expect(
-        Math.abs(
-          geometry.content.x - geometry.hero.x - geometry.paddingInlineStart,
-        ),
-      ).toBeLessThanOrEqual(1);
-      expect(
-        Math.abs(
-          geometry.content.y +
-            geometry.content.height / 2 -
-            (geometry.hero.y + geometry.hero.height / 2),
-        ),
-      ).toBeLessThanOrEqual(1);
+      expect(geometry.paddingInlineStart).toBe(0);
+      expect(geometry.paddingInlineEnd).toBe(0);
+      expect(geometry.content.x).toBeCloseTo(geometry.hero.x, 0);
+      expect(geometry.actions.x).toBeCloseTo(geometry.content.x, 0);
+      expect(geometry.home.bottom).toBeLessThanOrEqual(geometry.content.y);
+      expect(geometry.actions.bottom).toBeLessThanOrEqual(geometry.hero.bottom);
       expect(geometry.mark.x + geometry.mark.width / 2).toBeGreaterThan(
         viewport.width / 2,
       );
-      expect(geometry.actions.x).toBeCloseTo(geometry.content.x, 0);
       if (viewport.width > 850) {
         expect(geometry.mark.x).toBeGreaterThanOrEqual(
           geometry.content.x + geometry.content.width,
         );
       }
-      expect(geometry.home.bottom).toBeLessThanOrEqual(geometry.content.y);
-      expect(geometry.actions.bottom).toBeLessThanOrEqual(geometry.hero.bottom);
+      if (viewport.width === 1440) {
+        expect(geometry.minHeight).toBe("496px");
+      }
       expect(geometry.docWidth).toBeLessThanOrEqual(viewport.width);
+      await page.screenshot({
+        path: testInfo.outputPath(
+          `joinus-${viewport.width}-${colorScheme}.png`,
+        ),
+        animations: "disabled",
+      });
     }
   });
 }

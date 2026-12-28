@@ -79,43 +79,26 @@
   margin-block-end: 1rem;
 }
 
-#app-root[data-route-path="/joinus"] .main-content {
-  padding-block-start: 0;
-}
-
 .join-hero {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
   align-items: center;
-  column-gap: clamp(1rem, 3vw, 2.5rem);
-  min-height: calc(100vh - 65px);
-  min-height: calc(100svh - 65px);
-  --join-hero-gutter: clamp(1rem, 3vw, 2.25rem);
-  padding: 4.25rem var(--join-hero-gutter);
-  text-align: start;
+  min-height: 31rem;
+  padding-block: clamp(2.8rem, 7vw, 5.5rem);
   isolation: isolate;
 }
 
 .join-hero__back {
   position: absolute;
   z-index: 2;
-  inset-block-start: 1rem;
-  inset-inline-start: var(--join-hero-gutter);
-}
-
-@media (max-width: 68rem) {
-  .join-hero {
-    min-height: calc(100vh - 59px - env(safe-area-inset-top, 0px));
-    min-height: calc(100svh - 59px - env(safe-area-inset-top, 0px));
-  }
+  inset-block-start: 0;
+  inset-inline-start: 0;
 }
 
 .join-hero__content {
   position: relative;
   z-index: 1;
-  max-width: 49rem;
-  min-width: 0;
 }
 .join-recruitment .join-hero h1 {
   font-size: clamp(2.7rem, 6vw, 5.15rem);
@@ -132,14 +115,11 @@
   font-size: clamp(0.95rem, 1.5vw, 1.1rem);
 }
 .join-hero__mark {
-  position: relative;
-  z-index: -1;
-  justify-self: end;
   user-select: none;
   pointer-events: none;
   color: var(--join-mark);
   font:
-    700 clamp(14rem, 31vw, 25rem)/0.8 "Join History Mark",
+    700 clamp(15rem, 35vw, 27rem)/0.8 "Join History Mark",
     "Songti SC",
     SimSun,
     var(--font-display, serif);
@@ -150,7 +130,6 @@
 .join-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-start;
   gap: 0.75rem;
   margin-block-start: 1.75rem;
 }
@@ -342,16 +321,16 @@
 
 @media (max-width: 850px) {
   .join-hero {
-    grid-template-columns: minmax(0, 1fr);
+    min-height: 25rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    overflow: clip;
   }
   .join-hero__mark {
     position: absolute;
-    inset-inline-end: var(--join-hero-gutter);
-    inset-block-start: 50%;
-    transform: translateY(-90%);
-    font-size: clamp(13rem, 34vw, 20rem);
+    z-index: -1;
+    inset-inline-end: 0;
+    font-size: clamp(13rem, 38vw, 20rem);
     line-height: 1;
-    opacity: 0.6;
   }
   .join-hero__content {
     max-width: 35rem;
@@ -372,10 +351,15 @@
   }
 }
 @media (max-width: 560px) {
+  .join-hero {
+    min-height: auto;
+    display: block;
+    padding-block: 3.25rem 2.5rem;
+  }
   .join-hero__mark {
-    inset-block-start: clamp(4.75rem, 14svh, 8rem);
-    transform: none;
-    font-size: clamp(9rem, 40vw, 12rem);
+    inset-block-start: 0.2rem;
+    font-size: 12rem;
+    opacity: 0.6;
   }
   .join-recruitment .join-hero h1 {
     font-size: clamp(2.35rem, 11vw, 3.15rem);
