@@ -13,6 +13,7 @@ import { signJWT } from "../../worker/src/utils.js";
 import { IsolatedD1 } from "../helpers/d1-adapter.mjs";
 
 const sdkRoot = process.env.MCP_SDK_DIR;
+const dynamic = process.env.MCP_SDK_DYNAMIC_REGISTRATION === "true";
 const [cert, key] = process.argv.slice(2);
 assert.ok(
   sdkRoot && cert && key,
@@ -88,7 +89,9 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 try {
   issuer = "https://127.0.0.1:" + server.address().port;
   const endpoint = issuer + "/api/mcp/public",
-    callback = issuer + "/synthetic-sdk-callback",
+    callback = dynamic
+      ? "https://synthetic-agent.example.com/oauth/callback"
+      : issuer + "/synthetic-sdk-callback",
     scope = "history:guide";
   env.PUBLIC_MCP_ISSUER = issuer;
   env.PUBLIC_MCP_CLIENTS = "[]";
@@ -114,27 +117,33 @@ try {
     beforeRegistration.headers.get("WWW-Authenticate"),
     /resource_metadata=/,
   );
-  const registry = spawnSync(
-    process.execPath,
-    [
-      fileURLToPath(
-        new URL(
-          "../../scripts/tools/public-mcp-client-registry.mjs",
-          import.meta.url,
+  let clientId, clientInformation;
+  if (dynamic) {
+    env.PUBLIC_MCP_DCR_ENABLED = "true";
+  } else {
+    const registry = spawnSync(
+      process.execPath,
+      [
+        fileURLToPath(
+          new URL(
+            "../../scripts/tools/public-mcp-client-registry.mjs",
+            import.meta.url,
+          ),
         ),
-      ),
-      "register",
-      "--name",
-      "Synthetic SDK client",
-      "--callback",
-      callback,
-    ],
-    { encoding: "utf8" },
-  );
-  assert.equal(registry.status, 0, registry.stderr);
-  const clientId = JSON.parse(registry.stdout)[0].id;
-  env.PUBLIC_MCP_ISSUER = issuer;
-  env.PUBLIC_MCP_CLIENTS = registry.stdout;
+        "register",
+        "--name",
+        "Synthetic SDK client",
+        "--callback",
+        callback,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(registry.status, 0, registry.stderr);
+    clientId = JSON.parse(registry.stdout)[0].id;
+    env.PUBLIC_MCP_ISSUER = issuer;
+    env.PUBLIC_MCP_CLIENTS = registry.stdout;
+    clientInformation = { client_id: clientId, issuer };
+  }
   let tokens, verifier, authorizationUrl;
   const state = randomBytes(32).toString("hex");
   const provider = {
@@ -152,7 +161,11 @@ try {
       };
     },
     state: () => state,
-    clientInformation: () => ({ client_id: clientId, issuer }),
+    clientInformation: () => clientInformation,
+    saveClientInformation(value) {
+      clientInformation = value;
+      clientId = value.client_id;
+    },
     tokens: () => tokens,
     saveTokens(value) {
       tokens = value;
@@ -176,6 +189,15 @@ try {
   const client1 = new Client({ name: "synthetic-sdk", version: "1" });
   await assert.rejects(() => client1.connect(t1));
   assert.ok(authorizationUrl, "SDK must discover authorize endpoint after 401");
+  if (dynamic) {
+    assert.match(clientId, /^dcr_[0-9a-f]{64}$/);
+    assert.ok(
+      traces.some(
+        (t) => t.path === "/api/mcp/public/register" && t.status === 201,
+      ),
+    );
+    assert.equal(clientInformation.client_secret, undefined);
+  }
   assert.equal(authorizationUrl.searchParams.get("resource"), endpoint);
   assert.equal(authorizationUrl.searchParams.get("state"), state);
   assert.equal(
@@ -314,7 +336,8 @@ try {
         protocol_discovery: true,
         zero_client_discovery: true,
         tools_tested: result.tools.length,
-        registration_cli: true,
+        registration_cli: !dynamic,
+        dynamic_registration: dynamic,
         oauth_pkce: true,
         revocation_verified: true,
         requests: traces.length,

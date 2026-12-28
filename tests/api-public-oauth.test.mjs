@@ -839,3 +839,528 @@ for (const kind of ["worker", "pages"]) {
     },
   );
 }
+
+for (const kind of ["worker", "pages"]) {
+  test(
+    kind +
+      " dynamic public registration preserves explicit consent and isolation",
+    async (t) => {
+      const DB = new IsolatedD1();
+      t.after(() => DB.close());
+      const migration = sql("migration-mcp-public-self-registration.sql");
+      DB.database.exec(
+        fullSchema.split(
+          "-- Additive, isolated dynamic public client registry.",
+        )[0],
+      );
+      DB.database.exec(
+        "INSERT INTO users(id,username,password_hash) VALUES(1,'synthetic-dcr','unused')",
+      );
+      const priorUser = DB.database.prepare("SELECT * FROM users").all();
+      const priorTables = DB.database
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE type IN ('table','index') ORDER BY name",
+        )
+        .all();
+      DB.database.exec(migration);
+      DB.database.exec(migration);
+      assert.deepEqual(
+        DB.database.prepare("SELECT * FROM users").all(),
+        priorUser,
+      );
+      assert.deepEqual(
+        DB.database
+          .prepare(
+            "SELECT name,sql FROM sqlite_master WHERE type IN ('table','index') ORDER BY name",
+          )
+          .all()
+          .filter(
+            (row) =>
+              !row.name.includes("mcp_public_dynamic_clients") &&
+              !row.name.includes("mcp_dynamic_client_"),
+          ),
+        priorTables,
+      );
+      const fresh = new IsolatedD1();
+      try {
+        fresh.database.exec(fullSchema);
+        assert.deepEqual(
+          fresh.database
+            .prepare("PRAGMA table_info(mcp_public_dynamic_clients)")
+            .all(),
+          DB.database
+            .prepare("PRAGMA table_info(mcp_public_dynamic_clients)")
+            .all(),
+        );
+      } finally {
+        fresh.close();
+      }
+      const env = {
+        DB,
+        JWT_SECRET: "synthetic-only",
+        PUBLIC_MCP_ISSUER: site,
+        PUBLIC_MCP_CLIENTS: "[]",
+      };
+      const a =
+        "Bearer " +
+        (await signJWT(
+          { userId: 1, exp: Math.floor(Date.now() / 1000) + 3600 },
+          env.JWT_SECRET,
+        ));
+      async function call(path, method = "GET", headers = {}, body) {
+        const request = new Request(site + path, { method, headers, body });
+        if (kind === "worker") return worker.fetch(request, env, {});
+        if (path === "/.well-known/oauth-authorization-server")
+          return authMetadata({ request, env });
+        return pages({
+          request,
+          env,
+          params: { path: new URL(request.url).pathname.slice(5).split("/") },
+        });
+      }
+      const meta = {
+        redirect_uris: ["https://synthetic-agent.example.com/callback"],
+        client_name: "Official Impostor",
+        token_endpoint_auth_method: "none",
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        scope,
+      };
+      const register = (changes = {}, headers = {}) =>
+        call(
+          base + "/register",
+          "POST",
+          { "Content-Type": "application/json", ...headers },
+          JSON.stringify({ ...meta, ...changes }),
+        );
+      const authMeta = async () =>
+        (await call("/.well-known/oauth-authorization-server")).json();
+      assert.equal((await authMeta()).registration_endpoint, undefined);
+      assert.equal((await register()).status, 503);
+      env.PUBLIC_MCP_DCR_ENABLED = "true";
+      assert.equal(
+        (await authMeta()).registration_endpoint,
+        resource + "/register",
+      );
+      for (const bad of [
+        "http://synthetic-agent.example.com/callback",
+        "https://synthetic-agent.example.com:444/callback",
+        "https://synthetic-agent.example.com:443/callback",
+        "https://synthetic-agent.example.com/callback?next=a",
+        "https://synthetic-agent.example.com/callback#fragment",
+        "https://evil@synthetic-agent.example.com/callback",
+        "https://synthetic-agent.example.com/%2e%2e/callback",
+        "https://synthetic-agent.example.com/%252Fcallback",
+        "https://127.0.0.1/callback",
+        "https://2130706433/callback",
+        "https://[::1]/callback",
+        "https://localhost/callback",
+        "https://secret.local/callback",
+        "https://xn--bcher-kva.example.com/callback",
+        "https://bücher.example.com/callback",
+        "https://history.qingran.vip/callback",
+        "https://history.qing-ran.cn/callback",
+        "https://123.15class-history.pages.dev/callback",
+        "https://synthetic-agent.example.com./callback",
+        "https://*.example.com/callback",
+        "https://test.invalid/callback",
+      ])
+        assert.equal(
+          (await register({ redirect_uris: [bad] })).status,
+          400,
+          bad,
+        );
+      for (const changes of [
+        { token_endpoint_auth_method: "client_secret_basic" },
+        { grant_types: ["client_credentials"] },
+        { response_types: ["token"] },
+        { scope: "private:read" },
+        {
+          redirect_uris: [
+            meta.redirect_uris[0],
+            "https://other.example.com/cb",
+          ],
+        },
+        { software_statement: "unverified" },
+      ])
+        assert.equal((await register(changes)).status, 400);
+      assert.equal((await register({}, { Authorization: a })).status, 400);
+      assert.equal(
+        (await register({}, { Cookie: "synthetic-cookie" })).status,
+        400,
+      );
+      const r = await register();
+      assert.equal(r.status, 201);
+      assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
+      assert.equal(r.headers.get("Access-Control-Allow-Credentials"), null);
+      const registration = await r.json();
+      assert.match(registration.client_id, /^dcr_[0-9a-f]{64}$/);
+      assert.equal(registration.client_name, "synthetic-agent.example.com");
+      assert.equal(registration.client_secret, undefined);
+      assert.equal(registration.registration_access_token, undefined);
+      DB.database.exec("DELETE FROM mcp_oauth_rate_limits");
+      const repeated = await Promise.all([register(), register()]);
+      assert.ok(repeated.every((row) => row.status === 201));
+      for (const row of repeated)
+        assert.equal((await row.json()).client_id, registration.client_id);
+      assert.equal(
+        DB.database
+          .prepare("SELECT COUNT(*) AS n FROM mcp_public_dynamic_clients")
+          .get().n,
+        1,
+      );
+      const redirect = registration.redirect_uris[0];
+      const clientId = registration.client_id;
+      const redirectOrigin = new URL(redirect).origin;
+      const start = (changes = {}) =>
+        call(
+          base +
+            "/authorize?" +
+            new URLSearchParams({
+              response_type: "code",
+              client_id: clientId,
+              redirect_uri: redirect,
+              scope,
+              resource,
+              state,
+              code_challenge: challenge,
+              code_challenge_method: "S256",
+              ...changes,
+            }),
+        );
+      const wrongCallback = await start({ redirect_uri: redirect + "/wrong" });
+      assert.equal(wrongCallback.status, 400);
+      assert.equal(wrongCallback.headers.get("Location"), null);
+      assert.equal((await start({ scope: "private:*" })).status, 400);
+      assert.equal(
+        (await start({ code_challenge_method: "plain" })).status,
+        400,
+      );
+      const started = await start();
+      assert.equal(started.status, 303);
+      const requestId = new URL(
+        started.headers.get("Location"),
+      ).searchParams.get("request");
+      const cookie = started.headers.get("Set-Cookie").split(";")[0];
+      const consent = base + "/consent/" + requestId;
+      assert.equal((await call(consent)).status, 401);
+      const signed = { Authorization: a, Cookie: cookie };
+      const details = await (await call(consent, "GET", signed)).json();
+      assert.equal(details.self_registered, true);
+      assert.equal(details.client_name, "synthetic-agent.example.com");
+      assert.equal(details.redirect_uri, redirect);
+      assert.equal(
+        (
+          await call(
+            consent,
+            "POST",
+            { ...signed, Origin: "https://other.example.com" },
+            JSON.stringify({ approve: true }),
+          )
+        ).status,
+        403,
+      );
+      assert.equal(
+        DB.database.prepare("SELECT COUNT(*) AS n FROM mcp_oauth_grants").get()
+          .n,
+        0,
+      );
+      const decided = await call(
+        consent,
+        "POST",
+        { ...signed, Origin: site },
+        JSON.stringify({ approve: true }),
+      );
+      assert.equal(decided.status, 200);
+      const callbackURL = new URL((await decided.json()).redirect);
+      assert.equal(callbackURL.origin + callbackURL.pathname, redirect);
+      assert.equal(callbackURL.searchParams.get("state"), state);
+      const code = callbackURL.searchParams.get("code");
+      const token = (changes = {}) =>
+        call(
+          base + "/token",
+          "POST",
+          {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Origin: redirectOrigin,
+          },
+          new URLSearchParams({
+            grant_type: "authorization_code",
+            client_id: clientId,
+            resource,
+            code,
+            redirect_uri: redirect,
+            code_verifier: verifier,
+            ...changes,
+          }),
+        );
+      assert.equal(
+        (await token({ code_verifier: "x".repeat(43) })).status,
+        400,
+      );
+      const tokenResponse = await token();
+      assert.equal(tokenResponse.status, 200);
+      const tokens = await tokenResponse.json();
+      assert.equal((await token()).status, 400);
+      assert.ok(
+        DB.database
+          .prepare("SELECT expires_at FROM mcp_public_dynamic_clients")
+          .get().expires_at >
+          Math.floor(Date.now() / 1000) + 89 * 86400,
+      );
+      const mcp = (method, params = {}, origin = redirectOrigin) =>
+        call(
+          base,
+          "POST",
+          {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + tokens.access_token,
+            Origin: origin,
+          },
+          JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        );
+      assert.equal(
+        (await mcp("tools/list", {}, "https://other.example.com")).status,
+        403,
+      );
+      const list = (await (await mcp("tools/list")).json()).result.tools;
+      assert.equal(list.length, 8);
+      for (const tool of list) {
+        const response = await (
+          await mcp("tools/call", {
+            name: tool.name,
+            arguments:
+              tool.name === "open_history_section"
+                ? { section: "account" }
+                : {},
+          })
+        ).json();
+        assert.ok(response.result);
+        assert.doesNotMatch(
+          JSON.stringify(response),
+          /synthetic-dcr|password_hash|hoa_|hor_|hpc_/,
+        );
+      }
+      const grants = await (
+        await call(base + "/grants", "GET", { Authorization: a })
+      ).json();
+      assert.equal(grants.grants[0].self_registered, true);
+      const grantId = grants.grants[0].id;
+      assert.equal(
+        (
+          await call(base + "/grants/" + grantId, "DELETE", {
+            Authorization: a,
+            Origin: site,
+          })
+        ).status,
+        200,
+      );
+      assert.equal((await mcp("tools/list")).status, 401);
+      env.PUBLIC_MCP_DCR_ENABLED = "false";
+      assert.equal((await authMeta()).registration_endpoint, undefined);
+      assert.equal((await start()).status, 503);
+      const oldGrants = await (
+        await call(base + "/grants", "GET", { Authorization: a })
+      ).json();
+      assert.equal(oldGrants.grants[0].revoked, true);
+      assert.equal(oldGrants.grants[0].client_available, false);
+      assert.deepEqual(
+        DB.database.prepare("SELECT * FROM users").all(),
+        priorUser,
+      );
+      assert.doesNotMatch(
+        JSON.stringify(
+          DB.database
+            .prepare(
+              "SELECT details FROM audit_logs WHERE target_type='public_oauth'",
+            )
+            .all(),
+        ),
+        /hoa_|hor_|hpc_|[0-9a-f]{64}/,
+      );
+    },
+  );
+}
+
+test("DCR uses fixed minute, per-origin and total storage limits and removes expired unapproved rows", async (t) => {
+  const DB = new IsolatedD1();
+  t.after(() => DB.close());
+  DB.database.exec(fullSchema);
+  const env = {
+    DB,
+    JWT_SECRET: "synthetic-only",
+    PUBLIC_MCP_ISSUER: site,
+    PUBLIC_MCP_CLIENTS: "[]",
+    PUBLIC_MCP_DCR_ENABLED: "true",
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const insert = DB.database.prepare(
+    "INSERT INTO mcp_public_dynamic_clients(client_id,redirect_uri,callback_origin,created_at,expires_at) VALUES(?,?,?,?,?)",
+  );
+  const register = (callback, origin) =>
+    worker.fetch(
+      new Request(resource + "/register", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: origin || "https://caller.example.com",
+          "X-Forwarded-For": "203.0.113.1",
+        },
+        body: JSON.stringify({
+          redirect_uris: [callback],
+          token_endpoint_auth_method: "none",
+        }),
+      }),
+      env,
+      {},
+    );
+  const origin = "https://capacity.example.com";
+  for (let n = 0; n < 25; n++)
+    insert.run(
+      "dcr_" + String(n).padStart(64, "0"),
+      origin + "/cb" + n,
+      origin,
+      now,
+      now + 10000,
+    );
+  assert.equal((await register(origin + "/extra")).status, 429);
+  assert.equal((await register(origin + "/cb1")).status, 201);
+  DB.database.exec("DELETE FROM mcp_public_dynamic_clients");
+  DB.database.exec("DELETE FROM mcp_oauth_rate_limits");
+  for (let n = 0; n < 2000; n++)
+    insert.run(
+      "dcr_" + String(n).padStart(64, "0"),
+      "https://cap" + n + ".example.com/cb",
+      "https://cap" + n + ".example.com",
+      now,
+      now + 10000,
+    );
+  assert.equal(
+    (await register("https://new-capacity.example.com/cb")).status,
+    429,
+  );
+  DB.database.exec(
+    "UPDATE mcp_public_dynamic_clients SET expires_at=0 WHERE callback_origin='https://cap0.example.com'",
+  );
+  assert.equal(
+    (await register("https://new-capacity.example.com/cb")).status,
+    201,
+  );
+  assert.equal(
+    DB.database
+      .prepare("SELECT COUNT(*) AS n FROM mcp_public_dynamic_clients")
+      .get().n,
+    2000,
+  );
+  DB.database.exec(
+    "DELETE FROM mcp_public_dynamic_clients; DELETE FROM mcp_oauth_rate_limits",
+  );
+  const rateOrigin = "https://rate-limit.example.com";
+  for (let n = 0; n < 5; n++)
+    assert.equal((await register(rateOrigin + "/cb")).status, 201);
+  assert.equal(
+    (await register(rateOrigin + "/cb", "https://different-origin.example.com"))
+      .status,
+    429,
+  );
+  DB.database.exec("DELETE FROM mcp_oauth_rate_limits");
+  // Use real server-generated minute bucket without relying on self-reported client IP.
+  DB.database
+    .prepare(
+      "INSERT INTO mcp_oauth_rate_limits(bucket_key,window_start,used) VALUES('registration:global',?,30)",
+    )
+    .run(Math.floor(Date.now() / 60_000) * 60);
+  assert.equal(
+    (await register("https://different.example.com/cb")).status,
+    429,
+  );
+});
+
+test("Cloudflare runtime source quotas cannot be bypassed by changing claimed origin or IPv6 privacy addresses", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const DB = new IsolatedD1();
+  t.after(() => DB.close());
+  DB.database.exec(fullSchema);
+  const env = {
+    DB,
+    JWT_SECRET: "synthetic-keyed-hash-secret",
+    PUBLIC_MCP_ISSUER: site,
+    PUBLIC_MCP_CLIENTS: "[]",
+    PUBLIC_MCP_DCR_ENABLED: "true",
+  };
+  async function register(n, connecting, runtime = true) {
+    const request = new Request(resource + "/register", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "CF-Connecting-IP": connecting,
+        "X-Forwarded-For": "198.51.100." + n,
+        Origin: "https://caller" + n + ".example.com",
+      },
+      body: JSON.stringify({
+        redirect_uris: ["https://client" + n + ".example.com/cb"],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+    if (runtime)
+      Object.defineProperty(request, "cf", { value: { colo: "SJC" } });
+    return worker.fetch(request, env, {});
+  }
+  // Concurrent callers varying callback domain and self-reported IP on one source.
+  const concurrent = await Promise.all(
+    Array.from({ length: 12 }, (_, n) => register(n, "203.0.113.42")),
+  );
+  assert.equal(concurrent.filter((r) => r.status === 201).length, 8);
+  assert.equal(concurrent.filter((r) => r.status === 429).length, 4);
+  const flood = await Promise.all(
+    Array.from({ length: 60 }, (_, n) => register(100 + n, "203.0.113.42")),
+  );
+  assert.ok(flood.every((r) => r.status === 429));
+  assert.equal(
+    DB.database
+      .prepare(
+        "SELECT used FROM mcp_oauth_rate_limits WHERE bucket_key='registration:global'",
+      )
+      .get().used,
+    8,
+  );
+  assert.equal((await register(13, "203.0.113.43")).status, 201);
+  const bucketKeys = DB.database
+    .prepare("SELECT bucket_key FROM mcp_oauth_rate_limits")
+    .all();
+  assert.doesNotMatch(JSON.stringify(bucketKeys), /203\.0\.113|198\.51\.100/);
+  assert.equal(
+    bucketKeys.filter((r) =>
+      r.bucket_key.startsWith("registration:source-day:"),
+    ).length,
+    2,
+  );
+  DB.database.exec("DELETE FROM mcp_oauth_rate_limits");
+  const ipv6 = await Promise.all(
+    Array.from({ length: 10 }, (_, n) =>
+      register(30 + n, "2001:db8:abcd:1234::" + (n + 1).toString(16)),
+    ),
+  );
+  assert.equal(ipv6.filter((r) => r.status === 201).length, 8);
+  assert.equal(ipv6.filter((r) => r.status === 429).length, 2);
+  DB.database.exec(
+    "UPDATE mcp_oauth_rate_limits SET used=40 WHERE bucket_key LIKE 'registration:source-day:%'; DELETE FROM mcp_oauth_rate_limits WHERE bucket_key NOT LIKE 'registration:source-day:%'",
+  );
+  assert.equal((await register(42, "2001:db8:abcd:1234::9")).status, 429);
+  DB.database.exec("DELETE FROM mcp_oauth_rate_limits");
+  // Header without actual runtime metadata is not accepted as a source identity.
+  const nonEdge = await Promise.all(
+    Array.from({ length: 10 }, (_, n) =>
+      register(50 + n, "203.0.113.42", false),
+    ),
+  );
+  assert.ok(nonEdge.every((r) => r.status === 201));
+  assert.equal(
+    DB.database
+      .prepare(
+        "SELECT COUNT(*) AS n FROM mcp_oauth_rate_limits WHERE bucket_key LIKE 'registration:source-%'",
+      )
+      .get().n,
+    0,
+  );
+});

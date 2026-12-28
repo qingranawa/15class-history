@@ -7,6 +7,9 @@ const cookieName = "__Host-history-oauth";
 const maxRequestAge = 600;
 const accessTTL = 900;
 const grantTTL = 7 * 86400;
+const registrationTTL = 86400;
+const usedRegistrationTTL = 90 * 86400;
+const dynamicClientPattern = /^dcr_[0-9a-f]{64}$/;
 const encoder = new TextEncoder();
 const time = () => Math.floor(Date.now() / 1000);
 const hex = (bytes) =>
@@ -42,12 +45,12 @@ function json(body, status = 200, extra = {}) {
 const err = (error, status = 400) => json({ error }, status);
 // Atomic, bounded application-level rate limits. Bucket keys use registered
 // clients, server-known users/grants, and fixed global keys, never a self-reported IP.
-const throttled = () =>
+const throttled = (seconds = 60 - (time() % 60)) =>
   json({ error: "rate_limited" }, 429, {
-    "Retry-After": String(60 - (time() % 60)),
+    "Retry-After": String(seconds),
   });
-async function take(env, key, limit) {
-  const window = Math.floor(time() / 60) * 60;
+async function take(env, key, limit, windowSeconds = 60) {
+  const window = Math.floor(time() / windowSeconds) * windowSeconds;
   const result = await env.DB.prepare(
     `INSERT INTO mcp_oauth_rate_limits(bucket_key,window_start,used) VALUES(?,?,1)
     ON CONFLICT(bucket_key) DO UPDATE SET window_start=excluded.window_start,
@@ -139,11 +142,287 @@ function config(env, request) {
     return null;
   const clients = parsePublicMcpClientRegistry(env.PUBLIC_MCP_CLIENTS || "[]");
   if (!clients) return null;
-  return { issuer, resource: issuer + base, clients };
+  return {
+    issuer,
+    resource: issuer + base,
+    clients,
+    dynamicEnabled: env.PUBLIC_MCP_DCR_ENABLED === "true",
+  };
 }
-function forClient(config, id) {
-  const registration = config.clients.get(id);
-  return registration ? { ...config, ...registration } : null;
+// Public client identifiers are not credentials. Dynamic registrations are
+// distinct from the independently verified static registry; names are derived
+// from the actual redirect origin, not self-reported branding.
+async function forClient(env, config, id) {
+  const manual = config.clients.get(id);
+  if (manual) return { ...config, ...manual, dynamic: false };
+  if (!config.dynamicEnabled || !dynamicClientPattern.test(id || ""))
+    return null;
+  const row = await env.DB.prepare(
+    "SELECT client_id,redirect_uri,callback_origin FROM mcp_public_dynamic_clients WHERE client_id=? AND expires_at>?",
+  )
+    .bind(id, time())
+    .first();
+  return row
+    ? {
+        ...config,
+        client: row.client_id,
+        name: new URL(row.callback_origin).hostname,
+        redirect: row.redirect_uri,
+        callbackOrigin: row.callback_origin,
+        dynamic: true,
+      }
+    : null;
+}
+async function originAllowed(env, c, origin) {
+  if (!origin || origin === c.issuer) return true;
+  if ([...c.clients.values()].some((item) => item.callbackOrigin === origin))
+    return true;
+  if (!c.dynamicEnabled || typeof origin !== "string" || origin.length > 300)
+    return false;
+  const u = httpsURL(origin + "/");
+  if (!u || u.origin !== origin) return false;
+  return Boolean(
+    await env.DB.prepare(
+      "SELECT client_id FROM mcp_public_dynamic_clients WHERE callback_origin=? AND expires_at>? LIMIT 1",
+    )
+      .bind(origin, time())
+      .first(),
+  );
+}
+function publicCallback(value, issuer) {
+  const u = httpsURL(value);
+  if (
+    !u ||
+    value.length > 1024 ||
+    u.port ||
+    u.search ||
+    !/^https:\/\/[a-z0-9.-]+\/[A-Za-z0-9._~/-]*$/.test(value) ||
+    u.pathname.includes("//")
+  )
+    return null;
+  const labels = u.hostname.split(".");
+  if (
+    labels.length < 2 ||
+    u.hostname.length > 253 ||
+    !/^[a-z]{2,63}$/.test(labels.at(-1)) ||
+    labels.some(
+      (label) =>
+        !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label) ||
+        label.startsWith("xn--"),
+    )
+  )
+    return null;
+  const reserved = [
+    "localhost",
+    "local",
+    "internal",
+    "lan",
+    "home",
+    "test",
+    "invalid",
+    "onion",
+    "example",
+    "arpa",
+    "qingran.vip",
+    "qing-ran.cn",
+    "15class-history.pages.dev",
+    "15class-history-react-preview.pages.dev",
+    new URL(issuer).hostname,
+  ];
+  if (
+    reserved.some(
+      (host) => u.hostname === host || u.hostname.endsWith("." + host),
+    )
+  )
+    return null;
+  return u;
+}
+function supportedValues(value, required, allowed) {
+  return (
+    value === undefined ||
+    (Array.isArray(value) &&
+      value.includes(required) &&
+      new Set(value).size === value.length &&
+      value.every((item) => allowed.includes(item)))
+  );
+}
+function trustedSource(request) {
+  // request.cf is Cloudflare runtime metadata, not a client-controlled header.
+  // Never trust IP-looking headers on standard/synthetic/non-CF requests.
+  if (!request.cf || !/^[A-Z]{3}$/.test(request.cf.colo || "")) return null;
+  const value = request.headers.get("CF-Connecting-IP") || "";
+  if (
+    /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(value) &&
+    value.split(".").every((part) => Number(part) <= 255)
+  )
+    return value.split(".").map(Number).join(".");
+  if (!/^[0-9a-f:]{2,39}$/i.test(value) || !value.includes(":")) return null;
+  try {
+    // Canonicalize and aggregate IPv6 addresses to /64 so privacy addresses
+    // rotating within a network cannot bypass the source limit.
+    const address = new URL("https://[" + value + "]/").hostname.slice(1, -1);
+    const [left, right] = address.split("::");
+    const first = left ? left.split(":") : [];
+    const last = right ? right.split(":") : [];
+    const parts =
+      right === undefined
+        ? first
+        : [
+            ...first,
+            ...Array(8 - first.length - last.length).fill("0"),
+            ...last,
+          ];
+    if (parts.length !== 8) return null;
+    return (
+      parts
+        .slice(0, 4)
+        .map((part) => Number.parseInt(part, 16).toString(16))
+        .join(":") + "::/64"
+    );
+  } catch {
+    return null;
+  }
+}
+async function registrationSourceDelay(request, env) {
+  const source = trustedSource(request);
+  if (!source) return 0; // Global, destination-origin and capacity limits still apply.
+  if (typeof env.JWT_SECRET !== "string" || !env.JWT_SECRET) return 60;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(env.JWT_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const bucket = async (windowSeconds) =>
+    hex(
+      new Uint8Array(
+        await crypto.subtle.sign(
+          "HMAC",
+          key,
+          encoder.encode(
+            "mcp-public-registration:" +
+              windowSeconds +
+              ":" +
+              Math.floor(time() / windowSeconds) +
+              ":" +
+              source,
+          ),
+        ),
+      ),
+    );
+  if (!(await take(env, "registration:source-minute:" + (await bucket(60)), 8)))
+    return 60 - (time() % 60);
+  if (
+    !(await take(
+      env,
+      "registration:source-day:" + (await bucket(86400)),
+      40,
+      86400,
+    ))
+  )
+    return 86400 - (time() % 86400);
+  return 0;
+}
+async function register(request, env, c) {
+  if (!c.dynamicEnabled) return err("registration_disabled", 503);
+  if (request.method !== "POST") return err("invalid_request", 405);
+  if (
+    request.headers.has("Authorization") ||
+    request.headers.has("Cookie") ||
+    !(request.headers.get("Content-Type") || "")
+      .toLowerCase()
+      .startsWith("application/json")
+  )
+    return err("invalid_client_metadata");
+  // Reject a throttled trusted source *before* spending global capacity,
+  // so a single source cannot starve other clients by flooding rejected calls.
+  // Requests without a trusted source still pass the fixed global bucket.
+  const sourceDelay = await registrationSourceDelay(request, env);
+  if (sourceDelay) return throttled(sourceDelay);
+  if (!(await take(env, "registration:global", 30))) return throttled();
+  let metadata;
+  try {
+    const raw = await boundedText(request, 8192);
+    if (raw === null) return err("invalid_client_metadata");
+    metadata = JSON.parse(raw);
+  } catch {
+    return err("invalid_client_metadata");
+  }
+  if (
+    !metadata ||
+    typeof metadata !== "object" ||
+    Array.isArray(metadata) ||
+    metadata.token_endpoint_auth_method !== "none" ||
+    !supportedValues(metadata.grant_types, "authorization_code", [
+      "authorization_code",
+      "refresh_token",
+    ]) ||
+    !supportedValues(metadata.response_types, "code", ["code"]) ||
+    (metadata.scope !== undefined && metadata.scope !== scope) ||
+    (metadata.application_type !== undefined &&
+      !["web", "native"].includes(metadata.application_type)) ||
+    metadata.software_statement !== undefined
+  )
+    return err("invalid_client_metadata");
+  if (
+    !Array.isArray(metadata.redirect_uris) ||
+    metadata.redirect_uris.length !== 1
+  )
+    return err("invalid_redirect_uri");
+  const callback = publicCallback(metadata.redirect_uris[0], c.issuer);
+  if (!callback) return err("invalid_redirect_uri");
+  // No outbound URL access, metadata retrieval, or verification by claimed
+  // branding. Only the immutable, exact HTTPS destination is registered.
+  if (
+    !(await take(
+      env,
+      "registration:origin:" + (await hash(callback.origin)),
+      5,
+    ))
+  )
+    return throttled();
+  const now = time();
+  await env.DB.batch([
+    env.DB.prepare(
+      "DELETE FROM mcp_oauth_rate_limits WHERE (bucket_key NOT LIKE 'registration:source-day:%' AND window_start<?) OR (bucket_key LIKE 'registration:source-day:%' AND window_start<?)",
+    ).bind(now - 3600, now - 2 * 86400),
+    env.DB.prepare(
+      "DELETE FROM mcp_public_dynamic_clients WHERE expires_at<=?",
+    ).bind(now),
+    env.DB.prepare(
+      `INSERT INTO mcp_public_dynamic_clients(client_id,redirect_uri,callback_origin,created_at,expires_at)
+      SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM mcp_public_dynamic_clients)<2000
+      AND (SELECT COUNT(*) FROM mcp_public_dynamic_clients WHERE callback_origin=?)<25
+      ON CONFLICT(redirect_uri) DO NOTHING`,
+    ).bind(
+      "dcr_" + random(),
+      callback.href,
+      callback.origin,
+      now,
+      now + registrationTTL,
+      callback.origin,
+    ),
+  ]);
+  const row = await env.DB.prepare(
+    "SELECT client_id,created_at,expires_at FROM mcp_public_dynamic_clients WHERE redirect_uri=? AND expires_at>?",
+  )
+    .bind(callback.href, now)
+    .first();
+  if (!row) return err("registration_capacity", 429);
+  return json(
+    {
+      client_id: row.client_id,
+      client_id_issued_at: row.created_at,
+      client_name: callback.hostname,
+      redirect_uris: [callback.href],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      scope,
+    },
+    201,
+  );
 }
 function clientOriginAllowed(request, c) {
   const origin = request.headers.get("Origin");
@@ -204,7 +483,7 @@ async function session(request, env) {
 async function authorize(request, env, c) {
   if (request.method !== "GET") return err("invalid_request", 405);
   const p = new URL(request.url).searchParams;
-  c = forClient(c, p.get("client_id"));
+  c = await forClient(env, c, p.get("client_id"));
   if (!c) return err("invalid_client");
   if (
     !exactKeys(p, [
@@ -234,8 +513,8 @@ async function authorize(request, env, c) {
     now = time();
   await env.DB.batch([
     env.DB.prepare(
-      "DELETE FROM mcp_oauth_rate_limits WHERE window_start<?",
-    ).bind(now - 3600),
+      "DELETE FROM mcp_oauth_rate_limits WHERE (bucket_key NOT LIKE 'registration:source-day:%' AND window_start<?) OR (bucket_key LIKE 'registration:source-day:%' AND window_start<?)",
+    ).bind(now - 3600, now - 2 * 86400),
     env.DB.prepare(
       "DELETE FROM mcp_oauth_used_refresh WHERE grant_id IN (SELECT id FROM mcp_oauth_grants WHERE expires_at<=?)",
     ).bind(now),
@@ -287,7 +566,7 @@ async function consent(request, env, c, id) {
   if (!row) return err("invalid_browser", 403);
   if (row.expires_at <= now || row.resolved_at !== null)
     return err("expired_request", 410);
-  c = forClient(c, row.client_id);
+  c = await forClient(env, c, row.client_id);
   if (
     !c ||
     row.client_id !== c.client ||
@@ -310,6 +589,7 @@ async function consent(request, env, c, id) {
       scope,
       expires_at: row.expires_at,
       redirect_origin: c.callbackOrigin,
+      ...(c.dynamic ? { self_registered: true, redirect_uri: c.redirect } : {}),
     });
   }
   if (request.headers.get("Origin") !== c.issuer || row.user_id !== user.id)
@@ -405,7 +685,7 @@ async function form(request) {
 async function tokenEndpoint(request, env, c) {
   if (request.method !== "POST") return err("invalid_request", 405);
   const p = await form(request);
-  c = forClient(c, p?.get("client_id"));
+  c = await forClient(env, c, p?.get("client_id"));
   if (!c) return err("invalid_client");
   if (!clientOriginAllowed(request, c)) return err("invalid_origin", 403);
   if (
@@ -473,6 +753,20 @@ async function tokenEndpoint(request, env, c) {
       env.DB.prepare(
         `INSERT INTO audit_logs(user_id,action,target_type,details) SELECT user_id,'create_public_oauth_grant','public_oauth','通过站内确认公开插件授权；授权编号 ' || id FROM mcp_oauth_grants WHERE id=?`,
       ).bind(id),
+      ...(c.dynamic
+        ? [
+            env.DB.prepare(
+              `UPDATE mcp_public_dynamic_clients SET expires_at=?
+        WHERE client_id=? AND redirect_uri=? AND EXISTS(SELECT 1 FROM mcp_oauth_grants WHERE id=? AND client_id=?)`,
+            ).bind(
+              now + usedRegistrationTTL,
+              c.client,
+              c.redirect,
+              id,
+              c.client,
+            ),
+          ]
+        : []),
     ]);
     return results[0].meta.changes === 1 && results[1].meta.changes === 1
       ? issued(access, refresh)
@@ -549,7 +843,7 @@ async function tokenEndpoint(request, env, c) {
 async function revoke(request, env, c) {
   if (request.method !== "POST") return err("invalid_request", 405);
   const p = await form(request);
-  c = forClient(c, p?.get("client_id"));
+  c = await forClient(env, c, p?.get("client_id"));
   if (!c) return err("invalid_client");
   if (!clientOriginAllowed(request, c)) return err("invalid_origin", 403);
   if (
@@ -584,20 +878,39 @@ async function management(request, env, c, id) {
     )
       .bind(user.id, c.resource)
       .all();
-    return json({
-      enabled: c.clients.size > 0,
-      grants: result.results.map((r) => ({
+    const registered = c.dynamicEnabled
+      ? await env.DB.prepare(
+          `SELECT DISTINCT d.client_id,d.callback_origin,d.redirect_uri FROM mcp_public_dynamic_clients d
+      JOIN mcp_oauth_grants g ON g.client_id=d.client_id WHERE g.user_id=? AND g.resource=? AND d.expires_at>?`,
+        )
+          .bind(user.id, c.resource, time())
+          .all()
+      : { results: [] };
+    const dynamic = new Map(
+      registered.results.map((row) => [
+        row.client_id,
+        {
+          name: new URL(row.callback_origin).hostname,
+          redirect: row.redirect_uri,
+          dynamic: true,
+        },
+      ]),
+    );
+    const grants = result.results.map((r) => {
+      const client = c.clients.get(r.client_id) || dynamic.get(r.client_id);
+      return {
         id: r.id,
-        client_name: c.clients.get(r.client_id)?.name || "已停用客户端",
+        client_name: client?.name || "已停用客户端",
         scope: r.scope,
         created_at: r.created_at,
         expires_at: r.expires_at,
         updated_at: r.updated_at,
         revoked: r.revoked_at !== null,
-        client_available:
-          c.clients.get(r.client_id)?.redirect === r.redirect_uri,
-      })),
+        client_available: client?.redirect === r.redirect_uri,
+        ...(client?.dynamic ? { self_registered: true } : {}),
+      };
     });
+    return json({ enabled: c.clients.size > 0 || c.dynamicEnabled, grants });
   }
   if (!id || request.method !== "DELETE") return err("invalid_request", 405);
   if (request.headers.get("Origin") !== c.issuer)
@@ -718,14 +1031,7 @@ const rpcError = (id, code, message) =>
   json({ jsonrpc: "2.0", id, error: { code, message } });
 async function mcp(request, env, c) {
   const origin = request.headers.get("Origin");
-  if (
-    origin &&
-    origin !== c.issuer &&
-    ![...c.clients.values()].some(
-      (registration) => registration.callbackOrigin === origin,
-    )
-  )
-    return err("invalid_origin", 403);
+  if (!(await originAllowed(env, c, origin))) return err("invalid_origin", 403);
   const header = request.headers.get("Authorization") || "";
   const challenge =
     'Bearer resource_metadata="' +
@@ -734,7 +1040,10 @@ async function mcp(request, env, c) {
     '", scope="' +
     scope +
     '"';
-  if (!c.clients.size || !/^Bearer hoa_[0-9a-f]{64}$/.test(header))
+  if (
+    (!c.clients.size && !c.dynamicEnabled) ||
+    !/^Bearer hoa_[0-9a-f]{64}$/.test(header)
+  )
     return json({ error: "invalid_token" }, 401, {
       "WWW-Authenticate": challenge,
     });
@@ -747,15 +1056,12 @@ async function mcp(request, env, c) {
   )
     .bind(await hash(header.slice(7)), c.resource, scope, now, now)
     .first();
-  if (!grant || c.clients.get(grant.client_id)?.redirect !== grant.redirect_uri)
+  const registration = grant && (await forClient(env, c, grant.client_id));
+  if (!registration || registration.redirect !== grant.redirect_uri)
     return json({ error: "invalid_token" }, 401, {
       "WWW-Authenticate": challenge,
     });
-  if (
-    origin &&
-    origin !== c.issuer &&
-    origin !== c.clients.get(grant.client_id)?.callbackOrigin
-  )
+  if (origin && origin !== c.issuer && origin !== registration.callbackOrigin)
     return err("invalid_origin", 403);
   if (!(await admitted(env, "mcp", "grant:" + grant.id, 1200, 120)))
     return throttled();
@@ -954,7 +1260,9 @@ async function dispatchPublicMcp(request, env, path) {
   if (!c) return err("public_oauth_not_configured", 503);
   if (
     !c.clients.size &&
+    !c.dynamicEnabled &&
     path !== base &&
+    path !== base + "/register" &&
     !path.startsWith("/.well-known/") &&
     !path.startsWith(base + "/grants")
   )
@@ -981,6 +1289,9 @@ async function dispatchPublicMcp(request, env, path) {
           authorization_endpoint: c.issuer + base + "/authorize",
           token_endpoint: c.issuer + base + "/token",
           revocation_endpoint: c.issuer + base + "/revoke",
+          ...(c.dynamicEnabled
+            ? { registration_endpoint: c.issuer + base + "/register" }
+            : {}),
           response_types_supported: ["code"],
           grant_types_supported: ["authorization_code", "refresh_token"],
           token_endpoint_auth_methods_supported: ["none"],
@@ -992,6 +1303,7 @@ async function dispatchPublicMcp(request, env, path) {
       : err("invalid_request", 405);
   }
   if (path === base) return mcp(request, env, c);
+  if (path === base + "/register") return register(request, env, c);
   if (path === base + "/authorize") return authorize(request, env, c);
   if (path === base + "/token") return tokenEndpoint(request, env, c);
   if (path === base + "/revoke") return revoke(request, env, c);
@@ -1012,40 +1324,42 @@ export async function handlePublicMcp(request, env, path) {
   if (!c) return err("public_oauth_not_configured", 503);
   if (
     !c.clients.size &&
+    !c.dynamicEnabled &&
     path !== base &&
+    path !== base + "/register" &&
     !path.startsWith("/.well-known/") &&
     !path.startsWith(base + "/grants")
   )
     return err("public_oauth_no_registered_clients", 503);
-  const origin = request.headers.get("Origin");
-  const metadata = path.startsWith("/.well-known/");
-  const transport = [base, base + "/token", base + "/revoke"].includes(path);
-  const allowed =
-    origin &&
-    [...c.clients.values()].some(
-      (registration) => registration.callbackOrigin === origin,
-    );
-  const crossOrigin = metadata ? "*" : transport && allowed ? origin : null;
-  if (transport && origin && origin !== c.issuer && !allowed)
-    return err("invalid_origin", 403);
-  const cors = crossOrigin
-    ? {
-        "Access-Control-Allow-Origin": crossOrigin,
-        Vary: "Origin",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-        "Access-Control-Allow-Headers":
-          "Authorization, Content-Type, MCP-Protocol-Version",
-        "Access-Control-Expose-Headers": "WWW-Authenticate",
-      }
-    : {};
-  if (request.method === "OPTIONS")
-    return crossOrigin
-      ? new Response(null, {
-          status: 204,
-          headers: { ...safeHeaders, ...cors },
-        })
-      : err("invalid_origin", 403);
   try {
+    const origin = request.headers.get("Origin");
+    const metadata = path.startsWith("/.well-known/");
+    const transport = [base, base + "/token", base + "/revoke"].includes(path);
+    const registration = path === base + "/register" && c.dynamicEnabled;
+    // Metadata and public client registration reveal no user or token data.
+    // Credentialed CORS is never enabled.
+    const allowed =
+      transport && origin && (await originAllowed(env, c, origin));
+    const crossOrigin =
+      metadata || registration ? "*" : transport && allowed ? origin : null;
+    if (transport && origin && !allowed) return err("invalid_origin", 403);
+    const cors = crossOrigin
+      ? {
+          "Access-Control-Allow-Origin": crossOrigin,
+          Vary: "Origin",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers":
+            "Authorization, Content-Type, MCP-Protocol-Version",
+          "Access-Control-Expose-Headers": "WWW-Authenticate",
+        }
+      : {};
+    if (request.method === "OPTIONS")
+      return crossOrigin
+        ? new Response(null, {
+            status: 204,
+            headers: { ...safeHeaders, ...cors },
+          })
+        : err("invalid_origin", 403);
     const response = await dispatchPublicMcp(request, env, path);
     if (!crossOrigin) return response;
     const headers = new Headers(response.headers);

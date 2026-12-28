@@ -29,4 +29,4 @@ covers_branch: main
 - [glossary.md](glossary.md) — 15 条领域术语: 正史/外史/戏史, 7角色, status 状态机。
 - [editorial-governance.md](editorial-governance.md) — 班史编纂治理：收录原则、史料真实性、人物尊重、史事撰写风格、排版及审核纪律。
 
-- [标准远程 Agent MCP 接入及授权](../api/public-agent-mcp.md) — 独立公开接口、站内授权、75 项原私有工具映射及发布验证。
+- [标准远程 Agent MCP 接入及授权](../api/public-agent-mcp.md) — 独立公开接口、自助客户端登记、站内授权、75 项原私有工具映射及发布验证。
