@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react";
+import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
 
 import "./information.css";
 
@@ -23,7 +24,8 @@ export function InformationLayout({
   children: ReactNode;
 }) {
   const isRecruitment = page === "joinus";
-  const isEditorial = page === "contribute" || page === "mcp";
+  const isEditorial =
+    page === "guide" || page === "contribute" || page === "mcp";
   return (
     <section
       className={
@@ -34,6 +36,7 @@ export function InformationLayout({
             : "archive-information-layout archive-information"
       }
     >
+      {!isRecruitment && <HomeReturnLink className="information-home-link" />}
       {isRecruitment ? (
         <article className="join-recruitment" aria-label="加入我们">
           {children}

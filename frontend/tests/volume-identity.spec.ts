@@ -79,6 +79,48 @@ test("book cover and actual footer links remain accessible in mobile and desktop
       const header = page.getByRole("region", { name: "卷首" });
       const end = page.getByRole("region", { name: "卷末" });
       await expect(header).toBeVisible();
+      await expect(
+        header.getByRole("heading", { name: "15班史记", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "15班史记", exact: true }),
+      ).toBeVisible();
+      for (const numeral of [
+        page.locator(".site-brand__mark"),
+        page.locator(".site-brand__number"),
+        header.locator(".volume-header__number"),
+      ]) {
+        await expect(numeral).toHaveCSS("font-family", /Brand Numerals/);
+        await expect(numeral).toHaveCSS("font-weight", "600");
+      }
+      const loadedNumerals = await page.evaluate(async () => {
+        const faces = await document.fonts.load(
+          '600 16px "Brand Numerals"',
+          "0123456789",
+        );
+        return faces.some((face) => face.status === "loaded");
+      });
+      expect(loadedNumerals).toBe(true);
+      const inkRatio = await header
+        .getByRole("heading")
+        .evaluate(async (h1) => {
+          await document.fonts.ready;
+          const context = document.createElement("canvas").getContext("2d")!;
+          const inkHeight = (element: Element, text: string) => {
+            const style = getComputedStyle(element);
+            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const metrics = context.measureText(text);
+            return (
+              metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent
+            );
+          };
+          return (
+            inkHeight(h1.querySelector(".volume-header__number")!, "15") /
+            inkHeight(h1, "班史记")
+          );
+        });
+      expect(inkRatio).toBeGreaterThan(0.8);
+      expect(inkRatio).toBeLessThan(1.1);
       const seal = await header
         .getByText("班史编纂", { exact: true })
         .boundingBox();

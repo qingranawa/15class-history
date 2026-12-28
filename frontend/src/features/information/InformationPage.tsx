@@ -12,34 +12,6 @@ import { InformationLayout, InformationSurface } from "./InformationLayout";
 import { JoinRecruitmentPage } from "./JoinRecruitmentPage";
 
 const pages = {
-  guide: (
-    <>
-      <h1>📘 新手指南</h1>
-      <p>
-        <strong>🔍 搜索：</strong>
-        点击“搜索全部史事”，可输入关键词，按人物、时间筛选可阅览的史事。
-      </p>
-      <p>
-        <strong>🎲 随机品读：</strong>
-        点击“随机品读”按钮，可随机抽取一条记录，支持按人物、时间段筛选。
-      </p>
-      <p>
-        <strong>📜 浏览正史：</strong>点击“正史”后选择学期，查看对应学期的史事。
-      </p>
-      <p>
-        <strong>👥 相关人物：</strong>
-        点击“相关人物”浏览当前账号可见的档案，再点击卡片阅读详细事迹。
-      </p>
-      <p>
-        <strong>📖 纪传详情：</strong>
-        点击时间轴卡片可查看完整内容、史官注释及相关人物。
-      </p>
-      <p>
-        <strong>⭐ 提示：</strong>
-        手机、平板和电脑均可浏览；登录后按账号权限阅览相关内容。
-      </p>
-    </>
-  ),
   contribute: (
     <>
       <header className="editorial-info__header">
@@ -143,7 +115,6 @@ const pages = {
 export type InformationPagePath = keyof typeof pages;
 
 const titles: Record<InformationPagePath, string> = {
-  guide: "使用指南",
   contribute: "投稿说明",
   joinus: "加入我们",
 };

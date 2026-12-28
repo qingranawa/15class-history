@@ -17,8 +17,7 @@
 .archive-information .info-contact-card__name { font-weight: 700; color: var(--primary); }
 .archive-information .info-contact-card p { margin: 0; }
 
-/* Only the contribution page uses this layout.
- * The existing guide retains its reviewed layout and styles. */
+/* Shared editorial layout for the guide, contribution and MCP pages. */
 .archive-information--editorial {
   max-width: 64rem;
   margin-block: 0;
@@ -191,4 +190,10 @@
     display: block;
     font-size: .875rem;
   }
+}
+
+.archive-information-layout > .information-home-link {
+  margin-block-end: 1rem;
+  color: var(--foreground);
+  text-decoration: none;
 }

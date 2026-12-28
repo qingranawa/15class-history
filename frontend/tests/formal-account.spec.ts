@@ -564,9 +564,7 @@ test("login retains the destination of a canonical account entry", async ({
     }),
     page.getByRole("button", { name: "登录", exact: true }).click(),
   ]);
-  await expect(
-    page.getByRole("heading", { name: "📘 新手指南" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "新手指南" })).toBeVisible();
 });
 
 test("failed site sign-in neither installs a session nor retains the password", async ({

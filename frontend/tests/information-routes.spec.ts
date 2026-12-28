@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 const pages = [
-  { path: "/guide", heading: "📘 新手指南", title: "使用指南" },
+  { path: "/guide", heading: "新手指南", title: "使用指南" },
   { path: "/contribute", heading: "如何投稿", title: "投稿说明" },
   { path: "/joinus", heading: /执笔当下，\s*留史未来。/, title: "加入我们" },
 ] as const;
@@ -214,4 +214,277 @@ for (const width of [390, 1440]) {
       }
     });
   }
+}
+
+test("standalone new reader guide deep links, keyboard navigation, and truthful MCP instructions", async ({
+  page,
+  baseURL,
+}) => {
+  let apiCalls = 0;
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) {
+      apiCalls++;
+      return route.abort();
+    }
+    if (url.pathname.startsWith("/api/")) {
+      if (
+        url.pathname.startsWith("/api/mcp/") ||
+        route.request().method() !== "GET"
+      )
+        apiCalls++;
+      return route.fulfill({ status: 401, json: { error: "合成匿名会话" } });
+    }
+    return route.continue();
+  });
+  await page.goto("/mcp-connect");
+  const detail = page.getByRole("link", { name: "阅读详细接入指南" });
+  await expect(detail).toHaveAttribute("href", "/guide#agent-mcp");
+  await detail.focus();
+  await detail.press("Enter");
+  const guide = page.getByRole("main");
+  const mcp = guide.getByRole("heading", { name: "Agent MCP 接入", level: 2 });
+  await expect(page).toHaveURL(/\/guide#agent-mcp$/);
+  await expect(mcp).toBeFocused();
+  await expect(mcp).toBeInViewport();
+  const chapterTop = await mcp.evaluate(
+    (heading) => heading.parentElement!.getBoundingClientRect().top,
+  );
+  const navBottom = await page
+    .locator(".site-header")
+    .evaluate((header) => header.getBoundingClientRect().bottom);
+  expect(chapterTop).toBeGreaterThanOrEqual(navBottom);
+  await expect(
+    guide.getByRole("heading", { name: "新手指南", level: 1 }),
+  ).toHaveCount(1);
+  await expect(guide.getByText("history:guide", { exact: true })).toBeVisible();
+  await expect(guide.getByText("none", { exact: true })).toBeVisible();
+  const tools = guide
+    .locator("details")
+    .filter({ hasText: "查看八项公开工具" });
+  await expect(tools.locator("dt")).toHaveCount(8);
+  await tools.locator("summary").focus();
+  await tools.locator("summary").press("Enter");
+  await expect(
+    tools.getByText("get_connection_status", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    guide.getByText(/不会开放原有 75 项独立私有 MCP 工具/),
+  ).toBeVisible();
+  const index = guide.getByRole("navigation", { name: "指南目录" });
+  await index.getByRole("link", { name: "常见问题" }).click();
+  await expect(page).toHaveURL(/#troubleshooting$/);
+  const questions = guide.getByRole("heading", { name: "常见问题", level: 2 });
+  await expect(questions).toBeFocused();
+  const faq = guide.locator("details").filter({ hasText: "提示回调无效" });
+  await faq.locator("summary").press("Enter");
+  await expect(faq.getByText(/路径也必须完全一致/)).toBeVisible();
+  await page.reload();
+  await expect(questions).toBeFocused();
+  await expect(questions).toBeInViewport();
+  expect(apiCalls).toBe(0);
+});
+
+test("reader guide has a responsive publication layout with usable controls in both themes", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) return route.abort();
+    if (url.pathname.startsWith("/api/"))
+      return route.fulfill({ status: 401, json: { error: "合成匿名会话" } });
+    return route.continue();
+  });
+  for (const width of [320, 390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+      await page.goto("/guide");
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await expect(page.locator(".guide-page__chapter")).toHaveCount(4);
+      await expect(
+        page.getByRole("navigation", { name: "指南目录" }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth <=
+            document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+      for (const control of await page
+        .locator(".guide-page__contents a, .guide-page__details summary")
+        .all()) {
+        expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(
+          44,
+        );
+      }
+      for (const numeral of await page
+        .locator(".guide-page__contents a span")
+        .all()) {
+        await expect(numeral).toHaveCSS("white-space", "nowrap");
+        await expect(numeral).toHaveCSS("flex-shrink", "0");
+      }
+      const mcpIndex = page
+        .getByRole("navigation", { name: "指南目录" })
+        .getByRole("link", { name: "MCP 接入", exact: true });
+      expect((await mcpIndex.boundingBox())?.height).toBeLessThanOrEqual(44.5);
+      if (width !== 320) {
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({
+          path: testInfo.outputPath(`guide-${width}-${theme}.png`),
+          animations: "disabled",
+        });
+        await page
+          .getByRole("navigation", { name: "指南目录" })
+          .getByRole("link", { name: "MCP 接入", exact: true })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: "Agent MCP 接入", level: 2 }),
+        ).toBeInViewport();
+        await page.screenshot({
+          path: testInfo.outputPath(`guide-mcp-${width}-${theme}.png`),
+          animations: "disabled",
+        });
+      }
+    }
+  }
+});
+
+test("standalone information pages offer one keyboard-accessible home entry", async ({
+  page,
+  baseURL,
+}) => {
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) return route.abort();
+    if (
+      url.pathname.startsWith("/api/") ||
+      url.pathname === "/documents/principle.pdf"
+    ) {
+      return route.fulfill({ status: 401, json: { error: "合成隔离" } });
+    }
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const path of [
+    "/guide",
+    "/contribute",
+    "/joinus",
+    "/mcp-connect",
+    "/principle",
+  ]) {
+    await page.goto(path);
+    const link = page
+      .getByRole("main")
+      .getByRole("link", { name: "返回首页", exact: true });
+    await expect(link).toHaveCount(1);
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute("href", "/");
+    await expect(link).toHaveAttribute("data-slot", "button");
+    expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await page.keyboard.press("Tab");
+    await link.focus();
+    expect(
+      await link.evaluate(
+        (element) =>
+          element.matches(":focus-visible") &&
+          getComputedStyle(element).outlineStyle !== "none",
+      ),
+    ).toBe(true);
+    await link.press("Enter");
+    await expect(page).toHaveURL((url) => url.pathname === "/");
+  }
+});
+
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+  { width: 320, height: 600 },
+]) {
+  test(`join recruitment balances a left-aligned full-height hero at ${viewport.width}px`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== new URL(baseURL!).origin) return route.abort();
+      if (url.pathname.startsWith("/api/"))
+        return route.fulfill({ status: 401, json: { error: "合成隔离" } });
+      return route.continue();
+    });
+    await page.setViewportSize(viewport);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      await page.goto("/joinus");
+      const hero = page.locator(".join-hero");
+      await expect(hero).toBeVisible();
+      await expect(page.locator(".join-hero__mark")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+      await page.evaluate(() => document.fonts.ready);
+      const geometry = await hero.evaluate((element) => {
+        const box = (selector: string) => {
+          const r = document.querySelector(selector)!.getBoundingClientRect();
+          return {
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+            bottom: r.bottom,
+          };
+        };
+        return {
+          hero: box(".join-hero"),
+          content: box(".join-hero__content"),
+          mark: box(".join-hero__mark"),
+          home: box(".join-hero__back"),
+          actions: box(".join-actions"),
+          mission: box(".join-mission"),
+          header: box(".site-header"),
+          textAlign: getComputedStyle(element).textAlign,
+          paddingInlineStart: parseFloat(
+            getComputedStyle(element).paddingInlineStart,
+          ),
+          paddingInlineEnd: parseFloat(
+            getComputedStyle(element).paddingInlineEnd,
+          ),
+          docWidth: document.documentElement.scrollWidth,
+        };
+      });
+      expect(geometry.hero.y).toBeCloseTo(geometry.header.bottom, 0);
+      expect(geometry.hero.bottom).toBeGreaterThanOrEqual(viewport.height - 1);
+      expect(geometry.mission.y).toBeGreaterThanOrEqual(viewport.height - 1);
+      expect(["start", "left"]).toContain(geometry.textAlign);
+      expect(
+        Math.abs(geometry.paddingInlineStart - geometry.paddingInlineEnd),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(
+          geometry.content.x - geometry.hero.x - geometry.paddingInlineStart,
+        ),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(
+          geometry.content.y +
+            geometry.content.height / 2 -
+            (geometry.hero.y + geometry.hero.height / 2),
+        ),
+      ).toBeLessThanOrEqual(1);
+      expect(geometry.mark.x + geometry.mark.width / 2).toBeGreaterThan(
+        viewport.width / 2,
+      );
+      expect(geometry.actions.x).toBeCloseTo(geometry.content.x, 0);
+      if (viewport.width > 850) {
+        expect(geometry.mark.x).toBeGreaterThanOrEqual(
+          geometry.content.x + geometry.content.width,
+        );
+      }
+      expect(geometry.home.bottom).toBeLessThanOrEqual(geometry.content.y);
+      expect(geometry.actions.bottom).toBeLessThanOrEqual(geometry.hero.bottom);
+      expect(geometry.docWidth).toBeLessThanOrEqual(viewport.width);
+    }
+  });
 }

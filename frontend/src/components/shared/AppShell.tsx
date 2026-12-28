@@ -1,4 +1,5 @@
 import "./app-shell.css";
+import "./brand-numerals.css";
 import { Link } from "react-router";
 import {
   lazy,
@@ -212,7 +213,9 @@ export function AppShell({ pathname, children }: AppShellProps) {
             <span className="site-brand__mark" aria-hidden="true">
               15
             </span>
-            <span>15班史记</span>
+            <span>
+              <span className="site-brand__number">15</span>班史记
+            </span>
           </Link>
 
           <nav

@@ -227,13 +227,14 @@
   .site-navigation__list {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(44px, 1fr);
+    grid-auto-rows: minmax(5rem, auto);
     justify-content: stretch;
     justify-items: stretch;
     align-items: stretch;
     gap: 0;
     width: 100%;
-    height: 100%;
+    /* Auto margins center a compact group, but collapse safely when it overflows. */
+    margin-block: auto;
   }
 
   .site-navigation__list > li {
@@ -253,6 +254,7 @@
     color: var(--foreground);
     font-size: clamp(2rem, 6vw, 3rem);
     font-weight: 600;
+    letter-spacing: 0;
     text-align: center;
     white-space: normal;
   }

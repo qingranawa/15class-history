@@ -8,9 +8,11 @@ const InformationPage = lazy(() =>
   ),
 );
 
+const GuidePage = lazy(() => import("@/features/information/GuidePage"));
+
 export function InformationRoute() {
-  const page = useLocation().pathname.slice(1);
-  if (page !== "guide" && page !== "contribute" && page !== "joinus")
-    return <NotFoundPage />;
+  const page = useLocation().pathname.replace(/\/+$/, "").slice(1);
+  if (page === "guide") return <GuidePage />;
+  if (page !== "contribute" && page !== "joinus") return <NotFoundPage />;
   return <InformationPage page={page} />;
 }

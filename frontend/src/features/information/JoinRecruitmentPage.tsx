@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { ArrowRight, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
 import { roleLabel } from "@/session/staff-roles";
 import { InformationSurface } from "./InformationLayout";
 import "./join-recruitment.css";
@@ -45,6 +46,7 @@ export function JoinRecruitmentPage() {
   return (
     <>
       <header className="join-hero">
+        <HomeReturnLink className="join-hero__back" />
         <div className="join-hero__content">
           <p className="join-kicker">JOIN OUR EDITORIAL COMMITTEE</p>
           <h1 aria-label="加入我们：执笔当下，留史未来。">

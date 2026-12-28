@@ -87,8 +87,11 @@
   letter-spacing: 0.01em;
 }
 .volume-header__number {
-  font-family: "Times New Roman", Georgia, serif;
-  font-weight: 400;
+  font-family: var(--font-brand-numerals);
+  font-weight: inherit;
+  font-size: 1.2em;
+  line-height: 0.8;
+  vertical-align: -0.025em;
 }
 .volume-header__english {
   margin-top: clamp(0.875rem, 2.1vw, 1.375rem);
