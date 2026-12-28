@@ -3,11 +3,7 @@ import { lazy } from "react";
 import { appBrowserCredentials } from "../session/browser-credentials";
 import { RootLayout, RouteErrorPage } from "../routes/__root";
 
-const ArchiveHome = lazy(() =>
-  import("@/features/records/ArchiveHome").then(({ ArchiveHome }) => ({
-    default: ArchiveHome,
-  })),
-);
+const ArchiveHome = lazy(() => import("@/features/records/ArchiveHome"));
 const NotFoundPage = lazy(() =>
   import("../routes/not-found").then(({ NotFoundPage }) => ({
     default: NotFoundPage,

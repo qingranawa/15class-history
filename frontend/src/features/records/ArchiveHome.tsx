@@ -158,7 +158,7 @@ function BackToTop() {
   );
 }
 
-export function ArchiveHome() {
+export default function ArchiveHome() {
   const { snapshot } = useSession();
   const search = useRouteSearch();
   const navigate = useRouteNavigate();
