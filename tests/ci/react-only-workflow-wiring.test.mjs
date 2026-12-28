@@ -280,7 +280,7 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
         : route === "account"
           ? "41cbb1589c696dd23735042551c1eae48bbe6c19"
           : route === "joinus"
-            ? "f4df58eaa7f9bef4b29d32650a194d26d7a7639b"
+            ? "a39807e1b4ef09b21d6a9f1a078a0d0677235c26"
             : route === "submit"
               ? "dddfc4ea64ee95be2055626dcf286ff6fc2ba5d5"
               : route === "contribute"
