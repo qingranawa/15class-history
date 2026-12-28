@@ -846,3 +846,117 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
   await page.getByRole("button", { name: "关闭导航菜单" }).click();
   await expect(outsideClickTrigger).toHaveAttribute("aria-expanded", "false");
 });
+
+for (const authenticated of [false, true]) {
+  test(`mobile navigation evenly fills four centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
+    page,
+  }) => {
+    await page.route(
+      (url) => url.origin === baseURL && url.pathname.startsWith("/api/"),
+      async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === "/api/auth/me" && authenticated) {
+          return route.fulfill({
+            json: syntheticIdentities["synthetic-token-a"],
+          });
+        }
+        return route.fulfill({
+          status: 401,
+          json: { error: "synthetic isolation" },
+        });
+      },
+    );
+    if (authenticated) {
+      await page.addInitScript(() => {
+        localStorage.setItem("site_token", "synthetic-token-a");
+      });
+    }
+    for (const viewport of [
+      { width: 390, height: 844, theme: "dark" },
+      { width: 320, height: 650, theme: "light" },
+      { width: 768, height: 800, theme: "dark" },
+    ] as const) {
+      await page.setViewportSize({
+        width: viewport.width,
+        height: viewport.height,
+      });
+      await page.emulateMedia({
+        colorScheme: viewport.theme,
+        reducedMotion: "no-preference",
+      });
+      await page.goto(authenticated ? "/submit" : "/guide");
+      if (authenticated)
+        await expect(page.locator(".account-menu > summary")).toBeVisible();
+      const trigger = page.getByRole("button", { name: "打开导航菜单" });
+      await trigger.click();
+      const navigation = page.getByRole("navigation", { name: "班史辅助导航" });
+      await expect(navigation).toHaveCSS("opacity", "1");
+      const links = navigation.getByRole("link");
+      await expect(links).toHaveText(["首页", "提交草稿", "编纂宪章", "指南"]);
+      await expect(
+        links.filter({ hasText: authenticated ? "提交草稿" : "指南" }),
+      ).toHaveAttribute("aria-current", "page");
+      const geometry = await navigation.evaluate((nav) => {
+        const box = (element: Element) => {
+          const r = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return {
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+            color: style.color,
+            background: style.backgroundColor,
+            font: Number.parseFloat(style.fontSize),
+          };
+        };
+        const style = getComputedStyle(nav);
+        const navRect = nav.getBoundingClientRect();
+        return {
+          viewportWidth: window.innerWidth,
+          top: navRect.top + Number.parseFloat(style.paddingTop),
+          bottom: navRect.bottom - Number.parseFloat(style.paddingBottom),
+          navWidth: navRect.width,
+          docWidth: document.documentElement.scrollWidth,
+          transition: style.transitionProperty,
+          duration: Number.parseFloat(style.transitionDuration),
+          links: Array.from(nav.querySelectorAll("a"), box),
+        };
+      });
+      expect(geometry.navWidth).toBe(viewport.width);
+      expect(geometry.docWidth).toBeLessThanOrEqual(viewport.width);
+      expect(geometry.transition).toContain("opacity");
+      expect(geometry.duration).toBeGreaterThan(0);
+      const expectedHeight = (geometry.bottom - geometry.top) / 4;
+      for (const [index, link] of geometry.links.entries()) {
+        expect(
+          Math.abs(link.x + link.width / 2 - geometry.viewportWidth / 2),
+        ).toBeLessThanOrEqual(1);
+        expect(link.width).toBeGreaterThan(viewport.width / 2);
+        expect(Math.abs(link.height - expectedHeight)).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(link.y - (geometry.top + index * expectedHeight)),
+        ).toBeLessThanOrEqual(1);
+        expect(link.font).toBeGreaterThanOrEqual(28);
+        expect(link.background).toBe("rgba(0, 0, 0, 0)");
+        expect(link.color).toBe(geometry.links[0].color);
+      }
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(navigation).toHaveCSS("transition-property", "none");
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute("aria-expanded", "false");
+      await trigger.press("Enter");
+      const active = navigation.locator('[aria-current="page"]');
+      await expect(active).toBeFocused();
+      expect(
+        await active.evaluate(
+          (el) =>
+            el.matches(":focus-visible") &&
+            getComputedStyle(el).outlineStyle !== "none",
+        ),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+    }
+  });
+}
