@@ -280,14 +280,16 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
         : route === "account"
           ? "41cbb1589c696dd23735042551c1eae48bbe6c19"
           : route === "joinus"
-            ? "97d7c50e97c46036632564293216616e25ab78b7"
+            ? "f4df58eaa7f9bef4b29d32650a194d26d7a7639b"
             : route === "submit"
               ? "dddfc4ea64ee95be2055626dcf286ff6fc2ba5d5"
               : route === "contribute"
-                ? "5c087e1c56d73bb0d24d61fbcfb774ded86c8af9"
+                ? "f4df58eaa7f9bef4b29d32650a194d26d7a7639b"
                 : route === "guide"
-                  ? "6181f79afe3ccad99f083fb847a2a193cf1379e6"
-                  : historicalBaseline;
+                  ? "f4df58eaa7f9bef4b29d32650a194d26d7a7639b"
+                  : route === "principle"
+                    ? "f4df58eaa7f9bef4b29d32650a194d26d7a7639b"
+                    : historicalBaseline;
     assert.equal(reviewedBaselines[route], expected);
   }
   assert.throws(() => visualPages("all,admin"), /invalid VISUAL_PAGES/);
