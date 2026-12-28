@@ -20,8 +20,6 @@
   --join-button: #943e34;
   --join-button-hover: #79352d;
   --join-button-text: #fffefa;
-  max-width: 72rem;
-  margin-inline: auto;
   color: var(--join-ink);
   background: var(--join-paper);
   overflow-wrap: break-word;
@@ -135,7 +133,7 @@
   background: var(--join-button);
   color: var(--join-button-text);
   border: 1px solid transparent;
-  border-radius: 0.2rem;
+  border-radius: var(--radius);
   font-weight: 600;
   text-decoration: none;
 }
@@ -151,6 +149,12 @@
 .join-recruitment .join-button--outline:hover {
   color: var(--join-ink);
   background: var(--join-tint);
+}
+
+/* InformationSurface owns the common shape; the editorial tint and spacing
+ * remain recruitment-specific, without adding an unnecessary card outline. */
+.join-recruitment .information-surface {
+  border: 0;
 }
 
 .join-mission {

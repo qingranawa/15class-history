@@ -14,7 +14,7 @@
 | 人物、图谱、评论和分享 | `People.tsx`, `PeopleGraph.tsx`, `LocalComments.tsx`, `ShareRecord.tsx` | 排序/筛选/图谱操作按钮及加载错误样式不同 | `Input`、`Textarea`、`Button`、`ErrorState`、`EmptyState`、`LoadingState` |
 | 账户与认证 | `features/account/AccountPage.tsx`, `LoginPage.tsx` | 多处表单控件与自定义登录/注册 tabs | `Input`、`Textarea`、`Button`、`Tabs`、`ErrorState`、`EmptyState`、`LoadingState` |
 | 编纂与管理 | `features/editorial/*.tsx`, `features/admin/*.tsx` | 编辑表单、后台认证和内容切换控件分散 | `Input`、`NumberInput`、`Select`、`Textarea`、`Checkbox`、`Button`、`Tabs`、共享状态组件 |
-| 信息页面 | `features/information/InformationPage.tsx` | 以静态内容为主，无需表单原语 | 保留页面自身内容布局，不强行容器化 |
+| 信息页面 | `features/information/InformationPage.tsx`, `InformationLayout.tsx` | 指南、投稿说明及加入我们曾各自维护外层布局及面板形状 | `InformationLayout` 复用信息页版式，`InformationSurface` 提取原指南面板的公共边框及圆角；业务区块布局不强行容器化，交互仍使用共享 `Button` 与 `Link` |
 | 全局壳层和提示 | `components/shared/AppShell.tsx`, `SessionNotice.tsx` | 原生按钮和各自的反馈处理 | `Button`、统一会话恢复入口；业务反馈在相应页面或控件内显示 |
 
 ## 共享组件清单
