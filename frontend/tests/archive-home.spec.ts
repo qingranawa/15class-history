@@ -692,9 +692,12 @@ test("reader opens a published default, escapes literal text, restores focus and
   });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi&source=fixture");
+  const cover = page.locator(".volume-header");
+  await expect(cover).toBeVisible();
   await article(page, a.title).click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader).toBeVisible();
+  await expect(cover).toHaveCount(1);
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
   await expect(reader.getByRole("link", { name: "加入我们" })).toHaveAttribute(
     "href",

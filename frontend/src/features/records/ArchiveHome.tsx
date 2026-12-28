@@ -169,10 +169,9 @@ export function ArchiveHome() {
     !isKnownLegacyView(search.view) ||
     (search.view === "grade" && !isLegacyGrade(search.grade));
   const readingId = parseRecordId(search.readingRecord);
-  const [bookVisible, setBookVisible] = useState(() => !readingId);
-  useEffect(() => {
-    if (!readingId) setBookVisible(true);
-  }, [readingId]);
+  const [mountedVolumeHeader, setMountedVolumeHeader] =
+    useState<HTMLElement | null>(null);
+  const bookVisible = !readingId || !!mountedVolumeHeader;
   const configuration = usePublicResource(
     useConfiguredGrade || (bookVisible && search.view !== "grade"),
     "public-grade",
@@ -227,7 +226,9 @@ export function ArchiveHome() {
       bookmarkReturn.current = undefined;
       return;
     }
-    if (state.readingId !== undefined) return;
+    // The lazy cover changes the height above the timeline when a direct
+    // reader closes. Restore the bookmark only once its actual DOM is mounted.
+    if (state.readingId !== undefined || !mountedVolumeHeader) return;
     const returningId = bookmarkReturn.current;
     bookmarkReturn.current = undefined;
     // Direct bookmarks have no invoking element for the native dialog to restore.
@@ -242,7 +243,7 @@ export function ArchiveHome() {
       ".chapter-section > h2",
     );
     (card ?? heading)?.focus();
-  }, [standaloneTimeline, state.readingId]);
+  }, [standaloneTimeline, state.readingId, mountedVolumeHeader]);
 
   function close() {
     if (originEntry === state.readingId) {
@@ -272,7 +273,7 @@ export function ArchiveHome() {
             <div className="volume-header-placeholder" aria-hidden="true" />
           }
         >
-          <VolumeHeader grade={volumeGrade} />
+          <VolumeHeader grade={volumeGrade} ref={setMountedVolumeHeader} />
         </Suspense>
       )}
       {signedIn ? (

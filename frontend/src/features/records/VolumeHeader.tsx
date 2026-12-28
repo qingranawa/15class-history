@@ -1,10 +1,18 @@
+import type { Ref } from "react";
 import type { LegacyGrade } from "@/app/legacy-routing";
 import { volumeIdentity as book } from "@/components/shared/volume-identity";
 import "./volume-cover.css";
 
-export function VolumeHeader({ grade }: { grade: LegacyGrade }) {
+export function VolumeHeader({
+  grade,
+  ref,
+}: {
+  grade: LegacyGrade;
+  ref?: Ref<HTMLElement>;
+}) {
   return (
     <section
+      ref={ref}
       className="archive-hero volume-header volume-cover"
       aria-label="卷首"
     >
