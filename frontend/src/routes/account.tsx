@@ -8,15 +8,25 @@ const AccountPage = lazyQuerySurface(() =>
   ),
 );
 
-const PublicMcpRoute = lazy(() =>
-  import("@/features/account/PublicOAuthPage").then(({ PublicMcpRoute }) => ({
-    default: PublicMcpRoute,
+const PublicOAuthPage = lazy(() =>
+  import("@/features/account/PublicOAuthPage").then(({ PublicOAuthPage }) => ({
+    default: PublicOAuthPage,
+  })),
+);
+const McpConnectPage = lazy(() =>
+  import("@/features/account/McpConnectPage").then(({ PublicMcpInfoPage }) => ({
+    default: PublicMcpInfoPage,
   })),
 );
 
-// Keep the public OAuth routes in this lazy route family rather than
-// duplicating their preload dependencies in the initial site entry.
+// Distinct lazy pages retain public route isolation and keep the editorial
+// registration page out of the consent and account bundles.
 export function AccountRoute() {
   const { pathname } = useLocation();
-  return /^\/account\/*$/.test(pathname) ? <AccountPage /> : <PublicMcpRoute />;
+  if (/^\/account\/*$/.test(pathname)) return <AccountPage />;
+  return /^\/mcp-connect\/*$/.test(pathname) ? (
+    <McpConnectPage />
+  ) : (
+    <PublicOAuthPage />
+  );
 }
