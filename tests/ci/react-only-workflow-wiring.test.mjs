@@ -267,6 +267,13 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
   ]);
   assert.deepEqual(visualPages("disclaimer"), ["principle"]);
   for (const route of visualPages()) {
+    if (route === "home") {
+      assert.equal(
+        reviewedBaselines.home,
+        "635c2a2c86a750fa5e5cc06fbb8016ed4ebb9405",
+      );
+      continue;
+    }
     const expected =
       route === "admin"
         ? "87613ad3a3560213bf2ab974abf8c421f254baa6"
