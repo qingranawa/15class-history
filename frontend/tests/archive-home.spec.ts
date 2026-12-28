@@ -1543,7 +1543,9 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBeforeMenu);
   await clickMenuButton("打开导航菜单");
-  await mobileNavigation.getByRole("link", { name: "指南", exact: true }).click();
+  await mobileNavigation
+    .getByRole("link", { name: "指南", exact: true })
+    .click();
   await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
   await expect(page).toHaveURL(baseURL + "/guide");
   await page.goto(baseURL + "/?view=zhengshi");
