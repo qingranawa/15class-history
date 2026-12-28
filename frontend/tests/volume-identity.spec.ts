@@ -4,6 +4,12 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   page,
 }) => {
   let gradeRequests = 0;
+  const coverRequests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (/DeferredVolumeFooter|VolumeFooter|VolumeHeader/.test(path))
+      coverRequests.push(path);
+  });
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -15,9 +21,21 @@ test("volume binding follows the current grade and leaves the catalog interactiv
       });
     },
   );
-  await page.goto("/?view=grade&grade=七下");
   const header = page.getByRole("region", { name: "卷首" });
   const end = page.getByRole("region", { name: "卷末" });
+  // Begin with a cold direct reader: none of the book-cover modules belong
+  // to its initial resource graph, including the footer scheduler itself.
+  await page.goto("/?view=zhengshi&readingRecord=1");
+  await expect(page.getByRole("dialog", { name: "史事详情" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(header).toHaveCount(0);
+  await expect(end).toHaveCount(0);
+  expect(gradeRequests).toBe(0);
+  expect(coverRequests).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(header.getByText("九上卷", { exact: true })).toBeVisible();
+  gradeRequests = 0;
+  await page.goto("/?view=grade&grade=七下");
   await expect(header.getByRole("heading", { name: "15班史记" })).toBeVisible();
   await expect(header.getByText("七下卷", { exact: true })).toBeVisible();
   await end.scrollIntoViewIfNeeded();
@@ -38,14 +56,6 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   expect(gradeRequests).toBeGreaterThan(0);
   await catalog.getByRole("button", { name: /搜索全部史事/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  gradeRequests = 0;
-  await page.goto("/?view=zhengshi&readingRecord=1");
-  await expect(page.getByRole("dialog", { name: "史事详情" })).toBeVisible();
-  await expect(header).toHaveCount(0);
-  await expect(end).toHaveCount(0);
-  expect(gradeRequests).toBe(0);
-  await page.keyboard.press("Escape");
-  await expect(header.getByText("九上卷", { exact: true })).toBeVisible();
 });
 
 test("book cover and actual footer links remain accessible in mobile and desktop themes", async ({

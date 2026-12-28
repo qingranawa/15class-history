@@ -21,7 +21,6 @@ import { useSession } from "@/session/session-context";
 import { CommemorationBanner } from "./CommemorationBanner";
 import { chapterView } from "./model";
 import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
-import { DeferredVolumeFooter } from "./DeferredVolumeFooter";
 import { lazyQuerySurface } from "@/api/lazy-query-surface";
 import type { SearchFilter } from "./search-records";
 import {
@@ -47,6 +46,8 @@ const VolumeHeader = lazy(() =>
     default: VolumeHeader,
   })),
 );
+
+const DeferredVolumeFooter = lazy(() => import("./DeferredVolumeFooter"));
 
 const RandomDialog = lazyQuerySurface(() =>
   import("./RandomReading").then((module) => module.RandomDialog),
@@ -369,7 +370,15 @@ export function ArchiveHome() {
         )}
       </section>
       {!chapter && recordOverlay}
-      {bookVisible && <DeferredVolumeFooter grade={volumeGrade} />}
+      {bookVisible && (
+        <Suspense
+          fallback={
+            <div className="volume-footer-placeholder" aria-hidden="true" />
+          }
+        >
+          <DeferredVolumeFooter grade={volumeGrade} />
+        </Suspense>
+      )}
       <BackToTop />
     </div>
   );

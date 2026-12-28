@@ -9,7 +9,11 @@ const VolumeFooter = lazy(() =>
 
 // Keep the back cover out of the reading-route's startup request graph.
 // It loads before the reader reaches the end (including keyboard focus).
-export function DeferredVolumeFooter({ grade }: { grade: LegacyGrade }) {
+export default function DeferredVolumeFooter({
+  grade,
+}: {
+  grade: LegacyGrade;
+}) {
   const ref = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);
   useEffect(() => {
