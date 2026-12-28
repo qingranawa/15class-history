@@ -1,0 +1,105 @@
+.volume-footer {
+  width: min(calc(100% - 5.25rem), 65rem);
+  margin: clamp(3rem, 7vw, 6rem) auto 0;
+  text-align: center;
+}
+.volume-footer__frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: clamp(21.5rem, 54vw, 38.5rem);
+  padding: clamp(1.5rem, 5vw, 3rem) clamp(1rem, 2.5vw, 2rem);
+  border: 1px solid var(--volume-rule);
+}
+.volume-footer__frame::before {
+  position: absolute;
+  inset: clamp(0.4rem, 1.2vw, 0.75rem);
+  border: 1px solid var(--volume-rule);
+  pointer-events: none;
+  content: "";
+}
+.volume-footer__composition {
+  display: grid;
+  grid-template-columns: 1fr auto auto 1fr;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.625rem, 3vw, 2rem);
+  width: 100%;
+}
+.volume-footer__title,
+.volume-footer__committee,
+.volume-footer__edition,
+.volume-footer__motto {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  white-space: nowrap;
+}
+.volume-footer__title {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  font-size: clamp(2.75rem, 7.9vw, 5.2rem);
+  line-height: 1;
+  letter-spacing: 0.085em;
+}
+.volume-footer__committee {
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
+  color: var(--volume-gold);
+  font-size: clamp(0.7rem, 1.7vw, 1rem);
+  line-height: 1;
+  letter-spacing: 0.2em;
+}
+.volume-footer__edition {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: start;
+  padding-top: 0.4em;
+  color: var(--volume-vermilion);
+  font-size: clamp(0.95rem, 2.25vw, 1.4rem);
+  line-height: 1.2;
+  letter-spacing: 0.22em;
+}
+.volume-footer__side {
+  grid-column: 4;
+  grid-row: 1;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(1rem, 3.75vw, 2rem);
+  justify-self: start;
+  margin-top: clamp(0.25rem, 3.5vw, 1.5rem);
+}
+.volume-footer__seal {
+  min-height: calc(2.7em + 0.75rem);
+  letter-spacing: 0.025em;
+}
+.volume-footer__motto {
+  color: var(--volume-gold);
+  font-size: clamp(0.72rem, 1.65vw, 0.95rem);
+  line-height: 1.2;
+  letter-spacing: 0.18em;
+}
+.volume-footer__caption {
+  margin: clamp(1.25rem, 3.5vw, 1.75rem) 0 0;
+  color: var(--volume-gold);
+  font-size: clamp(0.76rem, 1.65vw, 0.95rem);
+  letter-spacing: 0.1em;
+}
+@media (max-width: 600px) {
+  .volume-footer {
+    width: 100%;
+  }
+  .volume-footer__frame {
+    min-height: 20.5rem;
+  }
+  .volume-footer__composition {
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
+    gap: clamp(0.5rem, 2.5vw, 0.875rem);
+  }
+  .volume-footer__seal {
+    width: calc(2em + 0.75rem);
+    padding-inline: 0.25rem;
+  }
+}

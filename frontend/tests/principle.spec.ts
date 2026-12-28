@@ -38,10 +38,11 @@ test("旧入口跳转并更新导航和页面标题", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "编纂宪章", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: "编纂宪章" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  await expect(
+    page
+      .getByRole("navigation", { name: "班史辅助导航" })
+      .getByRole("link", { name: "编纂宪章", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   const source = page.getByRole("link", { name: "在腾讯文档中打开" });
   await expect(source).toHaveAttribute(
     "href",
@@ -71,7 +72,11 @@ test("首页不加载 PDF 引擎和文档", async ({ page }) => {
     }
   });
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "编纂宪章" })).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "班史辅助导航" })
+      .getByRole("link", { name: "编纂宪章", exact: true }),
+  ).toBeVisible();
   expect(readerRequests).toEqual([]);
 });
 

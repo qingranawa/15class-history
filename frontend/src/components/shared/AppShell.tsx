@@ -13,6 +13,7 @@ import { Menu, X } from "lucide-react";
 import { useSession } from "@/session/session-context";
 
 import { SessionNotice } from "./SessionNotice";
+import { SiteFooter } from "./SiteFooter";
 
 import { Button } from "@/components/ui/button";
 
@@ -317,29 +318,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
         {children}
       </main>
 
-      <footer className="site-footer" inert={mobileMenuOpen}>
-        <p>
-          © {new Date().getFullYear()} 壹拾伍班班史编纂委员会{" "}
-          <span className="site-footer__era">· 岁在丙午</span>
-        </p>
-        <p className="site-footer__motto">—— 笔落惊风雨，史成泣鬼神 ——</p>
-        <nav aria-label="其他信息">
-          <ul className="site-footer__links">
-            {(
-              [
-                ["/contribute", "投稿说明"],
-                ["/joinus", "加入我们"],
-              ] as const
-            ).map(([path, label]) => (
-              <li key={path}>
-                <Link className="text-link" to={path}>
-                  {label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      </footer>
+      <SiteFooter inert={mobileMenuOpen} />
     </div>
   );
 }
