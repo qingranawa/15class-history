@@ -19,11 +19,11 @@ export function InformationLayout({
   page,
   children,
 }: {
-  page: "guide" | "contribute" | "joinus";
+  page: "guide" | "contribute" | "joinus" | "mcp";
   children: ReactNode;
 }) {
   const isRecruitment = page === "joinus";
-  const isEditorial = page === "contribute";
+  const isEditorial = page === "contribute" || page === "mcp";
   return (
     <section
       className={

@@ -1,25 +1,31 @@
-# 公开 Agent MCP（候选实现）
+# 公开 Agent MCP
 
 标准远程 MCP 与站内 OAuth 授权。原有私有 Sites 连接、设备授权及 75 项工具独立运行，不迁移现有凭证。公开发现不意味着匿名工具调用或公开班级档案。
 
 ## 接入方式
 
-候选生产地址（部署和配置后才能生效）：`https://history.qingran.vip/api/mcp/public`。公开安装与人工登记入口：`https://history.qingran.vip/mcp-connect`。
+生产地址：`https://history.qingran.vip/api/mcp/public`。公开安装与自助登记入口：`https://history.qingran.vip/mcp-connect`。
 
 - Protected Resource Metadata：`/.well-known/oauth-protected-resource/api/mcp/public`。
 - Authorization Server Metadata：`/.well-known/oauth-authorization-server`。
 - 授权端点：`/api/mcp/public/authorize`；令牌端点：`/api/mcp/public/token`；撤销端点：`/api/mcp/public/revoke`。
 - OAuth 2.1 authorization code + PKCE S256；registered public client（token_endpoint_auth_method=none）；RFC 8707 resource 必须等于完整 MCP URI；RFC 9207 iss 回调；最长 15 分钟不透明访问令牌，7 天绝对授权期限，轮换刷新并检测重放。MCP Streamable HTTP JSON 响应，协议支持 2025-11-25 / 2025-06-18；不宣称支持 2026-07-28 全部功能、SSE 或未经验证的客户端。页面不向模型提供 JWT、密码、人员资料、token 或 cookie。
-- 站点管理员登记真实客户端的固定 ID、用户可识别名称和完整 HTTPS callback。客户端配置时使用管理员提供的登记 ID、自己的完全一致 callback、scope=`history:guide` 和资源 URI；客户端生成随机 state、独立 PKCE verifier，核验回调 state/iss，按标准从 token endpoint 交换。未登记客户端、任意回调、通配符、无 PKCE、静态 token、匿名执行不受支持；动态注册（DCR/CIMD）及 loopback callback 未实现：现有服务没有对外部回调归属或外部元数据安全抓取的自动确权能力，不能为自动安装放宽回调校验。支持可手工配置预登记 public client ID 的普通 Agent 及实际联测的官方 SDK；仅支持 DCR/CIMD 的客户端暂不兼容。浏览器用户在 `/authorize-agent` 登录并确认，`/account` 可撤销独立授权。备用域名账户管理引导前往官方主站单独登录，不跨域传递网站 JWT。
-- 客户端 ID 仅为公开标识，不是秘密；重定向 URI 必须由真实客户端提供且管理员核实控制权。不要复用一个已分配 ID 给其他产品或变更所指组织；旧配置删除会停止对应调用。
+- 支持 [RFC 7591 动态客户端登记（DCR）](https://www.rfc-editor.org/rfc/rfc7591) 的公开客户端：启用后从 Authorization Server Metadata 发现 `registration_endpoint`，直接 POST JSON（不含 Cookie/Authorization），提供唯一固定公开 HTTPS `redirect_uris` 和 `token_endpoint_auth_method=none`。授权码、刷新令牌、`code` response type 与 `history:guide` scope 不变，服务端返回公开 Client ID；不发客户端 secret。需要手工配置的客户端可在 `/mcp-connect` 自助登记。不用提交个人身份、密码或 Token。
+- 自助登记只固定精确回调，不认证客户端身份：显示回调域名而非自报品牌，授权页标明未核验身份、展示精确回调。必须由用户主动在班史站内登录并明确同意，无自动授权、无匿名工具调用。不能使用 IP、私网/本地域、站内域名、非标准端口、查询参数、片段、Unicode/punycode、百分号编码、通配符或重定向路径替代；不接收或抓取外部身份元数据，不开展 DNS/HTTP 回调探测。没有 CIMD、native loopback 或任意回调的兼容声明。
+- 已有核验的静态登记保留独立配置和权限。精确回调、随机 state、PKCE verifier、回调 state/iss 验证和唯一固定资源 URI 仍是所有客户端的必要约束。用户在 `/authorize-agent` 登录并确认，`/account` 可撤销独立授权。备用域名的站点 JWT 不跨域传递。新的自助登记及既有登记均不改变八项公开能力和原 75 项私有工具。
 
 ### 配置
 
-Pages canonical origin 显式配置以下变量；不得填写不属于实际注册客户端的回调，也不得用示例开启生产。`PUBLIC_MCP_CLIENTS` JSON 数组最多 100 个独立客户端（无客户端时元数据仍可公开发现、MCP 返回401标准认证挑战；新授权与换令牌关闭，账户可管理旧授权）。
+Pages canonical origin 显式设置 `PUBLIC_MCP_ISSUER=https://history.qingran.vip`。静态登记用旧 `PUBLIC_MCP_CLIENTS` JSON 数组（最多100项），保持原先真实性核验。先执行隔离演练确认新增独立表与索引的 `worker/migration-mcp-public-self-registration.sql` 幂等、与既有表/资料隔离；经批准在生产只增加该表与索引，随后设置 `PUBLIC_MCP_DCR_ENABLED=true` 并部署同提交代码。默认不开启；关闭开关时从元数据移除登记端点、停止所有自助客户端的授权和工具调用，既有授权仍可由账户所有者撤销。静态客户端不受开关影响；旧全停用方式需同时置空静态清单及关闭 DCR。
+
+DCR 请求限量：全局每分钟30次；实际回调 origin 每分钟5次、活跃登记最多25项；全局最多2000项，原子 D1 插入避免竞争超额。未完成有效授权码交换的登记最长24小时，成功交换后登记有效期90天，不改变单次授权绝对7天上限。相同回调在有效期内重复登记得到同一 Client ID，无私密凭证可获取。Cloudflare 官方运行时提供独立请求元数据及连接 IP 时，另以服务端密钥 HMAC 的分钟/日短期分桶约束单源每分钟8次、每天40次（IPv6聚合为/64）；不存原始 IP、不信客户端自报 IP。无可信来源时原全局/回调/容量防护持续有效；不宣称能阻断分布式滥用。注册表不存用户/自报名/密钥；既有 grant 与审计保持原规则。
+
+以下仅为静态登记格式示例，示例回调不用于生产：
 
 ```json
 {
   "PUBLIC_MCP_ISSUER": "https://history.qingran.vip",
+  "PUBLIC_MCP_DCR_ENABLED": "true",
   "PUBLIC_MCP_CLIENTS": [
     {
       "id": "registered-example",
@@ -29,8 +35,6 @@ Pages canonical origin 显式配置以下变量；不得填写不属于实际注
   ]
 }
 ```
-
-示例域名故意不可用。管理员核验实际回调、配置生效并提供 MCP URI 和对应客户端 ID 后，客户端在自己的 OAuth 客户端中添加服务器。无需 OpenAI 开放平台目录、实名或付款配置。不得将私有 Sites 绑定凭证用于公共端点。
 
 #### 运营者登记工具
 
@@ -144,10 +148,10 @@ node scripts/tools/public-mcp-client-registry.mjs remove --registry next-clients
 
 ## 安全、验收与发布
 
-1. 新增独立四张表及 fresh schema，先在隔离 D1 运行迁移两次并验证；不迁移旧插件或会话凭证，不读取生产历史数据。生产 schema-only 迁移必须由拥有授权的根管理者执行，先确认备份及版本。保留现有生产 Worker/Pages、私有 Sites 的配置和部署记录并可回滚。
-2. 公共端点初次发布前配置真实客户端、启用内置原子分桶限速（授权全局120、每注册客户端30/分钟，令牌全局600、每客户端120/分钟；授权确认、撤销、有效MCP调用另有独立桶；无自报IP信任及全局站点规则变更）、避免记录 URL 查询和请求体（OAuth code/state/PKCE/refresh 不进入日志）。完整验证 Pages 域名及 well-known 路由；Cloudflare Worker 独立域不配置相同 issuer，不将 access token 转发其它域。保留 issuer 并将 PUBLIC_MCP_CLIENTS 设为空数组关闭公开工具和新授权，公开 discovery 及安装说明仍可访问，既有授权仍可在账户页撤销；禁止覆盖旧 D1 表或冻结数据。
+1. 既有四张独立授权表保持不变；自助登记新增一张表及两个索引，与 fresh schema 对照，先在隔离 D1 运行迁移两次并验证；不迁移旧插件或会话凭证，不读取生产历史数据。生产 schema-only 迁移必须由拥有授权的根管理者执行，先确认备份及版本。保留现有生产 Worker/Pages、私有 Sites 的配置和部署记录并可回滚。
+2. 公共端点初次发布前配置真实客户端、启用内置原子分桶限速（授权全局120、每注册客户端30/分钟，令牌全局600、每客户端120/分钟；授权确认、撤销、有效MCP调用另有独立桶；无自报IP信任及全局站点规则变更）、避免记录 URL 查询和请求体（OAuth code/state/PKCE/refresh 不进入日志）。完整验证 Pages 域名及 well-known 路由；Cloudflare Worker 独立域不配置相同 issuer，不将 access token 转发其它域。保留 issuer、将 PUBLIC_MCP_CLIENTS 设为空数组并关闭 PUBLIC_MCP_DCR_ENABLED 以关闭全部公开工具和新授权，公开 discovery 及安装说明仍可访问，既有授权仍可在账户页撤销；禁止覆盖旧 D1 表或冻结数据。
 3. 用隔离合成用户运行正负向测试：`node --test tests/api-public-oauth.test.mjs frontend/scripts/account-return-url.test.mjs`；UI：`npm --prefix frontend run test:e2e -- tests/public-oauth.spec.ts`；SDK：`tests/manual/public-mcp-sdk-smoke.mjs` 使用独立安装的官方 SDK 1.32.3、临时本机 HTTPS 证书与隔离 D1 验证真实 discovery、OAuth、工具调用及撤销；按原门禁运行 `npm run check` 及完整构建。正向覆盖 metadata、OAuth PKCE、initialize/list/call、独立注册回调及登录返回；负向覆盖未知客户端、错误回调、scope/resource 攻击、CSRF、跨账号及客户端边界、过期、拒绝、重放、撤销。模拟真实浏览器 callback 用合成域名和数据，禁止提交真实 PII。
-4. 发布后以实际已登记的隔离客户端、合成账号、无敏感数据与授权记录实测；确认原私有 75 工具、设备链接及账户凭证未变化。未配置真实可信客户端或未完成远端验证前，不宣称公开 MCP 已上线可调用。
+4. 发布后验证真实 schema、公开元数据及隔离SDK的完整流程；实际已登记客户端须在班史网站真实登录并明确授权。使用合成账号与隔离数据测试，不污染真实用户记录；确认原私有 75 工具、设备链接及账户凭证未变化。未配置真实可信客户端或未完成远端验证前，不宣称公开 MCP 已上线可调用。
 
 规范： [MCP Authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)、[Authorization Server Discovery](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/authorization-server-discovery)、[RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)、[RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)、[RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)、[RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)、[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)。
 
@@ -160,4 +164,6 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=synthetic-local-mcp
 NODE_EXTRA_CA_CERTS="$T/cert.pem" MCP_SDK_DIR="$T/node_modules/@modelcontextprotocol/sdk" node tests/manual/public-mcp-sdk-smoke.mjs "$T/cert.pem" "$T/key.pem"
 ```
 
-仅为隔离测试临时信任上述证书，不改变设备系统证书、不关闭 TLS 验证。SDK 依赖不进入业务项目及演示接入配置，生产不使用此证书或合成身份。
+仅为隔离测试临时信任上述证书，不改变设备系统证书、不关闭 TLS 验证。SDK 依赖不进入业务项目及演示接入配置，生产不使用此证书或合成身份。在上述命令前设置 `MCP_SDK_DYNAMIC_REGISTRATION=true` 可用同一真实 SDK 复演动态登记；synthetic HTTPS callback 不访问外部域。
+
+来源补充：[Cloudflare Request 运行时元数据](https://developers.cloudflare.com/workers/runtime-apis/request/)、[Cloudflare HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/)。

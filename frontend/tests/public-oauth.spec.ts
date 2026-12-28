@@ -6,7 +6,11 @@ const consentPath = "/api/mcp/public/consent/" + id;
 const requestPath = "/authorize-agent?request=" + id;
 const grantId = "00000000-0000-4000-8000-000000000000";
 
-async function fixture(page: Page, signedIn: boolean) {
+async function fixture(
+  page: Page,
+  signedIn: boolean,
+  dynamicCallback?: { registered: string; displayed: string },
+) {
   if (signedIn)
     await page.addInitScript(
       (value) => localStorage.setItem("site_token", value),
@@ -54,6 +58,12 @@ async function fixture(page: Page, signedIn: boolean) {
               scope: "history:guide",
               expires_at: Math.floor(Date.now() / 1000) + 600,
               redirect_origin: "https://client.invalid",
+              ...(dynamicCallback
+                ? {
+                    self_registered: true,
+                    redirect_uri: dynamicCallback.registered,
+                  }
+                : {}),
             },
           });
         decisions.push(req.postDataJSON().approve);
@@ -63,7 +73,11 @@ async function fixture(page: Page, signedIn: boolean) {
         return route.fulfill({
           json: {
             redirect:
-              "https://client.invalid/callback?" + suffix + "&state=synthetic",
+              (dynamicCallback?.displayed ||
+                "https://client.invalid/callback") +
+              "?" +
+              suffix +
+              "&state=synthetic",
           },
         });
       }
@@ -255,8 +269,14 @@ test("public installation instructions are discoverable without logging in or re
     }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "查看官方联系方式并申请登记" }),
-  ).toHaveAttribute("href", "/contribute");
+    page.getByRole("heading", { name: "自助登记客户端" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "登记并获取 Client ID" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "管理已有授权" }),
+  ).toHaveAttribute("href", "/account");
   expect(publicDataCalls).toBe(0);
 });
 
@@ -273,4 +293,117 @@ test("shared lazy account route retains the account and public installation path
     page.getByRole("heading", { name: "Agent MCP 接入" }),
   ).toBeVisible();
   await expect(page.getByRole("main")).toHaveCount(1);
+});
+
+test("self-service registration has an honest result, responsive editorial layout and no site credential", async ({
+  page,
+}, testInfo) => {
+  const endpoint = "https://history.qingran.vip/api/mcp/public/register";
+  const callback = "https://synthetic-agent.example.com/callback";
+  const clientId = "dcr_" + "d".repeat(64);
+  let calls = 0;
+  await fixture(page, true);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => {} },
+    });
+  });
+  await page.route(endpoint, async (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS")
+      return route.fulfill({
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "POST, OPTIONS",
+          "Access-Control-Allow-Headers": "content-type",
+        },
+      });
+    expect(req.method()).toBe("POST");
+    expect(req.headers().authorization).toBeUndefined();
+    expect(req.headers().cookie).toBeUndefined();
+    expect(req.postDataJSON().redirect_uris).toEqual([callback]);
+    calls++;
+    return route.fulfill({
+      status: calls === 1 ? 429 : 201,
+      headers: { "Access-Control-Allow-Origin": "*" },
+      json:
+        calls === 1
+          ? { error: "rate_limited" }
+          : {
+              client_id: clientId,
+              redirect_uris: [callback],
+              scope: "history:guide",
+              token_endpoint_auth_method: "none",
+            },
+    });
+  });
+  await page.goto("/mcp-connect");
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-theme",
+        colorScheme,
+      );
+      await expect(
+        page.getByRole("heading", { name: "Agent MCP 接入" }),
+      ).toBeVisible();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      await page.screenshot({
+        path: testInfo.outputPath(`mcp-connect-${width}-${colorScheme}.png`),
+        fullPage: true,
+        animations: "disabled",
+      });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "复制地址" }).click();
+  await expect(page.getByText("已复制", { exact: true })).toBeVisible();
+  await page.getByLabel("客户端 HTTPS 回调地址").fill(callback);
+  await page.getByRole("button", { name: "登记并获取 Client ID" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "登记暂达上限，请稍后重试。",
+  );
+  await expect(page.getByLabel("客户端 HTTPS 回调地址")).toHaveValue(callback);
+  await page.getByRole("button", { name: "登记并获取 Client ID" }).click();
+  await expect(page.getByText("登记完成 · 尚未授权")).toBeVisible();
+  await expect(page.getByText(clientId, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "复制 Client ID" }),
+  ).toBeVisible();
+  expect(calls).toBe(2);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: testInfo.outputPath("mcp-connect-result-mobile-dark.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+});
+
+test("self-registered consent identifies the unverified callback and blocks a different same-origin path", async ({
+  page,
+}) => {
+  const callback = "https://client.invalid/callback";
+  const { decisions } = await fixture(page, true, {
+    registered: callback,
+    displayed: "https://client.invalid/wrong",
+  });
+  await page.goto(requestPath);
+  await expect(page.getByText("自助登记客户端 · 身份未经核验")).toBeVisible();
+  await expect(page.getByText(callback, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "同意并连接" }).click();
+  await expect(page.getByRole("alert")).toContainText("未能完成授权");
+  expect(decisions).toEqual([true]);
+  await expect(page).toHaveURL(/\/authorize-agent\?request=/);
 });

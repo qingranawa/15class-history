@@ -17,6 +17,8 @@ const consentSchema = z.object({
   scope: z.literal("history:guide"),
   expires_at: z.number().int(),
   redirect_origin: z.string(),
+  self_registered: z.boolean().optional(),
+  redirect_uri: z.string().optional(),
 });
 const callbackSchema = z.object({ redirect: z.string() });
 const grantSchema = z.object({
@@ -28,6 +30,7 @@ const grantSchema = z.object({
   updated_at: z.number().int(),
   revoked: z.boolean(),
   client_available: z.boolean(),
+  self_registered: z.boolean().optional(),
 });
 const grantsSchema = z.object({
   enabled: z.boolean(),
@@ -45,81 +48,6 @@ function requestId(search: string) {
     : null;
 }
 
-// Both routes share their lazily loaded authorization module.
-export function PublicMcpRoute() {
-  const { pathname } = useLocation();
-  return /^\/mcp-connect\/*$/.test(pathname) ? (
-    <PublicMcpInfoPage />
-  ) : (
-    <PublicOAuthPage />
-  );
-}
-
-// Public discovery/registration instructions contain no account or archive data.
-export function PublicMcpInfoPage() {
-  const title = useId();
-  useEffect(() => {
-    document.title = "Agent MCP 接入 · 15班史记";
-  }, []);
-  return (
-    <div className="oauth-authorization account-page">
-      <section className="account-panel oauth-card" aria-labelledby={title}>
-        <div className="oauth-brand-icon">
-          <Link2 aria-hidden="true" />
-        </div>
-        <header className="oauth-heading">
-          <p className="account-kicker">15班史记 · 开放接口</p>
-          <h1 id={title}>Agent MCP 接入</h1>
-          <p className="account-secondary">
-            通过标准远程 MCP 使用经授权的班史公开服务。
-          </p>
-        </header>
-        <div className="oauth-action-group">
-          <strong>MCP 服务器地址</strong>
-          <code className="mcp-safety-note">
-            https://history.qingran.vip/api/mcp/public
-          </code>
-          <h2>已登记的客户端</h2>
-          <ol className="oauth-permissions">
-            <li>配置支持 OAuth 2.1 授权码与 PKCE S256 的 Agent 客户端。</li>
-            <li>
-              使用班史管理员提供的公开 Client ID、已登记的精确 HTTPS
-              回调，以及权限范围 <code>history:guide</code>。
-            </li>
-            <li>
-              客户端通过 MCP
-              服务器发起授权；在班史网站登录并明确同意后返回原客户端。
-            </li>
-          </ol>
-          <h2>登记新的客户端</h2>
-          <p>
-            请通过班史编委会官方联系方式提供客户端名称、实际 HTTPS
-            回调地址及是否支持预先登记的 Client
-            ID。核验回调归属后，管理员会提供接入配置。
-          </p>
-          <p className="account-secondary">
-            暂不支持 DCR/CIMD 自动注册及任意回调；仅提供固定登记客户端的 OAuth
-            接入。不需要向班史管理员提交账号密码、Token、个人资料或史料。
-          </p>
-          <Button asChild>
-            <Link to="/contribute">查看官方联系方式并申请登记</Link>
-          </Button>
-          <div className="oauth-actions">
-            <Button asChild variant="outline">
-              <Link to="/account">管理已有授权</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link to="/guide">查看班史指南</Link>
-            </Button>
-          </div>
-        </div>
-        <Link className="text-link" to="/">
-          返回班史网站
-        </Link>
-      </section>
-    </div>
-  );
-}
 export function PublicOAuthPage() {
   const { snapshot, request } = useSession();
   const { search } = useLocation();
@@ -172,7 +100,10 @@ export function PublicOAuthPage() {
         target.password ||
         target.hash ||
         target.searchParams.has("access_token") ||
-        target.searchParams.has("refresh_token")
+        target.searchParams.has("refresh_token") ||
+        (consent.self_registered &&
+          (!consent.redirect_uri ||
+            target.origin + target.pathname !== consent.redirect_uri))
       )
         throw new Error("callback");
       if (!controller.signal.aborted) window.location.replace(target.href);
@@ -220,6 +151,17 @@ export function PublicOAuthPage() {
                 <p className="oauth-account">
                   申请连接的客户端：<strong>{consent.client_name}</strong>
                 </p>
+                {consent.self_registered && (
+                  <div className="mcp-safety-note">
+                    <div>
+                      <strong>自助登记客户端 · 身份未经核验</strong>
+                      <p>
+                        请核对你主动接入的应用及回调地址，陌生或不一致的应用请选择拒绝。
+                      </p>
+                      <code>{consent.redirect_uri}</code>
+                    </div>
+                  </div>
+                )}
                 <div className="mcp-safety-note">
                   <ShieldCheck aria-hidden="true" size={20} />
                   <div>
@@ -406,7 +348,7 @@ export function PublicOAuthManagement() {
       {notice && <p role="status">{notice}</p>}
       <p>
         <Link className="text-link" to="/mcp-connect">
-          查看安装与客户端登记说明
+          查看接入与客户端自助登记
         </Link>
       </p>
       {enabled === false && (
@@ -433,6 +375,9 @@ export function PublicOAuthManagement() {
                 <div className="mcp-credential-body">
                   <div className="mcp-credential-title">
                     <strong>{grant.client_name}</strong>
+                    {grant.self_registered && (
+                      <span className="account-secondary">自助登记</span>
+                    )}
                     <span className="mcp-status" data-active={active}>
                       {grant.revoked
                         ? "已撤销"
