@@ -267,6 +267,13 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
   ]);
   assert.deepEqual(visualPages("disclaimer"), ["principle"]);
   for (const route of visualPages()) {
+    if (route === "home") {
+      assert.equal(
+        reviewedBaselines.home,
+        "635c2a2c86a750fa5e5cc06fbb8016ed4ebb9405",
+      );
+      continue;
+    }
     const expected =
       route === "admin"
         ? "87613ad3a3560213bf2ab974abf8c421f254baa6"
@@ -275,7 +282,7 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
           : route === "joinus"
             ? "97d7c50e97c46036632564293216616e25ab78b7"
             : route === "submit"
-              ? "a7bd3077922426fd97926b2f7a4d02c679e97cc8"
+              ? "dddfc4ea64ee95be2055626dcf286ff6fc2ba5d5"
               : route === "contribute"
                 ? "5c087e1c56d73bb0d24d61fbcfb774ded86c8af9"
                 : route === "guide"

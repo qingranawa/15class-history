@@ -284,10 +284,9 @@ test("submission editor preserves validation, counts and links at narrow width",
   const button = page.getByRole("button", { name: "提交草稿" });
   const count = page.locator(".submission-count");
   await expect(page.getByRole("heading", { name: "提交草稿。" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "投稿指南" })).toHaveAttribute(
-    "href",
-    "/contribute",
-  );
+  await expect(
+    page.locator("main").getByRole("link", { name: "投稿指南", exact: true }),
+  ).toHaveAttribute("href", "/contribute");
   await expect(
     page.locator(".submission-actions").getByRole("link", { name: "编纂宪章" }),
   ).toHaveAttribute("href", "/principle");

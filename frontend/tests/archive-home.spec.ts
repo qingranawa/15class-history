@@ -692,9 +692,12 @@ test("reader opens a published default, escapes literal text, restores focus and
   });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi&source=fixture");
+  const cover = page.locator(".volume-header");
+  await expect(cover).toBeVisible();
   await article(page, a.title).click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader).toBeVisible();
+  await expect(cover).toHaveCount(1);
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
   await expect(reader.getByRole("link", { name: "加入我们" })).toHaveAttribute(
     "href",
@@ -1543,7 +1546,9 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollBeforeMenu);
   await clickMenuButton("打开导航菜单");
-  await page.getByRole("link", { name: "指南" }).click();
+  await mobileNavigation
+    .getByRole("link", { name: "指南", exact: true })
+    .click();
   await expect(page.getByRole("button", { name: "打开导航菜单" })).toHaveAttribute("aria-expanded", "false");
   await expect(page).toHaveURL(baseURL + "/guide");
   await page.goto(baseURL + "/?view=zhengshi");

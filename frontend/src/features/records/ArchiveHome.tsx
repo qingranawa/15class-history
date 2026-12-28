@@ -33,12 +33,21 @@ import {
   DEFAULT_GRADE,
   getArchiveView,
   isLegacyGrade,
+  parseRecordId,
   withoutRecordReader,
 } from "./model";
 import "./archive-home.css";
 
 import { Button } from "@/components/ui/button";
 import { Shuffle } from "lucide-react";
+
+const VolumeHeader = lazy(() =>
+  import("./VolumeHeader").then(({ VolumeHeader }) => ({
+    default: VolumeHeader,
+  })),
+);
+
+const DeferredVolumeFooter = lazy(() => import("./DeferredVolumeFooter"));
 
 const RandomDialog = lazyQuerySurface(() =>
   import("./RandomReading").then((module) => module.RandomDialog),
@@ -149,7 +158,7 @@ function BackToTop() {
   );
 }
 
-export function ArchiveHome() {
+export default function ArchiveHome() {
   const { snapshot } = useSession();
   const search = useRouteSearch();
   const navigate = useRouteNavigate();
@@ -160,8 +169,12 @@ export function ArchiveHome() {
   const useConfiguredGrade =
     !isKnownLegacyView(search.view) ||
     (search.view === "grade" && !isLegacyGrade(search.grade));
+  const readingId = parseRecordId(search.readingRecord);
+  const [mountedVolumeHeader, setMountedVolumeHeader] =
+    useState<HTMLElement | null>(null);
+  const bookVisible = !readingId || !!mountedVolumeHeader;
   const configuration = usePublicResource(
-    useConfiguredGrade,
+    useConfiguredGrade || (bookVisible && search.view !== "grade"),
     "public-grade",
     publicGrade,
   ).result;
@@ -171,6 +184,7 @@ export function ArchiveHome() {
       : DEFAULT_GRADE;
   const state = getArchiveView(search, grade);
   const needsGrade = useConfiguredGrade && configuration.phase === "loading";
+  const volumeGrade = state.grade ?? grade;
   const scope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
   const guest = snapshot.status === "anonymous";
   const signedIn = snapshot.status === "authenticated";
@@ -213,7 +227,9 @@ export function ArchiveHome() {
       bookmarkReturn.current = undefined;
       return;
     }
-    if (state.readingId !== undefined) return;
+    // The lazy cover changes the height above the timeline when a direct
+    // reader closes. Restore the bookmark only once its actual DOM is mounted.
+    if (state.readingId !== undefined || !mountedVolumeHeader) return;
     const returningId = bookmarkReturn.current;
     bookmarkReturn.current = undefined;
     // Direct bookmarks have no invoking element for the native dialog to restore.
@@ -228,7 +244,7 @@ export function ArchiveHome() {
       ".chapter-section > h2",
     );
     (card ?? heading)?.focus();
-  }, [standaloneTimeline, state.readingId]);
+  }, [standaloneTimeline, state.readingId, mountedVolumeHeader]);
 
   function close() {
     if (originEntry === state.readingId) {
@@ -246,30 +262,21 @@ export function ArchiveHome() {
 
   const recordOverlay = state.readingId && (
     <Suspense fallback={<LoadingState label="正在打开阅读页" />}>
-      <Reader
-        key={state.readingId}
-        id={state.readingId}
-        close={close}
-      />
+      <Reader key={state.readingId} id={state.readingId} close={close} />
     </Suspense>
   );
 
   return (
     <div className="archive-home">
-      <header className="archive-hero">
-        <div>
-          <span className="archive-eyebrow">2025级十五班 · 数字班史</span>
-          <h1>15班史记</h1>
-          <p>七上至九下 · 英雄志与荒诞事</p>
-        </div>
-        <div className="archive-hero-aside">
-          <span>{chapter ? "当前栏目" : "当前卷"}</span>
-          <strong>{state.grade ?? state.label}</strong>
-          <p>
-            从教室里的第一声喧闹开始，记录每一个名字、每一次事件，以及它们在时间里的位置。
-          </p>
-        </div>
-      </header>
+      {bookVisible && (
+        <Suspense
+          fallback={
+            <div className="volume-header-placeholder" aria-hidden="true" />
+          }
+        >
+          <VolumeHeader grade={volumeGrade} ref={setMountedVolumeHeader} />
+        </Suspense>
+      )}
       {signedIn ? (
         <Suspense fallback={null}>
           <ScopedBanner />
@@ -279,33 +286,40 @@ export function ArchiveHome() {
           item={commemoration.phase === "ready" ? commemoration.data : null}
         />
       )}
-      <div className="archive-actions">
-        <ArchiveSearchEntry
-          key={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
-          reading={
-            !!state.readingId || !!search.reading || !!search.readingPerson
-          }
-        />
-        <RandomEntry
-          key={scope}
-          reading={!!state.readingId}
-          visible={state.view !== "characters" && !chapter}
-        />
-      </div>
-      <Suspense
-        fallback={<div className="archive-filter-loading" aria-hidden="true" />}
-      >
-        <ArchiveFilters state={state} />
-      </Suspense>
-      {(hasSorting || state.view === "latest") && !needsGrade && (
+      <section className="archive-catalog" aria-label="卷目">
+        <div className="archive-actions">
+          <ArchiveSearchEntry
+            key={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
+            reading={
+              !!state.readingId || !!search.reading || !!search.readingPerson
+            }
+          />
+          <RandomEntry
+            key={scope}
+            reading={!!state.readingId}
+            visible={state.view !== "characters" && !chapter}
+          />
+        </div>
         <Suspense
           fallback={
-            <div className="archive-ordering-loading" aria-hidden="true" />
+            <div className="archive-filter-loading" aria-hidden="true" />
           }
         >
-          <RecordOrdering state={state} layoutOnly={state.view === "latest"} />
+          <ArchiveFilters state={state} />
         </Suspense>
-      )}
+        {(hasSorting || state.view === "latest") && !needsGrade && (
+          <Suspense
+            fallback={
+              <div className="archive-ordering-loading" aria-hidden="true" />
+            }
+          >
+            <RecordOrdering
+              state={state}
+              layoutOnly={state.view === "latest"}
+            />
+          </Suspense>
+        )}
+      </section>
       <section
         ref={archiveBrowser}
         aria-label={state.label}
@@ -356,6 +370,15 @@ export function ArchiveHome() {
         )}
       </section>
       {!chapter && recordOverlay}
+      {bookVisible && (
+        <Suspense
+          fallback={
+            <div className="volume-footer-placeholder" aria-hidden="true" />
+          }
+        >
+          <DeferredVolumeFooter grade={volumeGrade} />
+        </Suspense>
+      )}
       <BackToTop />
     </div>
   );
