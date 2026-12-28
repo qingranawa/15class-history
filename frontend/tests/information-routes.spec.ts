@@ -148,3 +148,70 @@ test("contribution uses responsive semantic sections and connected routes", asyn
   await expect(page).toHaveURL(/\/joinus$/);
   await expect(page.getByRole("main")).toHaveCount(1);
 });
+
+for (const width of [390, 1440]) {
+  for (const theme of ["light", "dark"] as const) {
+    test(`information surfaces and recruitment actions share the radius token at ${width}px ${theme}`, async ({
+      page,
+      baseURL,
+    }) => {
+      await page.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== new URL(baseURL!).origin) return route.abort();
+        if (url.pathname.startsWith("/api/")) {
+          return route.fulfill({
+            status: 401,
+            json: { error: "合成匿名会话" },
+          });
+        }
+        return route.continue();
+      });
+      await page.setViewportSize({ width, height: 900 });
+      for (const [route, surfaceCount] of [
+        ["/guide", 1],
+        ["/contribute", 2],
+        ["/joinus", 3],
+      ] as const) {
+        await page.goto(route);
+        await page.locator("main h1").waitFor();
+        await page.evaluate((value) => {
+          document.documentElement.dataset.theme = value;
+        }, theme);
+        const layout = page.locator("main .archive-information-layout");
+        await expect(layout).toHaveCount(1);
+        const surfaces = layout.locator(".information-surface");
+        await expect(surfaces).toHaveCount(surfaceCount);
+        const sharedRadius = await page.evaluate(() => {
+          const token = document.createElement("div");
+          token.style.borderRadius = "var(--radius)";
+          document.body.append(token);
+          const value = getComputedStyle(token).borderRadius;
+          token.remove();
+          return value;
+        });
+        for (const surface of await surfaces.all()) {
+          await expect(surface).toHaveCSS("border-radius", sharedRadius);
+        }
+        if (route === "/joinus") {
+          const actions = layout.locator(".join-button");
+          await expect(actions).toHaveCount(3);
+          for (const action of await actions.all()) {
+            await expect(action).toHaveAttribute("data-slot", "button");
+            await expect(action).toHaveCSS("border-radius", sharedRadius);
+          }
+          await layout.getByRole("link", { name: "探索招募岗位" }).click();
+          await expect(page).toHaveURL(/#positions$/);
+          await layout.getByRole("link", { name: "加入编纂委员会" }).click();
+          await expect(page).toHaveURL(/#join-application$/);
+        }
+        expect(
+          await page.evaluate(
+            () =>
+              document.documentElement.scrollWidth <=
+              document.documentElement.clientWidth,
+          ),
+        ).toBe(true);
+      }
+    });
+  }
+}

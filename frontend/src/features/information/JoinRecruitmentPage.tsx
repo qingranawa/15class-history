@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { ArrowRight, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { roleLabel } from "@/session/staff-roles";
+import { InformationSurface } from "./InformationLayout";
 import "./join-recruitment.css";
 
 const positions = [
@@ -42,7 +43,7 @@ export function JoinRecruitmentPage() {
     application.current?.scrollIntoView({ block: "start" });
   }
   return (
-    <article className="join-recruitment" aria-label="加入我们">
+    <>
       <header className="join-hero">
         <div className="join-hero__content">
           <p className="join-kicker">JOIN OUR EDITORIAL COMMITTEE</p>
@@ -55,7 +56,7 @@ export function JoinRecruitmentPage() {
             每一段值得铭记的时光，都需要有人记录。我们邀请热爱记录、尊重事实、愿意承担责任的你，与我们共同编纂属于十五班的历史。
           </p>
           <div className="join-actions">
-            <Button asChild className="join-button">
+            <Button asChild size="lg" className="join-button">
               <a href="#positions">
                 探索招募岗位 <ArrowDown size={16} aria-hidden="true" />
               </a>
@@ -63,6 +64,7 @@ export function JoinRecruitmentPage() {
             <Button
               asChild
               variant="outline"
+              size="lg"
               className="join-button join-button--outline"
             >
               <a href="#join-application">提交加入申请</a>
@@ -74,7 +76,10 @@ export function JoinRecruitmentPage() {
         </div>
       </header>
 
-      <section className="join-mission" aria-labelledby="join-mission">
+      <InformationSurface
+        className="join-mission"
+        aria-labelledby="join-mission"
+      >
         <h2 id="join-mission">
           让记忆有迹可循，
           <br />
@@ -83,7 +88,7 @@ export function JoinRecruitmentPage() {
         <p>
           我们致力于真实、审慎、有序地记录班级历史，尊重每一位同学的权利，让共同经历的时光得以保存与传承。
         </p>
-      </section>
+      </InformationSurface>
 
       <section
         className="join-section"
@@ -121,7 +126,7 @@ export function JoinRecruitmentPage() {
         </ol>
       </section>
 
-      <section
+      <InformationSurface
         className="join-section join-principles"
         aria-labelledby="join-principles"
       >
@@ -135,10 +140,10 @@ export function JoinRecruitmentPage() {
             </div>
           ))}
         </div>
-        <Link className="join-inline" to="/principle">
+        <Link className="text-link join-inline" to="/principle">
           阅读《15班史记》编纂宪章 <ArrowRight size={16} aria-hidden="true" />
         </Link>
-      </section>
+      </InformationSurface>
 
       <section className="join-section" aria-labelledby="join-process">
         <p className="join-kicker">03 / APPLICATION PROCESS</p>
@@ -187,16 +192,19 @@ export function JoinRecruitmentPage() {
         </div>
       </section>
 
-      <section className="join-closing" aria-labelledby="join-closing">
+      <InformationSurface
+        className="join-closing"
+        aria-labelledby="join-closing"
+      >
         <p className="join-kicker">THE NEXT CHAPTER</p>
         <h2 id="join-closing">下一篇章，由我们共同书写。</h2>
         <p>十五班的历史，也有你的笔迹。</p>
-        <Button asChild className="join-button">
+        <Button asChild size="lg" className="join-button">
           <a href="#join-application">
             加入编纂委员会 <ArrowRight size={16} aria-hidden="true" />
           </a>
         </Button>
-      </section>
-    </article>
+      </InformationSurface>
+    </>
   );
 }

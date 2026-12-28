@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Link } from "react-router";
-import "./information.css";
+import { InformationLayout, InformationSurface } from "./InformationLayout";
 import { JoinRecruitmentPage } from "./JoinRecruitmentPage";
 
 const pages = {
@@ -55,7 +55,7 @@ const pages = {
           aria-labelledby="contribute-methods"
         >
           <h2 id="contribute-methods">投稿方式</h2>
-          <div className="editorial-info__methods">
+          <InformationSurface as="div" className="editorial-info__methods">
             <article className="editorial-info__method editorial-info__method--primary">
               <FileText
                 className="editorial-info__icon"
@@ -105,20 +105,24 @@ const pages = {
                 </p>
               </div>
             </article>
-          </div>
+          </InformationSurface>
         </section>
         <section
           className="editorial-info__section"
           aria-labelledby="contribute-requirements"
         >
           <h2 id="contribute-requirements">投稿要求</h2>
-          <ol className="editorial-info__steps" role="list">
+          <InformationSurface
+            as="ol"
+            className="editorial-info__steps"
+            role="list"
+          >
             <li>内容真实、语言生动，可采用文言或白话。</li>
             <li>涉及人物请使用真实姓名或常用昵称。</li>
             <li>
               文字可直接在线投稿；图片、截图等素材可通过邮件或联系编委会提交。
             </li>
-          </ol>
+          </InformationSurface>
           <div className="editorial-info__note">
             <Clock3
               className="editorial-info__icon"
@@ -153,25 +157,9 @@ export function InformationPage({ page }: { page: InformationPagePath }) {
     };
   }, [page]);
 
-  if (page === "joinus") return <JoinRecruitmentPage />;
-
   return (
-    <section
-      className={
-        page === "contribute"
-          ? "archive-information archive-information--editorial"
-          : "archive-information"
-      }
-    >
-      <article
-        className={
-          page === "contribute"
-            ? "editorial-info"
-            : "archive-information__content"
-        }
-      >
-        {pages[page]}
-      </article>
-    </section>
+    <InformationLayout page={page}>
+      {page === "joinus" ? <JoinRecruitmentPage /> : pages[page]}
+    </InformationLayout>
   );
 }
