@@ -64,21 +64,17 @@
   transform: scaleX(0);
   transform-origin: center;
 }
-:is(.archive-desktop-navigation, .archive-term)
-  a[aria-current="page"],
+:is(.archive-desktop-navigation, .archive-term) a[aria-current="page"],
 :is(.archive-desktop-navigation, .archive-term) a:hover {
   color: var(--catalog-accent);
 }
-:is(.archive-desktop-navigation, .archive-term)
-  a[aria-current="page"] {
+:is(.archive-desktop-navigation, .archive-term) a[aria-current="page"] {
   font-weight: 600;
 }
-:is(.archive-desktop-navigation, .archive-term)
-  a[aria-current="page"]::after {
+:is(.archive-desktop-navigation, .archive-term) a[aria-current="page"]::after {
   transform: scaleX(1);
 }
-:is(.archive-desktop-navigation, .archive-term)
-  a:focus-visible {
+:is(.archive-desktop-navigation, .archive-term) a:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }
