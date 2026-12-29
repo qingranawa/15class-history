@@ -36,3 +36,5 @@ covers_branch: main
 - [权利保障与监督受理接口](../api/rights-contract.md) — `/rights` 权利告知与导航、`/rights/ticket` 专用事务工单、`/rights/records` 本人史事授权查询、`/rights/query` 凭证查询及 `/rights/report` 独立监督举报；`/account?tab=tickets` 本人工单，`/admin?tab=tickets` 审议办理和监护核验，`/admin?tab=reports` 独立监督举报。正式政策、实际授权、回避、保密与通知配置须分别满足。
 
 - [公告与委员会文件发布接口](../api/publications.md) — 公告、正式文件分别存储和审发；路由 `/announcements`、`/announcements/documents` 与独立后台；可见范围同时约束列表、正文、版本、附件和通知。真实发文授权及定时调度配置独立核验。
+
+- [雁过留声：在线评注接口](../api/record-comments-contract.md) — 史事公开范围、身份核验、同意、审议、本人撤回、保密、实际受理配置及保留清理，旧本机评注不迁移。后台评论审议 `/admin?tab=comments`。

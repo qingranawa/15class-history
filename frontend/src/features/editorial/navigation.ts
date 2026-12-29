@@ -24,6 +24,7 @@ type NavigationId =
   | "materials"
   | "drafts"
   | "review"
+  | "comments"
   | "published"
   | "characters"
   | "committee"
@@ -76,6 +77,12 @@ export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
       },
       { id: "drafts", label: "草稿", icon: FilePenLine, role: "DraftWriter" },
       { id: "review", label: "待审核", icon: ClipboardCheck, role: "Reviewer" },
+      {
+        id: "comments",
+        label: "评论审议",
+        icon: ClipboardCheck,
+        role: "Reviewer",
+      },
       {
         id: "characters",
         label: "相关人物",

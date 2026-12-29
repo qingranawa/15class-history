@@ -16,9 +16,9 @@ import "./archive-reader.css";
 const ShareRecord = lazy(() =>
   import("./ShareRecord").then(({ ShareRecord }) => ({ default: ShareRecord })),
 );
-const LocalComments = lazy(() =>
-  import("./LocalComments").then(({ LocalComments }) => ({
-    default: LocalComments,
+const OnlineComments = lazy(() =>
+  import("./LocalComments").then(({ OnlineComments }) => ({
+    default: OnlineComments,
   })),
 );
 const QuickRecordEdit = lazy(() =>
@@ -311,7 +311,7 @@ export function ArchiveReader({
             </Suspense>
           )}
           <Suspense fallback={null}>
-            <LocalComments
+            <OnlineComments
               key={`${snapshot.epoch}:${id}:${query.dataUpdatedAt}`}
               detail={result}
             />
