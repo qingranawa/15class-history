@@ -1,0 +1,32 @@
+.comment-moderation {
+  display: grid;
+  gap: 1rem;
+}
+.comment-moderation h1 {
+  font-family: var(--font-display, serif);
+  font-size: 1.5rem;
+}
+.comment-moderation label {
+  display: grid;
+  gap: 0.35rem;
+  max-width: 32rem;
+}
+.comment-moderation__review {
+  display: grid;
+  gap: 0.75rem;
+  border-top: 1px solid var(--border);
+  padding-block: 1rem;
+}
+.comment-moderation__review p,
+.comment-moderation__text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-width: 28rem;
+}
+.comment-moderation .comment-moderation__confirm,
+.comment-moderation__actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+}

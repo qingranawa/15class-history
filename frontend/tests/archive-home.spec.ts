@@ -41,36 +41,73 @@ function routeArchive(page: Page, options: {
     switch (url.pathname) {
       case "/api/auth/me":
         return respond({
-          id: bearer.endsWith("first") ? 31 : 32, username: bearer.endsWith("first") ? "合成初始账户" : "合成第二账户",
-          role: options.role ?? "Reviewer", accessLevel: bearer.endsWith("first") ? 2 : 0, rosterVerified: false,
+          id: bearer.endsWith("first") ? 31 : 32,
+          username: bearer.endsWith("first") ? "合成初始账户" : "合成第二账户",
+          role: options.role ?? "Reviewer",
+          accessLevel: bearer.endsWith("first") ? 2 : 0,
+          rosterVerified: false,
         });
-      case "/api/auth/revoke-session": return respond({ revoked: true });
+      case "/api/auth/revoke-session":
+        return respond({ revoked: true });
       case "/api/plugin-credentials":
         return respond([]);
       case "/api/mcp/public/grants":
         return respond({ enabled: true, grants: [] });
+      case "/api/record-comments":
+        return respond({
+          enabled: false,
+          posting_open: false,
+          notice_version: null,
+          privacy_notice: null,
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 20,
+        });
+      case "/api/record-comments/mine":
+        return respond({
+          can_post: false,
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 20,
+        });
       case "/api/announcements/important":
         return respond({ items: [] });
-      case "/api/config/public": return respond({ defaultGrade: options.term ?? "八上" });
-      case "/api/commemorations/today": return respond([]);
-      case "/api/characters": return respond([{ id: 72, name: "松鼠", nicknames: ["小松"] }]);
+      case "/api/config/public":
+        return respond({ defaultGrade: options.term ?? "八上" });
+      case "/api/commemorations/today":
+        return respond([]);
+      case "/api/characters":
+        return respond([{ id: 72, name: "松鼠", nicknames: ["小松"] }]);
       case "/api/topics":
       case "/api/biographies":
       case "/api/committee-history":
-      case "/api/timeline": return respond([]);
+      case "/api/timeline":
+        return respond([]);
       case "/api/records": {
         const type = url.searchParams.get("type") as Type;
-        if (!["zhengshi", "waishi", "xishi"].includes(type) || url.searchParams.get("status") !== "approved") {
+        if (
+          !["zhengshi", "waishi", "xishi"].includes(type) ||
+          url.searchParams.get("status") !== "approved"
+        ) {
           disallowed.push(url.pathname);
           return respond({ error: "invalid test request" }, 400);
         }
         const status = options.listStatus?.(type) ?? 200;
         if (status !== 200) return respond({ error: "unavailable" }, status);
-        const fallback = type === "zhengshi" ? [a, b, denied] : type === "waishi" ? [history] : [drama];
+        const fallback =
+          type === "zhengshi"
+            ? [a, b, denied]
+            : type === "waishi"
+              ? [history]
+              : [drama];
         return respond(await (options.select?.(type, bearer) ?? fallback));
       }
       default: {
-        const record = /^\/api\/records\/(\d+)(\/versions|\/relations)?$/.exec(url.pathname);
+        const record = /^\/api\/records\/(\d+)(\/versions|\/relations)?$/.exec(
+          url.pathname,
+        );
         if (!record) {
           disallowed.push(url.pathname);
           return route.abort();
@@ -79,13 +116,21 @@ function routeArchive(page: Page, options: {
         if (record[2] === "/relations") return respond([]);
         if (record[2] === "/versions") {
           const versions = options.versions?.(id) ?? [makeVersion(id)];
-          return respond(versions.map((item, index) => ({
-            id: id * 10 + index + 1, name: "原文",
-            access_level: id === protectedRecord.id ? protectedRecord.access_level : 0,
-            ...(item as object),
-          })));
+          return respond(
+            versions.map((item, index) => ({
+              id: id * 10 + index + 1,
+              name: "原文",
+              access_level:
+                id === protectedRecord.id ? protectedRecord.access_level : 0,
+              ...(item as object),
+            })),
+          );
         }
-        const body = options.detail?.(id) ?? [a, b, history, drama, denied, protectedRecord].find((row) => row.id === id);
+        const body =
+          options.detail?.(id) ??
+          [a, b, history, drama, denied, protectedRecord].find(
+            (row) => row.id === id,
+          );
         const status = options.detailStatus?.(id) ?? 200;
         if (status !== 200) return respond({ error: "restricted" }, status);
         return body ? respond(body) : respond({ error: "不存在" }, 404);
@@ -992,14 +1037,20 @@ test("archive navigation adapts at mobile, tablet and desktop widths", async ({ 
   await expect(sheet.getByRole("button", { name: "查看全部正史" })).toBeVisible();
 });
 
-test("legacy search, random reading and private-browser annotations are interactive", async ({ page }) => {
+test("legacy search, random reading and closed online comments are interactive", async ({
+  page,
+}) => {
   await routeArchive(page).attach;
   await page.goto(baseURL + "/?view=zhengshi");
   await page.getByRole("button", { name: "搜索全部史事" }).click();
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill(a.title);
-  await expect(search.getByRole("link", { name: new RegExp(a.title) })).toBeVisible();
-  await expect(search.getByRole("link", { name: new RegExp(b.title) })).toHaveCount(0);
+  await expect(
+    search.getByRole("link", { name: new RegExp(a.title) }),
+  ).toBeVisible();
+  await expect(
+    search.getByRole("link", { name: new RegExp(b.title) }),
+  ).toHaveCount(0);
   await search
     .getByRole("searchbox", { name: "搜索史事关键词" })
     .press("ArrowDown");
@@ -1023,11 +1074,10 @@ test("legacy search, random reading and private-browser annotations are interact
   await random.getByRole("link", { name: "阅读全文", exact: false }).click();
   const dialogue = page.getByRole("dialog", { name: "史事详情" });
   const notes = dialogue.getByRole("region", { name: "雁过留声" });
-  await notes.getByLabel("评注内容").fill("合成本地笔记");
-  await notes.getByRole("button", { name: "留下评注" }).click();
-  await expect(notes.getByText("合成本地笔记")).toBeVisible();
+  await expect(notes.getByText("在线评论功能尚未开放。")).toBeVisible();
+  await expect(notes.getByRole("button", { name: "提交评论" })).toHaveCount(0);
   await page.reload();
-  await expect(notes.getByText("合成本地笔记")).toBeVisible();
+  await expect(notes.getByText("在线评论功能尚未开放。")).toBeVisible();
 });
 
 test("the search date range is inclusive and excludes invalid calendar dates", async ({
@@ -1059,37 +1109,45 @@ test("the search date range is inclusive and excludes invalid calendar dates", a
   await expect(hits).toHaveCount(0);
 });
 
-test("a public note survives a browser storage failure as an unsaved draft", async ({
+test("closed public comments do not inspect or migrate old storage", async ({
   page,
 }) => {
   await page.addInitScript(() => {
+    const getItem = Storage.prototype.getItem;
     const setItem = Storage.prototype.setItem;
+    const removeItem = Storage.prototype.removeItem;
+    const operations: string[] = [];
+    Object.defineProperty(window, "__legacyCommentOperations", {
+      value: operations,
+    });
+    Storage.prototype.getItem = function (key) {
+      if (key.startsWith("hs_comments")) operations.push("read");
+      return getItem.call(this, key);
+    };
     Storage.prototype.setItem = function (key, value) {
-      if (key.startsWith("hs_comments_public_v3:")) {
-        throw new DOMException(
-          "synthetic quota exhaustion",
-          "QuotaExceededError",
-        );
-      }
+      if (key.startsWith("hs_comments")) operations.push("write");
       return setItem.call(this, key, value);
+    };
+    Storage.prototype.removeItem = function (key) {
+      if (key.startsWith("hs_comments")) operations.push("delete");
+      return removeItem.call(this, key);
     };
   });
   await routeArchive(page).attach;
   await page.goto(baseURL + "/?view=zhengshi&readingRecord=1");
   const notes = page.getByRole("region", { name: "雁过留声" });
+  await expect(notes.getByText("在线评论功能尚未开放。")).toBeVisible();
   await expect(
-    notes.getByText(/公开史事的评注只保存在本机浏览器/),
+    notes.getByText(/旧版本机评注不会自动读取、上传或删除/),
   ).toBeVisible();
-  const draft = notes.getByLabel("评注内容");
-  await draft.fill("合成未保存评注");
-  await notes.getByRole("button", { name: "留下评注" }).click();
-  await expect(notes.getByRole("alert")).toHaveText(
-    "本机存储不可用，评注未保存。",
-  );
-  await expect(draft).toHaveValue("合成未保存评注");
-  await expect(notes.getByText("合成未保存评注", { exact: true })).toHaveCount(
-    0,
-  );
+  expect(
+    await page.evaluate(
+      () =>
+        (window as Window & { __legacyCommentOperations: string[] })
+          .__legacyCommentOperations,
+    ),
+  ).toEqual([]);
+  await expect(notes.getByLabel("评论内容")).toHaveCount(0);
 });
 
 test("search keeps criteria through reading and reopening only until clear or an account switch", async ({

@@ -26,6 +26,10 @@ import {
   handlePublications,
   runScheduledPublications,
 } from "./routes/publications.js";
+import {
+  handleRecordComments,
+  purgeExpiredComments,
+} from "./routes/record-comments.js";
 import { handleRights } from "./routes/rights.js";
 import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
 
@@ -36,6 +40,8 @@ export default {
   async scheduled(_controller, env, ctx) {
     if (env.RECRUITMENT_RETENTION_APPROVED === "true")
       ctx.waitUntil(purgeExpiredRecruitment(env));
+    if (env.RECORD_COMMENTS_RETENTION_APPROVED === "true")
+      ctx.waitUntil(purgeExpiredComments(env));
     if (env.PUBLICATIONS_SCHEDULER_ENABLED === "true")
       ctx.waitUntil(runScheduledPublications(env));
   },
@@ -78,6 +84,11 @@ export default {
     let response;
     try {
       if (
+        path === "/api/record-comments" ||
+        path.startsWith("/api/record-comments/")
+      ) {
+        response = await handleRecordComments(request, env, path);
+      } else if (
         /^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(
           path,
         )
