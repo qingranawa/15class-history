@@ -4,7 +4,8 @@ import { z } from "zod/mini";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
-import { useEditor } from "@/features/editorial/lifecycle";
+import { useEditor, queryData } from "@/features/editorial/lifecycle";
+import { ApiError } from "@/api/client";
 
 const base = "/api/recruitment/admin/guardian-grants";
 const configSchema = z.object({ notice_version: z.string() });
@@ -62,7 +63,7 @@ function InitialVerification({
 }: {
   noticeVersion: string;
   locked: boolean;
-  submit: (body: object) => Promise<boolean>;
+  submit: (body: object, form: HTMLFormElement) => Promise<boolean>;
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -81,17 +82,20 @@ function InitialVerification({
     )
       return;
     if (
-      await submit({
-        name: name.trim(),
-        email: email.trim(),
-        verification_reference: ref,
-        verification_method: method,
-        identity_verified: true,
-        relationship_verified: true,
-        private_channel_verified: true,
-        precheck_consent_verified: true,
-        notice_version: noticeVersion,
-      })
+      await submit(
+        {
+          name: name.trim(),
+          email: email.trim(),
+          verification_reference: ref,
+          verification_method: method,
+          identity_verified: true,
+          relationship_verified: true,
+          private_channel_verified: true,
+          precheck_consent_verified: true,
+          notice_version: noticeVersion,
+        },
+        event.currentTarget,
+      )
     ) {
       setName("");
       setEmail("");
@@ -191,8 +195,17 @@ function InitialVerification({
   );
 }
 export function RecruitmentGuardianWorkspace() {
-  const { identity, epoch, read, write, runPending, clearDirty, markDirty } =
-    useEditor();
+  const {
+    identity,
+    epoch,
+    read,
+    write,
+    runPending,
+    beginFormSave,
+    commitFormSave,
+    hasNewerFormChanges,
+  } = useEditor();
+  const { markManualDirty, clearManualDirty } = useEditor();
   const query = useQuery({
     queryKey: ["editor", identity.id, epoch, "recruitment-guardian-grants"],
     queryFn: async ({ signal }) => {
@@ -220,34 +233,95 @@ export function RecruitmentGuardianWorkspace() {
   const approvalKeys = useRef(
     new Map<string, { key: string; revision: number }>(),
   );
-  const active = !query.isError && query.data;
-  async function mutate(action: () => Promise<void>) {
+  const active = queryData(query);
+  const issueAttempt = useRef<{ digest: string; key: string } | undefined>(
+    undefined,
+  );
+  const [issueGeneration, setIssueGeneration] = useState(0);
+  async function mutate(
+    action: () => Promise<void>,
+    verify?: (items: Grant[]) => boolean,
+  ) {
     if (busyRef.current) return false;
     busyRef.current = true;
     setBusy(true);
     setNotice(undefined);
     try {
-      await runPending(action);
-      setNotice({ text: "操作已受理。", error: false });
-      await query.refetch();
+      await runPending(async () => {
+        await action();
+        const refreshed = await query.refetch();
+        if (!refreshed.isSuccess || (verify && !verify(refreshed.data.items)))
+          throw new Error("核验事项尚待核对");
+      });
+      setNotice({ text: "操作已受理并重新核对。", error: false });
       return true;
     } catch {
       setNotice({
         text: "无法确认操作结果。请核对真实证据及最新状态，再重试同一操作。",
         error: true,
       });
-      await query.refetch();
       return false;
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
   }
-  function issue(body: object) {
-    return mutate(async () => {
-      await write(base, "POST", body);
-      clearDirty();
-    });
+  async function issue(body: object, form: HTMLFormElement) {
+    const submitted = beginFormSave(form);
+    let issued: Grant | undefined;
+    const accepted = await mutate(
+      async () => {
+        const serialized = JSON.stringify(body);
+        const digest = Array.from(
+          new Uint8Array(
+            await crypto.subtle.digest(
+              "SHA-256",
+              new TextEncoder().encode(serialized),
+            ),
+          ),
+        ).join(".");
+        if (issueAttempt.current && issueAttempt.current.digest !== digest)
+          throw new Error("上次核验仍待核对");
+        issueAttempt.current ??= { digest, key: crypto.randomUUID() };
+        try {
+          issued = await read(base, grantSchema, {
+            method: "POST",
+            headers: { "Idempotency-Key": issueAttempt.current.key },
+            body: serialized,
+          });
+        } catch (error) {
+          if (
+            error instanceof ApiError &&
+            error.status < 500 &&
+            error.status !== 409
+          )
+            issueAttempt.current = undefined;
+          throw error;
+        }
+        if (
+          issued.issued_by !== identity.id ||
+          issued.verification_reference !==
+            (body as { verification_reference?: string }).verification_reference
+        )
+          throw new Error("提交核验不符");
+      },
+      (items) =>
+        !!issued &&
+        items.some(
+          (item) =>
+            item.grant_id === issued!.grant_id &&
+            item.revision >= issued!.revision,
+        ),
+    );
+    if (
+      !accepted ||
+      hasNewerFormChanges(submitted) ||
+      !commitFormSave(submitted)
+    )
+      return false;
+    issueAttempt.current = undefined;
+    setIssueGeneration((n) => n + 1);
+    return true;
   }
   function closeApproval() {
     if (busyRef.current) return;
@@ -263,36 +337,44 @@ export function RecruitmentGuardianWorkspace() {
       revision: grant.revision,
     };
     approvalKeys.current.set(grant.grant_id, pending);
-    await mutate(async () => {
-      const response = await read(
-        base + "/" + encodeURIComponent(grant.grant_id) + "/approve",
-        approvalSchema,
-        {
-          method: "POST",
-          headers: {
-            "Idempotency-Key": pending.key,
-            "If-Match": `"${pending.revision}"`,
+    await mutate(
+      async () => {
+        const response = await read(
+          base + "/" + encodeURIComponent(grant.grant_id) + "/approve",
+          approvalSchema,
+          {
+            method: "POST",
+            headers: {
+              "Idempotency-Key": pending.key,
+              "If-Match": `"${pending.revision}"`,
+            },
+            body: JSON.stringify({
+              verification_reference: grant.verification_reference,
+              independent_verified: true,
+            }),
           },
-          body: JSON.stringify({
-            verification_reference: grant.verification_reference,
-            independent_verified: true,
-          }),
-        },
-      );
-      approvalKeys.current.delete(grant.grant_id);
-      // Wait until the human has explicitly closed the isolated token dialog.
-      // It is shown only to the currently authenticated second verifier.
-      clearDirty();
-      setTarget(undefined);
-      setIndependent(false);
-      setConfirmation(response.guardian_confirmation_token);
-      markDirty();
-    });
+        );
+        approvalKeys.current.delete(grant.grant_id);
+        // Wait until the human has explicitly closed the isolated token dialog.
+        // It is shown only to the currently authenticated second verifier.
+        setTarget(undefined);
+        setIndependent(false);
+        setConfirmation(response.guardian_confirmation_token);
+        markManualDirty();
+      },
+      (items) =>
+        items.some(
+          (item) =>
+            item.grant_id === grant.grant_id &&
+            item.status === "approved" &&
+            item.revision > grant.revision,
+        ),
+    );
   }
   function dismissConfirmation() {
     if (busyRef.current) return;
     setConfirmation(undefined);
-    clearDirty();
+    clearManualDirty();
   }
   return (
     <section className="editorial-panel recruitment-admin">
@@ -319,9 +401,9 @@ export function RecruitmentGuardianWorkspace() {
       ) : (
         <>
           <InitialVerification
-            key={active.notice_version}
+            key={active.notice_version + ":" + issueGeneration}
             noticeVersion={active.notice_version}
-            locked={busy || query.isFetching}
+            locked={busy || query.isFetching || query.isError}
             submit={issue}
           />
           <div className="recruitment-admin__actions">
@@ -385,7 +467,9 @@ export function RecruitmentGuardianWorkspace() {
                             <Button
                               type="button"
                               variant="outline"
-                              disabled={busy || query.isFetching}
+                              disabled={
+                                busy || query.isFetching || query.isError
+                              }
                               onClick={() => {
                                 setTarget(grant);
                                 setIndependent(false);
@@ -400,25 +484,35 @@ export function RecruitmentGuardianWorkspace() {
                           <Button
                             type="button"
                             variant="outline"
-                            disabled={busy || query.isFetching}
+                            disabled={busy || query.isFetching || query.isError}
                             onClick={() => {
                               if (
                                 window.confirm(
                                   "确认撤销此核验事项？撤销后不可用于申请。",
                                 )
                               )
-                                void mutate(async () => {
-                                  await write(
-                                    base +
-                                      "/" +
-                                      encodeURIComponent(grant.grant_id) +
-                                      "/revoke",
-                                    "POST",
-                                    {},
-                                    grant.revision,
-                                  );
-                                  approvalKeys.current.delete(grant.grant_id);
-                                });
+                                void mutate(
+                                  async () => {
+                                    await write(
+                                      base +
+                                        "/" +
+                                        encodeURIComponent(grant.grant_id) +
+                                        "/revoke",
+                                      "POST",
+                                      {},
+                                      grant.revision,
+                                      true,
+                                    );
+                                    approvalKeys.current.delete(grant.grant_id);
+                                  },
+                                  (items) =>
+                                    items.some(
+                                      (item) =>
+                                        item.grant_id === grant.grant_id &&
+                                        item.status === "revoked" &&
+                                        item.revision > grant.revision,
+                                    ),
+                                );
                             }}
                           >
                             撤销核验

@@ -457,3 +457,63 @@ test("workbench uses actual aggregate counts and links to requested pending filt
   ).toBeVisible();
   expect(stats).toBeGreaterThan(0);
 });
+
+test("recruitment preserves written feedback when actual readback fails", async ({
+  page,
+}) => {
+  let detail = { ...sample, allowed_actions: ["request_supplement"] };
+  let writes = 0,
+    failedRead = false;
+  await setup(page, (route, url) => {
+    const base = "/api/recruitment/admin/applications";
+    if (url.pathname === base)
+      return route.fulfill({
+        json: { items: [detail], total: 1, page: 1, page_size: 20 },
+      });
+    if (url.pathname === base + "/" + id) {
+      if (failedRead)
+        return route.fulfill({
+          status: 503,
+          json: { error: "synthetic unavailable" },
+        });
+      return route.fulfill({ json: detail });
+    }
+    if (url.pathname === base + "/" + id + "/workflow") {
+      writes++;
+      failedRead = true;
+      detail = {
+        ...detail,
+        workflow_status: "supplement",
+        status: "contact",
+        revision: detail.revision + 1,
+        allowed_actions: [],
+      };
+      return route.fulfill({ json: detail });
+    }
+  });
+  await page.goto("/admin?tab=recruitment");
+  await page.getByRole("button", { name: "查看与审核" }).click();
+  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  await selectSharedOption(
+    dialog.getByRole("combobox", { name: "办理动作" }),
+    "request_supplement",
+  );
+  await dialog.getByLabel("向申请人公开的正式内容").fill("合成保留反馈");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(
+    dialog.getByRole("alert").filter({ hasText: "未能确认操作结果" }),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("向申请人公开的正式内容")).toHaveValue(
+    "合成保留反馈",
+  );
+  expect(writes).toBe(1);
+  await expect(
+    dialog.getByRole("button", { name: "提交办理操作" }),
+  ).toBeDisabled();
+  page.once("dialog", (d) => d.dismiss());
+  await dialog
+    .getByRole("button", { name: "关闭", exact: true })
+    .last()
+    .click();
+  await expect(dialog).toBeVisible();
+});

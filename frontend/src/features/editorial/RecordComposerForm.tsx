@@ -84,8 +84,8 @@ function RecordForm({
   const [recordSaved, setRecordSaved] = useState(false);
   const savedRef = useRef(false);
   const save = useSave(async () => {
-    clearDirty();
     await finish();
+    clearDirty();
     refreshQueries();
   }, !!relation);
   const canSetLevel = roleAtLeast(identity.role, "SupervisorGeneral");
@@ -210,7 +210,7 @@ function RecordForm({
           record ? "PUT" : "POST",
           payload,
           record?.revision,
-          !!relation,
+          true,
         );
         if (relation) {
           savedRef.current = true;

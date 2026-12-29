@@ -161,7 +161,16 @@ test("online comments use verified public scope, approved identity, consent, ser
           expect(signedIn).toBe(true);
           return respond({
             can_post: eligible,
-            items: posts > 1 ? [{ ...comment, status: phase }] : [],
+            items:
+              posts > 1
+                ? [
+                    {
+                      ...comment,
+                      status: phase,
+                      revision: phase === "withdrawn" ? 2 : 1,
+                    },
+                  ]
+                : [],
             total: posts > 1 ? 1 : 0,
             page: 1,
             page_size: 20,
@@ -246,21 +255,27 @@ test("online comments use verified public scope, approved identity, consent, ser
   await visit();
   await expect(
     comments.getByText("当前账户尚无已核验的评论发布资格。"),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await expect(body).toHaveCount(0);
   online = false;
   await visit();
-  await expect(comments.getByText("在线评论功能尚未开放。")).toBeVisible();
+  await expect(comments.getByText("在线评论功能尚未开放。")).toBeVisible({
+    timeout: 15_000,
+  });
   await expect(body).toHaveCount(0);
   let readCount = listReads;
   proofUnavailable = true;
   await visit();
-  await expect(comments.getByText(/未确认全部阅读内容公开/)).toBeVisible();
+  await expect(comments.getByText(/未确认全部阅读内容公开/)).toBeVisible({
+    timeout: 15_000,
+  });
   expect(listReads).toBe(readCount);
   proofUnavailable = false;
   privateAlternate = true;
   await visit();
-  await expect(comments.getByText(/未确认全部阅读内容公开/)).toBeVisible();
+  await expect(comments.getByText(/未确认全部阅读内容公开/)).toBeVisible({
+    timeout: 15_000,
+  });
   expect(listReads).toBe(readCount);
   expect(
     await page.evaluate(

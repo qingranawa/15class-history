@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod/mini";
 import { ApiError } from "@/api/client";
@@ -142,7 +148,8 @@ function GuardianPanel({
   panelOpen: boolean;
   setPanelOpen: (value: boolean) => void;
 }) {
-  const { identity } = useEditor();
+  const { identity, confirmFormDiscard } = useEditor();
+  const issueForm = useRef<HTMLFormElement>(null);
   const [selected, setSelected] = useState<Row | null>(null);
   const [notice, setNotice] = useState("");
   const issueApproved = policy.open && policy.guardian_consent_enabled;
@@ -168,7 +175,15 @@ function GuardianPanel({
           type="button"
           variant="outline"
           aria-expanded={panelOpen}
-          onClick={() => setPanelOpen(!panelOpen)}
+          onClick={() => {
+            if (
+              panelOpen &&
+              issueForm.current &&
+              !confirmFormDiscard(issueForm.current)
+            )
+              return;
+            setPanelOpen(!panelOpen);
+          }}
         >
           {panelOpen ? "收起核验工作台" : "展开核验工作台"}
         </Button>
@@ -189,11 +204,12 @@ function GuardianPanel({
           )}
           {issueApproved && (
             <IssueForm
+              formRef={issueForm}
               noticeVersion={policy.notice_version}
               checking={checking}
-              onRegistered={(id) => {
+              onRegistered={async (id) => {
                 setNotice(`已登记 ${id}，待另一名人员独立核验；无确认票。`);
-                void reload();
+                await reload();
               }}
             />
           )}
@@ -303,7 +319,7 @@ function GuardianPanel({
             <GuardianDetails
               key={selected.consent_id}
               selected={selected}
-              canApprove={canIssue}
+              canApprove={issueApproved}
               onClose={() => setSelected(null)}
               onChanged={() => void reload()}
             />
@@ -360,15 +376,24 @@ function ReferenceField({
 }
 
 function IssueForm({
+  formRef,
   noticeVersion,
   checking,
   onRegistered,
 }: {
+  formRef: RefObject<HTMLFormElement | null>;
   noticeVersion: string;
   checking: boolean;
-  onRegistered: (id: string) => void;
+  onRegistered: (id: string) => Promise<void>;
 }) {
-  const { read, runPending } = useEditor();
+  const {
+    read,
+    runPending,
+    markDirty,
+    markManualDirty,
+    beginFormSave,
+    commitFormSave,
+  } = useEditor();
   const [type, setType] = useState<keyof typeof labels | "">("");
   const [commitment, setCommitment] = useState("");
   const [reference, setReference] = useState("");
@@ -388,6 +413,7 @@ function IssueForm({
     };
   }, []);
   function edited() {
+    markDirty();
     operation.current = crypto.randomUUID();
     setNotice("");
   }
@@ -404,14 +430,16 @@ function IssueForm({
       setNotice("请完成核验，填写用途、承诺码及中性索引。");
       return;
     }
+    markManualDirty();
+    const submitted = beginFormSave(event.currentTarget as HTMLFormElement);
     pending.current = true;
     setBusy(true);
     setNotice("");
     const abort = new AbortController();
     controller.current = abort;
     try {
-      const response = await runPending(() =>
-        read(route, issueSchema, {
+      const registered = await runPending(async () => {
+        const response = await read(route, issueSchema, {
           method: "POST",
           signal: abort.signal,
           headers: { "Idempotency-Key": operation.current },
@@ -423,16 +451,30 @@ function IssueForm({
             guardian_consent_verified: consent,
             verification_reference: reference.trim(),
           }),
-        }),
-      );
-      if (!alive.current || abort.signal.aborted) return;
-      if (response.status !== "awaiting_independent_review") {
-        setNotice(
-          `${response.consent_id} 为「${states[response.status]}」，请刷新核对；无新票。`,
+        });
+        if (response.status !== "awaiting_independent_review") {
+          setNotice(
+            `${response.consent_id} 为「${states[response.status]}」，请刷新核对；无新票。`,
+          );
+          return false;
+        }
+        const actual = await read(
+          `${route}/${encodeURIComponent(response.consent_id)}`,
+          detailSchema,
+          { signal: abort.signal },
         );
-        return;
-      }
-      onRegistered(response.consent_id);
+        if (
+          actual.consent_id !== response.consent_id ||
+          actual.type !== type ||
+          actual.notice_version !== noticeVersion ||
+          actual.status !== "awaiting_independent_review"
+        )
+          throw new Error("登记结果待核对");
+        if (!alive.current || abort.signal.aborted) return false;
+        await onRegistered(response.consent_id);
+        return commitFormSave(submitted);
+      });
+      if (!registered || !alive.current || abort.signal.aborted) return;
       setType("");
       setCommitment("");
       setReference("");
@@ -449,6 +491,7 @@ function IssueForm({
   }
   return (
     <form
+      ref={formRef}
       className="rights-guardian__form"
       aria-label="登记监护同意核验"
       onSubmit={issue}
@@ -546,7 +589,11 @@ function GuardianDetails({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { identity, read, runPending } = useEditor();
+  const { identity, read, confirmFormDiscard } = useEditor();
+  const approveEditor = useEditor();
+  const revokeEditor = useEditor();
+  const approveForm = useRef<HTMLFormElement>(null);
+  const revokeForm = useRef<HTMLFormElement>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [message, setMessage] = useState("");
   const [reference, setReference] = useState("");
@@ -557,7 +604,20 @@ function GuardianDetails({
     typeof confirmationSchema
   > | null>(null);
   const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const uncertainApprove = useRef(false);
+  const uncertainRevoke = useRef(false);
+  // These independent, memory-only flags survive a detail reread hiding one
+  // form, without retaining an actual confirmation ticket or draft contents.
+  useEffect(() => {
+    if (reference || independent) approveEditor.markManualDirty();
+    else if (!uncertainApprove.current) approveEditor.clearManualDirty();
+  }, [reference, independent, approveEditor]);
+  useEffect(() => {
+    if (revokeReference || revokeConfirmed) revokeEditor.markManualDirty();
+    else if (!uncertainRevoke.current) revokeEditor.clearManualDirty();
+  }, [revokeReference, revokeConfirmed, revokeEditor]);
   const pending = useRef(false);
   const alive = useRef(true);
   const requestAbort = useRef<AbortController | null>(null);
@@ -576,6 +636,7 @@ function GuardianDetails({
             return;
           }
           setDetail(result);
+          setBlocked(false);
         }
       })
       .catch((error) => {
@@ -617,7 +678,7 @@ function GuardianDetails({
     !expired;
   async function perform(action: "approve" | "revoke", event: FormEvent) {
     event.preventDefault();
-    if (pending.current || !detail) return;
+    if (pending.current || !detail || blocked) return;
     if (
       action === "approve" &&
       (!canApprove ||
@@ -632,6 +693,20 @@ function GuardianDetails({
       (!revokeAllowed || !revokeConfirmed || !validReference(revokeReference))
     )
       return;
+    // A successful revocation removes the approval form. Ask before discarding
+    // its independent draft, and leave it unchanged if the revocation fails.
+    if (
+      action === "revoke" &&
+      approveForm.current &&
+      !confirmFormDiscard(approveForm.current, true)
+    )
+      return;
+    const editor = action === "approve" ? approveEditor : revokeEditor;
+    (action === "approve" ? uncertainApprove : uncertainRevoke).current = true;
+    editor.markManualDirty();
+    const submitted = editor.beginFormSave(
+      event.currentTarget as HTMLFormElement,
+    );
     pending.current = true;
     setBusy(true);
     setMessage("");
@@ -640,9 +715,9 @@ function GuardianDetails({
     requestAbort.current = abort;
     const path = `${route}/${encodeURIComponent(detail.consent_id)}`;
     try {
-      if (action === "approve") {
-        const result = await runPending(() =>
-          read(path + "/approve", confirmationSchema, {
+      await editor.runPending(async () => {
+        if (action === "approve") {
+          const result = await read(path + "/approve", confirmationSchema, {
             method: "PUT",
             signal: abort.signal,
             headers: { "Idempotency-Key": crypto.randomUUID() },
@@ -650,40 +725,74 @@ function GuardianDetails({
               verification_reference: reference.trim(),
               independent_verification_confirmed: independent,
             }),
-          }),
-        );
-        if (!alive.current || abort.signal.aborted) return;
-        if (result.consent_id !== detail.consent_id)
-          throw new Error("响应编号不一致");
-        if (document.visibilityState === "visible") {
-          setIssued(result);
-          setMessage("已签发确认票，待监护本人经核实私有渠道确认；无申请票。");
+          });
+          if (!alive.current || abort.signal.aborted) return;
+          if (result.consent_id !== detail.consent_id)
+            throw new Error("响应编号不一致");
+          const actual = await read(path, detailSchema, {
+            signal: abort.signal,
+          });
+          if (
+            actual.consent_id !== detail.consent_id ||
+            actual.status !== "awaiting_guardian_confirmation"
+          )
+            throw new Error("签发结果待核对");
+          if (!alive.current || abort.signal.aborted) return;
+          if (document.visibilityState === "visible") {
+            setIssued(result);
+            setMessage(
+              "已签发确认票，待监护本人经核实私有渠道确认；无申请票。",
+            );
+          } else {
+            setMessage(
+              "窗口不可见，签发票未显示。核实后撤销旧票、重新核验签发；不可重放。",
+            );
+          }
+          if (editor.commitFormSave(submitted)) {
+            uncertainApprove.current = false;
+            setReference("");
+            setIndependent(false);
+          }
+          setDetail(actual);
+          onChanged();
         } else {
-          setMessage(
-            "窗口不可见，签发票未显示。核实后撤销旧票、重新核验签发；不可重放。",
-          );
-        }
-        setReference("");
-        setIndependent(false);
-      } else {
-        const result = await runPending(() =>
-          read(path + "/revoke", revokeSchema, {
+          const result = await read(path + "/revoke", revokeSchema, {
             method: "POST",
             signal: abort.signal,
             body: JSON.stringify({
               verification_reference: revokeReference.trim(),
             }),
-          }),
-        );
-        if (!alive.current || abort.signal.aborted) return;
-        if (result.consent_id !== detail.consent_id)
-          throw new Error("响应编号不一致");
-        setMessage("已撤销；禁止新票、补充材料，保留本人查询、撤回。");
-        setRevokeReference("");
-        setRevokeConfirmed(false);
-      }
+          });
+          if (!alive.current || abort.signal.aborted) return;
+          if (result.consent_id !== detail.consent_id)
+            throw new Error("响应编号不一致");
+          const actual = await read(path, detailSchema, {
+            signal: abort.signal,
+          });
+          if (
+            actual.consent_id !== detail.consent_id ||
+            actual.status !== "revoked"
+          )
+            throw new Error("撤销结果待核对");
+          if (!alive.current || abort.signal.aborted) return;
+          setMessage("已撤销；禁止新票、补充材料，保留本人查询、撤回。");
+          if (editor.commitFormSave(submitted)) {
+            uncertainRevoke.current = false;
+            setRevokeReference("");
+            setRevokeConfirmed(false);
+          }
+          // The previous approval cannot be replayed after a verified revocation.
+          uncertainApprove.current = false;
+          approveEditor.clearManualDirty();
+          setReference("");
+          setIndependent(false);
+          setDetail(actual);
+          onChanged();
+        }
+      });
     } catch (error) {
       if (!alive.current || abort.signal.aborted) return;
+      setBlocked(true);
       setMessage(
         workflowError(error, action === "approve" ? "独立核验签发" : "撤销") +
           (action === "approve"
@@ -694,14 +803,27 @@ function GuardianDetails({
       pending.current = false;
       if (alive.current && !abort.signal.aborted) {
         setBusy(false);
-        setDetail(null);
-        setRefresh((value) => value + 1);
-        onChanged();
       }
     }
   }
   function close() {
     if (pending.current) return;
+    if (approveForm.current && !confirmFormDiscard(approveForm.current, true))
+      return;
+    if (
+      !approveForm.current &&
+      (reference || independent || uncertainApprove.current) &&
+      !window.confirm("独立核验草稿尚未确认保存，确定放弃吗？")
+    )
+      return;
+    if (revokeForm.current && !confirmFormDiscard(revokeForm.current, true))
+      return;
+    if (
+      !revokeForm.current &&
+      (revokeReference || revokeConfirmed || uncertainRevoke.current) &&
+      !window.confirm("撤销草稿尚未确认保存，确定放弃吗？")
+    )
+      return;
     setIssued(null);
     setReference("");
     setRevokeReference("");
@@ -720,6 +842,19 @@ function GuardianDetails({
       <div className="rights-guardian__detail">
         <p className="rights-id">{selected.consent_id}</p>
         {message && <p role="status">{message}</p>}
+        {blocked && detail && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => {
+              setIssued(null);
+              setRefresh((value) => value + 1);
+            }}
+          >
+            重新读取核验记录
+          </Button>
+        )}
         {issued && (
           <section
             className="rights-guardian__secret"
@@ -738,6 +873,7 @@ function GuardianDetails({
               <dd>
                 <Input
                   aria-label="一次性监护确认票"
+                  data-dirty-ignore
                   readOnly
                   value={issued.guardian_confirmation_token}
                   autoComplete="off"
@@ -819,22 +955,29 @@ function GuardianDetails({
               ) : (
                 !issued && (
                   <form
+                    ref={approveForm}
                     className="rights-guardian__form"
                     aria-label="独立核验签发确认票"
                     autoComplete="off"
                     onSubmit={(event) => void perform("approve", event)}
                   >
                     <h3>第二步 · 独立核验</h3>
-                    <fieldset disabled={busy}>
+                    <fieldset disabled={busy || blocked}>
                       <ReferenceField
                         label="独立核验中性证据索引"
                         hint="核实同一证据并录入独立索引；勿照抄结论或填身份。"
                         value={reference}
-                        change={setReference}
+                        change={(value) => {
+                          approveEditor.markDirty();
+                          setReference(value);
+                        }}
                       />
                       <Attestation
                         checked={independent}
-                        change={setIndependent}
+                        change={(value) => {
+                          approveEditor.markDirty();
+                          setIndependent(value);
+                        }}
                       >
                         我已独立核实真实监护关系及事项同意，具备已核验私有渠道交本人确认。
                       </Attestation>
@@ -852,6 +995,7 @@ function GuardianDetails({
               ))}
             {revokeAllowed && (
               <form
+                ref={revokeForm}
                 className="rights-guardian__form"
                 aria-label="依法撤销监护同意"
                 autoComplete="off"
@@ -859,15 +1003,21 @@ function GuardianDetails({
               >
                 <h3>撤销核验或监护同意</h3>
                 <p>依法核实撤销或失效依据；勿填监护人身份。</p>
-                <fieldset disabled={busy}>
+                <fieldset disabled={busy || blocked}>
                   <ReferenceField
                     label="撤销核验中性证据索引"
                     value={revokeReference}
-                    change={setRevokeReference}
+                    change={(value) => {
+                      revokeEditor.markDirty();
+                      setRevokeReference(value);
+                    }}
                   />
                   <Attestation
                     checked={revokeConfirmed}
-                    change={setRevokeConfirmed}
+                    change={(value) => {
+                      revokeEditor.markDirty();
+                      setRevokeConfirmed(value);
+                    }}
                   >
                     已依法核实真实撤销依据，确认撤销。
                   </Attestation>

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
@@ -63,65 +63,93 @@ export const RecordSelection = createContext<{
 } | null>(null);
 
 export function useSave(after: () => Promise<unknown>, retryable = false) {
-  const { confirmDiscard, refreshQueries } = useEditor();
+  const {
+    confirmDiscard,
+    refreshQueries,
+    runPending,
+    beginFormSave,
+    hasNewerFormChanges,
+  } = useEditor();
   const selection = useContext(RecordSelection);
   const [status, setStatus] = useState<
     "idle" | "busy" | "conflict" | "failed" | "saved"
   >("idle");
   const [reason, setReason] = useState("");
+  const lock = useRef(false);
   async function run(change: () => Promise<void>) {
-    if (status === "busy" || status === "conflict") return;
+    if (lock.current || status === "busy" || status === "conflict") return;
+    lock.current = true;
+    const submitted = beginFormSave();
     setStatus("busy");
     try {
-      await change();
-    } catch (error) {
-      if (
-        !retryable &&
-        selection &&
-        error instanceof ApiError &&
-        (error.status === 403 || error.status === 404)
-      ) {
-        selection.retire();
-        return;
-      }
-      const conflict =
-        error instanceof ApiError && [409, 412, 428].includes(error.status);
-      setReason(
-        error instanceof ApiError && [401, 403, 404].includes(error.status)
-          ? "当前账户不能完成此操作，或记录已不可访问。"
-          : error instanceof ApiError &&
-              error.currentRevision === undefined &&
-              error.message
-            ? error.message
-            : conflict
-              ? "服务器的数据可能已变化。请保留草稿，重新读取后核对；没有自动重试。"
-              : "请求未确认。请先重新读取核对服务器结果，再决定是否重试。",
-      );
-      setStatus(conflict ? "conflict" : "failed");
-      return;
-    }
-    // The server write and its cache invalidation already completed. Do not
-    // clear another editor's dirty state or explicitly refresh for this view.
-    if (selection && !selection.isCurrent()) {
-      refreshQueries();
-      return;
-    }
-    setStatus("saved");
-    try {
-      await after();
-    } catch {
-      setReason("保存已返回成功，但列表未能更新，请重新读取。");
-      setStatus("failed");
+      await runPending(async () => {
+        try {
+          await change();
+        } catch (error) {
+          if (
+            !retryable &&
+            selection &&
+            error instanceof ApiError &&
+            (error.status === 403 || error.status === 404)
+          ) {
+            selection.retire();
+            return;
+          }
+          const conflict =
+            error instanceof ApiError && [409, 412, 428].includes(error.status);
+          setReason(
+            error instanceof ApiError && [401, 403, 404].includes(error.status)
+              ? "当前账户不能完成此操作，或记录已不可访问。"
+              : error instanceof ApiError &&
+                  error.currentRevision === undefined &&
+                  error.message
+                ? error.message
+                : conflict
+                  ? "服务器的数据可能已变化。请保留草稿，重新读取后核对；没有自动重试。"
+                  : "请求未确认。请先重新读取核对服务器结果，再决定是否重试。",
+          );
+          setStatus(conflict ? "conflict" : "failed");
+          return;
+        }
+        if (hasNewerFormChanges(submitted)) {
+          setReason(
+            "提交时的内容已保存，后续修改仍保留。请核对最新修订后继续。",
+          );
+          setStatus("failed");
+          return;
+        }
+        // The server write and its cache invalidation already completed. Do not
+        // clear another editor's dirty state or explicitly refresh for this view.
+        if (selection && !selection.isCurrent()) {
+          refreshQueries();
+          return;
+        }
+        try {
+          await after();
+          if (hasNewerFormChanges(submitted)) {
+            setReason("提交时的内容已保存，后续修改仍待核对。");
+            setStatus("failed");
+          } else setStatus("saved");
+        } catch {
+          setReason("保存已返回成功，但列表未能更新，请重新读取。");
+          setStatus("failed");
+        }
+      });
+    } finally {
+      lock.current = false;
     }
   }
   function reload() {
-    if (!confirmDiscard()) return;
-    void after().then(
-      () => {
-        setStatus("idle");
-      },
-      () => undefined,
-    );
+    if (lock.current || !confirmDiscard(true)) return;
+    lock.current = true;
+    void runPending(after)
+      .then(
+        () => setStatus("idle"),
+        () => undefined,
+      )
+      .finally(() => {
+        lock.current = false;
+      });
   }
   return {
     run,

@@ -233,26 +233,51 @@ const actions: Record<string, string> = {
 };
 
 function useSave() {
-  const { runPending, write, clearDirty } = useEditor();
+  const {
+    runPending,
+    write,
+    beginFormSave,
+    commitFormSave,
+    hasNewerFormChanges,
+    refreshQueries,
+  } = useEditor();
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; text: string }>();
-  async function run(
+  async function run<T>(
     path: string,
     method: "PUT" | "POST",
     body: object,
-    revision?: number,
-  ) {
-    if (lock.current || stale) return false;
+    revision: number,
+    form: HTMLFormElement | undefined,
+    readback: () => Promise<T | undefined>,
+  ): Promise<T | undefined> {
+    if (lock.current || stale) return undefined;
+    const submitted = beginFormSave(form);
     lock.current = true;
     setBusy(true);
     setNotice(undefined);
     try {
-      await runPending(() => write(path, method, body, revision));
-      clearDirty();
-      setNotice({ error: false, text: "操作已受理，正在重新读取最新状态。" });
-      return true;
+      return await runPending(async () => {
+        await write(path, method, body, revision, true);
+        const verified = await readback();
+        if (!verified) throw new Error("操作结果尚待核对");
+        if (hasNewerFormChanges(submitted) || !commitFormSave(submitted)) {
+          setStale(true);
+          setNotice({
+            error: true,
+            text: "提交时的内容已核对，后续修改未保存。请保留草稿并核对后继续。",
+          });
+          return undefined;
+        }
+        setNotice({
+          error: false,
+          text: "已重新读取最新内容，请核对后再提交。",
+        });
+        refreshQueries();
+        return verified;
+      });
     } catch (error) {
       setStale(true);
       // Error messages are intentionally generic; do not reflect submitted
@@ -265,7 +290,7 @@ function useSave() {
             ? message
             : "未能确认操作结果。请先重新读取，核对最新内容与投递状态。",
       });
-      return false;
+      return undefined;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -309,7 +334,8 @@ function ReviewForm({
   reload: () => Promise<Detail | undefined>;
   close: () => void;
 }) {
-  const { markDirty, clearDirty, confirmDiscard } = useEditor();
+  const { markDirty, clearDirty, confirmDiscard, runPending } = useEditor();
+  const formRef = useRef<HTMLFormElement>(null);
   const [initial, setInitial] = useState(current);
   const [action, setAction] = useState<keyof typeof workflowActions | "">("");
   const [message, setMessage] = useState("");
@@ -352,17 +378,17 @@ function ReviewForm({
     setMessage("");
     setNote("");
     setAssignee("");
-    clearDirty();
   }
   async function refresh(discard: boolean, afterRevision?: number) {
     if (reloading || (discard && !confirmDiscard(true))) return;
     setReloading(true);
-    const next = await reload();
+    const next = await runPending(reload);
     setReloading(false);
     if (
       next &&
       (afterRevision === undefined || next.revision > afterRevision)
     ) {
+      clearDirty();
       reset(next);
       save.verifiedReload();
     } else save.failedReload();
@@ -400,8 +426,55 @@ function ReviewForm({
     if (action === "assign") body.assigned_to = Number(assignee);
     if (requiresMessage) body.message = message.trim();
     if (note.trim()) body.internal_note = note.trim();
-    if (await save.run(path + "/workflow", "PUT", body, initial.revision))
-      await refresh(false, initial.revision);
+    const revision = initial.revision;
+    const verified = await save.run(
+      path + "/workflow",
+      "PUT",
+      body,
+      revision,
+      event.currentTarget,
+      async () => {
+        const next = await reload();
+        if (
+          !next ||
+          next.application_id !== initial.application_id ||
+          next.revision <= revision
+        )
+          return undefined;
+        const expected = (
+          {
+            accept_intake: "reviewing",
+            request_supplement: "supplement",
+            contact: "contact",
+            approve: "accepted",
+            reject: "rejected",
+            resume: "reviewing",
+            withdraw: "withdrawn",
+          } as const
+        )[
+          action as
+            | "accept_intake"
+            | "request_supplement"
+            | "contact"
+            | "approve"
+            | "reject"
+            | "resume"
+            | "withdraw"
+        ];
+        if (expected && (next.workflow_status ?? next.status) !== expected)
+          return undefined;
+        if (action === "assign" && next.assigned_to !== Number(assignee))
+          return undefined;
+        if (
+          requiresMessage &&
+          action !== "withdraw" &&
+          !next.messages?.some((row) => row.text === message.trim())
+        )
+          return undefined;
+        return next;
+      },
+    );
+    if (verified) reset(verified);
   }
   return (
     <>
@@ -457,15 +530,23 @@ function ReviewForm({
           onClick={() => {
             if (!window.confirm("确认重试发送申请受理通知？")) return;
             void (async () => {
-              if (
-                await save.run(
-                  path + "/retry-mail",
-                  "POST",
-                  {},
-                  initial.revision,
-                )
-              )
-                await refresh(false, initial.revision);
+              const revision = initial.revision;
+              const verified = await save.run(
+                path + "/retry-mail",
+                "POST",
+                {},
+                revision,
+                formRef.current ?? undefined,
+                async () => {
+                  const next = await reload();
+                  return next &&
+                    next.application_id === initial.application_id &&
+                    next.revision > revision
+                    ? next
+                    : undefined;
+                },
+              );
+              if (verified) reset(verified);
             })();
           }}
         >
@@ -481,6 +562,8 @@ function ReviewForm({
         </Button>
       </div>
       <form
+        key={initial.revision}
+        ref={formRef}
         className="recruitment-admin__form"
         onSubmit={(event) => void submit(event)}
       >
@@ -506,6 +589,7 @@ function ReviewForm({
                 setNote("");
                 setAssignee("");
                 clearDirty();
+                markDirty();
               }}
             >
               <option value="">请选择</option>
@@ -674,10 +758,8 @@ function ApplicationDetail({ id, close }: { id: string; close: () => void }) {
     refetchOnWindowFocus: true,
     networkMode: "always",
   });
-  const current =
-    query.isSuccess && query.data.application_id === id
-      ? query.data
-      : undefined;
+  const previous = queryData(query);
+  const current = previous?.application_id === id ? previous : undefined;
   const closeDialog = () => {
     if (confirmDiscard()) close();
   };
@@ -933,7 +1015,7 @@ function ConfigForm({
   current: Config;
   reload: () => Promise<Config | undefined>;
 }) {
-  const { markDirty, clearDirty, confirmDiscard } = useEditor();
+  const { markDirty, clearDirty, confirmDiscard, runPending } = useEditor();
   const [base, setBase] = useState(current.revision);
   const [draft, setDraft] = useState(current);
   const [reloadGeneration, setReloadGeneration] = useState(0);
@@ -962,7 +1044,7 @@ function ConfigForm({
   async function refresh(discard: boolean) {
     if (reloading || (discard && !confirmDiscard(true))) return;
     setReloading(true);
-    const latest = await reload();
+    const latest = await runPending(reload);
     setReloading(false);
     if (latest) {
       setBase(latest.revision);
@@ -1002,20 +1084,58 @@ function ConfigForm({
     }
     const payload = {
       open: draft.requested_open,
-      roles: draft.roles,
+      roles: draft.roles.map((role) => ({
+        ...role,
+        description: role.description.trim(),
+        collaboration: role.collaboration.trim(),
+        duties: role.duties.map((x) => x.trim()),
+        requirements: role.requirements.map((x) => x.trim()),
+        workload: role.workload?.trim() ?? null,
+      })),
       contacts: draft.contacts.map((c) => ({
         ...c,
+        name: c.name.trim(),
+        wechat: c.wechat.trim(),
         public: c.public && c.consent_confirmed,
       })),
       recruitment_email: draft.recruitment_email?.trim() || null,
       privacy_notice: draft.privacy_notice.trim(),
       notice_version: draft.notice_version.trim(),
     };
-    if (await save.run(root + "/config", "PUT", payload, base))
-      await refresh(false);
+    const verified = await save.run(
+      root + "/config",
+      "PUT",
+      payload,
+      base,
+      event.currentTarget,
+      async () => {
+        const latest = await reload();
+        if (
+          !latest ||
+          latest.revision <= base ||
+          latest.requested_open !== payload.open ||
+          latest.recruitment_email !== payload.recruitment_email ||
+          latest.privacy_notice !== payload.privacy_notice ||
+          latest.notice_version !== payload.notice_version ||
+          JSON.stringify(latest.roles) !== JSON.stringify(payload.roles) ||
+          JSON.stringify(latest.contacts) !== JSON.stringify(payload.contacts)
+        )
+          return undefined;
+        return latest;
+      },
+    );
+    if (verified) {
+      setBase(verified.revision);
+      setDraft(verified);
+      setReloadGeneration((n) => n + 1);
+    }
   }
   return (
-    <form className="recruitment-admin__form" onSubmit={(e) => void submit(e)}>
+    <form
+      key={reloadGeneration}
+      className="recruitment-admin__form"
+      onSubmit={(e) => void submit(e)}
+    >
       <p role="status">线上申请入口：{current.open ? "已开放" : "未开放"}</p>
       {!current.readiness.ready && (
         <section aria-label="尚未满足的开通条件">

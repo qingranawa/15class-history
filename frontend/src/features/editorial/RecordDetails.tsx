@@ -37,8 +37,9 @@ function VersionForm({
 }) {
   const { identity, write, clearDirty } = useEditor();
   const save = useSave(async () => {
+    const result = await finish();
     clearDirty();
-    return finish();
+    return result;
   });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -218,8 +219,9 @@ function ReviewForm({
 }) {
   const { write, clearDirty } = useEditor();
   const save = useSave(async () => {
+    const result = await finish();
     clearDirty();
-    return finish();
+    return result;
   });
   const [reasonRequired, setReasonRequired] = useState(false);
   const reasonErrorId = useId();

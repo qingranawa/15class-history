@@ -137,12 +137,16 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
     };
   }, []);
   useEffect(() => {
-    if (!verified || !notice || acceptedNotice !== notice) {
+    if (
+      !eligible ||
+      proof.data === false ||
+      (notice && acceptedNotice && acceptedNotice !== notice)
+    ) {
       setConsent(false);
       setDraft("");
       retry.current = null;
     }
-  }, [verified, notice, acceptedNotice]);
+  }, [eligible, proof.data, notice, acceptedNotice]);
 
   async function mutate(
     operation: string,
@@ -151,8 +155,11 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
   ) {
     if (!request || inFlight.current) return null;
     const serialized = JSON.stringify([operation, body, revision]);
-    if (retry.current?.payload !== serialized)
-      retry.current = { payload: serialized, key: crypto.randomUUID() };
+    if (retry.current && retry.current.payload !== serialized) {
+      setError("上次评论操作结果尚待核对，请保留原提交内容并重试同一操作。");
+      return null;
+    }
+    retry.current ??= { payload: serialized, key: crypto.randomUUID() };
     const controller = new AbortController();
     inFlight.current = controller;
     setBusy(true);
@@ -174,11 +181,58 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
       if (controller.signal.aborted) return null;
       if ("record_id" in result && result.record_id !== record)
         throw new Error("评论响应与当前史事不符");
+      // Verify the response is for the exact action; retain its idempotency
+      // identity if the read-back fails or does not confirm this mutation.
+      if (
+        operation === endpoint &&
+        (!("record_id" in result) || result.record_id !== record)
+      )
+        throw new Error("评论响应不一致");
+      if (
+        operation !== endpoint &&
+        (result.status !== "withdrawn" ||
+          !operation.endsWith("/" + result.id + "/withdraw") ||
+          revision === undefined ||
+          result.revision <= revision)
+      )
+        throw new Error("撤回结果不一致");
+      const readback = await mine.refetch();
+      if (controller.signal.aborted) return null;
+      const matched =
+        readback.isSuccess &&
+        readback.data.items.some(
+          (item) =>
+            item.id === result.id &&
+            item.status === result.status &&
+            item.revision === result.revision,
+        );
+      // The owner list may be paged; reload page 1 for a new submitted comment.
+      if (!matched && operation === endpoint) {
+        const first = await request(path(record, 1, true), ownComments, {
+          signal: controller.signal,
+        });
+        if (
+          !first.items.some(
+            (item) =>
+              item.id === result.id &&
+              item.status === result.status &&
+              item.revision === result.revision,
+          )
+        )
+          throw new Error("评论登记待核对");
+      } else if (!matched) throw new Error("撤回登记待核对");
+      if (controller.signal.aborted) return null;
       retry.current = null;
       void cache.invalidateQueries({ queryKey: scope });
       return result;
     } catch (cause) {
       if (!controller.signal.aborted) {
+        if (
+          cause instanceof ApiError &&
+          cause.status < 500 &&
+          cause.status !== 409
+        )
+          retry.current = null;
         setError(
           cause instanceof ApiError
             ? cause.message
@@ -207,7 +261,7 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
       age_confirmed_14_plus: true,
     });
     if (result) {
-      setDraft("");
+      setDraft((current) => (current.trim() === draft.trim() ? "" : current));
       setMessage(
         result.status === "pending"
           ? "评论已提交，等待审核；尚未公开。"

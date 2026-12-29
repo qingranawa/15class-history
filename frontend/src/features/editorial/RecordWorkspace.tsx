@@ -99,8 +99,8 @@ function SelectedRecord({
               original={original}
               cancel={close}
               finish={async () => {
-                onSaved();
                 await refresh();
+                onSaved();
               }}
             />
           </Suspense>
@@ -231,8 +231,8 @@ export function RecordWorkspace({
     node.focus({ preventScroll: true });
     node.scrollIntoView({ block: "center", behavior: "instant" });
   }
-  function closeDetails() {
-    if (!confirmDiscard()) return;
+  function closeDetails(verifiedSave = false) {
+    if (!verifiedSave && !confirmDiscard()) return;
     if (selection?.edit && selection.returnToDetails) {
       select(selection.id);
       return;
@@ -347,14 +347,14 @@ export function RecordWorkspace({
                   startEditing={!!selection?.edit}
                   panelId={panelId}
                   focusHeading={focusHeading}
-                  close={closeDetails}
+                  close={() => closeDetails()}
                   onEditOriginal={() => {
                     if (confirmDiscard()) select(row.id, true, true);
                   }}
                   onSaved={() => {
                     if (isCurrent()) {
                       if (independentEdit && selection?.edit) {
-                        closeDetails();
+                        closeDetails(true);
                         return;
                       }
                       const next = { id: row.id, edit: false };
@@ -442,8 +442,8 @@ export function RecordWorkspace({
           <RecordComposer
             cancel={() => setCreating(false)}
             finish={async () => {
-              setCreating(false);
               await refresh();
+              setCreating(false);
             }}
           />
         </Suspense>

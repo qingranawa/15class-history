@@ -96,6 +96,7 @@ function isAccessDenied(error: unknown) {
 
 export function AccessWorkspace() {
   const { identity, write, refreshQueries, runPending } = useEditor();
+  const guard = useEditor();
   const [tab, setTab] = useState("users");
   const usersQuery = useEditorQuery(["access-users"], "/api/users", userSchema);
   const recordsQuery = useEditorQuery(
@@ -118,6 +119,7 @@ export function AccessWorkspace() {
   const [results, setResults] = useState<Result[] | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
   const busyRef = useRef(false);
   const users = queryData(usersQuery) ?? [];
   const records = queryData(recordsQuery) ?? [];
@@ -131,14 +133,13 @@ export function AccessWorkspace() {
       setBulkLevel("");
     }
     if (recordsDenied || usersDenied) setResults(null);
-    if (recordsQuery.isError || usersQuery.isError)
-      setTarget((current) =>
-        current &&
-        (current.kind === "records" ? recordsQuery.isError : usersQuery.isError)
-          ? null
-          : current,
-      );
-  }, [recordsDenied, usersDenied, recordsQuery.isError, usersQuery.isError]);
+    if (target && (target.kind === "records" ? recordsDenied : usersDenied)) {
+      guard.clearManualDirty();
+      setTarget(null);
+      setBlocked(false);
+      setNotice("当前权限已变化，无法继续核对。");
+    }
+  }, [recordsDenied, usersDenied, target]);
   const visibleUsers = users.filter(
     (row) =>
       (!userSearch.trim() ||
@@ -175,6 +176,8 @@ export function AccessWorkspace() {
   }
   function openUser(row: User) {
     if (usersQuery.isError) return;
+    guard.clearManualDirty();
+    setBlocked(false);
     setLevel(String(row.access_level));
     setTarget({ kind: "user", row });
     setNotice("");
@@ -182,10 +185,30 @@ export function AccessWorkspace() {
   }
   function openRecords(rows: RecordRow[], next: string) {
     if (recordsQuery.isError) return;
+    guard.clearManualDirty();
+    setBlocked(false);
     setLevel(next);
     setTarget({ kind: "records", rows });
+    if (rows.some((row) => String(row.access_level) !== next))
+      guard.markManualDirty();
     setNotice("");
     setResults(null);
+  }
+  function updateLevel(next: string) {
+    setLevel(next);
+    if (!target) return;
+    const differing =
+      target.kind === "user"
+        ? String(target.row.access_level) !== next
+        : target.rows.some((row) => String(row.access_level) !== next);
+    if (differing) guard.markManualDirty();
+    else guard.clearManualDirty();
+  }
+  function closeTarget() {
+    if (busyRef.current || !guard.confirmDiscard(true)) return;
+    guard.clearManualDirty();
+    setBlocked(false);
+    setTarget(null);
   }
   function canChangeUser(row: User) {
     if (row.id === identity.id) return row.access_level > 0;
@@ -197,6 +220,7 @@ export function AccessWorkspace() {
     if (
       !target ||
       level === "" ||
+      blocked ||
       busyRef.current ||
       (target.kind === "user" ? usersQuery.isError : recordsQuery.isError)
     )
@@ -253,16 +277,63 @@ export function AccessWorkspace() {
         const refreshed = await (target.kind === "user"
           ? usersQuery.refetch()
           : recordsQuery.refetch());
+        // A write response is not a verified result. Confirm the live value
+        // and relevant revision before acknowledging each independent item.
+        if (refreshed.isSuccess) {
+          const submittedRows =
+            target.kind === "user" ? [target.row] : target.rows;
+          for (const item of outcome) {
+            if (item.error) continue;
+            const original = submittedRows.find((row) => row.id === item.id);
+            const actual = refreshed.data.find((row) => row.id === item.id);
+            if (
+              !original ||
+              !actual ||
+              actual.access_level !== value ||
+              actual.revision < original.revision ||
+              (original.access_level !== value &&
+                actual.revision <= original.revision)
+            )
+              item.error = "服务器当前访问等级或修订尚未核对。";
+          }
+        } else {
+          for (const item of outcome)
+            if (!item.error) item.error = "写入已返回，重新读取尚未核对。";
+        }
+        const denied = isAccessDenied(refreshed.error);
+        setResults(denied ? null : outcome);
+        const failed = outcome.filter((item) => item.error);
+        if (denied) {
+          guard.clearManualDirty();
+          setTarget(null);
+          setBlocked(false);
+          setNotice("当前权限已变化，无法继续核对。");
+        } else if (failed.length) {
+          // Keep the proposal and failed item IDs, and demand a fresh
+          // authoritative read before a second confirmation or retry.
+          guard.markManualDirty();
+          setBlocked(true);
+          if (target.kind === "records")
+            setTarget({
+              kind: "records",
+              rows: target.rows.filter((row) =>
+                failed.some((item) => item.id === row.id),
+              ),
+            });
+          setNotice(
+            refreshed.isSuccess
+              ? "部分调整未确认，重新读取后再决定。"
+              : "重新读取失败，请使用重新读取按钮核对结果。",
+          );
+        } else {
+          guard.clearManualDirty();
+          setBlocked(false);
+          setSelected([]);
+          setBulkLevel("");
+          setTarget(null);
+          setNotice("已重新读取并核对数据。");
+        }
         refreshQueries();
-        setResults(isAccessDenied(refreshed.error) ? null : outcome);
-        setNotice(
-          refreshed.isSuccess
-            ? "已重新读取数据。"
-            : "重新读取失败，请使用重新读取按钮核对结果。",
-        );
-        setSelected([]);
-        setBulkLevel("");
-        setTarget(null);
       });
     } finally {
       busyRef.current = false;
@@ -274,16 +345,68 @@ export function AccessWorkspace() {
     busyRef.current = true;
     setBusy(true);
     try {
-      const result = await Promise.all([
-        usersQuery.refetch(),
-        recordsQuery.refetch(),
-      ]);
-      const success = result.every((r) => r.isSuccess);
-      setNotice(success ? "已重新读取数据。" : "重新读取失败，请稍后重试。");
-      if (success) {
+      await runPending(async () => {
+        const [u, r] = await Promise.all([
+          usersQuery.refetch(),
+          recordsQuery.refetch(),
+        ]);
+        const success = u.isSuccess && r.isSuccess;
+        setNotice(success ? "已重新读取数据。" : "重新读取失败，请稍后重试。");
+        if (!success) return;
         setSelected([]);
         setBulkLevel("");
-      }
+        if (target) {
+          const actual =
+            target.kind === "user"
+              ? u.data.find((row) => row.id === target.row.id)
+              : r.data.filter((row) =>
+                  target.rows.some((old) => old.id === row.id),
+                );
+          if (target.kind === "user") {
+            const current = actual as User | undefined;
+            if (!current) {
+              guard.clearManualDirty();
+              setTarget(null);
+              setBlocked(false);
+              setResults(null);
+              setNotice("该账号已不可查询，无法确认此前调整结果。");
+              return;
+            }
+            if (String(current.access_level) === level) {
+              guard.clearManualDirty();
+              setTarget(null);
+              setBlocked(false);
+              setNotice("重新读取后当前等级已核对。");
+            } else {
+              setTarget({ kind: "user", row: current });
+              setBlocked(false);
+              guard.markManualDirty();
+            }
+          } else {
+            const matched = actual as RecordRow[];
+            if (matched.length !== target.rows.length) {
+              setResults(null);
+              setBlocked(true);
+              guard.markManualDirty();
+              setNotice("部分史事已不可查询，无法确认此前调整结果。");
+              return;
+            }
+            const current = matched.filter(
+              (row) => String(row.access_level) !== level,
+            );
+            if (!current.length) {
+              guard.clearManualDirty();
+              setTarget(null);
+              setBlocked(false);
+              setNotice("重新读取后当前等级已核对。");
+            } else {
+              setTarget({ kind: "records", rows: current });
+              setBlocked(false);
+              guard.markManualDirty();
+            }
+          }
+        }
+      });
     } catch {
       setNotice("重新读取失败，请稍后重试。");
     } finally {
@@ -294,6 +417,7 @@ export function AccessWorkspace() {
   const targetCount = target?.kind === "records" ? target.rows.length : 1;
   const targetQueryError =
     target?.kind === "user" ? usersQuery.isError : recordsQuery.isError;
+  const targetDenied = target?.kind === "user" ? usersDenied : recordsDenied;
   return (
     <section className="editorial-panel access-workspace">
       <header className="access-workspace__heading">
@@ -314,7 +438,7 @@ export function AccessWorkspace() {
         </Button>
       </header>
       {notice && <p role="status">{notice}</p>}
-      {results && !recordsDenied && !usersDenied && (
+      {results && !target && !recordsDenied && !usersDenied && (
         <div className="access-workspace__result" role="status">
           <p>
             成功 {results.filter((r) => !r.error).length} 条，失败{" "}
@@ -574,15 +698,15 @@ export function AccessWorkspace() {
         </TabsContent>
       </Tabs>
       <Dialog
-        open={!!target && !targetQueryError}
+        open={!!target && !targetDenied && (!targetQueryError || blocked)}
         onOpenChange={(open) => {
-          if (!open && !busy) setTarget(null);
+          if (!open && !busy) closeTarget();
         }}
         title={
           target?.kind === "user" ? "调整用户访问等级" : "调整史事访问等级"
         }
       >
-        {target && !targetQueryError && (
+        {target && !targetDenied && (!targetQueryError || blocked) && (
           <div className="access-workspace__dialog">
             <p>
               {target.kind === "user"
@@ -592,8 +716,8 @@ export function AccessWorkspace() {
             <FieldSelect
               label="目标访问等级"
               value={level}
-              onChange={setLevel}
-              disabled={busy}
+              onChange={updateLevel}
+              disabled={busy || blocked}
               options={levelOptions(
                 target.kind === "user" ? userLevels : recordLevels,
               )}
@@ -610,12 +734,40 @@ export function AccessWorkspace() {
               {target.kind === "user" ? "此账号" : targetCount + " 篇史事"}
               调整为 Lv.{level}？
             </p>
+            {results && (
+              <div role="status">
+                <p>
+                  成功 {results.filter((item) => !item.error).length} 条，失败{" "}
+                  {results.filter((item) => item.error).length} 条。
+                </p>
+                {results
+                  .filter((item) => item.error)
+                  .map((item) => (
+                    <p key={item.id}>
+                      #{item.id} {item.error}
+                    </p>
+                  ))}
+              </div>
+            )}
+            {blocked && (
+              <>
+                <p role="alert">{notice}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void reload()}
+                >
+                  重新读取
+                </Button>
+              </>
+            )}
             <div className="access-workspace__actions">
               <Button
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => setTarget(null)}
+                onClick={closeTarget}
               >
                 取消
               </Button>
@@ -623,6 +775,7 @@ export function AccessWorkspace() {
                 type="button"
                 disabled={
                   busy ||
+                  blocked ||
                   level === "" ||
                   (target.kind === "user"
                     ? usersQuery.isError

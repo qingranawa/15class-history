@@ -217,7 +217,16 @@ function Mine({ id }: { id: string | undefined }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
-  useEffect(() => () => active.current?.abort(), []);
+  const refreshController = useRef<AbortController | null>(null);
+  const trackingGeneration = useRef(0);
+  useEffect(
+    () => () => {
+      active.current?.abort();
+      refreshController.current?.abort();
+      trackingGeneration.current++;
+    },
+    [],
+  );
   async function lookup(event: FormEvent) {
     event.preventDefault();
     if (active.current) return;
@@ -233,6 +242,8 @@ function Mine({ id }: { id: string | undefined }) {
       withdrawal_token: secret.trim(),
     };
     const ctrl = new AbortController();
+    refreshController.current?.abort();
+    trackingGeneration.current++;
     active.current = ctrl;
     setBusy(true);
     setError("");
@@ -268,17 +279,39 @@ function Mine({ id }: { id: string | undefined }) {
   }
 
   async function refreshTracked() {
-    if (!credential) return;
+    if (!credential) return undefined;
+    const generation = trackingGeneration.current;
+    refreshController.current?.abort();
+    const controller = new AbortController();
+    refreshController.current = controller;
     try {
       const item = await recruitmentHistory.track(
         credential,
-        new AbortController().signal,
+        controller.signal,
       );
+      if (
+        controller.signal.aborted ||
+        trackingGeneration.current !== generation ||
+        item.application_id !== credential.application_id
+      )
+        return undefined;
       setTracked(item);
+      return item;
     } catch (cause) {
-      setTracked(null);
-      setCredential(null);
+      if (
+        controller.signal.aborted ||
+        trackingGeneration.current !== generation
+      )
+        return undefined;
+      if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) {
+        setTracked(null);
+        setCredential(null);
+      }
       setError(failure(cause));
+      return undefined;
+    } finally {
+      if (refreshController.current === controller)
+        refreshController.current = null;
     }
   }
 
@@ -288,7 +321,11 @@ function Mine({ id }: { id: string | undefined }) {
         <Button asChild variant="outline">
           <Link to={myApplications}>返回申请列表</Link>
         </Button>
-        {!validId || detail.isError ? (
+        {!validId ||
+        (detail.isError &&
+          (!detail.data ||
+            (detail.error instanceof ApiError &&
+              [401, 403, 404].includes(detail.error.status)))) ? (
           <p role="alert">
             {validId ? failure(detail.error) : "申请编号格式无效。"}
           </p>
@@ -299,7 +336,10 @@ function Mine({ id }: { id: string | undefined }) {
             <ApplicationDetail
               item={detail.data}
               credential={null}
-              refresh={() => detail.refetch()}
+              refresh={async () => {
+                const result = await detail.refetch();
+                return result.isSuccess ? result.data : undefined;
+              }}
             />
           )
         )}
@@ -427,7 +467,7 @@ function ApplicationDetail({
 }: {
   item: RecruitmentHistoryDetail;
   credential: TrackingCredential | null;
-  refresh: () => Promise<unknown>;
+  refresh: () => Promise<RecruitmentHistoryDetail | undefined>;
 }) {
   const { request } = useSession();
   const [text, setText] = useState("");
@@ -435,11 +475,13 @@ function ApplicationDetail({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [unverified, setUnverified] = useState(false);
   const active = useRef<AbortController | null>(null);
   const attempt = useRef<{ body: string; key: string } | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   async function change(action: "supplement" | "withdraw") {
-    if (active.current || !item.allowed_actions.includes(action)) return;
+    if (active.current || unverified || !item.allowed_actions.includes(action))
+      return;
     if (action === "supplement" && !text.trim()) {
       setError("请填写本次需要补充的内容。");
       return;
@@ -463,11 +505,25 @@ function ApplicationDetail({
         ctrl.signal,
       );
       if (!ctrl.signal.aborted) {
+        const latest = await refresh();
+        if (
+          !latest ||
+          latest.application_id !== item.application_id ||
+          latest.revision <= item.revision ||
+          (action === "withdraw"
+            ? latest.workflow_status !== "withdrawn"
+            : !latest.messages.some((message) => message.text === text.trim()))
+        ) {
+          setUnverified(true);
+          setError(
+            "操作已返回，最新办理状态尚待核对。内容已保留，请刷新申请状态。",
+          );
+          return;
+        }
         setNotice(action === "withdraw" ? "申请已撤回。" : "补充材料已登记。");
         setText("");
         setConfirmWithdraw(false);
         attempt.current = null;
-        await refresh();
       }
     } catch (cause) {
       if (!ctrl.signal.aborted) {
@@ -480,6 +536,34 @@ function ApplicationDetail({
       }
     } finally {
       if (active.current === ctrl) {
+        active.current = null;
+        setBusy(false);
+      }
+    }
+  }
+  async function refreshLatest() {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    try {
+      const next = await refresh();
+      if (!next || controller.signal.aborted) return;
+      setUnverified(false);
+      setError("");
+      if (next.workflow_status === "withdrawn") {
+        setText("");
+        setConfirmWithdraw(false);
+        attempt.current = null;
+      } else if (
+        text.trim() &&
+        next.messages.some((message) => message.text === text.trim())
+      ) {
+        setText("");
+        attempt.current = null;
+      }
+    } finally {
+      if (active.current === controller) {
         active.current = null;
         setBusy(false);
       }
@@ -591,7 +675,7 @@ function ApplicationDetail({
           <p>
             仅提供本次审核要求的必要文本，不提交证件、他人资料或其他敏感信息。
           </p>
-          <Button type="submit" disabled={busy}>
+          <Button type="submit" disabled={busy || unverified}>
             提交补充材料
           </Button>
         </form>
@@ -603,7 +687,7 @@ function ApplicationDetail({
               <span>确认撤回此申请？</span>
               <Button
                 type="button"
-                disabled={busy}
+                disabled={busy || unverified}
                 onClick={() => void change("withdraw")}
               >
                 确认撤回
@@ -618,7 +702,11 @@ function ApplicationDetail({
               </Button>
             </>
           ) : (
-            <Button variant="outline" onClick={() => setConfirmWithdraw(true)}>
+            <Button
+              variant="outline"
+              disabled={busy || unverified}
+              onClick={() => setConfirmWithdraw(true)}
+            >
               撤回申请
             </Button>
           )}
@@ -626,7 +714,11 @@ function ApplicationDetail({
       )}
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      <Button variant="outline" onClick={() => void refresh()} disabled={busy}>
+      <Button
+        variant="outline"
+        onClick={() => void refreshLatest()}
+        disabled={busy}
+      >
         刷新申请状态
       </Button>
     </section>

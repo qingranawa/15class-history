@@ -20,32 +20,55 @@ import { Search, FileText, Image as ImageIcon, File } from "lucide-react";
 import { RecordBodyPreview } from "./RecordBodyPreview";
 import "./materials.css";
 
-const types = [["text", "文字资料"], ["image", "图片资料"], ["file", "档案文件"]] as const;
-const statuses = [["submitted", "待整理"], ["organized", "已整理"], ["in_use", "已采用"], ["archived", "已归档"]] as const;
-const materialList = z.array(z.object({
-  id: z.number().int().positive(),
-  title: z.string(),
-  content: z.string().nullish(),
-  material_type: z.enum(["text", "image", "file"]),
-  file_url: z.string().nullish(),
-  submitter_id: z.number().int().positive().nullable(),
-  submitter_name: z.string().nullish(),
-  status: z.enum(["submitted", "organized", "in_use", "archived"]),
-  decision: z.string().nullish(),
-  created_at: z.string().nullish(),
-  revision: z.number().int().nonnegative(),
-}));
+const types = [
+  ["text", "文字资料"],
+  ["image", "图片资料"],
+  ["file", "档案文件"],
+] as const;
+const statuses = [
+  ["submitted", "待整理"],
+  ["organized", "已整理"],
+  ["in_use", "已采用"],
+  ["archived", "已归档"],
+] as const;
+const materialList = z.array(
+  z.object({
+    id: z.number().int().positive(),
+    title: z.string(),
+    content: z.string().nullish(),
+    material_type: z.enum(["text", "image", "file"]),
+    file_url: z.string().nullish(),
+    submitter_id: z.number().int().positive().nullable(),
+    submitter_name: z.string().nullish(),
+    status: z.enum(["submitted", "organized", "in_use", "archived"]),
+    decision: z.string().nullish(),
+    created_at: z.string().nullish(),
+    revision: z.number().int().nonnegative(),
+  }),
+);
 type Material = z.infer<typeof materialList>[number];
 type Notice = { text: string; error?: true };
 type Write = ReturnType<typeof useEditor>["write"];
-type MaterialFields = { title: string; content: string; materialType: string; fileUrl: string };
+type MaterialFields = {
+  title: string;
+  content: string;
+  materialType: string;
+  fileUrl: string;
+};
 type MaterialDraft = { id: number; revision: number; fields: MaterialFields };
 
 function fileLink(value: string) {
   try {
     const url = new URL(value);
-    if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) return url.href;
-  } catch { /* No link for invalid or unsupported destinations. */ }
+    if (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    )
+      return url.href;
+  } catch {
+    /* No link for invalid or unsupported destinations. */
+  }
   return null;
 }
 
@@ -54,8 +77,13 @@ function useOperation(write: Write) {
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [conflict, setConflict] = useState(false);
-  async function perform(path: string, method: "POST" | "PUT" | "DELETE", body: object | undefined,
-    success: string, revision?: number, preserveDraft?: () => void,
+  async function perform(
+    path: string,
+    method: "POST" | "PUT" | "DELETE",
+    body: object | undefined,
+    success: string,
+    revision?: number,
+    preserveDraft?: () => void,
   ) {
     if (active.current || conflict) return false;
     active.current = true;
@@ -69,11 +97,18 @@ function useOperation(write: Write) {
       if (error instanceof ApiError && [409, 412, 428].includes(error.status)) {
         setConflict(true);
         preserveDraft?.();
-        setNotice({ error: true, text: "素材已变更或执行结果待确认。请刷新资料、重新核对后再操作。" });
+        setNotice({
+          error: true,
+          text: "素材已变更或执行结果待确认。请刷新资料、重新核对后再操作。",
+        });
       } else {
-        setNotice({ error: true, text: error instanceof ApiError && [401, 403, 404].includes(error.status)
-          ? "素材当前不可操作，请确认登录状态与权限。"
-          : "操作未获确认。提交前请先核对投稿记录或重新加载素材，以免重复。" });
+        setNotice({
+          error: true,
+          text:
+            error instanceof ApiError && [401, 403, 404].includes(error.status)
+              ? "素材当前不可操作，请确认登录状态与权限。"
+              : "操作未获确认。提交前请先核对投稿记录或重新加载素材，以免重复。",
+        });
       }
       return false;
     } finally {
@@ -85,7 +120,9 @@ function useOperation(write: Write) {
 }
 
 function Feedback({ notice }: { notice: Notice | undefined }) {
-  return notice ? <p role={notice.error ? "alert" : "status"}>{notice.text}</p> : null;
+  return notice ? (
+    <p role={notice.error ? "alert" : "status"}>{notice.text}</p>
+  ) : null;
 }
 
 export function SubmitPage({
@@ -93,13 +130,14 @@ export function SubmitPage({
 }: {
   formRef: RefObject<HTMLFormElement | null>;
 }) {
-  const { write, clearDirty } = useEditor();
+  const { write, clearDirty, beginFormSave, commitFormSave } = useEditor();
   const op = useOperation(write);
   const [characterCount, setCharacterCount] = useState(0);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
+    const submitted = beginFormSave(form);
     const title = String(fields.get("title") ?? "").trim();
     const content = String(fields.get("content") ?? "").trim();
     if (!title || !content) {
@@ -114,8 +152,10 @@ export function SubmitPage({
         "投稿成功！执书委员整理后交给执笔委员写史。",
       )
     ) {
-      clearDirty();
-      form.reset();
+      if (commitFormSave(submitted)) {
+        clearDirty();
+        form.reset();
+      }
     }
   }
   return (
@@ -246,7 +286,9 @@ function MaterialForm({
       value = input.fileUrl.trim();
     const url = value ? fileLink(value) : "";
     if (!title || url === null || (type !== "text" && !url)) {
-      setError(!title ? "请填写素材标题。" : "请填写有效的 HTTP 或 HTTPS 附件链接。");
+      setError(
+        !title ? "请填写素材标题。" : "请填写有效的 HTTP 或 HTTPS 附件链接。",
+      );
       return;
     }
     setError("");
@@ -504,7 +546,11 @@ export function Materials({
     setConfirmReload(false);
     const result = await query.refetch();
     if (!result.isSuccess) {
-      if (recover && result.error instanceof ApiError && [401, 403, 404].includes(result.error.status)) {
+      if (
+        recover &&
+        result.error instanceof ApiError &&
+        [401, 403, 404].includes(result.error.status)
+      ) {
         setDraft(null);
         setEditing(undefined);
         setSelected(null);
@@ -524,7 +570,10 @@ export function Materials({
       setEditing(undefined);
       setSelected(null);
       clearDirty();
-      op.setNotice({ error: true, text: "此素材已不存在或当前账户无法访问。保留的草稿已清除。" });
+      op.setNotice({
+        error: true,
+        text: "此素材已不存在或当前账户无法访问。保留的草稿已清除。",
+      });
       return;
     }
     setEditing(latest.revision > 0 ? latest : undefined);
@@ -541,7 +590,12 @@ export function Materials({
     if (draft) setConfirmReload(true);
     else if (discard()) void reload();
   }
-  async function update(row: Material, extra: string, method: "PUT" | "DELETE", body: object | undefined) {
+  async function update(
+    row: Material,
+    extra: string,
+    method: "PUT" | "DELETE",
+    body: object | undefined,
+  ) {
     if (row.revision < 1 || !discard()) return;
     if (
       await op.perform(

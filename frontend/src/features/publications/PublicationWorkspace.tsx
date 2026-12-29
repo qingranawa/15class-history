@@ -42,34 +42,115 @@ function CategoryManager({
   items: PublicationCategory[];
   onClose: () => void;
 }) {
-  const { write } = useEditor();
+  const editor = useEditor();
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<PublicationCategory | null>(null);
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [blocked, setBlocked] = useState(false);
+  const changed =
+    name !== (editing?.name ?? "") || active !== (editing?.active ?? true);
+  const confirmation = () =>
+    (!changed && !blocked) ||
+    window.confirm("当前分类编辑尚未保存或结果待核对，确定放弃吗？");
+  function changeName(next: string) {
+    setName(next);
+    if (next !== (editing?.name ?? "") || active !== (editing?.active ?? true))
+      editor.markManualDirty();
+    else editor.clearManualDirty();
+  }
+  function changeActive(next: boolean) {
+    setActive(next);
+    if (name !== (editing?.name ?? "") || next !== (editing?.active ?? true))
+      editor.markManualDirty();
+    else editor.clearManualDirty();
+  }
+  const pending = useRef<{
+    token: ReturnType<typeof editor.beginFormSave>;
+    id: string | null;
+    revision: number;
+    name: string;
+    active: boolean;
+    existing: string[];
+  } | null>(null);
+  async function verify() {
+    const expected = pending.current;
+    if (!expected) throw new Error("没有待核对的分类操作。");
+    const readback = await editor.read(
+      categoriesPath + "?kind=" + kind,
+      categoryListSchema,
+    );
+    const actual = readback.items.filter(
+      (item) =>
+        item.kind === kind &&
+        item.name === expected.name &&
+        item.active === expected.active &&
+        (expected.id
+          ? item.id === expected.id && item.revision > expected.revision
+          : !expected.existing.includes(item.id)),
+    );
+    if (actual.length !== 1)
+      throw new Error("未确认本次分类保存，请继续核对；不会自动重复写入。");
+    if (!editor.commitFormSave(expected.token))
+      throw new Error("已核对提交时的分类，后续修改仍待保存。");
+    editor.clearManualDirty();
+    pending.current = null;
+    setBlocked(false);
+    setEditing(null);
+    setName("");
+    setActive(true);
+    setNotice("分类已保存并核对。");
+    editor.refreshQueries();
+  }
+  async function recheck() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await editor.runPending(verify);
+    } catch (e) {
+      setNotice(publicationError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  function close() {
+    if (busy || !confirmation()) return;
+    editor.clearManualDirty();
+    onClose();
+  }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !name.trim()) return;
+    if (busy || blocked || !name.trim()) return;
     if (editing && !editing.allowed_actions.includes("edit")) return;
     setBusy(true);
     setNotice("");
     try {
-      await write(
-        editing
-          ? categoriesPath + "/" + encodeURIComponent(editing.id)
-          : categoriesPath,
-        editing ? "PUT" : "POST",
-        editing
-          ? { name: name.trim(), active }
-          : { kind, name: name.trim(), active },
-        editing?.revision,
-      );
-      setEditing(null);
-      setName("");
-      setActive(true);
-      setNotice("分类已保存。");
+      editor.markManualDirty();
+      pending.current = {
+        token: editor.beginFormSave(event.currentTarget),
+        id: editing?.id ?? null,
+        revision: editing?.revision ?? 0,
+        name: name.trim(),
+        active,
+        existing: items.map((item) => item.id),
+      };
+      await editor.runPending(async () => {
+        await editor.write(
+          editing
+            ? categoriesPath + "/" + encodeURIComponent(editing.id)
+            : categoriesPath,
+          editing ? "PUT" : "POST",
+          editing
+            ? { name: name.trim(), active }
+            : { kind, name: name.trim(), active },
+          editing?.revision,
+          true,
+        );
+        await verify();
+      });
     } catch (e) {
+      setBlocked(true);
       setNotice(publicationError(e));
     } finally {
       setBusy(false);
@@ -80,7 +161,7 @@ function CategoryManager({
       title={kinds[kind] + "分类管理"}
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onClose();
+        if (!open && !busy) close();
       }}
     >
       <div className="publication-form-section">
@@ -98,6 +179,8 @@ function CategoryManager({
                     type="button"
                     disabled={busy}
                     onClick={() => {
+                      if (blocked || !confirmation()) return;
+                      editor.clearManualDirty();
                       setEditing(c);
                       setName(c.name);
                       setActive(c.active);
@@ -117,18 +200,20 @@ function CategoryManager({
               value={name}
               required
               maxLength={100}
-              onChange={(e) => setName(e.currentTarget.value)}
+              disabled={busy || blocked}
+              onChange={(e) => changeName(e.currentTarget.value)}
             />
           </FormField>
           <label>
             <Checkbox
               checked={active}
-              onChange={(e) => setActive(e.currentTarget.checked)}
+              disabled={busy || blocked}
+              onChange={(e) => changeActive(e.currentTarget.checked)}
             />{" "}
             启用分类
           </label>
           <div className="publication-actions">
-            <Button type="submit" disabled={busy || !name.trim()}>
+            <Button type="submit" disabled={busy || blocked || !name.trim()}>
               {busy ? "保存中…" : "保存分类"}
             </Button>
             {editing && (
@@ -137,6 +222,10 @@ function CategoryManager({
                 variant="outline"
                 disabled={busy}
                 onClick={() => {
+                  if (!confirmation()) return;
+                  editor.clearManualDirty();
+                  pending.current = null;
+                  setBlocked(false);
                   setEditing(null);
                   setName("");
                   setActive(true);
@@ -147,6 +236,16 @@ function CategoryManager({
             )}
           </div>
         </form>
+        {blocked && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void recheck()}
+          >
+            重新核对分类
+          </Button>
+        )}
         {notice && <p role="status">{notice}</p>}
       </div>
     </Dialog>
@@ -273,7 +372,8 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
             row={row}
             onBack={back}
             onEdit={() => {
-              if (hasAction(row, "edit")) setMode("edit");
+              if (hasAction(row, "edit") && editor.confirmDiscard())
+                setMode("edit");
             }}
             onRefresh={() => {
               void detail.refetch();

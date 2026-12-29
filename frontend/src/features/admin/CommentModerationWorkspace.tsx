@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Select, Textarea } from "@/components/ui/controls";
 import { ErrorState } from "@/components/ui/states";
+import { ApiError } from "@/api/client";
 import {
   EditorQueryState,
   queryData,
@@ -13,6 +14,7 @@ import {
   adminComments,
   commentAdminConfig,
   commentStatuses,
+  ownComment,
   type OwnComment,
 } from "@/features/records/comment-contract";
 import "./access-workspace.css";
@@ -23,8 +25,25 @@ const endpoint = "/api/record-comments/admin";
 type Status = keyof typeof commentStatuses;
 type Review = OwnComment & { can_moderate: boolean };
 
-function ReviewForm({ item, close }: { item: Review; close: () => void }) {
-  const { write, runPending } = useEditor();
+function ReviewForm({
+  item,
+  close,
+  reload,
+}: {
+  item: Review;
+  close: () => void;
+  reload: () => Promise<boolean>;
+}) {
+  const {
+    read,
+    runPending,
+    beginFormSave,
+    commitFormSave,
+    hasNewerFormChanges,
+    markDirty,
+  } = useEditor();
+  const lock = useRef(false);
+  const attempt = useRef<{ body: string; key: string } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,7 +57,8 @@ function ReviewForm({ item, close }: { item: Review; close: () => void }) {
     if (
       (action !== "approve" && action !== "reject") ||
       !item.can_moderate ||
-      busy
+      busy ||
+      lock.current
     )
       return;
     if (
@@ -52,26 +72,60 @@ function ReviewForm({ item, close }: { item: Review; close: () => void }) {
       )
     )
       return;
+    lock.current = true;
+    const submitted = beginFormSave(event.currentTarget);
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      await runPending(() =>
-        write(
+      await runPending(async () => {
+        const body = JSON.stringify({
+          action,
+          reason: reason.trim(),
+          ...(action === "approve" ? { review_confirmed: true } : {}),
+        });
+        if (attempt.current && attempt.current.body !== body)
+          throw new Error("此前审核结果待核对");
+        attempt.current ??= { body, key: crypto.randomUUID() };
+        const result = await read(
           `${endpoint}/${encodeURIComponent(String(item.id))}`,
-          "PUT",
+          ownComment,
           {
-            action,
-            reason: reason.trim(),
-            ...(action === "approve" ? { review_confirmed: true } : {}),
+            method: "PUT",
+            headers: {
+              "If-Match": `"${item.revision}"`,
+              "Idempotency-Key": attempt.current.key,
+            },
+            body,
           },
-          item.revision,
-        ),
-      );
-      setMessage(action === "approve" ? "审核通过。" : "已拒绝。");
+        );
+        if (
+          result.id !== item.id ||
+          result.record_id !== item.record_id ||
+          result.revision <= item.revision ||
+          result.status !== (action === "approve" ? "approved" : "rejected") ||
+          !(await reload())
+        )
+          throw new Error("审核结果待核对");
+        if (hasNewerFormChanges(submitted) || !commitFormSave(submitted))
+          throw new Error("后续修改未保存");
+        attempt.current = null;
+        setMessage(action === "approve" ? "审核通过。" : "已拒绝。");
+      });
     } catch (cause) {
-      setError(writeError(cause));
+      if (
+        cause instanceof ApiError &&
+        cause.status < 500 &&
+        cause.status !== 409
+      )
+        attempt.current = null;
+      setError(
+        cause instanceof ApiError
+          ? writeError(cause)
+          : "审核结果尚待核对。请保留原意见，重试同一审核操作。",
+      );
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   }
@@ -89,7 +143,10 @@ function ReviewForm({ item, close }: { item: Review; close: () => void }) {
         <Textarea
           value={reason}
           maxLength={500}
-          onChange={(event) => setReason(event.currentTarget.value)}
+          onChange={(event) => {
+            setReason(event.currentTarget.value);
+            markDirty();
+          }}
           disabled={busy}
         />
       </label>
@@ -97,7 +154,10 @@ function ReviewForm({ item, close }: { item: Review; close: () => void }) {
         <Checkbox
           checked={confirmed}
           disabled={busy}
-          onChange={(event) => setConfirmed(event.currentTarget.checked)}
+          onChange={(event) => {
+            setConfirmed(event.currentTarget.checked);
+            markDirty();
+          }}
         />{" "}
         已独立核查内容适当、无不应公开的个人信息、无冒充他人
       </label>
@@ -128,6 +188,7 @@ function ReviewForm({ item, close }: { item: Review; close: () => void }) {
 }
 
 export function CommentModerationWorkspace() {
+  const { confirmDiscard } = useEditor();
   const [status, setStatus] = useState<Status>("pending");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Review | null>(null);
@@ -146,7 +207,7 @@ export function CommentModerationWorkspace() {
     0,
   );
   const settings = !config.isError ? queryData(config) : undefined;
-  const result = !list.isError ? queryData(list) : undefined;
+  const result = queryData(list);
   return (
     <section
       className="comment-moderation"
@@ -178,6 +239,7 @@ export function CommentModerationWorkspace() {
         <Select
           value={status}
           onChange={(event) => {
+            if (!confirmDiscard()) return;
             setStatus(event.currentTarget.value as Status);
             setPage(1);
             setSelected(null);
@@ -232,7 +294,9 @@ export function CommentModerationWorkspace() {
                           <Button
                             variant="outline"
                             type="button"
-                            onClick={() => setSelected(item)}
+                            onClick={() => {
+                              if (confirmDiscard()) setSelected(item);
+                            }}
                           >
                             审核
                           </Button>
@@ -254,6 +318,7 @@ export function CommentModerationWorkspace() {
               variant="outline"
               disabled={page <= 1}
               onClick={() => {
+                if (!confirmDiscard()) return;
                 setPage(page - 1);
                 setSelected(null);
               }}
@@ -265,6 +330,7 @@ export function CommentModerationWorkspace() {
               variant="outline"
               disabled={20 * page >= result.total}
               onClick={() => {
+                if (!confirmDiscard()) return;
                 setPage(page + 1);
                 setSelected(null);
               }}
@@ -278,7 +344,9 @@ export function CommentModerationWorkspace() {
         <ReviewForm
           key={String(selected.id)}
           item={selected}
+          reload={async () => (await list.refetch()).isSuccess}
           close={() => {
+            if (!confirmDiscard()) return;
             setSelected(null);
             void list.refetch();
           }}

@@ -168,6 +168,20 @@ test("rights admin uses actual stats, scoped detail, allowed actions and read-ba
   await page.screenshot({
     path: testInfo.outputPath("rights-admin-detail-light.png"),
   });
+  let spurious = 0;
+  const rejectUnexpected = async (
+    prompt: import("@playwright/test").Dialog,
+  ) => {
+    spurious++;
+    await prompt.dismiss();
+  };
+  page.on("dialog", rejectUnexpected);
+  await dialog.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("link", { name: "监督举报" }).click();
+  await expect(page).toHaveURL(/tab=reports/);
+  expect(spurious).toBe(0);
+  page.off("dialog", rejectUnexpected);
 });
 
 test("rights admin fails closed on denied detail and unverified execution", async ({
@@ -390,4 +404,117 @@ test("only explicitly permitted rejection and reopen actions use reason/remedy w
     decision_reference: "合成重开依据",
     public_message: "合成重开说明",
   });
+});
+
+test("rights handler retains an unconfirmed draft and blocks navigation during actual read-back", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  let data: Record<string, unknown> = {
+    ...initial,
+    allowed_actions: ["process"],
+  };
+  let writeCount = 0,
+    failWrite = true,
+    failReadback = false;
+  let readStarted!: () => void;
+  let onReadStarted = new Promise<void>((r) => {
+    readStarted = r;
+  });
+  let releaseRead!: () => void;
+  let deferredRead = new Promise<void>((r) => {
+    releaseRead = r;
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-save-state-only"),
+  );
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/auth/me")
+        return route.fulfill({ json: admin });
+      if (url.pathname === "/api/rights/admin/cases")
+        return route.fulfill({
+          json: {
+            items: [data],
+            total: 1,
+            page: 1,
+            page_size: 20,
+            statistics: { pending: 1, processing: 1, feedback: 0, closed: 0 },
+          },
+        });
+      if (url.pathname === `/api/rights/admin/cases/${caseId}`) {
+        if (failReadback) {
+          readStarted();
+          await deferredRead;
+          return route.fulfill({
+            status: 503,
+            json: { error: "synthetic readback unavailable" },
+          });
+        }
+        return route.fulfill({ json: data });
+      }
+      if (url.pathname === `/api/rights/admin/cases/${caseId}/action`) {
+        writeCount++;
+        if (failWrite)
+          return route.fulfill({
+            status: 503,
+            json: { error: "synthetic write failure" },
+          });
+        data = {
+          ...data,
+          revision: 2,
+          status: "processing",
+          internal_note: "合成保存草稿",
+          allowed_actions: ["process"],
+        };
+        failReadback = true;
+        return route.fulfill({ json: data });
+      }
+      return route.fulfill({ json: [] });
+    },
+  );
+  await page.goto("/admin?tab=tickets");
+  await page.getByRole("button", { name: `查看 ${caseId}` }).click();
+  const detail = page.getByRole("dialog", { name: /工单详情/ });
+  await selectSharedOption(
+    detail.getByRole("combobox", { name: "选择办理动作" }),
+    "process",
+  );
+  const field = detail.getByLabel(/内部办理意见/);
+  await field.fill("合成保存草稿");
+  await detail.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(detail.getByRole("alert")).toBeVisible();
+  expect(writeCount).toBe(1);
+  await expect(field).toHaveValue("合成保存草稿");
+  page.once("dialog", (prompt) => prompt.dismiss());
+  await detail.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(field).toHaveValue("合成保存草稿");
+  failWrite = false;
+  await detail.getByRole("button", { name: "重新读取事项" }).click();
+  await expect(
+    detail.getByRole("button", { name: "提交办理操作" }),
+  ).toBeEnabled();
+  await detail.getByRole("button", { name: "提交办理操作" }).click();
+  await onReadStarted;
+  await detail.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(detail).toBeVisible();
+  releaseRead();
+  await expect(
+    detail.getByRole("heading", { name: "无法读取此事项" }),
+  ).toBeVisible();
+  await expect(
+    detail.getByText("合成保存草稿", { exact: true }),
+  ).not.toBeVisible();
+  failReadback = false;
+  await detail.getByRole("button", { name: "重试" }).click();
+  await expect(field).toHaveValue("合成保存草稿");
+  page.once("dialog", (prompt) => prompt.dismiss());
+  await detail.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(detail).toBeVisible();
+  page.once("dialog", (prompt) => prompt.accept());
+  await detail.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(detail).toHaveCount(0);
+  expect(writeCount).toBe(2);
 });

@@ -146,7 +146,9 @@ test("名册导入提交期间冻结输入并禁止退出，读取失败后锁�
           operation.start();
           await operation.waiting;
           failRead = true;
-          await route.fulfill({ json: { issuedCount: 1, skippedCount: 0 } });
+          await route.fulfill({
+            json: { issuedCount: 1, skippedCount: 0, revision: 2 },
+          });
         })();
       }
       return route.fulfill({ json: [] });
@@ -172,7 +174,11 @@ test("名册导入提交期间冻结输入并禁止退出，读取失败后锁�
   }
   await expect(page.getByText(/重新读取失败/)).toBeVisible({ timeout: 6000 });
   await expect(submit).toBeDisabled();
-  await expect(entries).toHaveValue("");
+  await expect(entries).toHaveValue(
+    JSON.stringify({
+      entries: [{ examNo: "0424251560", legalName: "合成测试名字" }],
+    }),
+  );
   failRead = false;
   await page.getByRole("button", { name: "重新读取名册" }).click();
   await expect(submit).toBeEnabled();

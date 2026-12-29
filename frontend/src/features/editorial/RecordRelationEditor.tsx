@@ -148,6 +148,7 @@ function LoadedRelationEditor({
   const [preview, setPreview] = useState<number | null>(null);
   const nextId = useRef(-1);
   const completed = useRef(new Set<string>());
+  const [partlySaved, setPartlySaved] = useState(false);
   const level = recordManagementLevel(identity);
   const available = choices.filter(
     (item) =>
@@ -157,6 +158,7 @@ function LoadedRelationEditor({
       item.title.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()),
   );
   function change(next: Relation[]) {
+    if (completed.current.size) return;
     setRows(next);
     markDirty();
   }
@@ -186,6 +188,7 @@ function LoadedRelationEditor({
       if (completed.current.has(key)) return;
       await operation();
       completed.current.add(key);
+      setPartlySaved(true);
     }
     for (const row of original) {
       const next = rows.find((item) => item.id === row.id);
@@ -236,6 +239,12 @@ function LoadedRelationEditor({
         <Link2 size={20} strokeWidth={1.75} aria-hidden="true" /> 关联史事
       </h3>
       <p>关联修改将在保存史事时提交。</p>
+      {partlySaved && (
+        <p role="status">
+          部分关联已保存。请完成剩余提交；修改已经保存的关联前，须重新读取服务器修订。
+        </p>
+      )}
+      <Input type="hidden" value={rows.map((row) => row.target).join(",")} />
       {rows.length ? (
         <ul>
           {rows.map((row) => (
@@ -253,6 +262,7 @@ function LoadedRelationEditor({
                   type="button"
                   variant="ghost"
                   size="icon"
+                  disabled={partlySaved}
                   aria-label={`移除${row.title}的关联`}
                   onClick={() =>
                     change(rows.filter((item) => item.id !== row.id))
@@ -265,6 +275,7 @@ function LoadedRelationEditor({
                 关联类型
                 <Input
                   required
+                  disabled={partlySaved}
                   maxLength={80}
                   value={row.type}
                   onChange={(e) =>
@@ -276,6 +287,7 @@ function LoadedRelationEditor({
                 说明
                 <Textarea
                   maxLength={1000}
+                  disabled={partlySaved}
                   value={row.description}
                   onChange={(e) =>
                     update(row.id, { description: e.currentTarget.value })
@@ -288,7 +300,7 @@ function LoadedRelationEditor({
       ) : (
         <p>暂无关联史事。</p>
       )}
-      <div className="record-relation-editor__add">
+      <div className="record-relation-editor__add" data-dirty-ignore="">
         <label>
           搜索史事
           <Input
@@ -322,7 +334,9 @@ function LoadedRelationEditor({
           type="button"
           variant="outline"
           disabled={
-            !selected || !available.some((item) => String(item.id) === selected)
+            partlySaved ||
+            !selected ||
+            !available.some((item) => String(item.id) === selected)
           }
           onClick={add}
         >

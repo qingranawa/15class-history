@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input } from "@/components/ui/controls";
 
@@ -20,6 +20,7 @@ export function AssociationPicker({
   changed?: () => void;
 }) {
   const [value, setValue] = useState(initial);
+  const fieldset = useRef<HTMLFieldSetElement>(null);
   const [term, setTerm] = useState("");
   const matches = choices.filter((item) =>
     item.label.toLocaleLowerCase().includes(term.toLocaleLowerCase()),
@@ -27,6 +28,9 @@ export function AssociationPicker({
   const labels = new Map(choices.map((item) => [item.id, item.label]));
   function assign(next: number[]) {
     setValue(next);
+    fieldset.current?.dispatchEvent(
+      new Event("form-draft-change", { bubbles: true }),
+    );
     changed?.();
   }
   function move(index: number, step: number) {
@@ -41,7 +45,7 @@ export function AssociationPicker({
     assign(copy);
   }
   return (
-    <fieldset className="editorial-picker">
+    <fieldset ref={fieldset} className="editorial-picker">
       <legend>{label}</legend>
       <Input type="hidden" name={name} value={value.join(",")} />
       <label>
@@ -52,7 +56,7 @@ export function AssociationPicker({
           onChange={(event) => setTerm(event.currentTarget.value)}
         />
       </label>
-      <ul className="editorial-choices">
+      <ul className="editorial-choices" data-dirty-ignore="">
         {matches.map((item) => (
           <li key={item.id}>
             <label>
