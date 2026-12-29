@@ -256,8 +256,13 @@ test("preserves legacy home, configured term and approved category filters in UR
   await categories.getByRole("link", { name: "正史", exact: true }).click();
   await expect(article(page, a.title)).toBeVisible();
   await expect(article(page, b.title)).toBeVisible();
-  await categories.getByRole("link", { name: "八上" }).click();
+  const terms = page.getByRole("group", { name: "选择学期" });
+  await expect(terms).toBeVisible();
+  await terms.getByRole("link", { name: "八上", exact: true }).click();
   await expect(page).toHaveURL(/view=grade.*grade=/);
+  await expect(
+    terms.getByRole("link", { name: "八上", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(article(page, a.title)).toBeVisible();
   await expect(article(page, b.title)).toHaveCount(0);
   await categories.getByRole("link", { name: "外史" }).click();
