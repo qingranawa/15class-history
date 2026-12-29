@@ -40,7 +40,7 @@
   gap: 0 clamp(0.25rem, 0.75vw, 0.875rem);
   min-width: 0;
 }
-:is(.archive-desktop-navigation, .archive-term) a {
+a.archive-catalog-link {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -52,7 +52,7 @@
   font-weight: 400;
   white-space: nowrap;
 }
-:is(.archive-desktop-navigation, .archive-term) a[aria-current="page"]::after {
+a.archive-catalog-link[aria-current="page"]::after {
   position: absolute;
   inset-inline: 0;
   inset-block-end: 7px;
@@ -60,14 +60,13 @@
   content: "";
   background: var(--catalog-accent);
 }
-:is(.archive-desktop-navigation, .archive-term) a[aria-current="page"],
-:is(.archive-desktop-navigation, .archive-term) a:hover {
+a.archive-catalog-link:is([aria-current="page"], :hover) {
   color: var(--catalog-accent);
 }
-:is(.archive-desktop-navigation, .archive-term) a[aria-current="page"] {
+a.archive-catalog-link[aria-current="page"] {
   font-weight: 600;
 }
-:is(.archive-desktop-navigation, .archive-term) a:focus-visible {
+a.archive-catalog-link:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 3px;
 }

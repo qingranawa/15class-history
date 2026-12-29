@@ -91,6 +91,7 @@ export function ArchiveTerms({
       {[null, ...LEGACY_GRADES].map((grade) => (
         <Link
           key={grade ?? "all"}
+          className="archive-catalog-link"
           to={href((previous) =>
             grade
               ? { ...changeView(previous, "grade"), grade }
@@ -164,6 +165,7 @@ export function ArchiveFilters({
                 {entries.map(([view, label]) => (
                   <Link
                     key={view}
+                    className="archive-catalog-link"
                     to={href((previous) => changeView(previous, view))}
                     preventScrollReset
                     aria-current={

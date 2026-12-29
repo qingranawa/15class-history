@@ -20,9 +20,7 @@ import {
 import { useSession } from "@/session/session-context";
 import { CommemorationBanner } from "./CommemorationBanner";
 import { chapterView } from "./model";
-import { ArchiveSearchEntry } from "./ArchiveSearchEntry";
 import { lazyQuerySurface } from "@/api/lazy-query-surface";
-import type { SearchFilter } from "./search-records";
 import {
   publicCommemoration,
   publicGrade,
@@ -37,10 +35,8 @@ import {
   withoutRecordReader,
 } from "./model";
 import "./archive-home.css";
-import "./archive-catalog.css";
 
 import { Button } from "@/components/ui/button";
-import { Shuffle } from "lucide-react";
 
 const VolumeHeader = lazy(() =>
   import("./VolumeHeader").then(({ VolumeHeader }) => ({
@@ -49,10 +45,10 @@ const VolumeHeader = lazy(() =>
 );
 
 const DeferredVolumeFooter = lazy(() => import("./DeferredVolumeFooter"));
+// A cold bookmark has no interactive catalogue behind its reader. Once the
+// homepage's book is mounted, keep the same catalogue through reader visits.
+const ArchiveCatalog = lazy(() => import("./ArchiveCatalog"));
 
-const RandomDialog = lazyQuerySurface(() =>
-  import("./RandomReading").then((module) => module.RandomDialog),
-);
 const Reader = lazyQuerySurface(() =>
   import("./ArchiveReader").then((module) => module.ArchiveReader),
 );
@@ -73,64 +69,11 @@ const ScopedListing = lazyQuerySurface(() =>
 const ScopedBanner = lazyQuerySurface(() =>
   import("./ScopedArchiveQueries").then((module) => module.ScopedCommemoration),
 );
-const ArchiveFilters = lazy(() =>
-  import("./ArchiveFilters").then((module) => ({
-    default: module.ArchiveFilters,
-  })),
-);
-const ArchiveTerms = lazy(() =>
-  import("./ArchiveFilters").then((module) => ({
-    default: module.ArchiveTerms,
-  })),
-);
-const RecordOrdering = lazy(() =>
-  import("./RecordOrdering").then((module) => ({
-    default: module.RecordOrdering,
-  })),
-);
 const ArchiveRecordListing = lazy(() =>
   import("./ArchiveRecordListing").then((module) => ({
     default: module.ArchiveRecordListing,
   })),
 );
-
-function RandomEntry({
-  reading,
-  visible,
-}: {
-  reading: boolean;
-  visible: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  // The caller keys this entry to the session. Keep input only, never results.
-  const [filter, setFilter] = useState<SearchFilter | null>(null);
-  useEffect(() => {
-    if (reading || !visible) setOpen(false);
-  }, [reading, visible]);
-  if (!visible) return null;
-  return (
-    <>
-      <Button
-        variant="unstyled"
-        className="archive-random-trigger"
-        type="button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-      >
-        <Shuffle size={16} aria-hidden="true" /> 随机品读
-      </Button>
-      {open && !reading && (
-        <Suspense fallback={<LoadingState label="正在打开随机品读" />}>
-          <RandomDialog
-            close={() => setOpen(false)}
-            savedFilter={filter}
-            setFilter={setFilter}
-          />
-        </Suspense>
-      )}
-    </>
-  );
-}
 
 function BackToTop() {
   const [visible, setVisible] = useState(false);
@@ -179,6 +122,13 @@ export default function ArchiveHome() {
   const [mountedVolumeHeader, setMountedVolumeHeader] =
     useState<HTMLElement | null>(null);
   const bookVisible = !readingId || !!mountedVolumeHeader;
+  // Home-origin readers keep their catalogue even if the lazy volume header
+  // has not resolved yet. Only a cold bookmark defers its first mount.
+  const [catalogStarted, setCatalogStarted] = useState(() => !readingId);
+  useEffect(() => {
+    if (!readingId) setCatalogStarted(true);
+  }, [readingId]);
+  const showCatalog = !readingId || catalogStarted;
   const configuration = usePublicResource(
     useConfiguredGrade || (bookVisible && search.view !== "grade"),
     "public-grade",
@@ -217,8 +167,6 @@ export default function ArchiveHome() {
     publicCommemoration,
   ).result;
   const chapter = chapterView(state.view);
-  const hasTerms = state.view === "grade" || state.view === "zhengshi";
-  const showOrdering = !!state.type && !needsGrade;
 
   useEffect(() => {
     document.title = "15班史记 · 数字班史与档案";
@@ -293,58 +241,26 @@ export default function ArchiveHome() {
           item={commemoration.phase === "ready" ? commemoration.data : null}
         />
       )}
-      <section className="archive-catalog" aria-label="卷目">
-        <header className="archive-catalog__heading">
-          <p lang="en">CONTENTS</p>
-          <h2>卷目</h2>
-        </header>
+      {showCatalog && (
         <Suspense
           fallback={
-            <div className="archive-filter-loading" aria-hidden="true" />
+            <div className="archive-catalog-placeholder">
+              <LoadingState label="正在打开卷目" />
+            </div>
           }
         >
-          <ArchiveFilters state={state} />
-        </Suspense>
-        <div className="archive-actions">
-          <ArchiveSearchEntry
-            key={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
+          <ArchiveCatalog
+            state={state}
+            scope={scope}
+            searchKey={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
             reading={
               !!state.readingId || !!search.reading || !!search.readingPerson
             }
+            randomVisible={state.view !== "characters" && !chapter}
+            needsGrade={needsGrade}
           />
-          <RandomEntry
-            key={scope}
-            reading={!!state.readingId}
-            visible={state.view !== "characters" && !chapter}
-          />
-        </div>
-        {(hasTerms || showOrdering) && (
-          <div className="archive-catalog__controls">
-            {hasTerms && (
-              <Suspense
-                fallback={<div className="archive-term" aria-hidden="true" />}
-              >
-                <ArchiveTerms state={state} />
-              </Suspense>
-            )}
-            {showOrdering && (
-              <Suspense
-                fallback={
-                  <div
-                    className="archive-ordering-loading"
-                    aria-hidden="true"
-                  />
-                }
-              >
-                <RecordOrdering
-                  state={state}
-                  layoutOnly={state.view === "latest"}
-                />
-              </Suspense>
-            )}
-          </div>
-        )}
-      </section>
+        </Suspense>
+      )}
       <section
         ref={archiveBrowser}
         aria-label={state.label}

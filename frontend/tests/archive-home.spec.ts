@@ -699,10 +699,14 @@ test("reader opens a published default, escapes literal text, restores focus and
   await page.goto(baseURL + "/?view=zhengshi&source=fixture");
   const cover = page.locator(".volume-header");
   await expect(cover).toBeVisible();
+  const catalog = page.locator(".archive-catalog");
+  await expect(catalog).toBeVisible();
+  const catalogNode = await catalog.elementHandle();
   await article(page, a.title).click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader).toBeVisible();
   await expect(cover).toHaveCount(1);
+  expect(await catalogNode!.evaluate((element) => element.isConnected)).toBe(true);
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
   await expect(reader.getByRole("link", { name: "加入我们" })).toHaveAttribute(
     "href",
@@ -725,6 +729,7 @@ test("reader opens a published default, escapes literal text, restores focus and
   await page.keyboard.press("Escape");
   await expect(reader).toHaveCount(0);
   await expect(article(page, a.title)).toBeFocused();
+  expect(await catalogNode!.evaluate((element) => element.isConnected)).toBe(true);
   await expect(page).not.toHaveURL(/readingRecord=/);
   await page.goForward();
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
