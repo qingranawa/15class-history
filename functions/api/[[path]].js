@@ -47,7 +47,9 @@ export async function onRequest(context) {
   let response;
   try {
     if (
-      /^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(path)
+      /^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(
+        path,
+      )
     ) {
       response = await handlePublications(request, env, path);
     } else if (path === "/api/rights" || path.startsWith("/api/rights/")) {
