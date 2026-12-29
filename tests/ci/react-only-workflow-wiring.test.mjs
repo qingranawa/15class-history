@@ -707,6 +707,7 @@ test("extended reviewed scenes retain exact image and environment identity", asy
     ["editorial-pr49-webkit", 10],
     ["editorial-pr49-matrix", 4],
     ["editorial-pr49-matrix-diagnostic", 6],
+    ["editorial-pr66-chromium-dark-desktop", 1],
   ]) {
     const folder = new URL(
       "../fixtures/visual-reviewed/" + group + "/",
@@ -798,6 +799,75 @@ test("extended reviewed scenes retain exact image and environment identity", asy
       );
     }
   }
+});
+
+test("PR66 exact desktop dark reference retains historical integrity and other scene gates", async () => {
+  const { approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const { default: pixelmatch } = await import("pixelmatch");
+  const folder = new URL(
+    "../fixtures/visual-reviewed/editorial-pr66-chromium-dark-desktop/",
+    import.meta.url,
+  );
+  const record = JSON.parse(readFileSync(new URL("approval.json", folder)));
+  const key = "editorial-1440x900-dark";
+  assert.deepEqual(Object.keys(record.scenes), [key]);
+  const scene = record.scenes[key];
+  const before = PNG.sync.read(
+    readFileSync(new URL(key + "-before.png", folder)),
+  );
+  const after = PNG.sync.read(
+    readFileSync(new URL(key + "-after.png", folder)),
+  );
+  assert.equal(
+    pixelmatch(before.data, after.data, null, 1440, 900, { threshold: 0.1 }),
+    26089,
+  );
+  const args = {
+    key,
+    width: 1440,
+    height: 900,
+    theme: "dark",
+    route: record.route,
+    role: record.role,
+    engine: record.engine,
+    browserVersion: record.browserVersion,
+    baselineCommit: record.historicalBaseline,
+    before,
+    approvedSourceCommits: new Set([record.sourceCommit]),
+    context: record.context,
+  };
+  const reference = approvedSceneReference(args);
+  assert.equal(reference.sourceCommit, record.sourceCommit);
+  assert.equal(reference.approvedAfterPngSha256, scene.approvedAfterPngSha256);
+  assert.equal(
+    pixelmatch(reference.image.data, after.data, null, 1440, 900, {
+      threshold: 0.1,
+    }),
+    0,
+  );
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      key: "editorial-1440x900-light",
+      theme: "light",
+    }),
+    null,
+  );
+  assert.equal(approvedSceneReference({ ...args, engine: "firefox" }), null);
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      context: { ...record.context, runnerImageVersion: "different" },
+    }),
+    null,
+  );
+  assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+  assert.throws(
+    () => approvedSceneReference({ ...args, before: after }),
+    /historical baseline pixel hash mismatch/,
+  );
 });
 
 test("only Linux hosted WebKit visual browser receives the native date anchor", async () => {

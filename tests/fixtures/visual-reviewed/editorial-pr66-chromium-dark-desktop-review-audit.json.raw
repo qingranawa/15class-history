@@ -1,0 +1,88 @@
+{
+  "review": "独立Dot交叉复审与项目总协调者逐图核验通过；仅登记用户已授权公共品牌及桌面网格所关联的单一历史视觉场景。后台业务正文、布局和交互无本轮变更。",
+  "case": "editorial-1440x900-dark",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "fixture": "仓库既有合成视觉数据，非生产记录",
+  "priorGreen": {
+    "pr": 65,
+    "runId": 52335820549,
+    "artifactId": 18069870669,
+    "sourceCommit": "44f96187dbba5b778b8cd7a762de2ed53355a58c",
+    "archiveSha256": "c68dfd4a5de74e94c1a1f29d761b32f8bbffb58eaa289998e7842f13434b6253",
+    "byteSize": 1495198,
+    "savedExactScenePng": false,
+    "comparison": {
+      "key": "editorial-1440x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 23825,
+      "percent": 1.8383487654320987
+    }
+  },
+  "currentOfficial": {
+    "pr": 66,
+    "runId": 52417277869,
+    "jobId": 162151497763,
+    "artifactId": 18101734047,
+    "sourceCommit": "dd18452e4a845779f0f0e4f8dd06f4b15b4d728f",
+    "sourceTree": "664e537e975e1273549c0b7f5c4e200b0d955e68",
+    "renderedSourceCommit": "7745d99d5aa374e581d2ff6da1949d486fcff571",
+    "renderedSourceTree": "664e537e975e1273549c0b7f5c4e200b0d955e68",
+    "archiveSha256": "64af92a65b73bc3b989efdc3f0707d15ef6a875bc3db24323a0686770fa4808b",
+    "byteSize": 1680320,
+    "comparison": {
+      "key": "editorial-1440x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 26089,
+      "percent": 2.0130401234567903
+    },
+    "historicalDiffPixelPartition": {
+      "headerY0to64": 2264,
+      "bodyY65to899": 23825
+    },
+    "historicalBeforePngSha256": "b33ea4393aa39bca44007c3bb94a65b15f293e297ec9363b72139ce6efd0f667",
+    "approvedAfterPngSha256": "725abe605d144d4c75603bc70990133767d92da42745194d61ec9d7b315e0136",
+    "historicalDiffPngSha256": "4a9f4d63d9b056c9a84f69b60d370edf1db42b6a3ed2bef6c8cda7410dfd52e7"
+  },
+  "previousFailedCandidate": {
+    "sourceCommit": "187071254c8202b6316857b3a9ddcb28100e8b7e",
+    "runId": 52409724609,
+    "jobId": 162126765596,
+    "historicalDiffPixelsHeader": 2476,
+    "historicalDiffPixelsBody": 23825,
+    "rawHistoricalBeforeChangedAgainstCurrent": 0,
+    "rawCandidateBodyChangedAgainstCurrent": 0
+  },
+  "sameCaptureDiagnostic": {
+    "main": "182bb04aee3139f0f3491188b138ffef7b9c91bd",
+    "candidate": "dd18452e4a845779f0f0e4f8dd06f4b15b4d728f",
+    "capture": "Exact unmodified repository capture fixture function, diagnostic only; not official CI",
+    "browser": "160.0.8195.19",
+    "comparisons": [
+      {
+        "theme": "light",
+        "changed": 136,
+        "percent": 0.010493827160493827,
+        "rawChangedHeader": 613,
+        "rawChangedBody": 0,
+        "minY": 23,
+        "maxY": 41
+      },
+      {
+        "theme": "dark",
+        "changed": 143,
+        "percent": 0.01103395061728395,
+        "rawChangedHeader": 615,
+        "rawChangedBody": 0,
+        "minY": 23,
+        "maxY": 41
+      }
+    ]
+  },
+  "preservedEvidenceSha256": {
+    "pr65-official-comparison.json.raw": "ac3bea543e75e45675762f75092618a92026e9ebb53e9d585d3e807e9ee09687",
+    "pr66-official-comparison.json.raw": "5edf1d0296553982fc9ebd6229d4e38ef35b99e5fbac21eff4fa2c99cbd7042b",
+    "current-main-diagnostic.json.raw": "fef6a01e0d69c81f9ceb8af55be5d9d19f8f5991185e219ed973b555d18d79db"
+  },
+  "scope": "仅Ubuntu Hosted Chromium 160.0.8195.19、1440×900、深色、当前精确渲染环境；仍保留历史来源及原0.1/2%检查，其他场景和完整性/布局检查不变。"
+}

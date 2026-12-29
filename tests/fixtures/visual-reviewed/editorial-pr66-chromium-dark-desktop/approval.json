@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "sourceCommit": "dd18452e4a845779f0f0e4f8dd06f4b15b4d728f",
+  "sourceTree": "664e537e975e1273549c0b7f5c4e200b0d955e68",
+  "runId": 52417277869,
+  "jobId": 162151497763,
+  "artifactId": 18101734047,
+  "officialArtifactDigest": "sha256:64af92a65b73bc3b989efdc3f0707d15ef6a875bc3db24323a0686770fa4808b",
+  "officialArtifactSizeBytes": 1680320,
+  "reviewAuditSha256": "c1513194f149fc8b739bcccdbabce877ef4fc43de78aa0ba686b621d925eb949",
+  "review": "总协调者与独立Dot审阅真实历史图、当前主线及修订候选；仅公共品牌变化，业务正文逐RGBA一致，批准单场景精确参考",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "chromium",
+  "browserVersion": "160.0.8195.19",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-1440x900-dark": {
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "b33ea4393aa39bca44007c3bb94a65b15f293e297ec9363b72139ce6efd0f667",
+      "historicalBeforeRgbaSha256": "d8fdbc1bc14302d59853de93ca3acc7348f019c9093f5f17175e54fae37d25ed",
+      "approvedAfterPngSha256": "725abe605d144d4c75603bc70990133767d92da42745194d61ec9d7b315e0136",
+      "approvedAfterRgbaSha256": "2f41c4fae6d007d7c7ed730738b8bece737ff579f023dc035647c65dfd5f7911",
+      "historicalDiffPngSha256": "4a9f4d63d9b056c9a84f69b60d370edf1db42b6a3ed2bef6c8cda7410dfd52e7",
+      "historicalChangedPercent": 2.0130401234567903,
+      "rawDifferencePixelBounds": [199, 18, 1231, 899],
+      "rawDifferencePixelCount": 227272
+    }
+  },
+  "renderedSourceCommit": "7745d99d5aa374e581d2ff6da1949d486fcff571",
+  "renderedSourceTree": "664e537e975e1273549c0b7f5c4e200b0d955e68"
+}
