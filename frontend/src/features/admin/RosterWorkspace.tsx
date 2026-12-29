@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { ApiError } from "@/api/client";
 import { writeError } from "@/features/editorial/lifecycle";
 import { useRef, useState, type FormEvent } from "react";
@@ -241,17 +242,7 @@ function Roster() {
         <h2>名册与身份绑定</h2>
         <p>本人登录后输入准确姓名和完整考号，即可在账户页完成身份绑定。</p>
         <p role="status">{op.notice}</p>
-        <Button
-          variant="outline"
-          className="admin-directory-table__toolbar"
-          type="button"
-          disabled={op.busy}
-          onClick={() => {
-            void reload();
-          }}
-        >
-          重新读取名册
-        </Button>
+
         <p>
           共 {rows.length} 人 · 已绑定{" "}
           {rows.filter((row) => row.bound_at && !row.revoked_at).length} 人 ·
@@ -261,24 +252,44 @@ function Roster() {
         <p className="admin-directory-table__muted">
           正在编辑的名册条目不会被筛选隐藏。
         </p>
-        <div className="access-workspace__filters">
-          <Input
-            aria-label="搜索名册"
-            placeholder="搜索考号、姓名或账号"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <Select
-            aria-label="筛选绑定状态"
-            value={binding}
-            onChange={(event) => setBinding(event.currentTarget.value)}
-          >
-            <option value="">全部绑定状态</option>
-            <option value="bound">已绑定</option>
-            <option value="unbound">未绑定</option>
-            <option value="revoked">已撤销</option>
-          </Select>
-        </div>
+        <SearchToolbar
+          title="名册"
+          fields={{
+            search: {
+              label: "搜索名册",
+              value: search,
+              placeholder: "搜索考号、姓名或账号",
+            },
+            binding: {
+              label: "筛选绑定状态",
+              value: binding,
+              options: [
+                ["", "全部绑定状态"],
+                ["bound", "已绑定"],
+                ["unbound", "未绑定"],
+                ["revoked", "已撤销"],
+              ],
+            },
+          }}
+          count={visibleRows?.length}
+          onApply={(next) => {
+            setSearch(next.search);
+            setBinding(next.binding);
+          }}
+          actions={
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={op.busy}
+              onClick={() => {
+                void reload();
+              }}
+            >
+              重新读取名册
+            </Button>
+          }
+        />
         {visibleRows?.length === 0 && <p>没有匹配的名册条目。</p>}
         <div
           className="access-workspace__scroll admin-directory-table"

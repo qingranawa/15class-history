@@ -344,8 +344,9 @@ test("服务器分页与搜索保持查询参数，非正式草稿不伪造发�
   const calls = await fixture(page, true, { total: 41 });
   await page.goto(base + "/admin?tab=announcements");
   await expect(page.getByRole("table")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "公告管理搜索与筛选" }).click();
   await page.getByRole("searchbox", { name: "搜索" }).fill("合成");
-  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect
     .poll(() =>
       calls.some(

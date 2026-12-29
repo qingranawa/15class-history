@@ -123,14 +123,26 @@ for (const fixture of fixtures) {
         : page.locator("li.editorial-card").first();
     await expect(selected).toBeVisible();
     if (fixture.tab !== "materials") {
+      const filterTrigger = page.getByRole("button", { name: /搜索与筛选$/ });
+      await filterTrigger.click();
       const search = page.getByRole("searchbox", { name: /^搜索/ });
+      await expect(search).toBeFocused();
       await expect(page.locator("li.editorial-card")).toHaveCount(25);
       await search.fill("合成条目 25");
+      await search.press("Enter");
       await expect(page.locator("li.editorial-card")).toHaveCount(1);
       await expect(
         selected.getByRole("button", { name: /合成条目 25/ }),
       ).toBeVisible();
+      await filterTrigger.click();
+      await expect(search).toHaveValue("合成条目 25");
       await search.fill("");
+      await page.keyboard.press("Escape");
+      await expect(page.locator("li.editorial-card")).toHaveCount(1);
+      await filterTrigger.click();
+      await expect(search).toHaveValue("合成条目 25");
+      await search.fill("");
+      await search.press("Enter");
       await expect(page.locator("li.editorial-card")).toHaveCount(25);
       if (["committee", "topics", "commemorations"].includes(fixture.tab)) {
         await expect(

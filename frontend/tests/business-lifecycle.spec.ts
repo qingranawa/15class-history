@@ -924,8 +924,9 @@ test("管理年表保存和移除仅改变条目，保留史事源和原修订�
     },
   });
   await page.goto(origin + "/admin?tab=timeline");
+  await page.getByRole("button", { name: "年表搜索与筛选" }).click();
   await page.getByRole("spinbutton", { name: "年份" }).fill("2026");
-  await page.getByRole("button", { name: "筛选", exact: true }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect(page).toHaveURL((url) => {
     const search = parseRouteSearch(url.search);
     return (
@@ -935,9 +936,9 @@ test("管理年表保存和移除仅改变条目，保留史事源和原修订�
       search.year === "2026"
     );
   });
-  await expect(page.getByRole("spinbutton", { name: "年份" })).toHaveValue(
-    "2026",
-  );
+  await expect(
+    page.getByRole("button", { name: "移除条件：年份" }),
+  ).toContainText("2026");
   await expect
     .poll(() =>
       seen.some(
@@ -1085,15 +1086,23 @@ test("素材表格支持筛选、预览、编辑、采纳、拒绝和删除", as
   await page.goto(origin + "/admin?tab=materials");
   await expect(page.getByRole("table")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("素材列表.png") });
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
   await page.getByLabel("搜索素材").fill("不存在");
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect(page.getByText("没有符合筛选条件的素材")).toBeVisible();
-  await page.getByRole("button", { name: "清除筛选" }).click();
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
+  await page.getByRole("button", { name: "重置条件" }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
   await selectSharedOption(
     page.getByRole("combobox", { name: "整理状态" }),
     "organized",
   );
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect(page.getByText("没有符合筛选条件的素材")).toBeVisible();
-  await page.getByRole("button", { name: "清除筛选" }).click();
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
+  await page.getByRole("button", { name: "重置条件" }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await page.getByRole("button", { name: "登记新素材" }).click();
   const create = page.getByRole("dialog", { name: "登记新素材" });
   await create.getByLabel("标题").fill("合成新素材");
@@ -1583,7 +1592,12 @@ test("filtering and retrying the list preserves the new draft's unsaved guard", 
     if (canceling) await dialog.dismiss();
     else await dialog.accept();
   });
-  await selectSharedOption(page.getByLabel("稿件状态"), "rejected");
+  await page.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    page.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "rejected",
+  );
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await page.getByRole("button", { name: "重试", exact: true }).click();
   await expect(page.getByText("暂无稿件。")).toBeVisible();
   await expect(body).toHaveValue("未保存的合成草稿");

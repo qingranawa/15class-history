@@ -676,6 +676,22 @@ test("名册支持真实Excel模板与工作簿、CSV重复逐行校验，不写
   );
   page.on("dialog", (dialog) => void dialog.accept());
   await page.goto("/admin?tab=roster");
+  await main.getByRole("button", { name: "名册搜索与筛选" }).click();
+  const rosterSearch = main.getByRole("searchbox", {
+    name: "搜索名册",
+    exact: true,
+  });
+  await expect(rosterSearch).toBeFocused();
+  await rosterSearch.fill("合成");
+  await main.getByRole("button", { name: "应用搜索" }).click();
+  await expect(
+    main.getByRole("button", { name: "移除条件：搜索名册" }),
+  ).toContainText("合成");
+  await main.getByRole("button", { name: "移除条件：搜索名册" }).click();
+  await expect(
+    main.getByRole("button", { name: "移除条件：搜索名册" }),
+  ).toHaveCount(0);
+  expect(writes).toHaveLength(0);
   const file = main.getByLabel("导入表格文件");
   const entries = main.getByLabel(/名册表格文本/);
   const submit = main.getByRole("button", { name: "导入名册" });
@@ -802,12 +818,21 @@ test("人员目录搜索与职务过滤不产生写入，最高权限与班级�
   await expect(
     main.getByRole("row").filter({ hasText: "合成乙账号" }),
   ).toContainText("委员会最高权限");
-  await main.getByLabel("搜索账号").fill("合成甲");
+  await main.getByRole("button", { name: "账号搜索与筛选" }).click();
+  await main
+    .getByRole("searchbox", { name: "搜索账号", exact: true })
+    .fill("合成甲");
+  await main.getByRole("button", { name: "应用搜索" }).click();
   await expect(
     main.getByRole("row").filter({ hasText: "合成乙账号" }),
   ).toHaveCount(0);
-  await main.getByLabel("搜索账号").fill("");
-  await selectSharedOption(main.getByLabel("筛选职员访问等级"), "committee");
+  await main.getByRole("button", { name: "账号搜索与筛选" }).click();
+  await main.getByRole("searchbox", { name: "搜索账号", exact: true }).fill("");
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "筛选职员访问等级", exact: true }),
+    "committee",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   await expect(
     main.getByRole("row").filter({ hasText: "合成甲账号" }),
   ).toHaveCount(0);
@@ -815,7 +840,11 @@ test("人员目录搜索与职务过滤不产生写入，最高权限与班级�
     main.getByRole("row").filter({ hasText: "合成乙账号" }),
   ).toBeVisible();
   await page.getByRole("link", { name: "相关人物" }).click();
-  await main.getByLabel("搜索人物档案").fill("史称甲");
+  await main.getByRole("button", { name: "人物档案搜索与筛选" }).click();
+  await main
+    .getByRole("searchbox", { name: "搜索人物档案", exact: true })
+    .fill("史称甲");
+  await main.getByRole("button", { name: "应用搜索" }).click();
   await expect(main.getByText("合成人物甲", { exact: true })).toBeVisible();
   await expect(main.getByText("合成人物乙", { exact: true })).toHaveCount(0);
   expect(writes).toHaveLength(0);

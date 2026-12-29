@@ -161,9 +161,13 @@ for (const [theme, width, height] of [
           exact: true,
         });
         expect(
-          await save.evaluate((element) => getComputedStyle(element).backgroundColor),
+          await save.evaluate(
+            (element) => getComputedStyle(element).backgroundColor,
+          ),
         ).not.toBe(
-          await cancel.evaluate((element) => getComputedStyle(element).backgroundColor),
+          await cancel.evaluate(
+            (element) => getComputedStyle(element).backgroundColor,
+          ),
         );
         await page.setViewportSize({ width: 390, height: 844 });
         await dialog.evaluate((element) => {
@@ -236,11 +240,20 @@ for (const [theme, width, height] of [
   });
 }
 
-test("管理后台弹窗表单的共享选择器支持连续触屏切换", async ({ browser, browserName }) => {
-  test.skip(browserName === "firefox", "此项覆盖 Chromium/WebKit 的移动触屏输入");
+test("管理后台弹窗表单的共享选择器支持连续触屏切换", async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(
+    browserName === "firefox",
+    "此项覆盖 Chromium/WebKit 的移动触屏输入",
+  );
   const fixture = await startAdminRecordFixture();
-  const baseURL = process.env.REACT_TEST_BASE_URL ??
-    (process.env.REACT_TEST_DEV_SERVER === "1" ? "http://127.0.0.1:4174" : "http://127.0.0.1:4173");
+  const baseURL =
+    process.env.REACT_TEST_BASE_URL ??
+    (process.env.REACT_TEST_DEV_SERVER === "1"
+      ? "http://127.0.0.1:4174"
+      : "http://127.0.0.1:4173");
   const context = await browser.newContext({
     baseURL,
     viewport: { width: 390, height: 844 },
@@ -251,22 +264,37 @@ test("管理后台弹窗表单的共享选择器支持连续触屏切换", async
   try {
     await context.addInitScript((token) => {
       localStorage.setItem("admin_token", token);
-      document.addEventListener("pointerdown", (event) => {
-        document.documentElement.dataset.lastPointerType = (event as PointerEvent).pointerType;
-      }, true);
+      document.addEventListener(
+        "pointerdown",
+        (event) => {
+          document.documentElement.dataset.lastPointerType = (
+            event as PointerEvent
+          ).pointerType;
+        },
+        true,
+      );
     }, fixture.tokens[0]);
     await context.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       if (!url.pathname.startsWith("/api/")) return route.continue();
-      return route.fulfill({ response: await route.fetch({ url: fixture.url + url.pathname + url.search }) });
+      return route.fulfill({
+        response: await route.fetch({
+          url: fixture.url + url.pathname + url.search,
+        }),
+      });
     });
     const page = await context.newPage();
     await page.goto("/admin.html?tab=records");
-    await expect(page.getByRole("button", { name: "编辑史事：合成已发布史事" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "编辑史事：合成已发布史事" }),
+    ).toBeVisible();
     const edit = page.getByRole("button", { name: "编辑史事：合成已发布史事" });
     const editBox = await edit.boundingBox();
     if (!editBox) throw new Error("后台编辑按钮未渲染");
-    await page.touchscreen.tap(editBox.x + editBox.width / 2, editBox.y + editBox.height / 2);
+    await page.touchscreen.tap(
+      editBox.x + editBox.width / 2,
+      editBox.y + editBox.height / 2,
+    );
     const dialog = page.getByRole("region", { name: "编辑史事" });
     await expect(dialog).toBeVisible();
     const tap = async (locator: Locator) => {
@@ -281,7 +309,10 @@ test("管理后台弹窗表单的共享选择器支持连续触屏切换", async
     await tap(grade);
     await expect(category).toHaveAttribute("aria-expanded", "false");
     await expect(grade).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator("html")).toHaveAttribute("data-last-pointer-type", "touch");
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-last-pointer-type",
+      "touch",
+    );
     await tap(page.getByRole("option", { name: "九下", exact: true }));
     await expect(grade).toContainText("九下");
     await expect(grade).toHaveAttribute("aria-expanded", "false");
@@ -341,7 +372,9 @@ test("慢速后台请求保留侧栏并显示仪表盘及数据工作区骨架",
   const fixture = await startAdminRecordFixture();
   try {
     let release!: () => void;
-    let hold = new Promise<void>((resolve) => { release = resolve; });
+    let hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let delayRecords = true;
     let delayUsers = false;
     await page.addInitScript(
@@ -350,7 +383,11 @@ test("慢速后台请求保留侧栏并显示仪表盘及数据工作区骨架",
     );
     await page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
-      if ((delayRecords && url.pathname.startsWith("/api/records") || delayUsers && url.pathname === "/api/users") && route.request().method() === "GET")
+      if (
+        ((delayRecords && url.pathname.startsWith("/api/records")) ||
+          (delayUsers && url.pathname === "/api/users")) &&
+        route.request().method() === "GET"
+      )
         await hold;
       return route.fulfill({
         response: await route.fetch({
@@ -362,35 +399,59 @@ test("慢速后台请求保留侧栏并显示仪表盘及数据工作区骨架",
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto("/admin.html?tab=dashboard");
-    await expect(page.getByRole("navigation", { name: "管理栏目" })).toBeVisible();
-    await expect(page.getByRole("status", { name: "正在加载工作台" })).toBeVisible();
-    await page.screenshot({ path: "test-results/uiux-skeleton-admin-dashboard-desktop-dark.png" });
+    await expect(
+      page.getByRole("navigation", { name: "管理栏目" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("status", { name: "正在加载工作台" }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: "test-results/uiux-skeleton-admin-dashboard-desktop-dark.png",
+    });
     release();
     delayRecords = false;
     await expect(page.getByRole("heading", { name: "工作台" })).toBeVisible();
 
-    hold = new Promise<void>((resolve) => { release = resolve; });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     delayRecords = true;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/admin.html?tab=records");
-    await expect(page.getByRole("status", { name: "正在读取稿件" })).toBeVisible();
-    await expect(page.locator(".page-skeleton--editorial-records .page-skeleton__table-row")).toHaveCount(5);
-    await page.screenshot({ path: "test-results/uiux-skeleton-admin-records-mobile-light.png" });
+    await expect(
+      page.getByRole("status", { name: "正在读取稿件" }),
+    ).toBeVisible();
+    await expect(
+      page.locator(
+        ".page-skeleton--editorial-records .page-skeleton__table-row",
+      ),
+    ).toHaveCount(5);
+    await page.screenshot({
+      path: "test-results/uiux-skeleton-admin-records-mobile-light.png",
+    });
     release();
     delayRecords = false;
     await expect(page.getByRole("heading", { name: "全部史事" })).toBeVisible();
 
-    hold = new Promise<void>((resolve) => { release = resolve; });
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     delayRecords = true;
     delayUsers = true;
     await page.goto("/admin.html?tab=access");
-    await expect(page.getByRole("status", { name: "正在加载数据表格" }).first()).toBeVisible();
-    await page.screenshot({ path: "test-results/uiux-skeleton-admin-table-mobile-light.png" });
+    await expect(
+      page.getByRole("status", { name: "正在加载数据表格" }).first(),
+    ).toBeVisible();
+    await page.screenshot({
+      path: "test-results/uiux-skeleton-admin-table-mobile-light.png",
+    });
     release();
     delayRecords = false;
     delayUsers = false;
-    await expect(page.locator(".access-workspace__scroll table").first()).toBeVisible();
+    await expect(
+      page.locator(".access-workspace__scroll table").first(),
+    ).toBeVisible();
   } finally {
     await fixture.close();
   }
@@ -452,7 +513,9 @@ test("访问等级表支持单条、批量、冲突和刷新持久化", async ({
     });
     await page.goto("/admin.html?tab=access");
     await expect(page.getByRole("tab", { name: "用户访问等级" })).toBeVisible();
+    await page.getByRole("button", { name: "用户访问等级搜索与筛选" }).click();
     await page.getByLabel("搜索用户名").fill("合成读者");
+    await page.getByRole("button", { name: "应用搜索" }).click();
     const user = page
       .getByRole("region", { name: "用户访问等级表格" })
       .getByRole("row")
@@ -556,48 +619,84 @@ for (const [theme, width] of [
   ["light", 1440],
   ["dark", 390],
 ] as const) {
-  test("访问等级表筛选与交互 " + theme + " " + width, async ({ page }) => {
-    const fixture = await startAdminRecordFixture();
-    try {
-      await page.setViewportSize({ width, height: 844 });
-      await page.emulateMedia({ colorScheme: theme });
-      await page.addInitScript(
-        (token) => localStorage.setItem("admin_token", token),
-        fixture.tokens[0],
-      );
-      await page.route("**/api/**", async (route) => {
-        const url = new URL(route.request().url());
-        if (!url.pathname.startsWith("/api/")) return route.continue();
-        return route.fulfill({
-          response: await route.fetch({
-            url: fixture.url + url.pathname + url.search,
-          }),
+  test(
+    "访问等级表筛选与交互 " + theme + " " + width,
+    async ({ page }, testInfo) => {
+      const fixture = await startAdminRecordFixture();
+      try {
+        await page.setViewportSize({ width, height: 844 });
+        await page.emulateMedia({ colorScheme: theme });
+        await page.addInitScript(
+          (token) => localStorage.setItem("admin_token", token),
+          fixture.tokens[0],
+        );
+        await page.route("**/api/**", async (route) => {
+          const url = new URL(route.request().url());
+          if (!url.pathname.startsWith("/api/")) return route.continue();
+          return route.fulfill({
+            response: await route.fetch({
+              url: fixture.url + url.pathname + url.search,
+            }),
+          });
         });
-      });
-      await page.goto("/admin.html?tab=access");
-      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-      await page.getByLabel("搜索用户名").fill("合成委员");
-      await expect(
-        page.getByRole("row").filter({ hasText: "合成委员" }),
-      ).toContainText("全部访问");
-      await page.getByRole("tab", { name: "史事访问等级" }).click();
-      await page.getByLabel("搜索史事标题或编号").fill("#10");
-      await expect(
-        page.getByRole("row").filter({ hasText: "合成已发布史事" }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole("row").filter({ hasText: "合成草稿" }),
-      ).toHaveCount(0);
-      await page.getByRole("checkbox", { name: "选择史事 #10" }).check();
-      await expect(
-        page.getByRole("button", { name: "应用调整" }),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "取消选择" }).click();
-      await expect(page.getByRole("button", { name: "应用调整" })).toHaveCount(
-        0,
-      );
-    } finally {
-      await fixture.close();
-    }
-  });
+        await page.goto("/admin.html?tab=access");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await page
+          .getByRole("button", { name: "用户访问等级搜索与筛选" })
+          .click();
+        await page.getByLabel("搜索用户名").fill("合成委员");
+        await page.getByRole("button", { name: "应用搜索" }).click();
+        await expect(
+          page.getByRole("row").filter({ hasText: "合成委员" }),
+        ).toContainText("全部访问");
+        await page.getByRole("tab", { name: "史事访问等级" }).click();
+        await page
+          .getByRole("button", { name: "史事访问等级搜索与筛选" })
+          .click();
+        const searchDialog = page.getByRole("dialog", {
+          name: "搜索与筛选 · 史事访问等级",
+        });
+        const keyword = searchDialog.getByRole("searchbox", {
+          name: "搜索史事标题或编号",
+          exact: true,
+        });
+        await expect(keyword).toBeFocused();
+        const geometry = await searchDialog.evaluate((element) => {
+          const rect = element.getBoundingClientRect();
+          return {
+            fits:
+              rect.left >= 0 &&
+              rect.right <= innerWidth + 1 &&
+              rect.bottom <= innerHeight + 1,
+            overflow: element.scrollWidth > element.clientWidth + 1,
+            height: rect.height,
+          };
+        });
+        expect(geometry.fits).toBe(true);
+        expect(geometry.overflow).toBe(false);
+        expect(geometry.height).toBeLessThanOrEqual(844);
+        await page.screenshot({
+          path: testInfo.outputPath(`search-filter-${theme}-${width}.png`),
+        });
+        await page.getByLabel("搜索史事标题或编号").fill("#10");
+        await page.getByRole("button", { name: "应用搜索" }).click();
+        await expect(
+          page.getByRole("row").filter({ hasText: "合成已发布史事" }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("row").filter({ hasText: "合成草稿" }),
+        ).toHaveCount(0);
+        await page.getByRole("checkbox", { name: "选择史事 #10" }).check();
+        await expect(
+          page.getByRole("button", { name: "应用调整" }),
+        ).toBeVisible();
+        await page.getByRole("button", { name: "取消选择" }).click();
+        await expect(
+          page.getByRole("button", { name: "应用调整" }),
+        ).toHaveCount(0);
+      } finally {
+        await fixture.close();
+      }
+    },
+  );
 }

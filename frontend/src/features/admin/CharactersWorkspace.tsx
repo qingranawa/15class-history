@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useState } from "react";
 import { z } from "zod/mini";
 import { Button } from "@/components/ui/button";
@@ -196,17 +197,20 @@ export function CharactersWorkspace({
       <h1>相关人物</h1>
       <p>查看和维护班史人物档案。</p>
       <div className="editorial-actions">
-        <Input
-          aria-label="搜索人物档案"
-          placeholder="按姓名、史称或特征搜索"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
+        <SearchToolbar
+          title="人物档案"
+          fields={{
+            search: {
+              label: "搜索人物档案",
+              value: search,
+              placeholder: "按姓名、史称或特征搜索",
+            },
+          }}
+          count={visible?.length}
+          onApply={(next) => {
+            setSearch(next.search);
+          }}
         />
-        {rows && (
-          <span>
-            显示 {visible?.length ?? 0} / {rows.length} 人
-          </span>
-        )}
         <Button
           type="button"
           disabled={query.isError}

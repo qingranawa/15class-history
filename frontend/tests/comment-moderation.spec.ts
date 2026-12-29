@@ -198,12 +198,17 @@ test("评论按真实史事编号筛选，已公开评论仅提供合法权利�
   await expect(page.getByRole("heading", { name: "评论审议" })).toBeVisible({
     timeout: 15000,
   });
-  await page.getByLabel("关联史事编号").fill("77x");
-  await page.getByRole("button", { name: "筛选史事" }).click();
+  await page.getByRole("button", { name: "评论搜索与筛选" }).click();
+  await page
+    .getByRole("searchbox", { name: "关联史事编号", exact: true })
+    .fill("77x");
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect(page.getByText("请输入有效的正整数史事编号。")).toBeVisible();
   expect(requested).not.toContain("77x");
-  await page.getByLabel("关联史事编号").fill("77");
-  await page.getByRole("button", { name: "筛选史事" }).click();
+  await page
+    .getByRole("searchbox", { name: "关联史事编号", exact: true })
+    .fill("77");
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect.poll(() => requested.includes("77")).toBe(true);
   await page.getByRole("button", { name: "已公开 1", exact: true }).click();
   await page.getByRole("button", { name: "查看", exact: true }).click();
@@ -216,9 +221,20 @@ test("评论按真实史事编号筛选，已公开评论仅提供合法权利�
     detail.getByRole("button", { name: /隐藏|恢复|删除|审核/ }),
   ).toHaveCount(0);
   await detail.getByRole("button", { name: "返回评论列表" }).click();
-  await expect(page.getByLabel("关联史事编号")).toHaveValue("77");
-  await page.getByRole("button", { name: "清除史事筛选" }).click();
-  await expect(page.getByLabel("关联史事编号")).toHaveValue("");
+  await expect(
+    page.getByRole("button", { name: "移除条件：关联史事编号" }),
+  ).toContainText("77");
+  await page.getByRole("button", { name: "评论搜索与筛选" }).click();
+  await expect(
+    page.getByRole("searchbox", { name: "关联史事编号", exact: true }),
+  ).toHaveValue("77");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "移除条件：关联史事编号" }).click();
+  await page.getByRole("button", { name: "评论搜索与筛选" }).click();
+  await expect(
+    page.getByRole("searchbox", { name: "关联史事编号", exact: true }),
+  ).toHaveValue("");
+  await page.keyboard.press("Escape");
   await expect.poll(() => requested.at(-1)).toBe("all");
   expect(writes).toBe(0);
 });

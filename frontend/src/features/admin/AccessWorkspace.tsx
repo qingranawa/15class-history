@@ -1,10 +1,11 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { Pencil, RefreshCw } from "lucide-react";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Input } from "@/components/ui/controls";
+import { Checkbox } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { FieldSelect } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -463,26 +464,28 @@ export function AccessWorkspace() {
           <TabsTrigger value="records">史事访问等级</TabsTrigger>
         </TabsList>
         <TabsContent value="users">
-          <div className="access-workspace__filters">
-            <Input
-              aria-label="搜索用户名"
-              placeholder="搜索用户名"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-            />
-            <FieldSelect
-              label="筛选角色"
-              value={roleFilter}
-              onChange={setRoleFilter}
-              options={filterOptions(roles, "全部角色")}
-            />
-            <FieldSelect
-              label="筛选用户等级"
-              value={userLevel}
-              onChange={setUserLevel}
-              options={levelFilters(userLevels)}
-            />
-          </div>
+          <SearchToolbar
+            title="用户访问等级"
+            fields={{
+              search: { label: "搜索用户名", value: userSearch },
+              role: {
+                label: "筛选角色",
+                value: roleFilter,
+                options: filterOptions(roles, "全部角色"),
+              },
+              level: {
+                label: "筛选用户等级",
+                value: userLevel,
+                options: levelFilters(userLevels),
+              },
+            }}
+            count={visibleUsers.length}
+            onApply={(next) => {
+              setUserSearch(next.search);
+              setRoleFilter(next.role);
+              setUserLevel(next.level);
+            }}
+          />
           {usersQuery.isError || !usersQuery.data ? (
             <EditorQueryState query={usersQuery} label="用户等级" />
           ) : (
@@ -537,43 +540,45 @@ export function AccessWorkspace() {
           )}
         </TabsContent>
         <TabsContent value="records">
-          <div className="access-workspace__filters">
-            <Input
-              aria-label="搜索史事标题或编号"
-              placeholder="搜索史事标题或编号"
-              value={recordSearch}
-              onChange={(e) =>
-                changeRecordFilter(() => setRecordSearch(e.target.value))
-              }
-            />
-            <FieldSelect
-              label="筛选学期"
-              value={grade}
-              onChange={(v) => changeRecordFilter(() => setGrade(v))}
-              options={[
-                ["", "全部学期"],
-                ...LEGACY_GRADES.map((v) => [v, v] as const),
-              ]}
-            />
-            <FieldSelect
-              label="筛选栏目"
-              value={category}
-              onChange={(v) => changeRecordFilter(() => setCategory(v))}
-              options={filterOptions(categories, "全部栏目")}
-            />
-            <FieldSelect
-              label="筛选审核状态"
-              value={status}
-              onChange={(v) => changeRecordFilter(() => setStatus(v))}
-              options={filterOptions(statuses, "全部状态")}
-            />
-            <FieldSelect
-              label="筛选史事等级"
-              value={recordLevel}
-              onChange={(v) => changeRecordFilter(() => setRecordLevel(v))}
-              options={levelFilters(recordLevels)}
-            />
-          </div>
+          <SearchToolbar
+            title="史事访问等级"
+            fields={{
+              search: { label: "搜索史事标题或编号", value: recordSearch },
+              grade: {
+                label: "筛选学期",
+                value: grade,
+                options: [
+                  ["", "全部学期"],
+                  ...LEGACY_GRADES.map((v) => [v, v] as const),
+                ],
+              },
+              category: {
+                label: "筛选栏目",
+                value: category,
+                options: filterOptions(categories, "全部栏目"),
+              },
+              status: {
+                label: "筛选审核状态",
+                value: status,
+                options: filterOptions(statuses, "全部状态"),
+              },
+              level: {
+                label: "筛选史事等级",
+                value: recordLevel,
+                options: levelFilters(recordLevels),
+              },
+            }}
+            count={visibleRecords.length}
+            onApply={(next) => {
+              changeRecordFilter(() => {
+                setRecordSearch(next.search);
+                setGrade(next.grade);
+                setCategory(next.category);
+                setStatus(next.status);
+                setRecordLevel(next.level);
+              });
+            }}
+          />
           {!!selectedRows.length && (
             <div className="access-workspace__bulk">
               <span>已选择 {selectedRows.length} 篇史事</span>

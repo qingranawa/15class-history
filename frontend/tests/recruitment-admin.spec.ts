@@ -455,6 +455,30 @@ test("workbench uses actual aggregate counts and links to requested pending filt
   await expect(
     page.getByRole("region", { name: "招募申请列表" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "招募申请搜索与筛选" }).click();
+  const applicationSearch = page.getByRole("searchbox", {
+    name: "搜索申请编号",
+    exact: true,
+  });
+  await expect(applicationSearch).toBeFocused();
+  await applicationSearch.fill("AB");
+  const searched = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname ===
+        "/api/recruitment/admin/applications" &&
+      new URL(request.url()).searchParams.get("search") === "AB",
+  );
+  await page.getByRole("button", { name: "应用搜索" }).click();
+  await searched;
+  await expect(
+    page.getByRole("button", { name: "移除条件：搜索申请编号" }),
+  ).toContainText("AB");
+  await page.getByRole("button", { name: "招募申请搜索与筛选" }).click();
+  await expect(applicationSearch).toHaveValue("AB");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "搜索与筛选 · 招募申请" }),
+  ).toHaveCount(0);
   expect(stats).toBeGreaterThan(0);
 });
 

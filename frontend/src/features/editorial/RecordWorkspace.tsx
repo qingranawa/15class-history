@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import {
   lazy,
   Suspense,
@@ -15,7 +16,6 @@ import { recordManagementLevel } from "@/session/committee-roles";
 import { queryData, roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/controls";
 import { SelectPortalContext } from "@/components/ui/select-portal";
 import "./record-original-workbench.css";
 import { EditorialManagementCard } from "./EditorialManagementCard";
@@ -500,91 +500,93 @@ export function RecordWorkspace({
     <div className="editorial-panel">
       <h2>{headings[mode]}</h2>
       {!editingOriginal && (
-        <label>
-          搜索稿件
-          <Input
-            type="search"
-            value={keyword}
-            onChange={(event) => setKeyword(event.currentTarget.value)}
-            placeholder="标题、正文、编号、作者、学期……"
-          />
-        </label>
-      )}
-      {rows && !editingOriginal && (
-        <p aria-live="polite">
-          {focusedRow
-            ? "正在处理选中史事"
-            : `显示 ${displayedRows?.length ?? 0} / ${rows.length} 条`}
-        </p>
-      )}
-      {mode === "drafts" && (
-        <div className="editorial-controls">
-          <Button
-            variant="unstyled"
-            type="button"
-            onClick={() => {
-              if (confirmDiscard()) {
-                setCreating(!creating);
-                select(null);
-              }
-            }}
-          >
-            {creating ? "取消新建" : "新建稿件"}
-          </Button>
-          {!editingOriginal && (
-            <>
-              <Button
-                variant="outline"
-                type="button"
-                onClick={() => {
-                  if (confirmDiscard()) {
-                    setCreating(false);
-                    select(null);
-                    setChoosingRelation(true);
-                  }
-                }}
-              >
-                编辑史事关联
-              </Button>
-              <label>
-                稿件状态
-                <Select
-                  value={filter}
-                  onChange={(event) => {
-                    if (!canRefreshList()) return;
-                    select(null);
-                    setFilter(event.currentTarget.value);
+        <SearchToolbar
+          title="稿件"
+          fields={{
+            keyword: {
+              label: "搜索稿件",
+              value: keyword,
+              placeholder: "标题、正文、编号、作者、学期……",
+            },
+            ...(mode === "drafts" || mode === "all"
+              ? {
+                  status: {
+                    label: "稿件状态",
+                    value: filter,
+                    options:
+                      mode === "drafts"
+                        ? [
+                            ["", "草稿与退回"],
+                            ["draft", "草稿"],
+                            ["rejected", "已驳回"],
+                          ]
+                        : [
+                            ["", "全部状态"],
+                            ["draft", "草稿"],
+                            ["rejected", "已驳回"],
+                            ["pending_review", "待审核"],
+                            ["approved", "已发布"],
+                          ],
+                  },
+                }
+              : {}),
+          }}
+          count={displayedRows?.length}
+          onApply={(next) => {
+            if ("status" in next && next.status !== filter) {
+              if (!(mode === "drafts" ? canRefreshList() : confirmDiscard()))
+                return false;
+              select(null);
+              setFilter(String(next.status));
+            }
+            setKeyword(next.keyword);
+          }}
+          actions={
+            mode === "drafts" ? (
+              <>
+                <Button
+                  variant="unstyled"
+                  type="button"
+                  onClick={() => {
+                    if (confirmDiscard()) {
+                      setCreating(!creating);
+                      select(null);
+                    }
                   }}
                 >
-                  <option value="">草稿与退回</option>
-                  <option value="draft">草稿</option>
-                  <option value="rejected">已驳回</option>
-                </Select>
-              </label>
-            </>
-          )}
-        </div>
+                  {creating ? "取消新建" : "新建稿件"}
+                </Button>
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => {
+                    if (confirmDiscard()) {
+                      setCreating(false);
+                      select(null);
+                      setChoosingRelation(true);
+                    }
+                  }}
+                >
+                  编辑史事关联
+                </Button>
+              </>
+            ) : null
+          }
+        />
       )}
-      {mode === "all" && !editingOriginal && (
-        <div className="editorial-controls">
-          <label>
-            稿件状态
-            <Select
-              value={filter}
-              onChange={(event) => {
-                if (!confirmDiscard()) return;
-                select(null);
-                setFilter(event.currentTarget.value);
-              }}
-            >
-              <option value="">全部状态</option>
-              <option value="draft">草稿</option>
-              <option value="rejected">已驳回</option>
-              <option value="pending_review">待审核</option>
-              <option value="approved">已发布</option>
-            </Select>
-          </label>
-        </div>
+      {mode === "drafts" && editingOriginal && (
+        <Button
+          variant="unstyled"
+          type="button"
+          onClick={() => {
+            if (confirmDiscard()) {
+              setCreating(!creating);
+              select(null);
+            }
+          }}
+        >
+          {creating ? "取消新建" : "新建稿件"}
+        </Button>
       )}
       {creating && mode === "drafts" && (
         <Suspense fallback={<RecordEditorSkeleton />}>

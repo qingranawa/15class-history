@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import {
   lazy,
   Suspense,
@@ -850,7 +851,6 @@ function Applications() {
     requested && Object.hasOwn(applicationLabels, requested) ? requested : "",
   );
   const [role, setRole] = useState("");
-  const [search, setSearch] = useState("");
   const [applied, setApplied] = useState("");
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
@@ -893,75 +893,54 @@ function Applications() {
     <section className="editorial-panel access-workspace">
       <h2>申请管理</h2>
       <p>查看招募申请和邮件投递情况，审核操作均保留记录。</p>
-      <form
-        className="access-workspace__filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setApplied(search.trim());
+      <SearchToolbar
+        title="招募申请"
+        fields={{
+          search: {
+            label: "搜索申请编号",
+            value: applied,
+            maxLength: 40,
+            pattern: "[A-Fa-f0-9Pp\\-]*",
+          },
+          status: {
+            label: "筛选申请状态",
+            value: status,
+            options: [["", "全部状态"], ...Object.entries(applicationLabels)],
+          },
+          role: {
+            label: "筛选意向岗位",
+            value: role,
+            options: [["", "全部岗位"], ...Object.entries(roleLabels)],
+          },
+          sort: {
+            label: "申请排序",
+            value: sort,
+            defaultValue: "newest",
+            options: [
+              ["newest", "最新优先"],
+              ["oldest", "最早优先"],
+            ],
+          },
+        }}
+        count={data?.total}
+        onApply={(next) => {
+          setApplied(next.search.trim());
+          setStatus(next.status);
+          setRole(next.role);
+          setSort(next.sort);
           setPage(1);
         }}
-      >
-        <Input
-          aria-label="搜索申请编号"
-          placeholder="搜索申请编号"
-          value={search}
-          maxLength={40}
-          pattern={"[A-Fa-f0-9Pp\\-]*"}
-          autoComplete="off"
-          onChange={(e) => setSearch(e.currentTarget.value)}
-        />
-        <Button type="submit" variant="outline">
-          搜索
-        </Button>
-        <Select
-          aria-label="筛选申请状态"
-          value={status}
-          onChange={({ currentTarget }) => {
-            setStatus(currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="">全部状态</option>
-          {Object.entries(applicationLabels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="筛选意向岗位"
-          value={role}
-          onChange={({ currentTarget }) => {
-            setRole(currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="">全部岗位</option>
-          {Object.entries(roleLabels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="申请排序"
-          value={sort}
-          onChange={({ currentTarget }) => {
-            setSort(currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="newest">最新优先</option>
-          <option value="oldest">最早优先</option>
-        </Select>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void query.refetch()}
-        >
-          刷新
-        </Button>
-      </form>
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void query.refetch()}
+          >
+            刷新
+          </Button>
+        }
+      />
       {!data ? (
         <EditorQueryState query={query} label="申请列表" />
       ) : (

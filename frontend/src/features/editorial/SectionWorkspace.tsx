@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useRef, useState } from "react";
 import { EditorialComposerToolbar } from "./EditorialComposerToolbar";
 import "./record-details.css";
@@ -513,22 +514,17 @@ export function EditorialSection({
             </section>
           )}
           {visibleRows.length > 0 && (
-            <>
-              <label>
-                搜索{heading}
-                <Input
-                  type="search"
-                  value={searchText}
-                  onChange={(event) => {
-                    setSearchText(event.currentTarget.value);
-                    setExpanded(null);
-                  }}
-                />
-              </label>
-              <p aria-live="polite">
-                显示 {matches.length} / {visibleRows.length} 条
-              </p>
-            </>
+            <SearchToolbar
+              title={heading}
+              fields={{
+                search: { label: `搜索${heading}`, value: searchText },
+              }}
+              count={matches.length}
+              onApply={(next) => {
+                setSearchText(next.search);
+                setExpanded(null);
+              }}
+            />
           )}
           <ul className="editorial-list">
             {matches.map((row) => {
@@ -1098,17 +1094,26 @@ export function BiographyWorkspace({
           </p>
           {!own && (
             <>
-              <label>
-                搜索列传
-                <Input
-                  type="search"
-                  value={searchText}
-                  onChange={(event) => {
-                    setSearchText(event.currentTarget.value);
-                    setExpanded(null);
-                  }}
-                />
-              </label>
+              <SearchToolbar
+                title="列传"
+                fields={{ search: { label: "搜索列传", value: searchText } }}
+                count={
+                  (list ?? []).filter(
+                    (row) =>
+                      row.access_level <=
+                        effectiveContentAccessLevel(identity) &&
+                      [row.title, row.person_name, row.body].some((v) =>
+                        String(v ?? "")
+                          .toLocaleLowerCase()
+                          .includes(searchText.trim().toLocaleLowerCase()),
+                      ),
+                  ).length
+                }
+                onApply={(next) => {
+                  setSearchText(next.search);
+                  setExpanded(null);
+                }}
+              />
               <ul className="editorial-list">
                 {(list ?? [])
                   .filter(

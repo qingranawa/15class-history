@@ -133,6 +133,32 @@ test("rights admin uses actual stats, scoped detail, allowed actions and read-ba
     page.getByRole("heading", { name: "工单管理", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".rights-metric").first()).toHaveText("待受理1");
+  const searchButton = page.getByRole("button", { name: "事项搜索与筛选" });
+  await searchButton.click();
+  const caseSearch = page.getByRole("searchbox", {
+    name: "搜索事项编号",
+    exact: true,
+  });
+  await expect(caseSearch).toBeFocused();
+  await caseSearch.fill("不应作为个人资料搜索");
+  await page.getByRole("button", { name: "应用搜索" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "仅支持 QR-" }),
+  ).toBeVisible();
+  await caseSearch.fill("QR-ab");
+  const searched = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/api/rights/admin/cases" &&
+      new URL(request.url()).searchParams.get("search") === "QR-ab",
+  );
+  await caseSearch.press("Enter");
+  await searched;
+  await expect(
+    page.getByRole("button", { name: "移除条件：搜索事项编号" }),
+  ).toContainText("QR-ab");
+  await page.getByRole("button", { name: "移除条件：搜索事项编号" }).click();
+  expect(writes).toHaveLength(0);
+
   await page.screenshot({
     path: testInfo.outputPath("rights-admin-dashboard-light.png"),
   });

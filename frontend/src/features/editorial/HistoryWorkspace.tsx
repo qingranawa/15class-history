@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { SearchToolbar } from "@/components/ui/search-toolbar";
+import { useState } from "react";
 import { EditorialComposerToolbar } from "./EditorialComposerToolbar";
 import { EditorialManagementCard } from "./EditorialManagementCard";
 import { RecordText } from "@/features/records/RecordText";
@@ -17,13 +18,7 @@ import {
 import { historyItems, timeline } from "./section-editor-data";
 import { formValue, SafeForm } from "./SectionForms";
 
-import {
-  FormField,
-  Input,
-  NumberInput,
-  Select,
-  Textarea,
-} from "@/components/ui/controls";
+import { Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
 
 type Guard = { dirty: () => void; saved: () => void; discard: () => boolean };
 const sourceLabels = { record: "史事", committee_history: "委员会史" };
@@ -101,16 +96,6 @@ export function TimelineWorkspace({
     (row) =>
       row.source_type === selection.type && row.source_id === selection.id,
   );
-  function applyFilter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!discard()) return;
-    const form = new FormData(event.currentTarget);
-    update({
-      year: formValue(form, "year"),
-      semester: formValue(form, "semester"),
-      source: formValue(form, "source"),
-    });
-  }
   return (
     <>
       {!editing && (
@@ -130,60 +115,67 @@ export function TimelineWorkspace({
               添加年表条目
             </Button>
           </div>
-          <label>
-            搜索年表
-            <Input
-              type="search"
-              value={keyword}
-              onChange={(event) => {
-                setKeyword(event.currentTarget.value);
-                setExpanded(null);
-              }}
-            />
-          </label>
-          <form
-            key={suffix}
-            className="editorial-controls"
-            onSubmit={applyFilter}
-          >
-            <FormField label="年份">
-              <NumberInput
-                name="year"
-                min={1900}
-                max={9999}
-                defaultValue={year}
-              />
-            </FormField>
-            <FormField label="学期">
-              <Select name="semester" defaultValue={semester}>
-                <option value="">全部</option>
-                {LEGACY_GRADES.map((grade) => (
-                  <option value={grade} key={grade}>
-                    {grade}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
-            <FormField label="来源">
-              <Select name="source" defaultValue={source}>
-                <option value="">全部</option>
-                <option value="record">史事</option>
-                <option value="committee_history">委员会史</option>
-              </Select>
-            </FormField>
-            <Button type="submit" variant="outline">
-              筛选
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => {
-                if (discard()) update({ year: "", semester: "", source: "" });
-              }}
-            >
-              清除
-            </Button>
-          </form>
+          <SearchToolbar
+            title="年表"
+            fields={{
+              keyword: { label: "搜索年表", value: keyword },
+              year: { label: "年份", value: year, min: 1900, max: 9999 },
+              semester: {
+                label: "学期",
+                value: semester,
+                options: [
+                  ["", "全部"],
+                  ...LEGACY_GRADES.map((v) => [v, v] as const),
+                ],
+              },
+              source: {
+                label: "来源",
+                value: source,
+                options: [
+                  ["", "全部"],
+                  ["record", "史事"],
+                  ["committee_history", "委员会史"],
+                ],
+              },
+            }}
+            count={
+              entries.filter(
+                (row) =>
+                  row.access_level <= effectiveContentAccessLevel(identity) &&
+                  [
+                    row.title,
+                    row.summary,
+                    row.event_date,
+                    sourceLabels[row.source_type],
+                  ].some((v) =>
+                    String(v ?? "")
+                      .toLocaleLowerCase()
+                      .includes(keyword.trim().toLocaleLowerCase()),
+                  ),
+              ).length
+            }
+            onApply={(next) => {
+              if (
+                (next.year !== year ||
+                  next.semester !== semester ||
+                  next.source !== source) &&
+                !discard()
+              )
+                return false;
+              setKeyword(next.keyword);
+              setExpanded(null);
+              if (
+                next.year !== year ||
+                next.semester !== semester ||
+                next.source !== source
+              )
+                update({
+                  year: next.year,
+                  semester: next.semester,
+                  source: next.source,
+                });
+            }}
+          />
           {source !== "record" &&
             semester &&
             !["七上", "七下", "八上"].includes(semester) && (

@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import {
   useEffect,
   useRef,
@@ -16,7 +17,7 @@ import { Input, Select, Textarea } from "@/components/ui/controls";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Search, FileText, Image as ImageIcon, File } from "lucide-react";
+import { FileText, Image as ImageIcon, File } from "lucide-react";
 import { RecordBodyPreview } from "./RecordBodyPreview";
 import "./materials.css";
 
@@ -940,7 +941,7 @@ export function Materials({
         </Button>
       </header>
       <div
-        className="material-workspace__stages"
+        className="material-workspace__stages workspace-quick-filters"
         role="group"
         aria-label="按整理流程查看"
       >
@@ -957,60 +958,37 @@ export function Materials({
           </Button>
         ))}
       </div>
-      <div className="material-toolbar">
-        <label className="material-toolbar__search">
-          <span>搜索素材</span>
-          <span className="material-toolbar__input">
-            <Search size={17} aria-hidden="true" />
-            <Input
-              value={search}
-              onChange={(event) => setSearch(event.currentTarget.value)}
-              placeholder="搜索标题或提交者"
-            />
-          </span>
-        </label>
-        <label>
-          整理状态
-          <Select
-            aria-label="整理状态"
-            value={status}
-            onChange={(event) => setStatus(event.currentTarget.value)}
-          >
-            <option value="">全部整理状态</option>
-            {statuses.map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label>
-          采纳状态
-          <Select
-            aria-label="采纳状态"
-            value={decision}
-            onChange={(event) => setDecision(event.currentTarget.value)}
-          >
-            <option value="">全部采纳状态</option>
-            <option value="pending">待处理</option>
-            <option value="accepted">已采纳</option>
-            <option value="rejected">未采纳</option>
-          </Select>
-        </label>
-        {(search || status || decision) && (
-          <Button
-            variant="ghost"
-            type="button"
-            onClick={() => {
-              setSearch("");
-              setStatus("");
-              setDecision("");
-            }}
-          >
-            清除筛选
-          </Button>
-        )}
-      </div>
+      <SearchToolbar
+        title="素材"
+        fields={{
+          search: {
+            label: "搜索素材",
+            value: search,
+            placeholder: "搜索标题或提交者",
+          },
+          status: {
+            label: "整理状态",
+            value: status,
+            options: [["", "全部整理状态"], ...statuses],
+          },
+          decision: {
+            label: "采纳状态",
+            value: decision,
+            options: [
+              ["", "全部采纳状态"],
+              ["pending", "待处理"],
+              ["accepted", "已采纳"],
+              ["rejected", "未采纳"],
+            ],
+          },
+        }}
+        count={filtered?.length}
+        onApply={(next) => {
+          setSearch(next.search);
+          setStatus(next.status);
+          setDecision(next.decision);
+        }}
+      />
       {!modalOpen && (
         <>
           <Feedback notice={op.notice} />

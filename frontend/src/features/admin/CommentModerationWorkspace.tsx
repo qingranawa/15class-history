@@ -1,7 +1,8 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
+import { Checkbox, Textarea } from "@/components/ui/controls";
 import { ErrorState } from "@/components/ui/states";
 import { ApiError } from "@/api/client";
 import { ticketHref } from "@/features/rights/rights-model";
@@ -192,9 +193,7 @@ export function CommentModerationWorkspace() {
   const { confirmDiscard } = useEditor();
   const [status, setStatus] = useState<Status>("pending");
   const [page, setPage] = useState(1);
-  const [recordText, setRecordText] = useState("");
   const [recordFilter, setRecordFilter] = useState<number | null>(null);
-  const [filterError, setFilterError] = useState("");
   const [selected, setSelected] = useState<Review | null>(null);
   const [verifiedMessage, setVerifiedMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -342,91 +341,45 @@ export function CommentModerationWorkspace() {
       ) : (
         <p role="status">正在读取评论运营状态…</p>
       )}
-      <form
-        className="comment-moderation__filter"
-        data-dirty-ignore=""
-        onSubmit={(event) => {
-          event.preventDefault();
-          const raw = recordText.trim();
-          if (
-            raw &&
-            (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw)))
-          ) {
-            setFilterError("请输入有效的正整数史事编号。");
-            return;
-          }
-          if (!confirmDiscard()) return;
-          setFilterError("");
-          setRecordFilter(raw ? Number(raw) : null);
+      <SearchToolbar
+        title="评论"
+        fields={{
+          record: {
+            label: "关联史事编号",
+            value: recordFilter === null ? "" : String(recordFilter),
+            placeholder: "如 12",
+          },
+          status: {
+            label: "审核状态",
+            value: status,
+            defaultValue: "pending",
+            options: Object.entries(commentStatuses),
+          },
+        }}
+        count={result?.total}
+        validate={(next) =>
+          next.record.trim() &&
+          (!/^[1-9]\d*$/.test(next.record.trim()) ||
+            !Number.isSafeInteger(Number(next.record.trim())))
+            ? "请输入有效的正整数史事编号。"
+            : undefined
+        }
+        onApply={(next) => {
+          if (!confirmDiscard()) return false;
+          setRecordFilter(
+            next.record.trim() ? Number(next.record.trim()) : null,
+          );
+          setStatus(next.status as Status);
           setPage(1);
           setSelected(null);
         }}
-      >
-        <label>
-          关联史事编号
-          <Input
-            name="record-filter"
-            type="text"
-            inputMode="numeric"
-            value={recordText}
-            onChange={(event) => {
-              setRecordText(event.currentTarget.value);
-              setFilterError("");
-            }}
-            placeholder="如 12"
-          />
-        </label>
-        <Button variant="outline" type="submit">
-          筛选史事
-        </Button>
-        {recordFilter !== null && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              if (confirmDiscard()) {
-                setRecordText("");
-                setRecordFilter(null);
-                setPage(1);
-                setSelected(null);
-                setFilterError("");
-              }
-            }}
-          >
-            清除史事筛选
-          </Button>
-        )}
-      </form>
-      {filterError && <p role="alert">{filterError}</p>}
-      {recordFilter !== null && (
-        <p role="status">
-          当前范围：史事 #{recordFilter}（仅返回服务器允许的公开史事评论）。
-        </p>
-      )}
-      <label>
-        审核状态
-        <Select
-          value={status}
-          onChange={(event) => {
-            if (!confirmDiscard()) return;
-            setStatus(event.currentTarget.value as Status);
-            setPage(1);
-            setSelected(null);
-          }}
-        >
-          {Object.entries(commentStatuses).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </Select>
-      </label>
+      />
       {!result ? (
         <EditorQueryState query={list} label="评论列表" />
       ) : (
         <>
           <div
-            className="comment-moderation__actions"
+            className="comment-moderation__actions workspace-quick-filters"
             role="group"
             aria-label="按审核状态查看"
           >

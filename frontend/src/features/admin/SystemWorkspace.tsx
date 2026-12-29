@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -276,81 +277,86 @@ function UserWorkspace() {
           {rows.filter((row) => row.role !== "user").length}
         </p>
       )}
-      <div className="access-workspace__filters">
-        <Input
-          aria-label="搜索账号"
-          placeholder="按用户名搜索"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-        <Select
-          aria-label="筛选职务角色"
-          value={roleFilter}
-          onChange={(event) => setRoleFilter(event.currentTarget.value)}
-        >
-          <option value="">全部职务</option>
-          {roles.map((role) => (
-            <option key={role} value={role}>
-              {labels[role]}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="筛选职员访问等级"
-          value={levelFilter}
-          onChange={(event) => setLevelFilter(event.currentTarget.value)}
-        >
-          <option value="">全部访问等级</option>
-          <option value="committee">委员会最高权限</option>
-          {[0, 1, 2, 3, 4, 5].map((value) => (
-            <option key={value} value={String(value)}>
-              Lv.{value}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="筛选班级绑定"
-          value={boundFilter}
-          onChange={(event) => setBoundFilter(event.currentTarget.value)}
-        >
-          <option value="">全部身份状态</option>
-          <option value="bound">已绑定</option>
-          <option value="unbound">未绑定</option>
-        </Select>
-      </div>
+      <SearchToolbar
+        title="账号"
+        fields={{
+          search: {
+            label: "搜索账号",
+            value: search,
+            placeholder: "按用户名搜索",
+          },
+          role: {
+            label: "筛选职务角色",
+            value: roleFilter,
+            options: [
+              ["", "全部职务"],
+              ...roles.map((role) => [role, labels[role]] as const),
+            ],
+          },
+          level: {
+            label: "筛选职员访问等级",
+            value: levelFilter,
+            options: [
+              ["", "全部访问等级"],
+              ["committee", "委员会最高权限"],
+              ...[0, 1, 2, 3, 4, 5].map(
+                (value) => [String(value), `Lv.${value}`] as const,
+              ),
+            ],
+          },
+          bound: {
+            label: "筛选班级绑定",
+            value: boundFilter,
+            options: [
+              ["", "全部身份状态"],
+              ["bound", "已绑定"],
+              ["unbound", "未绑定"],
+            ],
+          },
+        }}
+        count={visible?.length}
+        onApply={(next) => {
+          setSearch(next.search);
+          setRoleFilter(next.role);
+          setLevelFilter(next.level);
+          setBoundFilter(next.bound);
+        }}
+        actions={
+          <>
+            <Button
+              variant="unstyled"
+              type="button"
+              disabled={action.busy}
+              onClick={() => {
+                if (!confirmDiscard()) return;
+                setEdit(null);
+                setShowAdd(!showAdd);
+              }}
+            >
+              {showAdd ? "取消创建" : "创建委员账号"}
+            </Button>
+            <Button
+              variant="unstyled"
+              type="button"
+              disabled={action.busy}
+              onClick={() => {
+                if (!confirmDiscard(true)) return;
+                void action.reload(async () => {
+                  const result = await list.refetch();
+                  if (!result.isSuccess) return false;
+                  clearDirty();
+                  setEdit(null);
+                  setShowAdd(false);
+                  return true;
+                });
+              }}
+            >
+              刷新用户
+            </Button>
+          </>
+        }
+      />
       {action.notice()}
-      <div className="editorial-actions">
-        <Button
-          variant="unstyled"
-          type="button"
-          disabled={action.busy}
-          onClick={() => {
-            if (!confirmDiscard()) return;
-            setEdit(null);
-            setShowAdd(!showAdd);
-          }}
-        >
-          {showAdd ? "取消创建" : "创建委员账号"}
-        </Button>
-        <Button
-          variant="unstyled"
-          type="button"
-          disabled={action.busy}
-          onClick={() => {
-            if (!confirmDiscard(true)) return;
-            void action.reload(async () => {
-              const result = await list.refetch();
-              if (!result.isSuccess) return false;
-              clearDirty();
-              setEdit(null);
-              setShowAdd(false);
-              return true;
-            });
-          }}
-        >
-          刷新用户
-        </Button>
-      </div>
       {showAdd && (
         <form className="editorial-form" method="post" onSubmit={create}>
           <label>

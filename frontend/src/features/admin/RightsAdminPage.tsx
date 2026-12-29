@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import {
   useEffect,
   useLayoutEffect,
@@ -1127,8 +1128,6 @@ export function RightsAdminPage({
   );
   const [sort, setSort] = useState("newest");
   const [typeFilter, setTypeFilter] = useState("");
-  const [searchText, setSearchText] = useState("");
-  const [searchNotice, setSearchNotice] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
@@ -1241,7 +1240,10 @@ export function RightsAdminPage({
             ))}
           </div>
         )}
-        <div className="rights-categories" aria-label="事项分类">
+        <div
+          className="rights-categories workspace-quick-filters"
+          aria-label="事项分类"
+        >
           {(mode === "reports" ? [["report", "全部举报"]] : categories).map(
             ([value, label]) => (
               <Button
@@ -1260,88 +1262,61 @@ export function RightsAdminPage({
             ),
           )}
         </div>
-        <form
-          className="access-workspace__filters rights-filters"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (
-              searchText.trim() &&
-              !/^QR-[a-f0-9]{0,32}$/i.test(searchText.trim())
-            ) {
-              setSearchNotice(
-                "仅支持 QR- 开头的事项编号或其前缀，请勿填写个人资料。",
-              );
-              return;
-            }
-            setSearchNotice("");
-            setSearch(searchText.trim());
+        <SearchToolbar
+          title="事项"
+          fields={{
+            search: {
+              label: "搜索事项编号",
+              value: search,
+              placeholder: "QR- 事项编号或前缀",
+              maxLength: 100,
+            },
+            status: {
+              label: "办理状态",
+              value: status,
+              options: [["", "全部状态"], ...Object.entries(filterStatuses)],
+            },
+            type: {
+              label: "工单类型",
+              value: typeFilter,
+              options: [
+                ["", "全部类型"],
+                ...Object.entries(labels).filter(
+                  ([id]) =>
+                    reportTypes.has(id) === (mode === "reports") &&
+                    (category === "non_report" ||
+                      category === "report" ||
+                      (category === "rights"
+                        ? id !== "complaint" && id !== "appeal"
+                        : id === category)),
+                ),
+              ],
+            },
+            sort: {
+              label: "排序",
+              value: sort,
+              defaultValue: "newest",
+              options: [
+                ["newest", "最新提交"],
+                ["oldest", "最早提交"],
+              ],
+            },
+          }}
+          count={data?.total}
+          validate={(next) =>
+            next.search.trim() &&
+            !/^QR-[a-f0-9]{0,32}$/i.test(next.search.trim())
+              ? "仅支持 QR- 开头的事项编号或其前缀，请勿填写个人资料。"
+              : undefined
+          }
+          onApply={(next) => {
+            setSearch(next.search.trim());
+            setStatus(next.status);
+            setTypeFilter(next.type);
+            setSort(next.sort);
             setPage(1);
           }}
-        >
-          <Input
-            aria-label="搜索事项编号"
-            placeholder="QR- 事项编号或前缀"
-            type="search"
-            value={searchText}
-            maxLength={100}
-            onChange={(event) => setSearchText(event.currentTarget.value)}
-          />
-          <Button type="submit" variant="outline">
-            搜索
-          </Button>
-          <Select
-            aria-label="办理状态"
-            value={status}
-            onChange={(event) => {
-              setStatus(event.currentTarget.value);
-              setPage(1);
-            }}
-          >
-            <option value="">全部状态</option>
-            {Object.entries(filterStatuses).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-          <Select
-            aria-label="工单类型"
-            value={typeFilter}
-            onChange={(event) => {
-              setTypeFilter(event.currentTarget.value);
-              setPage(1);
-            }}
-          >
-            <option value="">全部类型</option>
-            {Object.entries(labels)
-              .filter(
-                ([id]) =>
-                  reportTypes.has(id) === (mode === "reports") &&
-                  (category === "non_report" ||
-                    category === "report" ||
-                    (category === "rights"
-                      ? id !== "complaint" && id !== "appeal"
-                      : id === category)),
-              )
-              .map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-          </Select>
-          <Select
-            aria-label="排序"
-            value={sort}
-            onChange={(event) => {
-              setSort(event.currentTarget.value);
-              setPage(1);
-            }}
-          >
-            <option value="newest">最新提交</option>
-            <option value="oldest">最早提交</option>
-          </Select>
-        </form>
-        {searchNotice && <p role="alert">{searchNotice}</p>}
+        />
         {!data ? (
           <EditorQueryState query={query} label="事项列表" />
         ) : (

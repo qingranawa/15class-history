@@ -86,7 +86,12 @@ test("supervisor all-records filters real lifecycle states and can return a pend
       main.getByRole("button", { name: row.title, exact: true }),
     ).toBeVisible();
   await expect(main.getByText(restricted.title)).toBeVisible();
-  await selectSharedOption(main.getByLabel("稿件状态"), "pending_review");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "pending_review",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   await expect(
     main.getByRole("button", { name: rows[0]!.title, exact: true }),
   ).toHaveCount(0);
@@ -116,7 +121,12 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   await expect(
     main.getByRole("button", { name: rows[2]!.title, exact: true }),
   ).toHaveCount(0);
-  await selectSharedOption(main.getByLabel("稿件状态"), "rejected");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "rejected",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   await expect(
     main.getByRole("button", { name: rows[2]!.title, exact: true }),
   ).toBeVisible();
@@ -218,8 +228,12 @@ test("a long admin list opens inline details in view and returns keyboard focus 
 
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
-  const filter = main.getByLabel("稿件状态");
-  await selectSharedOption(filter, "approved");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "approved",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   const triggers = main.getByRole("button", { name: /^合成已发布篇 / });
   await expect(triggers).toHaveCount(24);
   const trigger = main.getByRole("button", { name: first.title, exact: true });
@@ -277,7 +291,9 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect(input).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-pressed", "false");
-  await expect(filter).toContainText("已发布");
+  await expect(
+    main.getByRole("button", { name: "移除条件：稿件状态" }),
+  ).toContainText("已发布");
   await expect(triggers).toHaveCount(24);
   expect(versionEvents).toEqual([
     "1:open-first:ok",
@@ -415,7 +431,12 @@ test("switching records ignores an older pending versions response", async ({
 
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
-  await selectSharedOption(main.getByLabel("稿件状态"), "approved");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "approved",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   const first = main.getByRole("button", {
     name: rows[0]!.title,
     exact: true,
