@@ -1,22 +1,17 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
   type RefObject,
 } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import {
-  Checkbox,
-  Input,
-  NumberInput,
-  Select,
-  Textarea,
-} from "@/components/ui/controls";
-import { Dialog } from "@/components/ui/dialog";
+import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { roleLabel } from "@/session/staff-roles";
 import {
@@ -42,8 +37,10 @@ import {
   versionSchema,
   type RightsAction,
   type RightsCase,
+  type SubjectOption,
 } from "./rights-admin-data";
 import { RightsGuardianAdmin } from "./RightsGuardianAdmin";
+import { HandlerSelector, SubjectSelector } from "./RightsPersonSelector";
 import "./access-workspace.css";
 import "./rights-admin.css";
 
@@ -53,6 +50,26 @@ const categories = [
   ["complaint", "投诉"],
   ["appeal", "申诉"],
 ] as const;
+
+function RightsListState<T>({ query }: { query: UseQueryResult<T> }) {
+  if (query.error instanceof ApiError) {
+    if (query.error.status === 403)
+      return (
+        <ErrorState
+          title="未获事项办理授权"
+          description="当前账号尚无制度许可的事项办理权限。应由有权负责人完成正式授权；未展示事项内容。"
+        />
+      );
+    if (query.error.status === 401)
+      return (
+        <ErrorState
+          title="当前会话已失效"
+          description="请重新登录管理后台后查看事项列表。"
+        />
+      );
+  }
+  return <EditorQueryState query={query} label="事项列表" />;
+}
 
 function displayTime(value: string) {
   const date = new Date(value);
@@ -268,14 +285,21 @@ function CaseAction({
     commitFormSave,
     confirmFormDiscard,
   } = useEditor();
-  const [action, setAction] = useState<RightsAction | "">("");
+  const [action, setAction] = useState<RightsAction | "">(
+    caseData.allowed_actions.length === 1 &&
+      caseData.allowed_actions[0] === "resolve_subject"
+      ? "resolve_subject"
+      : "",
+  );
   const [internalNote, setInternalNote] = useState("");
   const [publicMessage, setPublicMessage] = useState("");
   const [decision, setDecision] = useState<
     "none" | "correction" | "privacy" | "deletion"
   >("none");
   const [assignee, setAssignee] = useState("");
-  const [subject, setSubject] = useState("");
+  const [subjects, setSubjects] = useState<SubjectOption[]>([]);
+  const [subjectReady, setSubjectReady] = useState(false);
+  const [requiredSubjects, setRequiredSubjects] = useState<number[]>([]);
   const [noImplication, setNoImplication] = useState(false);
   const multipleSubjects = caseData.subject_resolution_mode === "multiple";
   const [decisionReference, setDecisionReference] = useState("");
@@ -311,6 +335,7 @@ function CaseAction({
     "reopen",
   ].includes(action);
   function changeAction(value: RightsAction | "") {
+    if (value === action) return;
     if (formRef.current && !confirmFormDiscard(formRef.current)) return;
     onUnconfirmed(false);
     setAction(value);
@@ -318,7 +343,9 @@ function CaseAction({
     setPublicMessage("");
     setInternalNote("");
     setAssignee("");
-    setSubject("");
+    setSubjects([]);
+    setSubjectReady(false);
+    setRequiredSubjects([]);
     setNoImplication(false);
     setDecision("none");
     setDecisionReference("");
@@ -345,10 +372,9 @@ function CaseAction({
       return setNotice("请从服务端核准的办理人员中选择。");
     if (
       action === "resolve_subject" &&
-      !multipleSubjects &&
-      (!Number.isSafeInteger(Number(subject)) || Number(subject) <= 0)
+      (!subjectReady || (!multipleSubjects && subjects.length !== 1))
     )
-      return setNotice("请使用已经核实的举报对象账号编号。");
+      return setNotice("请从当前已核准的查询范围选择核实账号。");
     if (
       action === "decision" &&
       decision !== "none" &&
@@ -366,19 +392,17 @@ function CaseAction({
     if (action === "resolve_subject") {
       if (!decisionReference.trim())
         return setNotice("请填写核验举报对象的依据，不能由被举报人自行确认。");
+      const ids = [...new Set(subjects.map((person) => person.id))];
+      if (
+        [
+          ...new Set([
+            ...(caseData.conflict_user_ids ?? []),
+            ...requiredSubjects,
+          ]),
+        ].some((id) => !ids.includes(id))
+      )
+        return setNotice("必须核验并保留已登记的回避对象。");
       if (multipleSubjects) {
-        const tokens = subject.trim() ? subject.trim().split(/[\s,，]+/) : [];
-        if (
-          tokens.some(
-            (token) =>
-              !/^[1-9][0-9]*$/.test(token) ||
-              !Number.isSafeInteger(Number(token)),
-          )
-        )
-          return setNotice("请填写正整数账号编号，多个编号用逗号分隔。");
-        const ids = [...new Set(tokens.map(Number))];
-        if ((caseData.conflict_user_ids ?? []).some((id) => !ids.includes(id)))
-          return setNotice("不得移除已登记的回避编号。");
         if (
           (!ids.length && !noImplication) ||
           (ids.length > 0 && noImplication)
@@ -388,7 +412,7 @@ function CaseAction({
           );
         payload.subject_user_ids = ids;
         if (noImplication) payload.no_implicated_user = true;
-      } else payload.subject_user_id = Number(subject);
+      } else payload.subject_user_id = ids[0];
       payload.decision_reference = decisionReference.trim();
     }
     if (action === "decision") {
@@ -466,7 +490,9 @@ function CaseAction({
         onUnconfirmed(false);
         setAction("");
         setAssignee("");
-        setSubject("");
+        setSubjects([]);
+        setSubjectReady(false);
+        setRequiredSubjects([]);
         setNoImplication(false);
         setPublicMessage("");
         setInternalNote("");
@@ -511,102 +537,74 @@ function CaseAction({
       <p>
         仅展示服务端核准的动作。内部记录不会自动成为对申请人的公开反馈。涉及史事变更，须使用现行史事管理入口完成实际处理，再由服务器核验结果。
       </p>
-      <label>
-        选择办理动作
-        <Select
-          value={action}
-          disabled={busy || blocked}
-          aria-label="选择办理动作"
-          onChange={(event) =>
-            changeAction(event.currentTarget.value as RightsAction | "")
-          }
-        >
-          <option value="">请选择</option>
-          {allowed.map((item) => (
-            <option key={item} value={item}>
-              {actions[item]}
-            </option>
-          ))}
-        </Select>
-      </label>
-      {action === "assign" && (
-        <label>
-          办理人员（回避筛选由服务端完成）
-          <Select
-            required
+      <fieldset className="rights-operation-options">
+        <legend>选择办理动作</legend>
+        <div className="rights-actions">
+          {[...allowed]
+            .sort((a, b) => Number(a === "assign") - Number(b === "assign"))
+            .map((item) => (
+              <Button
+                type="button"
+                key={item}
+                variant={item === action ? "default" : "outline"}
+                aria-pressed={item === action}
+                disabled={busy || blocked}
+                onClick={() => changeAction(item)}
+              >
+                {actions[item]}
+              </Button>
+            ))}
+        </div>
+      </fieldset>
+      {action === "assign" &&
+        (assignees.isSuccess ? (
+          <HandlerSelector
+            items={assignees.data.items}
             value={assignee}
-            disabled={busy || blocked || !assignees.isSuccess}
-            aria-label="办理人员"
-            onChange={(event) => {
-              setAssignee(event.currentTarget.value);
+            disabled={busy || blocked}
+            change={(value) => {
               markDirty();
+              setAssignee(value);
             }}
-          >
-            <option value="">请选择</option>
-            {assignees.isSuccess &&
-              assignees.data.items.map((item) => (
-                <option key={item.id} value={String(item.id)}>
-                  {item.username} · {roleLabel(item.role)}
-                </option>
-              ))}
-          </Select>
-          {assignees.isSuccess && !assignees.data.items.length && (
-            <span>当前无服务端核准的候选办理人员。</span>
-          )}
-          {assignees.isError && <span>未能获取办理人员，不能分派。</span>}
-        </label>
-      )}
-      {action === "resolve_subject" &&
-        (multipleSubjects ? (
-          <>
-            <label>
-              已独立核实的关联账号编号（多个用逗号分隔）
-              <Input
-                value={subject}
-                disabled={busy || blocked || noImplication}
-                maxLength={1000}
-                onChange={(event) => {
-                  setSubject(event.currentTarget.value);
-                  markDirty();
-                }}
-              />
-            </label>
-            {!!caseData.conflict_user_ids?.length && (
-              <p>
-                已登记的回避账号编号：{caseData.conflict_user_ids.join("、")}
-                。不得移除。
-              </p>
-            )}
-            {!caseData.conflict_user_ids?.length && (
-              <label>
+          />
+        ) : assignees.isError ? (
+          <p role="alert">未能获取办理人员，不能分派。</p>
+        ) : (
+          <LoadingState label="正在核验可办理人员" />
+        ))}
+      {action === "resolve_subject" && (
+        <>
+          <SubjectSelector
+            caseId={caseData.case_id}
+            revision={caseData.revision}
+            multiple={multipleSubjects}
+            value={subjects}
+            ready={setSubjectReady}
+            required={setRequiredSubjects}
+            disabled={busy || blocked}
+            noImplication={noImplication}
+            change={(value) => {
+              markDirty();
+              setSubjects(value);
+            }}
+          />
+          {multipleSubjects &&
+            subjectReady &&
+            requiredSubjects.length === 0 && (
+              <label className="rights-check-row">
                 <Checkbox
                   checked={noImplication}
-                  disabled={busy || blocked || !!subject.trim()}
+                  disabled={busy || blocked || subjects.length > 0}
                   onChange={(event) => {
-                    setNoImplication(event.currentTarget.checked);
                     markDirty();
+                    setNoImplication(event.currentTarget.checked);
                   }}
                 />
                 经独立核查确认没有关联账号（不得以身份未知代替无涉）
               </label>
             )}
-          </>
-        ) : (
-          <label>
-            已核实的被举报账号编号
-            <NumberInput
-              required
-              min={1}
-              step={1}
-              value={subject}
-              disabled={busy || blocked}
-              onChange={(event) => {
-                setSubject(event.currentTarget.value);
-                markDirty();
-              }}
-            />
-          </label>
-        ))}
+        </>
+      )}
       {action === "resolve_subject" && (
         <label>
           核验举报对象的依据
@@ -739,7 +737,7 @@ function CaseAction({
           />
         </label>
       )}
-      {!!action && (
+      {!!action && action !== "resolve_subject" && (
         <label>
           内部办理意见（仅授权办理人员可见）
           <Textarea
@@ -800,7 +798,15 @@ function CaseAction({
             !actionAllowed ||
             busy ||
             blocked ||
-            (action === "assign" && !assignee)
+            (action === "assign" && !assignee) ||
+            (action === "resolve_subject" &&
+              (!subjectReady ||
+                (multipleSubjects
+                  ? !subjects.length && !noImplication
+                  : subjects.length !== 1) ||
+                requiredSubjects.some(
+                  (id) => !subjects.some((person) => person.id === id),
+                )))
           }
         >
           {busy ? "正在办理…" : "提交办理操作"}
@@ -823,6 +829,12 @@ function CaseDetail({
 }) {
   const { confirmFormDiscard } = useEditor();
   const actionForm = useRef<HTMLFormElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const operationRegion = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.closest("main")?.scrollTo({ top: 0 });
+    heading.current?.focus({ preventScroll: true });
+  }, [caseId]);
   const query = useCaseDetail(caseId);
   const [busy, setBusy] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -847,25 +859,60 @@ function CaseDetail({
       ? result.data
       : undefined;
   }
+  const screened =
+    data?.admin_access === "screen" ||
+    (!!data?.subject_resolution_mode &&
+      data.allowed_actions.every((action) => action === "resolve_subject"));
+  function back() {
+    if (busy) return;
+    if (actionForm.current && !confirmFormDiscard(actionForm.current)) return;
+    if (
+      !actionForm.current &&
+      unconfirmed &&
+      !denied &&
+      !window.confirm("办理结果尚未核实，确定离开吗？")
+    )
+      return;
+    onClose();
+  }
   return (
-    <Dialog
-      open
-      title={`工单详情 · ${caseId}`}
-      description="申请内容、内部意见及办理记录仅对授权人员开放"
-      onOpenChange={(open) => {
-        if (open || busy) return;
-        if (actionForm.current && !confirmFormDiscard(actionForm.current))
-          return;
-        if (
-          !actionForm.current &&
-          unconfirmed &&
-          !denied &&
-          !window.confirm("办理结果尚未核实，确定离开吗？")
-        )
-          return;
-        onClose();
-      }}
+    <section
+      className="rights-case-workbench"
+      aria-labelledby="rights-case-heading"
     >
+      <header className="rights-case-header">
+        <div className="rights-actions">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={back}
+            aria-disabled={busy}
+          >
+            返回事项列表
+          </Button>
+          {data && !query.isError && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                operationRegion.current?.scrollIntoView({ block: "start" });
+                operationRegion.current?.focus({ preventScroll: true });
+              }}
+            >
+              前往办理操作
+            </Button>
+          )}
+        </div>
+        <div>
+          <p className="rights-muted">
+            {mode === "reports" ? "监督举报" : "权利保障工单"} · 独立办理工作区
+          </p>
+          <h1 id="rights-case-heading" ref={heading} tabIndex={-1}>
+            工单详情 <span className="rights-id">{caseId}</span>
+          </h1>
+          <p>仅按当前会话获准范围展示，办理及回避依据由服务端复核。</p>
+        </div>
+      </header>
       {query.isError && (
         <ErrorState
           title="无法读取此事项"
@@ -898,9 +945,13 @@ function CaseDetail({
             <span>{displayTime(data.created_at)}</span>
             <span>
               办理人员：
-              {data.assigned_to === null
-                ? "未分派"
-                : `账号 #${data.assigned_to}`}
+              {screened
+                ? "回避核验中"
+                : data.assigned_handler
+                  ? `${data.assigned_handler.username} · ${roleLabel(data.assigned_handler.role)}`
+                  : data.assigned_to === null
+                    ? "未分派"
+                    : `账号 #${data.assigned_to}`}
             </span>
           </div>
           {data.type === "staff_report" && (
@@ -908,142 +959,177 @@ function CaseDetail({
               职员举报须执行利益冲突核验。被举报对象及事项处理权限由服务端核验，不能自行处理针对本人的举报。
             </p>
           )}
-          <section className="rights-detail__section">
-            <h3>申请内容</h3>
-            <dl>
-              {data.related_matter && (
+          <div className="rights-workbench-columns">
+            <div className="rights-workbench-primary">
+              {screened ? (
+                <section
+                  className="rights-detail__section"
+                  aria-label="回避筛查范围"
+                >
+                  <h3>独立回避筛查</h3>
+                  <p className="rights-notice">
+                    当前只获准核验回避对象。申请人、举报正文、材料、关联史事和内部记录不向本阶段开放。先核实已有标识及真实关联账号，再登记独立核验依据。
+                  </p>
+                  {Object.entries(data.fields ?? {}).map(([key, value]) => (
+                    <dl key={key}>
+                      <dt>{fieldLabels[key] ?? key}</dt>
+                      <dd>{value}</dd>
+                    </dl>
+                  ))}
+                </section>
+              ) : (
                 <>
-                  <dt>关联事项</dt>
-                  <dd>{data.related_matter}</dd>
-                </>
-              )}
-              {data.description && (
-                <>
-                  <dt>事实说明</dt>
-                  <dd>{data.description}</dd>
-                </>
-              )}
-              {data.requested_action && (
-                <>
-                  <dt>处理诉求</dt>
-                  <dd>{data.requested_action}</dd>
-                </>
-              )}
-              {data.fields &&
-                Object.entries(data.fields).map(([key, value]) => (
-                  <div key={key}>
-                    <dt>{fieldLabels[key] ?? key}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              {data.contact && (
-                <>
-                  <dt>联系方式（仅授权访问）</dt>
-                  <dd>
-                    {typeof data.contact === "string"
-                      ? data.contact
-                      : Object.values(data.contact).join(" · ")}
-                  </dd>
-                </>
-              )}
-            </dl>
-            {!data.description &&
-              !data.related_matter &&
-              !data.requested_action &&
-              !Object.keys(data.fields ?? {}).length && (
-                <p>
-                  此会话没有获准读取申请正文，须先完成相应核验或取得必要权限。
-                </p>
-              )}
-            <Attachments caseData={data} />
-          </section>
-          <section className="rights-detail__section">
-            <h3>关联史事与执行状态</h3>
-            <RelatedRecord caseData={data} />
-            <p>
-              需实际执行史事变更：{data.execution.required ? "是" : "否"}
-              ；服务器执行核验：
-              {data.execution.verified ? "已核验" : "尚未核验"}。
-            </p>
-          </section>
-          <section className="rights-detail__section">
-            <h3>内部办理意见（不向申请人公开）</h3>
-            <p className="rights-preserve-lines">
-              {data.internal_note || "暂无内部意见。"}
-            </p>
-          </section>
-          <section className="rights-detail__section">
-            <h3>已向申请人公开的反馈</h3>
-            <p className="rights-preserve-lines">
-              {data.feedback || "暂无公开反馈。"}
-            </p>
-          </section>
-          {data.disposition === "not_accepted" && (
-            <section className="rights-detail__section">
-              <h3>不予受理决定</h3>
-              <p className="rights-preserve-lines">
-                {data.rejection_reason ||
-                  data.feedback ||
-                  "请查阅本工单的正式反馈及进度记录。"}
-              </p>
-              {data.remedy_guidance && (
-                <p className="rights-preserve-lines">
-                  适用救济途径：{data.remedy_guidance}
-                </p>
-              )}
-            </section>
-          )}
-          <CaseAction
-            caseData={data}
-            refresh={refresh}
-            onBusy={setBusy}
-            onUnconfirmed={setUnconfirmed}
-            formRef={actionForm}
-          />
-          <section className="rights-detail__section">
-            <h3>公开进度时间线</h3>
-            {data.timeline.length ? (
-              <ol>
-                {data.timeline.map((entry, index) => (
-                  <li key={index}>
-                    <strong>{caseStatusLabel(entry)}</strong> ·{" "}
-                    {displayTime(entry.created_at)}
-                    {entry.message && <p>{entry.message}</p>}
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p>暂无进度记录。</p>
-            )}
-          </section>
-          <section className="rights-detail__section">
-            <h3>内部操作记录</h3>
-            {data.audit.length ? (
-              <ol>
-                {data.audit.map((entry, index) => (
-                  <li key={index}>
-                    <strong>
-                      {actions[entry.action as RightsAction] ?? entry.action}
-                    </strong>{" "}
-                    · {displayTime(entry.created_at)} ·{" "}
-                    {entry.actor_id ? `账号 #${entry.actor_id}` : "系统"}
-                    {entry.detail && (
+                  <section className="rights-detail__section">
+                    <h3>申请内容</h3>
+                    <dl>
+                      {data.related_matter && (
+                        <>
+                          <dt>关联事项</dt>
+                          <dd>{data.related_matter}</dd>
+                        </>
+                      )}
+                      {data.description && (
+                        <>
+                          <dt>事实说明</dt>
+                          <dd>{data.description}</dd>
+                        </>
+                      )}
+                      {data.requested_action && (
+                        <>
+                          <dt>处理诉求</dt>
+                          <dd>{data.requested_action}</dd>
+                        </>
+                      )}
+                      {data.fields &&
+                        Object.entries(data.fields).map(([key, value]) => (
+                          <div key={key}>
+                            <dt>{fieldLabels[key] ?? key}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                      {data.contact && (
+                        <>
+                          <dt>联系方式（仅授权访问）</dt>
+                          <dd>
+                            {typeof data.contact === "string"
+                              ? data.contact
+                              : Object.values(data.contact).join(" · ")}
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                    {!data.description &&
+                      !data.related_matter &&
+                      !data.requested_action &&
+                      !Object.keys(data.fields ?? {}).length && (
+                        <p>
+                          此事项没有登记申请正文或事实说明；请核对申请类型与已有材料。
+                        </p>
+                      )}
+                    <Attachments caseData={data} />
+                  </section>
+                  <section className="rights-detail__section">
+                    <h3>关联史事与执行状态</h3>
+                    <RelatedRecord caseData={data} />
+                    <p>
+                      需实际执行史事变更：
+                      {data.execution.required ? "是" : "否"}
+                      ；服务器执行核验：
+                      {data.execution.verified ? "已核验" : "尚未核验"}。
+                    </p>
+                  </section>
+                  <section className="rights-detail__section">
+                    <h3>内部办理意见（不向申请人公开）</h3>
+                    <p className="rights-preserve-lines">
+                      {data.internal_note || "暂无内部意见。"}
+                    </p>
+                  </section>
+                  <section className="rights-detail__section">
+                    <h3>已向申请人公开的反馈</h3>
+                    <p className="rights-preserve-lines">
+                      {data.feedback || "暂无公开反馈。"}
+                    </p>
+                  </section>
+                  {data.disposition === "not_accepted" && (
+                    <section className="rights-detail__section">
+                      <h3>不予受理决定</h3>
                       <p className="rights-preserve-lines">
-                        {typeof entry.detail === "string"
-                          ? entry.detail
-                          : JSON.stringify(entry.detail, null, 2)}
+                        {data.rejection_reason ||
+                          data.feedback ||
+                          "请查阅本工单的正式反馈及进度记录。"}
                       </p>
+                      {data.remedy_guidance && (
+                        <p className="rights-preserve-lines">
+                          适用救济途径：{data.remedy_guidance}
+                        </p>
+                      )}
+                    </section>
+                  )}
+                  <section className="rights-detail__section">
+                    <h3>公开进度时间线</h3>
+                    {data.timeline.length ? (
+                      <ol>
+                        {data.timeline.map((entry, index) => (
+                          <li key={index}>
+                            <strong>{caseStatusLabel(entry)}</strong> ·{" "}
+                            {displayTime(entry.created_at)}
+                            {entry.message && <p>{entry.message}</p>}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p>暂无进度记录。</p>
                     )}
-                  </li>
-                ))}
-              </ol>
-            ) : (
-              <p>暂无内部操作记录。</p>
-            )}
-          </section>
+                  </section>
+                  <section className="rights-detail__section">
+                    <h3>内部操作记录</h3>
+                    {data.audit.length ? (
+                      <ol>
+                        {data.audit.map((entry, index) => (
+                          <li key={index}>
+                            <strong>
+                              {actions[entry.action as RightsAction] ??
+                                entry.action}
+                            </strong>{" "}
+                            · {displayTime(entry.created_at)} ·{" "}
+                            {entry.actor_id
+                              ? `账号 #${entry.actor_id}`
+                              : "系统"}
+                            {entry.detail && (
+                              <p className="rights-preserve-lines">
+                                {typeof entry.detail === "string"
+                                  ? entry.detail
+                                  : JSON.stringify(entry.detail, null, 2)}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p>暂无内部操作记录。</p>
+                    )}
+                  </section>
+                </>
+              )}
+            </div>
+            <aside
+              ref={operationRegion}
+              tabIndex={-1}
+              className="rights-workbench-actions"
+              aria-label="工单办理操作区"
+            >
+              <CaseAction
+                caseData={data}
+                refresh={refresh}
+                onBusy={setBusy}
+                onUnconfirmed={setUnconfirmed}
+                formRef={actionForm}
+              />
+            </aside>
+          </div>
         </div>
       )}
-    </Dialog>
+    </section>
   );
 }
 
@@ -1062,11 +1148,27 @@ export function RightsAdminPage({
   );
   const [sort, setSort] = useState("newest");
   const [typeFilter, setTypeFilter] = useState("");
-  const [searchText, setSearchText] = useState("");
-  const [searchNotice, setSearchNotice] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
+  const [guardianOpen, setGuardianOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const previousScroll = useRef(0);
+  function openCase(id: string, button: HTMLButtonElement) {
+    opener.current = button;
+    previousScroll.current = button.closest("main")?.scrollTop ?? 0;
+    setSelected(id);
+  }
+  function closeCase() {
+    setSelected(null);
+    requestAnimationFrame(() => {
+      const button = opener.current;
+      const main = document.getElementById("admin-main-content");
+      main?.scrollTo({ top: previousScroll.current });
+      if (button?.isConnected) button.focus({ preventScroll: true });
+      else main?.focus({ preventScroll: true });
+    });
+  }
   const path = caseListPath({
     category,
     status,
@@ -1086,6 +1188,8 @@ export function RightsAdminPage({
     refetchOnWindowFocus: true,
   });
   const data = query.isSuccess ? query.data : undefined;
+  const listDenied =
+    query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const pageCount = data
     ? Math.max(1, Math.ceil(data.total / data.page_size))
     : 1;
@@ -1116,7 +1220,10 @@ export function RightsAdminPage({
       className="rights-admin"
       aria-label={mode === "reports" ? "监督举报工作台" : "工单管理工作台"}
     >
-      <header className="rights-admin__heading">
+      <header
+        className="rights-admin__heading admin-workspace-heading"
+        style={selected || guardianOpen ? { display: "none" } : undefined}
+      >
         <div>
           <h1>{mode === "reports" ? "监督举报" : "工单管理"}</h1>
           <p>
@@ -1133,214 +1240,211 @@ export function RightsAdminPage({
           }}
           disabled={query.isFetching}
         >
-          刷新
+          {listDenied ? "重新检查授权" : "刷新"}
         </Button>
       </header>
-      {mode === "tickets" && <RightsGuardianAdmin />}
-      {stats && (
-        <div className="rights-metrics">
-          {stats.map(([name, count]) => (
-            <div key={name} className="rights-metric">
-              <span>{name}</span>
-              <strong>{count.toLocaleString("zh-CN")}</strong>
-            </div>
-          ))}
+      {mode === "tickets" && (
+        <div style={selected ? { display: "none" } : undefined}>
+          <RightsGuardianAdmin onPanelChange={setGuardianOpen} />
         </div>
       )}
-      <div className="rights-categories" aria-label="事项分类">
-        {(mode === "reports" ? [["report", "全部举报"]] : categories).map(
-          ([value, label]) => (
-            <Button
-              key={value}
-              type="button"
-              variant={value === category ? "default" : "outline"}
-              aria-pressed={value === category}
-              onClick={() => {
-                setCategory(value);
-                setTypeFilter("");
-                setPage(1);
-              }}
+      <div
+        className="rights-list-workspace"
+        style={selected || guardianOpen ? { display: "none" } : undefined}
+      >
+        {stats && (
+          <div className="rights-metrics">
+            {stats.map(([name, count]) => (
+              <div key={name} className="rights-metric">
+                <span>{name}</span>
+                <strong>{count.toLocaleString("zh-CN")}</strong>
+              </div>
+            ))}
+          </div>
+        )}
+        <div
+          className="rights-categories workspace-quick-filters"
+          aria-label="事项分类"
+        >
+          {(mode === "reports" ? [["report", "全部举报"]] : categories).map(
+            ([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                variant={value === category ? "default" : "outline"}
+                aria-pressed={value === category}
+                disabled={listDenied}
+                onClick={() => {
+                  setCategory(value);
+                  setTypeFilter("");
+                  setPage(1);
+                }}
+              >
+                {label}
+              </Button>
+            ),
+          )}
+        </div>
+        <SearchToolbar
+          title="事项"
+          disabled={listDenied}
+          fields={{
+            search: {
+              label: "搜索事项编号",
+              value: search,
+              placeholder: "QR- 事项编号或前缀",
+              maxLength: 100,
+            },
+            status: {
+              label: "办理状态",
+              value: status,
+              options: [["", "全部状态"], ...Object.entries(filterStatuses)],
+            },
+            type: {
+              label: "工单类型",
+              value: typeFilter,
+              options: [
+                ["", "全部类型"],
+                ...Object.entries(labels).filter(
+                  ([id]) =>
+                    reportTypes.has(id) === (mode === "reports") &&
+                    (category === "non_report" ||
+                      category === "report" ||
+                      (category === "rights"
+                        ? id !== "complaint" && id !== "appeal"
+                        : id === category)),
+                ),
+              ],
+            },
+            sort: {
+              label: "排序",
+              value: sort,
+              defaultValue: "newest",
+              options: [
+                ["newest", "最新提交"],
+                ["oldest", "最早提交"],
+              ],
+            },
+          }}
+          count={data?.total}
+          validate={(next) =>
+            next.search.trim() &&
+            !/^QR-[a-f0-9]{0,32}$/i.test(next.search.trim())
+              ? "仅支持 QR- 开头的事项编号或其前缀，请勿填写个人资料。"
+              : undefined
+          }
+          onApply={(next) => {
+            setSearch(next.search.trim());
+            setStatus(next.status);
+            setTypeFilter(next.type);
+            setSort(next.sort);
+            setPage(1);
+          }}
+        />
+        {!data ? (
+          <RightsListState query={query} />
+        ) : (
+          <>
+            <div
+              className="access-workspace__scroll rights-table"
+              role="region"
+              aria-label={
+                mode === "reports" ? "监督举报列表" : "权利保障工单列表"
+              }
+              tabIndex={0}
             >
-              {label}
-            </Button>
-          ),
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      "事项编号",
+                      "事项类型",
+                      "关联史事",
+                      "提交时间",
+                      "状态",
+                      "办理人员",
+                      "操作",
+                    ].map((heading) => (
+                      <th key={heading} scope="col">
+                        {heading}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.items
+                    .filter(
+                      (item) =>
+                        reportTypes.has(item.type) === (mode === "reports"),
+                    )
+                    .map((item) => (
+                      <tr key={item.case_id}>
+                        <td className="rights-id">{item.case_id}</td>
+                        <td>{labels[item.type]}</td>
+                        <td>{item.record_id ? `#${item.record_id}` : "—"}</td>
+                        <td>{displayTime(item.created_at)}</td>
+                        <td>
+                          <Status data={item} />
+                        </td>
+                        <td>
+                          {item.assigned_to
+                            ? `账号 #${item.assigned_to}`
+                            : "未分派"}
+                        </td>
+                        <td>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={(event) =>
+                              openCase(item.case_id, event.currentTarget)
+                            }
+                          >
+                            办理<span className="sr-only"> {item.case_id}</span>
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+              {!data.items.some(
+                (item) => reportTypes.has(item.type) === (mode === "reports"),
+              ) && (
+                <p className="access-workspace__empty">当前条件下无事项。</p>
+              )}
+            </div>
+            <div className="rights-pagination">
+              <p>
+                共 {data.total} 项 · 第 {data.page} / {pageCount} 页
+              </p>
+              <div className="rights-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={page <= 1 || query.isFetching}
+                  onClick={() => setPage((current) => current - 1)}
+                >
+                  上一页
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={page >= pageCount || query.isFetching}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  下一页
+                </Button>
+              </div>
+            </div>
+          </>
         )}
       </div>
-      <form
-        className="access-workspace__filters rights-filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!/^[A-Za-z0-9_-]*$/.test(searchText.trim())) {
-            setSearchNotice("仅按事项编号或史事编号搜索，请勿填写个人资料。");
-            return;
-          }
-          setSearchNotice("");
-          setSearch(searchText.trim());
-          setPage(1);
-        }}
-      >
-        <Input
-          aria-label="搜索事项编号或史事编号"
-          placeholder="事项编号 / 史事编号"
-          value={searchText}
-          maxLength={100}
-          onChange={(event) => setSearchText(event.currentTarget.value)}
-        />
-        <Button type="submit" variant="outline">
-          搜索
-        </Button>
-        <Select
-          aria-label="办理状态"
-          value={status}
-          onChange={(event) => {
-            setStatus(event.currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="">全部状态</option>
-          {Object.entries(filterStatuses).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="工单类型"
-          value={typeFilter}
-          onChange={(event) => {
-            setTypeFilter(event.currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="">全部类型</option>
-          {Object.entries(labels)
-            .filter(
-              ([id]) =>
-                reportTypes.has(id) === (mode === "reports") &&
-                (category === "non_report" ||
-                  category === "report" ||
-                  (category === "rights"
-                    ? id !== "complaint" && id !== "appeal"
-                    : id === category)),
-            )
-            .map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-        </Select>
-        <Select
-          aria-label="排序"
-          value={sort}
-          onChange={(event) => {
-            setSort(event.currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="newest">最新提交</option>
-          <option value="oldest">最早提交</option>
-        </Select>
-      </form>
-      {searchNotice && <p role="alert">{searchNotice}</p>}
-      {!data ? (
-        <EditorQueryState query={query} label="事项列表" />
-      ) : (
-        <>
-          <div
-            className="access-workspace__scroll rights-table"
-            role="region"
-            aria-label={
-              mode === "reports" ? "监督举报列表" : "权利保障工单列表"
-            }
-            tabIndex={0}
-          >
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    "事项编号",
-                    "事项类型",
-                    "关联史事",
-                    "提交时间",
-                    "状态",
-                    "办理人员",
-                    "操作",
-                  ].map((heading) => (
-                    <th key={heading} scope="col">
-                      {heading}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.items
-                  .filter(
-                    (item) =>
-                      reportTypes.has(item.type) === (mode === "reports"),
-                  )
-                  .map((item) => (
-                    <tr key={item.case_id}>
-                      <td className="rights-id">{item.case_id}</td>
-                      <td>{labels[item.type]}</td>
-                      <td>{item.record_id ? `#${item.record_id}` : "—"}</td>
-                      <td>{displayTime(item.created_at)}</td>
-                      <td>
-                        <Status data={item} />
-                      </td>
-                      <td>
-                        {item.assigned_to
-                          ? `账号 #${item.assigned_to}`
-                          : "未分派"}
-                      </td>
-                      <td>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setSelected(item.case_id)}
-                        >
-                          查看<span className="sr-only"> {item.case_id}</span>
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-            {!data.items.some(
-              (item) => reportTypes.has(item.type) === (mode === "reports"),
-            ) && <p className="access-workspace__empty">当前条件下无事项。</p>}
-          </div>
-          <div className="rights-pagination">
-            <p>
-              共 {data.total} 项 · 第 {data.page} / {pageCount} 页
-            </p>
-            <div className="rights-actions">
-              <Button
-                type="button"
-                variant="outline"
-                disabled={page <= 1 || query.isFetching}
-                onClick={() => setPage((current) => current - 1)}
-              >
-                上一页
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={page >= pageCount || query.isFetching}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                下一页
-              </Button>
-            </div>
-          </div>
-        </>
-      )}
       {selected && (
         <CaseDetail
           key={selected}
           mode={mode}
           caseId={selected}
-          onClose={() => setSelected(null)}
+          onClose={closeCase}
           reloadList={() => query.refetch()}
         />
       )}

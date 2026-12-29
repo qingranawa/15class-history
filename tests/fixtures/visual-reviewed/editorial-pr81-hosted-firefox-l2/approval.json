@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 3,
+  "sourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+  "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "renderedSourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+  "renderedSourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "runId": 52535601920,
+  "jobId": 162548426818,
+  "artifactId": 18152356634,
+  "officialArtifactDigest": "sha256:497074d5ec8596c036c43be0de53daf333e71993a6a3edff3911faa8c86f62b3",
+  "officialArtifactSizeBytes": 6074102,
+  "officialArtifactMetadataSha256": "bff16aa86aafc1924febd24044e3f536f0b2018a0cefd64a5a2f62be12ea8aa8",
+  "reviewAuditSha256": "e506b818f61cebf264f3f37ee4069830bb67eb4505a5687250620e2ad110efc9",
+  "comparisonReportSha256": "e506b818f61cebf264f3f37ee4069830bb67eb4505a5687250620e2ad110efc9",
+  "review": "总管逐图核查官方 CI 52535601920 原始合成场景；项目负责人 2026-12-29 明确批准本轮两后台页面 L2 稳定场景参考校准。仅本组逐项登记的已复核稳定场景，保持原阈值和其余参考；Firefox 390×900 深色编纂异常图不纳入。",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "firefox",
+  "browserVersion": "162.0",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1024-azure",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "firefox",
+    "browserVersion": "162.0",
+    "sourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+    "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-320x900-light": {
+      "width": 320,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "d74b1bf8bfa279a989b6c64794f3fdf34a86a522daaef057f088ede2876cb656",
+      "historicalBeforeRgbaSha256": "8c7111b3ab013f4bad2bfd32a0f2d48f8824f23892ac1dc9cec437443e6ccfd6",
+      "approvedAfterPngSha256": "a40b9e1e4447623b03d9af50d2485c2c9b57c074f4bea57b543bbc674b416ef9",
+      "approvedAfterRgbaSha256": "fd401c935d1a4cf4bcebb367d6e286551288b9002eb64aeffd0401b04ab7ec9d",
+      "comparisonDiffPngSha256": "e2e51ce1447c0acf55db88708da6ecc7f3f3c44b6ee1b3c1dceadc7974dc7208",
+      "historicalChangedPercent": 4.534722222222222,
+      "previousReferenceChangedPercent": 5.760763888888889,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "4d52050a6c36c623bf02932595fdbf6d794843a42dec180e903c6d5a80a57069",
+        "approvedAfterRgbaSha256": "b2a9e5374ae7cc75350f52b153fcbd60e237cb809b9af2d0af4519add60ad48f",
+        "capturedPngSha256": "4d52050a6c36c623bf02932595fdbf6d794843a42dec180e903c6d5a80a57069"
+      }
+    },
+    "editorial-320x900-dark": {
+      "width": 320,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "712bdcb9b738fb143b35ae6082e8fb912b692242b80ef947100748e9d29d7b70",
+      "historicalBeforeRgbaSha256": "682188ae80686ab3c13290a31adb4626190c9777850daff63df3389b21c8de2f",
+      "approvedAfterPngSha256": "322dc5472a167eb17a37f1e883fbcd1c186a4dc483fb58ac43037ad2f542cce5",
+      "approvedAfterRgbaSha256": "17a69a0d1f5542345222b541991b6958efe60152c80b6d23b20dfe3014b0de5c",
+      "comparisonDiffPngSha256": "6e55fa12dddd7d1cc121230a24149c8f9e54c5896fd42f69de5a6a96e4e79f8d",
+      "historicalChangedPercent": 4.565972222222222,
+      "previousReferenceChangedPercent": 5.761458333333333,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "f4118811bdad6acef9e361d82a57820291bf22d7ac761d1916cced36a291fc1a",
+        "approvedAfterRgbaSha256": "cc2c29609b2ffb502eec3167090ea10be836a923de1c3c423c80de532b59b162",
+        "capturedPngSha256": "f4118811bdad6acef9e361d82a57820291bf22d7ac761d1916cced36a291fc1a"
+      }
+    },
+    "editorial-375x900-light": {
+      "width": 375,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "9b25fa6adee79c6eebf1e754da4204f7690e565960a48bea800b1e551b6b2baa",
+      "historicalBeforeRgbaSha256": "82b44e60ed42eb6fffcc0dd6c52d2cb1bdb2374cdccb99ffef8a4f8d534b0939",
+      "approvedAfterPngSha256": "21db2f70224175c4efa37982ae0758b516cc3fd6b52fad6a5767500d86e99a8b",
+      "approvedAfterRgbaSha256": "c8aafb825c538995712bfbaa5e8d2451fd07106044e78b9625f189a50c75d33e",
+      "comparisonDiffPngSha256": "23fdfa3be53355c00a01bdbf6f7f582f99dc6c349262fe86ce22bd717f9fd427",
+      "historicalChangedPercent": 4.053333333333333,
+      "previousReferenceChangedPercent": 5.092148148148149,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "20a15143d3eaac340deb5906fb0f4bfe8fe0b9cbb0b7c377b1bde9ec33a9d14d",
+        "approvedAfterRgbaSha256": "b1d908f3a20a44660a2059c5510ebcb10b6be7408d86f04bd652db615a78fbe8",
+        "capturedPngSha256": "20a15143d3eaac340deb5906fb0f4bfe8fe0b9cbb0b7c377b1bde9ec33a9d14d"
+      }
+    },
+    "editorial-375x900-dark": {
+      "width": 375,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "618b43c48e6861d59e67561da6ae10e92e0c9ae8848f557087b03a51549f62f9",
+      "historicalBeforeRgbaSha256": "cf14d5f6720775ac17ed3799494c897e35fc3ea90be3570f7236c0ecc2d636d6",
+      "approvedAfterPngSha256": "17c24d0c9f7f002ffe010e0e2e56d40f24e6551a8d25d661f11894d1e1eec8e3",
+      "approvedAfterRgbaSha256": "a50404878f3e168af33f3cf7214574d12be43134f2d1b7e10f8ebbdaadd5c62a",
+      "comparisonDiffPngSha256": "42a748e24a59b08cbc316bbaa559410674b394dd098aea2f6f7a162e40940915",
+      "historicalChangedPercent": 4.079703703703704,
+      "previousReferenceChangedPercent": 5.094814814814814,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "a5b732803077a25a16253243df6fe342c2e6a0f56bf7c19f284c1aee57c879d2",
+        "approvedAfterRgbaSha256": "983e3cf37a7cdfb01f3414737750c61fdfcba7f92a764446d609e34f9bd6e089",
+        "capturedPngSha256": "a5b732803077a25a16253243df6fe342c2e6a0f56bf7c19f284c1aee57c879d2"
+      }
+    },
+    "editorial-390x900-light": {
+      "width": 390,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "3cae4b6fbf1eb93cb3a627bdf97a66a62b94e2a38039bb1409795d1e2c51d134",
+      "historicalBeforeRgbaSha256": "fb00a81069ac0ce7d5c789676a7f5e87eae89192d140519ea27397428b913679",
+      "approvedAfterPngSha256": "63f851a233fb0a8258277f815e20c7c5d10636e67b43769540c7583b66915306",
+      "approvedAfterRgbaSha256": "269a2e9c41c445d11d34a3d567f72b36b748b8e46b2d50dd337546aaef539709",
+      "comparisonDiffPngSha256": "84f5ba24fef6b13566628ad5a365d8d087568ccc6c63f1aeaa5bfda1b8bd4838",
+      "historicalChangedPercent": 3.9475783475783475,
+      "previousReferenceChangedPercent": 5.074928774928774,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "14c6e8adcc6529f52fa27309065255709de15bfab238e4e90769421e3e0cdbec",
+        "approvedAfterRgbaSha256": "48273781d1d859173bff318b7a4b3f6ddfefb1164c9a24b3563e1017890687e8",
+        "capturedPngSha256": "14c6e8adcc6529f52fa27309065255709de15bfab238e4e90769421e3e0cdbec"
+      }
+    },
+    "editorial-430x900-light": {
+      "width": 430,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "f8cb631f47f70cd85cf81af2fc7eca7e90f754939d0278f372177a9f6e526209",
+      "historicalBeforeRgbaSha256": "05c19c7ee7c24a61b7cda40ba97114667e6da68ad5b74dabae549bdac7ecd7c8",
+      "approvedAfterPngSha256": "f128840635f6f5dfa67c44aa614024a913bb8844954f429b67008f700729c4ae",
+      "approvedAfterRgbaSha256": "e73697228599db2f07bd147062932bbf9269ce1c6f6a7f6672ee8d88d457fe6d",
+      "comparisonDiffPngSha256": "239da6529b6532241650595a53507b05d4fbc6310f542aa2143a1839278e1f15",
+      "historicalChangedPercent": 3.8242894056847545,
+      "previousReferenceChangedPercent": 5.319638242894057,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "e9f9381e349c060df02d2c4d2c31fcb6571ac9ada6190706fd01bfb5e3eec724",
+        "approvedAfterRgbaSha256": "83064b44eea530f0ae228d5b646cb927a2acfe230e05681d1ed261d9cd873578",
+        "capturedPngSha256": "e9f9381e349c060df02d2c4d2c31fcb6571ac9ada6190706fd01bfb5e3eec724"
+      }
+    },
+    "editorial-430x900-dark": {
+      "width": 430,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "9531b67560b9f1481b73cb691f25227ee9550b304aa02172ebc03af6a57e59a2",
+      "historicalBeforeRgbaSha256": "887b833c3e484c22c2e76af16044839c86e6fcfb15604f5baed004daf312c1db",
+      "approvedAfterPngSha256": "106df296a9aec69dffa31d33c8f86291d575044b52d752f85c0737e768da6227",
+      "approvedAfterRgbaSha256": "b5a173c3955a168e574bd7b12af54bf8fc9c79a93cbc1213bb28c64c96302abc",
+      "comparisonDiffPngSha256": "5f5f877242a9ff756c814b96e9069776345fea1830d9d6d2a9715ac448ceaa93",
+      "historicalChangedPercent": 3.851679586563307,
+      "previousReferenceChangedPercent": 5.328940568475452,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "a7762aaa77ff02834429e2b7394c62c8c0250acc4a4e4306a8efb5e9f7fb204c",
+        "approvedAfterRgbaSha256": "06a472553ecfb7f69c4b9b04609d4635ad9ae29f82bac7ed470146716a8cf9d6",
+        "capturedPngSha256": "a7762aaa77ff02834429e2b7394c62c8c0250acc4a4e4306a8efb5e9f7fb204c"
+      }
+    },
+    "editorial-768x900-light": {
+      "width": 768,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "d1ca820fd8d5d8897378579be8581af4a6fe417850430ef0d5fc6a307a934a14",
+      "historicalBeforeRgbaSha256": "eeac8955837704812d743600c760e3978c34c2b150ad9668e619ec67d01809a1",
+      "approvedAfterPngSha256": "8bdd7f801c19d7d49bc657fe246d7caf19abbacbc111b6cb81cccc677cd4b98f",
+      "approvedAfterRgbaSha256": "afae1ab9989a0eceb590a4f484516ea7b00da0ae81ca57c726356846b7bc89a1",
+      "comparisonDiffPngSha256": "6047e3abfb2b604f4d2f2371c8bd74b90fd8791cec29504e8175867cdaca8ee5",
+      "historicalChangedPercent": 2.7177372685185186,
+      "previousReferenceChangedPercent": 3.5423900462962963,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "183678e0dd0e3bad01afbcb71f61c3921d714ddfe708919adc1e9d07ba9d9a56",
+        "approvedAfterRgbaSha256": "c7138405f2786583e8131880a53bcabaf61ee307b76f34f03fce227f9a053dac",
+        "capturedPngSha256": "183678e0dd0e3bad01afbcb71f61c3921d714ddfe708919adc1e9d07ba9d9a56"
+      }
+    },
+    "editorial-768x900-dark": {
+      "width": 768,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "77e53bc17a4a8fd1922e2bea970906b7d6674ec2f6c106c7900414adbfbb7173",
+      "historicalBeforeRgbaSha256": "5be823d669d404200f29a945e802a251155887ec6914aeddf17cb2c0d4695f28",
+      "approvedAfterPngSha256": "0390837a7c895943a5ae54fe5544085e4119916e3e4c50bbc462d0a2222886c7",
+      "approvedAfterRgbaSha256": "51f891fadda5ea022aca617670f0d545dabeca48fbde81a0888daeac205dbf6e",
+      "comparisonDiffPngSha256": "893a718718fa66559dc2cfb4e86fd53ccf4ef2f91a190853a1753be13b28b980",
+      "historicalChangedPercent": 2.732783564814815,
+      "previousReferenceChangedPercent": 3.550925925925926,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "2d7043d2ddba3d7d2ac990fd731133a6e380522f5ddfb5225f8c0ec2b4306f90",
+        "approvedAfterRgbaSha256": "92eb29ecea5ca0da729efa76aa11f8554f13804fa3931643c1971e0c186ee28b",
+        "capturedPngSha256": "2d7043d2ddba3d7d2ac990fd731133a6e380522f5ddfb5225f8c0ec2b4306f90"
+      }
+    }
+  }
+}

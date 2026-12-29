@@ -1,10 +1,12 @@
+import "./people-mobile-table.css";
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { Pencil, RefreshCw } from "lucide-react";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Input } from "@/components/ui/controls";
+import { Checkbox } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { FieldSelect } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -420,7 +422,7 @@ export function AccessWorkspace() {
   const targetDenied = target?.kind === "user" ? usersDenied : recordsDenied;
   return (
     <section className="editorial-panel access-workspace">
-      <header className="access-workspace__heading">
+      <header className="access-workspace__heading admin-workspace-heading">
         <div>
           <h2>访问等级</h2>
           <p>管理用户访问权限及史事公开范围。Lv.1 用户须完成班级身份认证。</p>
@@ -463,59 +465,84 @@ export function AccessWorkspace() {
           <TabsTrigger value="records">史事访问等级</TabsTrigger>
         </TabsList>
         <TabsContent value="users">
-          <div className="access-workspace__filters">
-            <Input
-              aria-label="搜索用户名"
-              placeholder="搜索用户名"
-              value={userSearch}
-              onChange={(e) => setUserSearch(e.target.value)}
-            />
-            <FieldSelect
-              label="筛选角色"
-              value={roleFilter}
-              onChange={setRoleFilter}
-              options={filterOptions(roles, "全部角色")}
-            />
-            <FieldSelect
-              label="筛选用户等级"
-              value={userLevel}
-              onChange={setUserLevel}
-              options={levelFilters(userLevels)}
-            />
-          </div>
+          <SearchToolbar
+            title="用户访问等级"
+            fields={{
+              search: { label: "搜索用户名", value: userSearch },
+              role: {
+                label: "筛选角色",
+                value: roleFilter,
+                options: filterOptions(roles, "全部角色"),
+              },
+              level: {
+                label: "筛选用户等级",
+                value: userLevel,
+                options: levelFilters(userLevels),
+              },
+            }}
+            count={visibleUsers.length}
+            onApply={(next) => {
+              setUserSearch(next.search);
+              setRoleFilter(next.role);
+              setUserLevel(next.level);
+            }}
+          />
           {usersQuery.isError || !usersQuery.data ? (
             <EditorQueryState query={usersQuery} label="用户等级" />
           ) : (
             <div
-              className="access-workspace__scroll"
+              className="access-workspace__scroll people-mobile-table access-users-mobile-table"
               role="region"
               aria-label="用户访问等级表格"
               tabIndex={0}
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">用户名</th>
-                    <th scope="col">角色</th>
-                    <th scope="col">班级身份</th>
-                    <th scope="col">当前等级</th>
-                    <th scope="col">实际访问权限</th>
-                    <th scope="col">操作</th>
+              <table role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      用户名
+                    </th>
+                    <th role="columnheader" scope="col">
+                      角色
+                    </th>
+                    <th role="columnheader" scope="col">
+                      班级身份
+                    </th>
+                    <th role="columnheader" scope="col">
+                      当前等级
+                    </th>
+                    <th role="columnheader" scope="col">
+                      实际访问权限
+                    </th>
+                    <th role="columnheader" scope="col">
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {visibleUsers.map((row) => (
-                    <tr key={row.id}>
-                      <td>{row.username}</td>
-                      <td>{roles[row.role] ?? "未知角色"}</td>
-                      <td>{row.roster_exam_no ? "已认证" : "未认证"}</td>
-                      <td>Lv.{row.access_level}</td>
-                      <td>
+                    <tr key={row.id} role="row">
+                      <td role="cell" data-label="用户名">
+                        {row.username}
+                      </td>
+                      <td role="cell" data-label="角色">
+                        {roles[row.role] ?? "未知角色"}
+                      </td>
+                      <td role="cell" data-label="班级身份">
+                        {row.roster_exam_no ? "已认证" : "未认证"}
+                      </td>
+                      <td role="cell" data-label="当前等级">
+                        Lv.{row.access_level}
+                      </td>
+                      <td role="cell" data-label="实际访问权限">
                         {isHighestCommitteeRole(row.role)
                           ? "全部访问"
                           : "Lv." + row.access_level + " 及以下"}
                       </td>
-                      <td>
+                      <td
+                        role="cell"
+                        className="people-mobile-table__operations"
+                      >
                         <Button
                           variant="ghost"
                           size="sm"
@@ -537,43 +564,45 @@ export function AccessWorkspace() {
           )}
         </TabsContent>
         <TabsContent value="records">
-          <div className="access-workspace__filters">
-            <Input
-              aria-label="搜索史事标题或编号"
-              placeholder="搜索史事标题或编号"
-              value={recordSearch}
-              onChange={(e) =>
-                changeRecordFilter(() => setRecordSearch(e.target.value))
-              }
-            />
-            <FieldSelect
-              label="筛选学期"
-              value={grade}
-              onChange={(v) => changeRecordFilter(() => setGrade(v))}
-              options={[
-                ["", "全部学期"],
-                ...LEGACY_GRADES.map((v) => [v, v] as const),
-              ]}
-            />
-            <FieldSelect
-              label="筛选栏目"
-              value={category}
-              onChange={(v) => changeRecordFilter(() => setCategory(v))}
-              options={filterOptions(categories, "全部栏目")}
-            />
-            <FieldSelect
-              label="筛选审核状态"
-              value={status}
-              onChange={(v) => changeRecordFilter(() => setStatus(v))}
-              options={filterOptions(statuses, "全部状态")}
-            />
-            <FieldSelect
-              label="筛选史事等级"
-              value={recordLevel}
-              onChange={(v) => changeRecordFilter(() => setRecordLevel(v))}
-              options={levelFilters(recordLevels)}
-            />
-          </div>
+          <SearchToolbar
+            title="史事访问等级"
+            fields={{
+              search: { label: "搜索史事标题或编号", value: recordSearch },
+              grade: {
+                label: "筛选学期",
+                value: grade,
+                options: [
+                  ["", "全部学期"],
+                  ...LEGACY_GRADES.map((v) => [v, v] as const),
+                ],
+              },
+              category: {
+                label: "筛选栏目",
+                value: category,
+                options: filterOptions(categories, "全部栏目"),
+              },
+              status: {
+                label: "筛选审核状态",
+                value: status,
+                options: filterOptions(statuses, "全部状态"),
+              },
+              level: {
+                label: "筛选史事等级",
+                value: recordLevel,
+                options: levelFilters(recordLevels),
+              },
+            }}
+            count={visibleRecords.length}
+            onApply={(next) => {
+              changeRecordFilter(() => {
+                setRecordSearch(next.search);
+                setGrade(next.grade);
+                setCategory(next.category);
+                setStatus(next.status);
+                setRecordLevel(next.level);
+              });
+            }}
+          />
           {!!selectedRows.length && (
             <div className="access-workspace__bulk">
               <span>已选择 {selectedRows.length} 篇史事</span>
@@ -613,15 +642,15 @@ export function AccessWorkspace() {
             <EditorQueryState query={recordsQuery} label="史事等级" />
           ) : (
             <div
-              className="access-workspace__scroll"
+              className="access-workspace__scroll people-mobile-table access-records-mobile-table"
               role="region"
               aria-label="史事访问等级表格"
               tabIndex={0}
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">
+              <table role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
                       <Checkbox
                         aria-label="选择当前筛选的全部史事"
                         checked={allSelected}
@@ -640,19 +669,33 @@ export function AccessWorkspace() {
                         }
                       />
                     </th>
-                    <th scope="col">编号</th>
-                    <th scope="col">史事标题</th>
-                    <th scope="col">学期</th>
-                    <th scope="col">栏目</th>
-                    <th scope="col">审核状态</th>
-                    <th scope="col">访问等级</th>
-                    <th scope="col">操作</th>
+                    <th role="columnheader" scope="col">
+                      编号
+                    </th>
+                    <th role="columnheader" scope="col">
+                      史事标题
+                    </th>
+                    <th role="columnheader" scope="col">
+                      学期
+                    </th>
+                    <th role="columnheader" scope="col">
+                      栏目
+                    </th>
+                    <th role="columnheader" scope="col">
+                      审核状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      访问等级
+                    </th>
+                    <th role="columnheader" scope="col">
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {visibleRecords.map((row) => (
-                    <tr key={row.id}>
-                      <td>
+                    <tr key={row.id} role="row">
+                      <td role="cell" data-label="选择史事">
                         <Checkbox
                           aria-label={"选择史事 #" + row.id}
                           checked={selected.includes(row.id)}
@@ -667,13 +710,28 @@ export function AccessWorkspace() {
                           }}
                         />
                       </td>
-                      <td>#{row.id}</td>
-                      <td>{row.title}</td>
-                      <td>{row.grade}</td>
-                      <td>{categories[row.type] ?? "未知栏目"}</td>
-                      <td>{statuses[row.status] ?? "未知状态"}</td>
-                      <td>Lv.{row.access_level}</td>
-                      <td>
+                      <td role="cell" data-label="编号">
+                        #{row.id}
+                      </td>
+                      <td role="cell" data-label="史事标题">
+                        {row.title}
+                      </td>
+                      <td role="cell" data-label="学期">
+                        {row.grade}
+                      </td>
+                      <td role="cell" data-label="栏目">
+                        {categories[row.type] ?? "未知栏目"}
+                      </td>
+                      <td role="cell" data-label="审核状态">
+                        {statuses[row.status] ?? "未知状态"}
+                      </td>
+                      <td role="cell" data-label="访问等级">
+                        Lv.{row.access_level}
+                      </td>
+                      <td
+                        role="cell"
+                        className="people-mobile-table__operations"
+                      >
                         <Button
                           type="button"
                           variant="ghost"
@@ -734,6 +792,52 @@ export function AccessWorkspace() {
               {target.kind === "user" ? "此账号" : targetCount + " 篇史事"}
               调整为 Lv.{level}？
             </p>
+            {!targetQueryError && (
+              <div
+                className="access-workspace__scroll"
+                role="region"
+                aria-label="权限变更预览"
+                tabIndex={0}
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">对象</th>
+                      <th scope="col">当前等级</th>
+                      <th scope="col">目标等级</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(target.kind === "user"
+                      ? [
+                          {
+                            id: target.row.id,
+                            label: target.row.username,
+                            level: target.row.access_level,
+                          },
+                        ]
+                      : target.rows.map((row) => ({
+                          id: row.id,
+                          label: row.title,
+                          level: row.access_level,
+                        }))
+                    ).map((item) => (
+                      <tr key={item.id}>
+                        <td>{item.label}</td>
+                        <td>Lv.{item.level}</td>
+                        <td>Lv.{level}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p>
+                  逐项校验当前修订，失败项需重新读取核对，不会自动重复提交。
+                  {target.kind === "user"
+                    ? "仅改变内容访问等级，不改变职务和班级身份。"
+                    : "仅改变史事公开范围，不改变史事内容及审核状态。"}
+                </p>
+              </div>
+            )}
             {results && (
               <div className="access-workspace__result" role="status">
                 <p>

@@ -33,10 +33,28 @@ type Write = (
   revision?: number,
   deferRefresh?: boolean,
 ) => Promise<void>;
+type WriteResult = <T>(
+  path: string,
+  method: "POST" | "PUT" | "DELETE",
+  payload: object | undefined,
+  revision: number | undefined,
+  deferRefresh: boolean,
+  schema: ZodMiniType<T>,
+) => Promise<T>;
+type ScopedWriteResult = <T>(
+  scope: symbol,
+  path: string,
+  method: "POST" | "PUT" | "DELETE",
+  payload: object | undefined,
+  revision: number | undefined,
+  deferRefresh: boolean,
+  schema: ZodMiniType<T>,
+) => Promise<T>;
 type Editor = {
   identity: Readonly<SessionIdentity>;
   read: ApiClient["request"];
   write: Write;
+  writeResult: WriteResult;
   epoch: number;
   markDirty(): void;
   markManualDirty(): void;
@@ -61,10 +79,11 @@ type SharedEditor = Omit<
   | "hasNewerFormChanges"
   | "commitFormSave"
   | "write"
+  | "writeResult"
   | "runPending"
 > & {
   registry: DirtyForms;
-  scopedWrite: (scope: symbol, ...args: Parameters<Write>) => Promise<void>;
+  scopedWrite: ScopedWriteResult;
   scopedPending: <T>(scope: symbol, action: () => Promise<T>) => Promise<T>;
 };
 const EditorContext = createContext<SharedEditor | null>(null);
@@ -245,7 +264,8 @@ export function EditorProvider({
       method,
       payload,
       revision,
-      deferRefresh = false,
+      deferRefresh,
+      schema,
     ) => {
       const pendingOperation = Symbol();
       operations.current.add(pendingOperation);
@@ -279,7 +299,7 @@ export function EditorProvider({
         if (recordManagement(path)) headers.set("X-Record-Management", "true");
         if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
         try {
-          await request(path, response, {
+          const result = await request(path, schema, {
             method,
             headers,
             signal,
@@ -301,6 +321,7 @@ export function EditorProvider({
                 queryKey: ["archive", identity.id, snapshot.epoch],
               });
           }
+          return result;
         } catch (error) {
           // A known revision conflict can only be resolved by loading the record
           // and checking changes. An uncertain outcome must keep its operation ID.
@@ -378,7 +399,40 @@ export function useEditor() {
     const key = scope.current;
     return {
       ...editor,
-      write: (...args: Parameters<Write>) => editor.scopedWrite(key, ...args),
+      write: async (
+        path: string,
+        method: "POST" | "PUT" | "DELETE",
+        payload: object | undefined,
+        revision?: number,
+        deferRefresh = false,
+      ) => {
+        await editor.scopedWrite(
+          key,
+          path,
+          method,
+          payload,
+          revision,
+          deferRefresh,
+          response,
+        );
+      },
+      writeResult: <T,>(
+        path: string,
+        method: "POST" | "PUT" | "DELETE",
+        payload: object | undefined,
+        revision: number | undefined,
+        deferRefresh: boolean,
+        schema: ZodMiniType<T>,
+      ) =>
+        editor.scopedWrite(
+          key,
+          path,
+          method,
+          payload,
+          revision,
+          deferRefresh,
+          schema,
+        ),
       runPending: <T,>(action: () => Promise<T>) =>
         editor.scopedPending(key, action),
       markDirty: () => editor.registry.mark(key),

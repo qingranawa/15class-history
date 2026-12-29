@@ -154,17 +154,15 @@ test("名册导入提交期间冻结输入并禁止退出，读取失败后锁�
       return route.fulfill({ json: [] });
     }
   });
-  const entries = page.getByLabel(/名册 JSON/);
+  const entries = page.getByLabel(/名册表格文本/);
   const submit = page.getByRole("button", { name: "导入名册" });
   try {
     await page.goto("/admin?tab=roster");
-    await entries.fill(
-      JSON.stringify({
-        entries: [{ examNo: "0424251560", legalName: "合成测试名字" }],
-      }),
-    );
+    await page.getByRole("button", { name: "批量导入 / 更新" }).click();
+    await entries.fill("考号,姓名\n0424251560,合成测试名字");
     await submit.click();
     await operation.entered;
+    await expect(page).toHaveURL(/\/admin\?tab=roster$/);
     await expect(entries).toBeDisabled();
     await expect(submit).toBeDisabled();
     await attemptLeaveWhilePending(page, "roster");
@@ -174,11 +172,7 @@ test("名册导入提交期间冻结输入并禁止退出，读取失败后锁�
   }
   await expect(page.getByText(/重新读取失败/)).toBeVisible({ timeout: 6000 });
   await expect(submit).toBeDisabled();
-  await expect(entries).toHaveValue(
-    JSON.stringify({
-      entries: [{ examNo: "0424251560", legalName: "合成测试名字" }],
-    }),
-  );
+  await expect(entries).toHaveValue("考号,姓名\n0424251560,合成测试名字");
   failRead = false;
   await page.getByRole("button", { name: "重新读取名册" }).click();
   await expect(submit).toBeEnabled();

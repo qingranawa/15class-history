@@ -27,6 +27,7 @@
 | `Toggle` / `ToggleGroup` | 复用 Radix 的二态和分段选择，用于首页升降序与单双排工具栏 |
 | `Tabs` | 共享 roving focus、方向键/Home/End、选中语义和内容面板；统计、认证、版本面板 |
 | `Dialog` | 复用原生模态对话框，提供焦点管理、Escape、遮罩关闭；随机品读、图谱和编辑器使用对话框，移动栏目使用同一组件的 `presentation="drawer"` |
+| `SearchToolbar` | 后台查询工具栏、共享搜索对话框、条件暂存与应用、紧凑标签及结果反馈；查询不注册为编辑草稿，保留真实业务权限和已有离页保护。 |
 | `ErrorState` / `EmptyState` / `LoadingState` / `Spinner` | 请求失败、空结果与加载的独立语义，共用视觉和重试按钮 |
 | `FormField` | 标签及表单字段布局，目前用于年表年份/学期/来源筛选 |
 | `Skeleton` | 共享骨架，用于档案列表、章节、统计、人物、账户及编纂后台等页面。 |

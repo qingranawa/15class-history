@@ -86,7 +86,12 @@ test("supervisor all-records filters real lifecycle states and can return a pend
       main.getByRole("button", { name: row.title, exact: true }),
     ).toBeVisible();
   await expect(main.getByText(restricted.title)).toBeVisible();
-  await selectSharedOption(main.getByLabel("稿件状态"), "pending_review");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "pending_review",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   await expect(
     main.getByRole("button", { name: rows[0]!.title, exact: true }),
   ).toHaveCount(0);
@@ -116,7 +121,12 @@ test("supervisor all-records filters real lifecycle states and can return a pend
   await expect(
     main.getByRole("button", { name: rows[2]!.title, exact: true }),
   ).toHaveCount(0);
-  await selectSharedOption(main.getByLabel("稿件状态"), "rejected");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "rejected",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   await expect(
     main.getByRole("button", { name: rows[2]!.title, exact: true }),
   ).toBeVisible();
@@ -218,8 +228,12 @@ test("a long admin list opens inline details in view and returns keyboard focus 
 
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
-  const filter = main.getByLabel("稿件状态");
-  await selectSharedOption(filter, "approved");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "approved",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   const triggers = main.getByRole("button", { name: /^合成已发布篇 / });
   await expect(triggers).toHaveCount(24);
   const trigger = main.getByRole("button", { name: first.title, exact: true });
@@ -261,23 +275,25 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect.poll(() => versionReads).toBe(3);
   phase = "open-editor";
   await main.getByRole("button", { name: "编辑原文" }).click();
-  const dialog = page.getByRole("dialog", { name: "编辑史事" });
+  const dialog = page.getByRole("region", { name: "编辑史事" });
   const input = dialog.getByLabel("原文正文");
   await input.fill("合成尚未保存正文");
   phase = "dismiss-discard-confirmation";
   page.once("dialog", (dialog) => dialog.dismiss());
-  await dialog.getByRole("button", { name: "关闭对话框" }).click();
+  await dialog.getByRole("button", { name: "退出编辑" }).click();
   await expect(input).toHaveValue("合成尚未保存正文");
   phase = "confirm-discard";
   page.once("dialog", (dialog) => dialog.accept());
-  await dialog.getByRole("button", { name: "关闭对话框" }).click();
+  await dialog.getByRole("button", { name: "退出编辑" }).click();
   expect(versionReads).toBe(3);
   phase = "close-detail";
   await back.click();
   await expect(input).toHaveCount(0);
   await expect(trigger).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-pressed", "false");
-  await expect(filter).toContainText("已发布");
+  await expect(
+    main.getByRole("button", { name: "移除条件：稿件状态" }),
+  ).toContainText("已发布");
   await expect(triggers).toHaveCount(24);
   expect(versionEvents).toEqual([
     "1:open-first:ok",
@@ -415,7 +431,12 @@ test("switching records ignores an older pending versions response", async ({
 
   await page.goto("/admin.html?tab=records");
   const main = page.getByLabel("管理工作区");
-  await selectSharedOption(main.getByLabel("稿件状态"), "approved");
+  await main.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "approved",
+  );
+  await main.getByRole("button", { name: "应用搜索" }).click();
   const first = main.getByRole("button", {
     name: rows[0]!.title,
     exact: true,
@@ -549,6 +570,7 @@ test("management list previews only readable content and opens review actions di
     main.getByText("没有可读取的原文。未开放原文编辑或审核操作。"),
   ).toBeVisible();
   await expect(main.getByRole("button", { name: "通过并发布" })).toHaveCount(0);
+  await main.getByRole("button", { name: "返回史事列表" }).click();
   await main.getByRole("button", { name: "合成预览稿件", exact: true }).click();
   await expect(main.getByText("审核员可读合成原文").first()).toBeVisible();
   const approve = main.getByRole("button", { name: "通过并发布" });

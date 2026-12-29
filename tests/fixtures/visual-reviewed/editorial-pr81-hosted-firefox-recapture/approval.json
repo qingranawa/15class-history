@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 3,
+  "sourceCommit": "d7b1f8f52d37bf78a8b3e1cde44e46e025075006",
+  "sourceTree": "837644bd350e11cccb5bdaa1def293f0af29893b",
+  "renderedSourceCommit": "d7b1f8f52d37bf78a8b3e1cde44e46e025075006",
+  "renderedSourceTree": "837644bd350e11cccb5bdaa1def293f0af29893b",
+  "runId": 52541037273,
+  "jobId": 162558606246,
+  "artifactId": 18152797224,
+  "officialArtifactDigest": "sha256:f30527e13e9204db9e3a84276213007f761953e386b91dc6cb9b7249176a84f3",
+  "officialArtifactSizeBytes": 2703572,
+  "officialArtifactMetadataSha256": "895e360544d295e6023702810920f42b3fc42c02d4a22054c7c78aa455b34353",
+  "reviewAuditSha256": "4b78e3c4d0a245ef251e2a57f9cdbd9850ed53abed479e49a9d4cbd3ca959575",
+  "comparisonReportSha256": "4b78e3c4d0a245ef251e2a57f9cdbd9850ed53abed479e49a9d4cbd3ca959575",
+  "review": "项目负责人 2026-12-29 明确批准本轮两后台页面 L2 稳定场景参考校准。原Firefox深色390编纂截图捕获编辑器缺失，未登记；总管对独立官方再采 52541037273 的单张编纂候选图逐项核对，标题/保存/取消及编辑器完整，captureFailures 为空。仅登记该精确场景，不使用此诊断的其他场景，并保留既有阈值。",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "firefox",
+  "browserVersion": "162.0",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1024-azure",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "firefox",
+    "browserVersion": "162.0",
+    "sourceCommit": "d7b1f8f52d37bf78a8b3e1cde44e46e025075006",
+    "sourceTree": "837644bd350e11cccb5bdaa1def293f0af29893b"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-390x900-dark": {
+      "width": 390,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "5c66ef5eb0662b87fddbdc3fc375ebda11d639f0229bef9d32261e85e72fde1c",
+      "historicalBeforeRgbaSha256": "48ee1ad20d1abe076853af354fa4debce00ba6d994b17a09dc41f52730ca834c",
+      "approvedAfterPngSha256": "eac8fc9adf1939831e47a2cbe65d1a275985756bb73dbbc005cf38c5a62d197c",
+      "approvedAfterRgbaSha256": "38afc4b8cd1179280574ca9bc57e1c46f57b3db34af01b5f432115844fd356c2",
+      "comparisonDiffPngSha256": "67b09367af99d1a6f25cc29a348fd501b6738c2bbd25515d1b82e7cc64cc3188",
+      "historicalChangedPercent": 3.974358974358974,
+      "previousReferenceChangedPercent": 5.076923076923077,
+      "previousReference": {
+        "registration": "editorial-pr49-firefox",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "11670dcae55c7592f74ccbf432accbf3f84634fa6d182080a20cf4847e4ae6ec",
+        "approvedAfterRgbaSha256": "4c391f90a5a83c15b47925035413a04038895fef69c132b53d9803b7a9bcc5e2",
+        "capturedPngSha256": "11670dcae55c7592f74ccbf432accbf3f84634fa6d182080a20cf4847e4ae6ec"
+      }
+    }
+  }
+}

@@ -1,0 +1,231 @@
+{
+  "schemaVersion": 3,
+  "sourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+  "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "renderedSourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+  "renderedSourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "runId": 52535601920,
+  "jobId": 162548426871,
+  "artifactId": 18153351046,
+  "officialArtifactDigest": "sha256:f2bb7b2d42ff287530fcc3704ed235a73e1e12cb8d14c8141ea57db3f762e713",
+  "officialArtifactSizeBytes": 6238595,
+  "officialArtifactMetadataSha256": "c72b75442e4eddc5e63f88863c3017b47ae0cd648bfffa02a5e6c9ed54eee701",
+  "reviewAuditSha256": "87df079f0de001ef628825c9267031afdd581afe098bac20e320bf255580f226",
+  "comparisonReportSha256": "87df079f0de001ef628825c9267031afdd581afe098bac20e320bf255580f226",
+  "review": "总管逐图核查官方 CI 52535601920 WebKit 原始合成场景，20图均稳定且编纂编辑器完整；项目负责人 2026-12-29 明确批准本轮两后台页面 L2 稳定场景参考校准。仅本组逐项登记的已复核稳定场景，保持原阈值及其余历史参考。",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "webkit",
+  "browserVersion": "27.2",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1024-azure",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "webkit",
+    "browserVersion": "27.2",
+    "sourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+    "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-320x900-light": {
+      "width": 320,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "5c5a58b7bd8bc7c2502bdd5e4ee7a08cf4032625eb103121ec94e352e5b21cee",
+      "historicalBeforeRgbaSha256": "6cc19525237a4f9bb56990ec4e373227ab421b2e19bd8105f96e5ed6b3e242a7",
+      "approvedAfterPngSha256": "45ccb399662b531325786123bea04085de94114e65e1a399c4eb571dea566425",
+      "approvedAfterRgbaSha256": "629db1a708d6b5d6ce1397c57e2c86bcd73be45c34b4c7f71a4f7222006c0825",
+      "comparisonDiffPngSha256": "bd8e42430850a38869387b340ffd9fc0c5a7f481e3b847cf3e65629c612710ac",
+      "historicalChangedPercent": 4.676388888888889,
+      "previousReferenceChangedPercent": 5.928819444444445,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "20392397e2aad9f161873f2c839597873bdf54ba404edf8716b3c997a8b9d7c5",
+        "approvedAfterRgbaSha256": "876b6bba66f6102c83f07be311430bbee17995f30d30d6539add9da341a13461",
+        "capturedPngSha256": "20392397e2aad9f161873f2c839597873bdf54ba404edf8716b3c997a8b9d7c5"
+      }
+    },
+    "editorial-320x900-dark": {
+      "width": 320,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "f47d910487905b798529424bdb19c12c9619d6021c5edf00015d89b9c9ebcd3e",
+      "historicalBeforeRgbaSha256": "78cbcf00c0bbbd0edc6491e94960edf58cc3b1d209bf610aa3cb22f7ba3a0b35",
+      "approvedAfterPngSha256": "7db96d1e2afe01f55463e0d9e6ba4dd0ef07741b8c8a4a1644d613c1865f2700",
+      "approvedAfterRgbaSha256": "2ee7a9a29f49685745f8e899a179556cd32444ced117239392ca4009192bad0c",
+      "comparisonDiffPngSha256": "f1b0839fb1ea02e84ee7c92c7d56ddf758f2d1300408b7351dc7d8fe8ec7bed8",
+      "historicalChangedPercent": 4.695833333333333,
+      "previousReferenceChangedPercent": 5.929513888888889,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "d8710ebcaf6ccac3e8d827b5830ba23a9b5f3de70e7cb84bda2a8a0b7df85c5e",
+        "approvedAfterRgbaSha256": "2d1729b84213267c3d40bce62c46308ac7cf4deeed6b4891c662e7eed4de4973",
+        "capturedPngSha256": "d8710ebcaf6ccac3e8d827b5830ba23a9b5f3de70e7cb84bda2a8a0b7df85c5e"
+      }
+    },
+    "editorial-375x900-light": {
+      "width": 375,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "77881b505a44d8bab3a038869d00a563fd3f07a5efaae11d3d55a090769526fb",
+      "historicalBeforeRgbaSha256": "da4c837021c9df617b8057ded4711da1a8df5a85f962970d107b93204e5f8537",
+      "approvedAfterPngSha256": "aba5ed0745536d702e67e354a98271fa9d4c6258f50716284631150886396f6f",
+      "approvedAfterRgbaSha256": "dbdf5b824fdc4560f583121ee6405806cbdd75f164be768d3f673fcef31a5de1",
+      "comparisonDiffPngSha256": "e2b33353c66c56add1ae04fd9c7715842ec5d427c3e489c89760a540abf01d79",
+      "historicalChangedPercent": 4.173037037037037,
+      "previousReferenceChangedPercent": 5.239703703703704,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "9751c32c3645e52b0f8f906ab75bf7ceffd984d09d64fa2d576ee9bfe04877e3",
+        "approvedAfterRgbaSha256": "7c261867602249016ea16301985dd30d3e45a24e616de6a04a04c4e19549e435",
+        "capturedPngSha256": "9751c32c3645e52b0f8f906ab75bf7ceffd984d09d64fa2d576ee9bfe04877e3"
+      }
+    },
+    "editorial-375x900-dark": {
+      "width": 375,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "c00db90881506b0b3545e2322ee67bdae2a0f283f03d12de42b4ed631a879994",
+      "historicalBeforeRgbaSha256": "6550a3c444525af5c94f9d6d6623e5e0bc4f9dca96e70b8e5624e7d9bd01f762",
+      "approvedAfterPngSha256": "e6bf1fd1ba852dca34902672fe55a4177afca42b618f8bcf613ca44295f7e234",
+      "approvedAfterRgbaSha256": "3b97b5c7e6b1b21199bb1ba698855cc56ee360e13c32760c109f2889dd4ddd5f",
+      "comparisonDiffPngSha256": "207509da9abf31b24dba248446fe941837c185fd744e3a0003456f55541f2153",
+      "historicalChangedPercent": 4.191111111111112,
+      "previousReferenceChangedPercent": 5.242666666666667,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "9fe35179442e075bdfe2e2f26705eed447a90a43b303b4a5002cd2d4ec84e0d3",
+        "approvedAfterRgbaSha256": "dc95063e2097e4699e4692204ee01a18946c7aa3758d8b557b71a380e1590c75",
+        "capturedPngSha256": "9fe35179442e075bdfe2e2f26705eed447a90a43b303b4a5002cd2d4ec84e0d3"
+      }
+    },
+    "editorial-390x900-light": {
+      "width": 390,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "ff7dcf2e01a9662032fa8ddaa48edb6dd6482adf7f78bceebd46553df249d52a",
+      "historicalBeforeRgbaSha256": "c4f9e5ff1c1f32848faad1fcb6df28ed98086fad09781a9f6a92dd60a0f4147b",
+      "approvedAfterPngSha256": "2b6289c4b9bcd0f6b1bd80cd3b1afc78f164d385977f1d0f17251ff831cc526a",
+      "approvedAfterRgbaSha256": "ce2de58737f1758bd27b32beff70a5c22e58d2c823195a9b9621eafcd66ecbac",
+      "comparisonDiffPngSha256": "4e3bc5070d5f0064cb0fc71e98edf225cd4a5859a9588cf684699cdfd35dc040",
+      "historicalChangedPercent": 4.064957264957265,
+      "previousReferenceChangedPercent": 5.204558404558404,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "9015456ab7a82ae582ab1eb6b5315d3f7c89e177991e3ec7257b260c27866436",
+        "approvedAfterRgbaSha256": "3aa696716063d18f258bc77e951878badb0d0f35d6c66b4f2d475e78711299a6",
+        "capturedPngSha256": "9015456ab7a82ae582ab1eb6b5315d3f7c89e177991e3ec7257b260c27866436"
+      }
+    },
+    "editorial-390x900-dark": {
+      "width": 390,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "9c67016d66759a73b49f754ee8eb615ed4b39aafdbfd78c4b432b19249551fb5",
+      "historicalBeforeRgbaSha256": "8eb0b0925852b5cd6f3ce618f5c2da9d8aa24aac4d2dbf3fbd53fae4399d41e8",
+      "approvedAfterPngSha256": "93ab5cd0f7115f2dedca19bc91a0ca5cd88cf01978c3bc49e2029a4edcad4adf",
+      "approvedAfterRgbaSha256": "341bc08a6f4ded364eda8c80a78928f867940df6cd3a6e5a117902577cf623f4",
+      "comparisonDiffPngSha256": "9d58392ff3849007dd2144f19fd3ab9afed3cf8253b8f28cfd879e164e7cc8ce",
+      "historicalChangedPercent": 4.081196581196581,
+      "previousReferenceChangedPercent": 5.21111111111111,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "9930e268a9eb8be4b684592692900141a4250fc14155ac1fe2d9185fff57bb78",
+        "approvedAfterRgbaSha256": "01ffbcfff048a19ed838608537ac7a9014a00e8f2b6268ab5022b65dadc38053",
+        "capturedPngSha256": "9930e268a9eb8be4b684592692900141a4250fc14155ac1fe2d9185fff57bb78"
+      }
+    },
+    "editorial-430x900-light": {
+      "width": 430,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "d8ec076c35c6d4f7e173ed49272e76169756292471ff187671c11675543fbfc0",
+      "historicalBeforeRgbaSha256": "9a1064dacbfe5c146d845d2d82178a8526d9413c840db78c9d0bdc93801b6862",
+      "approvedAfterPngSha256": "026bf7bc999c89e36032a57241a321cc1963b5a8497dd3243d91f56a149730a7",
+      "approvedAfterRgbaSha256": "b7dfcf81e1553884dc926731149565e53f907d69bd5c4a4ca2505c8b5d675c50",
+      "comparisonDiffPngSha256": "3d589a37254c79f2741cf1f12979b6c0a16940773845123ef299b7ee0217969d",
+      "historicalChangedPercent": 3.948578811369509,
+      "previousReferenceChangedPercent": 5.4509043927648575,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "53ef98550525dd4446d4f6c7eff2bb4f5fad8cdb9d413e0fcd82219dce825ebe",
+        "approvedAfterRgbaSha256": "7f0b451d82608533c16ca527f22e17901d1c4e18176a2a61e7f137c45649cf45",
+        "capturedPngSha256": "53ef98550525dd4446d4f6c7eff2bb4f5fad8cdb9d413e0fcd82219dce825ebe"
+      }
+    },
+    "editorial-430x900-dark": {
+      "width": 430,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "822f0e39ad2618f77b69b2e8f47951999e82c9cde5d72e6582fdac0df87f6ad4",
+      "historicalBeforeRgbaSha256": "c03fc9f46820fa97239eb35c938dd9cb760591032e114336a5dc944f978be786",
+      "approvedAfterPngSha256": "cb14714ebe67ca7b324a81c4e01b868e673ed4e6ce6f8dfd3b19031385ee6573",
+      "approvedAfterRgbaSha256": "bb2d0ebf9629f6ccc49daacea04c0a4b388ccf1e9f923d26a2d9652507a6f16a",
+      "comparisonDiffPngSha256": "e1a80f0c0a9ccb41508d34a53b7dac67933c2186a24628b8b87d4d57a36531f5",
+      "historicalChangedPercent": 3.964857881136951,
+      "previousReferenceChangedPercent": 5.462015503875969,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "f2b6681918eae73bcb9ed39dfb8c15fbb5c146d4c28fcd0fe529a44ac75615ca",
+        "approvedAfterRgbaSha256": "83177601ca0dbe553de8e4cefce0fa09b8821412f1074867c1102ee490800403",
+        "capturedPngSha256": "f2b6681918eae73bcb9ed39dfb8c15fbb5c146d4c28fcd0fe529a44ac75615ca"
+      }
+    },
+    "editorial-768x900-light": {
+      "width": 768,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "242d708ae46468c828cb13fee86c094b16c4457c140a5a1aaa17039af6ff0ac4",
+      "historicalBeforeRgbaSha256": "360f4ec7c5df00b1702a317d4ea80542a750e8dc2ca21b0b9f4cffac9af55af6",
+      "approvedAfterPngSha256": "22d2e1d387e5faa9228c7ee9a720b77af3ebd0b66bd444b78e8659d559aec321",
+      "approvedAfterRgbaSha256": "d9c708da2fab33ad0f89387805640b18c639ce9e78124cbbd86f6da58eb9112f",
+      "comparisonDiffPngSha256": "741d059a80ba0a906e0f065042f5331004fffa3ea071cf81fe4d9e600e6416d9",
+      "historicalChangedPercent": 2.783420138888889,
+      "previousReferenceChangedPercent": 3.614728009259259,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "399c9e83078820a72c2e8f2041ccd8906d8b09c5b313550addb22e0c4e0fe51c",
+        "approvedAfterRgbaSha256": "9a6ddd5d4cf2abf6057aa52f734e7faf5b7e85fe0676bc52b660a36403e2d22f",
+        "capturedPngSha256": "399c9e83078820a72c2e8f2041ccd8906d8b09c5b313550addb22e0c4e0fe51c"
+      }
+    },
+    "editorial-768x900-dark": {
+      "width": 768,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "c0d4f7104b242187741183aa954abc8bf0c8ba44ceb3c9a8080eefb66de357c2",
+      "historicalBeforeRgbaSha256": "993555c807a983091f3422eafc651eaab3342f0ea00cd6cab3197da1869ff1f6",
+      "approvedAfterPngSha256": "31714e31f50f5e061cb5b81e855d16b35432c109266126b9a3d02cfac7624025",
+      "approvedAfterRgbaSha256": "9c7346506c3ad2d3fd96406c3914d8c9947212a1cad4bed1aeabaf6a8f981b53",
+      "comparisonDiffPngSha256": "b0e42d103a2cca05a188d2da7696e4bc62384dc71463dc0d25ed1156c5693372",
+      "historicalChangedPercent": 2.7916666666666665,
+      "previousReferenceChangedPercent": 3.6208043981481484,
+      "previousReference": {
+        "registration": "editorial-pr49-webkit",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "48078bbe38661f9a298e6305f7cd1ccd7d6e8b3a411c4b5fb1e963b1afd88490",
+        "approvedAfterRgbaSha256": "106b38dd3c2918c1f74d3b7c375a698eecd8937be2e2c42977c62a08478823e6",
+        "capturedPngSha256": "48078bbe38661f9a298e6305f7cd1ccd7d6e8b3a411c4b5fb1e963b1afd88490"
+      }
+    }
+  }
+}

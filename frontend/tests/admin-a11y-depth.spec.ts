@@ -66,7 +66,7 @@ test("审核驳回理由缺失时焦点、错误关联及无写入均正确", as
   });
   try {
     await page.goto("/admin?tab=review");
-    await page.getByRole("button", { name: "合成待审" }).click();
+    await page.getByRole("button", { name: "合成待审", exact: true }).click();
     const reject = page.getByRole("button", { name: "驳回并退回" });
     await reject.focus();
     await page.keyboard.press("Enter");
@@ -91,7 +91,7 @@ test("人物编辑成功后仍可读取明确状态消息", async ({ page }, tes
   const fixture = await isolatedAdmin(page);
   try {
     await page.goto("/admin?tab=characters");
-    const person = page.getByRole("article").filter({ hasText: "合成人物甲" });
+    const person = page.getByRole("row").filter({ hasText: "合成人物甲" });
     const trigger = person.getByRole("button", { name: "编辑", exact: true });
     await trigger.focus();
     await page.keyboard.press("Enter");
@@ -297,7 +297,7 @@ test("移动端编辑器加载、读取异常、键盘重试和预览切换可�
     });
     await opener.focus();
     await page.keyboard.press("Enter");
-    const modal = page.getByRole("dialog", { name: "编辑史事" });
+    const modal = page.getByRole("region", { name: "编辑史事" });
     await expect(modal).toBeVisible();
     await expect.poll(() => requested).toBe(true);
     const loading = modal.getByRole("status", { name: "正在读取稿件编辑表单" });

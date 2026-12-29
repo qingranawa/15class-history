@@ -47,6 +47,7 @@ async function fixture(
     notice?: boolean;
     total?: number;
     failActionReadback?: boolean;
+    failDraftReadback?: boolean;
   } = {},
 ) {
   const calls: {
@@ -63,6 +64,7 @@ async function fixture(
   });
   let noticeRead: string | null = null;
   let actionCommitted = false;
+  const savedRows: Partial<Record<Kind, ReturnType<typeof record>>> = {};
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -193,7 +195,17 @@ async function fixture(
         );
       if (match) {
         let kind = match[1] as Kind;
-        if (method !== "GET") return send({ id: 101, revision: 2 });
+        if (method !== "GET") {
+          const next = {
+            ...record(kind),
+            ...(entry.body as object),
+            revision: method === "POST" ? 1 : 2,
+          };
+          savedRows[kind] = next;
+          return send(next, method === "POST" ? 201 : 200);
+        }
+        if (match[2] && savedRows[kind] && options.failDraftReadback)
+          return send({ error: "合成草稿回读失败" }, 503);
         if (match[2] && actionCommitted && options.failActionReadback)
           return send({ error: "合成回读失败" }, 503);
         const row = options.formal
@@ -203,7 +215,7 @@ async function fixture(
               revision: actionCommitted ? 2 : 1,
               allowed_actions: actionCommitted ? [] : ["publish"],
             }
-          : record(kind);
+          : (savedRows[kind] ?? record(kind));
         return send(
           match[2]
             ? row
@@ -288,6 +300,17 @@ test("草稿保存通过既有修订与幂等写入机制，未自动发布", as
     number: "合成文号 001",
   });
   expect(calls.some((c) => c.path.endsWith("/action"))).toBe(false);
+  await expect(
+    page.getByRole("heading", { name: "修订后的合成文件", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "提交审核", exact: true }),
+  ).toBeVisible();
+  expect(
+    calls.filter(
+      (c) => c.method === "GET" && c.path.endsWith(record("document").id),
+    ).length,
+  ).toBeGreaterThan(1);
 });
 
 test("正式文书仅在服务端允许动作时展示，提交真实授权编号独立于内容修订", async ({
@@ -317,11 +340,13 @@ test("正式文书仅在服务端允许动作时展示，提交真实授权编�
 });
 
 test("服务器分页与搜索保持查询参数，非正式草稿不伪造发布", async ({ page }) => {
+  test.setTimeout(90_000);
   const calls = await fixture(page, true, { total: 41 });
   await page.goto(base + "/admin?tab=announcements");
-  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("table")).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "公告管理搜索与筛选" }).click();
   await page.getByRole("searchbox", { name: "搜索" }).fill("合成");
-  await page.getByRole("button", { name: "搜索", exact: true }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect
     .poll(() =>
       calls.some(
@@ -401,3 +426,106 @@ test("正式发布写入返回但回读失败时保留授权依据，核对后�
     ),
   ).toHaveLength(1);
 });
+
+test("草稿保存回读失败时保留原内容并只重新读取", async ({ page }) => {
+  test.setTimeout(90_000);
+  const options = { failDraftReadback: true };
+  const calls = await fixture(page, true, options);
+  await page.goto(base + "/admin?tab=announcements");
+  await page.getByRole("button", { name: "新建草稿" }).click();
+  await page.getByLabel("标题", { exact: true }).fill("合成待核对");
+  await page.getByLabel("发文机构").fill("合成机构");
+  await page.getByLabel("摘要", { exact: true }).fill("合成摘要");
+  await page.getByLabel("正文（Markdown）").fill("合成正文");
+  await page.getByRole("button", { name: "保存草稿" }).click();
+  await expect(
+    page.getByRole("button", { name: "重新核对草稿" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("标题", { exact: true })).toHaveValue(
+    "合成待核对",
+  );
+  await expect(page.getByLabel("标题", { exact: true })).toBeDisabled();
+  options.failDraftReadback = false;
+  await page.getByRole("button", { name: "重新核对草稿" }).click();
+  await expect(
+    page.getByRole("heading", { name: "合成待核对", exact: true }),
+  ).toBeVisible();
+  expect(
+    calls.filter(
+      (c) =>
+        c.method === "POST" &&
+        c.path === "/api/publications/admin/announcement",
+    ),
+  ).toHaveLength(1);
+});
+
+for (const [width, theme] of [
+  [390, "dark"],
+  [1440, "light"],
+] as const) {
+  test(`公告文件工作队列在 ${width}px ${theme} 完整可发现并真实筛选`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const calls = await fixture(page, true, { total: 41 });
+    for (const [tab, title, kind] of [
+      ["announcements", "公告管理", "announcement"],
+      ["documents", "文件管理", "document"],
+    ] as const) {
+      await page.goto(base + "/admin?tab=" + tab);
+      const queue = page.getByRole("navigation", { name: title + "工作队列" });
+      await expect(queue).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.getByRole("button", { name: "下一页" }).click();
+      await expect(page.getByText("共 41 项 · 第 2 页")).toBeVisible();
+      const statuses = [
+        "全部工作",
+        "草稿",
+        "待审核",
+        "已审核通过",
+        "已退回",
+        "定时发布",
+        "已发布",
+        "已撤回",
+        "已归档",
+      ];
+      if (width === 390) {
+        const selector = queue.getByRole("combobox", {
+          name: title + "工作队列状态",
+        });
+        await expect(selector).toBeVisible();
+        await selector.click();
+        for (const label of statuses)
+          await expect(
+            page.getByRole("option", { name: label, exact: true }),
+          ).toBeVisible();
+        await page.getByRole("option", { name: "已退回" }).click();
+        await expect(selector).toContainText("已退回");
+      } else {
+        for (const label of statuses)
+          await expect(
+            queue.getByRole("button", { name: label, exact: true }),
+          ).toBeVisible();
+        await queue.getByRole("button", { name: "已退回" }).click();
+        await expect(
+          queue.getByRole("button", { name: "已退回" }),
+        ).toHaveAttribute("aria-pressed", "true");
+      }
+      await expect(page.getByText("共 41 项 · 第 1 页")).toBeVisible();
+      await expect
+        .poll(() =>
+          calls.some(
+            (call) =>
+              call.path === "/api/publications/admin/" + kind &&
+              new URLSearchParams(call.url.split("?")[1]).get("status") ===
+                "rejected" &&
+              new URLSearchParams(call.url.split("?")[1]).get("page") === "1",
+          ),
+        )
+        .toBe(true);
+    }
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+  });
+}

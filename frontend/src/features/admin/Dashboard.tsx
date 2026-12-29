@@ -278,7 +278,7 @@ export function Dashboard() {
   if (!visible && !records.isError) return <DashboardPageSkeleton />;
   return (
     <div className="dashboard-overview">
-      <header>
+      <header className="admin-workspace-heading">
         <h1>工作台</h1>
         <p>编纂工作概览</p>
       </header>
@@ -334,58 +334,6 @@ export function Dashboard() {
         )}
       </section>
       <div className="dashboard-grid">
-        <section className="dashboard-panel dashboard-panel--grades">
-          <h2>
-            <CalendarDays size={18} aria-hidden="true" /> 学期收录
-          </h2>
-          {visible ? (
-            <GradeChart
-              data={LEGACY_GRADES.map((grade) => ({
-                label: grade,
-                value: visible.filter((r) => r.grade === grade).length,
-              }))}
-            />
-          ) : (
-            <EditorQueryState query={records} label="学期统计" />
-          )}
-        </section>
-        <section className="dashboard-panel dashboard-panel--categories">
-          <h2>栏目收录</h2>
-          {visible ? (
-            <CategoryChart
-              data={(
-                [
-                  ["zhengshi", "正史"],
-                  ["waishi", "外史"],
-                  ["xishi", "戏史"],
-                ] as const
-              ).map(([type, label]) => ({
-                label,
-                value: visible.filter((r) => r.type === type).length,
-              }))}
-            />
-          ) : (
-            <EditorQueryState query={records} label="栏目统计" />
-          )}
-        </section>
-        <section className="dashboard-panel dashboard-panel--recent">
-          <h2>最近更新</h2>
-          {recent ? (
-            recent.length ? (
-              <ul>
-                {recent.map((row) => (
-                  <li key={row.id}>
-                    {row.title} <small>{row.updated_at}</small>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>暂无更新记录。</p>
-            )
-          ) : (
-            <EditorQueryState query={records} label="最近更新" />
-          )}
-        </section>
         <section className="dashboard-panel dashboard-panel--tasks">
           <h2>待办事项</h2>
           {visible && roleAtLeast(identity.role, "Reviewer") ? (
@@ -474,6 +422,58 @@ export function Dashboard() {
               </Button>
             )}
           </div>
+        </section>
+        <section className="dashboard-panel dashboard-panel--grades">
+          <h2>
+            <CalendarDays size={18} aria-hidden="true" /> 学期收录
+          </h2>
+          {visible ? (
+            <GradeChart
+              data={LEGACY_GRADES.map((grade) => ({
+                label: grade,
+                value: visible.filter((r) => r.grade === grade).length,
+              }))}
+            />
+          ) : (
+            <EditorQueryState query={records} label="学期统计" />
+          )}
+        </section>
+        <section className="dashboard-panel dashboard-panel--categories">
+          <h2>栏目收录</h2>
+          {visible ? (
+            <CategoryChart
+              data={(
+                [
+                  ["zhengshi", "正史"],
+                  ["waishi", "外史"],
+                  ["xishi", "戏史"],
+                ] as const
+              ).map(([type, label]) => ({
+                label,
+                value: visible.filter((r) => r.type === type).length,
+              }))}
+            />
+          ) : (
+            <EditorQueryState query={records} label="栏目统计" />
+          )}
+        </section>
+        <section className="dashboard-panel dashboard-panel--recent">
+          <h2>最近更新</h2>
+          {recent ? (
+            recent.length ? (
+              <ul>
+                {recent.map((row) => (
+                  <li key={row.id}>
+                    {row.title} <small>{row.updated_at}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>暂无更新记录。</p>
+            )
+          ) : (
+            <EditorQueryState query={records} label="最近更新" />
+          )}
         </section>
       </div>
       {canReadLogs && <PublicationDashboard />}

@@ -345,7 +345,7 @@ test("review conflicts do not resubmit until an explicit refresh; new decision g
     },
   });
   await page.goto(origin + "/admin.html?tab=review");
-  await page.getByRole("button", { name: sample.title }).click();
+  await page.getByRole("button", { name: sample.title, exact: true }).click();
   await page.getByLabel("审核意见").fill("合成退回原因");
   const reject = page.getByRole("button", { name: "驳回并退回" });
   await reject.click();
@@ -582,13 +582,13 @@ test("switching record editors or changing version default never silently discar
     .getByRole("button", { name: published.title, exact: true })
     .click();
   await page.getByRole("button", { name: "编辑原文" }).click();
-  const editor = page.getByRole("dialog", { name: "编辑史事" });
+  const editor = page.getByRole("region", { name: "编辑史事" });
   await editor.getByLabel("原文正文").fill("未保存的合成原文");
   page.once("dialog", (dialog) => dialog.dismiss());
-  await editor.getByRole("button", { name: "关闭对话框" }).click();
+  await editor.getByRole("button", { name: "退出编辑" }).click();
   await expect(editor.getByLabel("原文正文")).toHaveValue("未保存的合成原文");
   page.once("dialog", (dialog) => dialog.accept());
-  await editor.getByRole("button", { name: "关闭对话框" }).click();
+  await editor.getByRole("button", { name: "退出编辑" }).click();
   await page.getByText(/^第二版本 · 已发布/).click();
   await page.getByRole("button", { name: "编辑阅读版本" }).click();
   const versionEditor = page.getByRole("region", { name: "当前编辑表单" });
@@ -791,6 +791,7 @@ for (const section of [
       },
     });
     await page.goto(origin + `/admin?tab=${section.tab}`);
+    await page.getByRole("button", { name: "新增条目" }).click();
     const titleInput = page.getByLabel("标题", { exact: true });
     await titleInput.fill(title);
     await expect(
@@ -828,6 +829,14 @@ for (const section of [
         .getByRole("checkbox", { name: "合成可见源乙", exact: true })
         .check();
       await page.getByRole("button", { name: "上移合成可见源乙" }).click();
+      const chosen = page.getByRole("list", { name: "已选关联史事" });
+      const beta = chosen.locator("li").filter({ hasText: "合成可见源乙" });
+      const alpha = chosen.locator("li").filter({ hasText: "合成可见源甲" });
+      await expect(chosen.locator("li").first()).toContainText("合成可见源乙");
+      await beta.getByText("拖动排序", { exact: true }).dragTo(alpha);
+      await expect(chosen.locator("li").first()).toContainText("合成可见源甲");
+      await beta.getByText("拖动排序", { exact: true }).dragTo(alpha);
+      await expect(chosen.locator("li").first()).toContainText("合成可见源乙");
       expected = { sortMode: "custom", recordIds: [42, 41] };
     } else {
       await page.getByLabel("月份", { exact: true }).fill("4");
@@ -915,8 +924,9 @@ test("管理年表保存和移除仅改变条目，保留史事源和原修订�
     },
   });
   await page.goto(origin + "/admin?tab=timeline");
+  await page.getByRole("button", { name: "年表搜索与筛选" }).click();
   await page.getByRole("spinbutton", { name: "年份" }).fill("2026");
-  await page.getByRole("button", { name: "筛选", exact: true }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect(page).toHaveURL((url) => {
     const search = parseRouteSearch(url.search);
     return (
@@ -926,9 +936,9 @@ test("管理年表保存和移除仅改变条目，保留史事源和原修订�
       search.year === "2026"
     );
   });
-  await expect(page.getByRole("spinbutton", { name: "年份" })).toHaveValue(
-    "2026",
-  );
+  await expect(
+    page.getByRole("button", { name: "移除条件：年份" }),
+  ).toContainText("2026");
   await expect
     .poll(() =>
       seen.some(
@@ -1076,17 +1086,25 @@ test("素材表格支持筛选、预览、编辑、采纳、拒绝和删除", as
   await page.goto(origin + "/admin?tab=materials");
   await expect(page.getByRole("table")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("素材列表.png") });
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
   await page.getByLabel("搜索素材").fill("不存在");
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect(page.getByText("没有符合筛选条件的素材")).toBeVisible();
-  await page.getByRole("button", { name: "清除筛选" }).click();
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
+  await page.getByRole("button", { name: "重置条件" }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
   await selectSharedOption(
     page.getByRole("combobox", { name: "整理状态" }),
     "organized",
   );
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await expect(page.getByText("没有符合筛选条件的素材")).toBeVisible();
-  await page.getByRole("button", { name: "清除筛选" }).click();
-  await page.getByRole("button", { name: "上传新素材" }).click();
-  const create = page.getByRole("dialog", { name: "上传新素材" });
+  await page.getByRole("button", { name: "素材搜索与筛选" }).click();
+  await page.getByRole("button", { name: "重置条件" }).click();
+  await page.getByRole("button", { name: "应用搜索" }).click();
+  await page.getByRole("button", { name: "登记新素材" }).click();
+  const create = page.getByRole("dialog", { name: "登记新素材" });
   await create.getByLabel("标题").fill("合成新素材");
   await create.getByLabel("内容").fill("合成正文");
   await create.getByRole("button", { name: "保存素材" }).click();
@@ -1533,6 +1551,8 @@ test("an unavailable section save clears the draft, revalidates the list and doe
   await body.fill("不得保留的新合成草稿");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("原表单已清除");
+  await expect(body).toHaveCount(0);
+  await page.getByRole("button", { name: "新增条目" }).click();
   await expect(
     page.getByRole("heading", { name: "新增委员会史" }),
   ).toBeVisible();
@@ -1572,7 +1592,12 @@ test("filtering and retrying the list preserves the new draft's unsaved guard", 
     if (canceling) await dialog.dismiss();
     else await dialog.accept();
   });
-  await selectSharedOption(page.getByLabel("稿件状态"), "rejected");
+  await page.getByRole("button", { name: "稿件搜索与筛选" }).click();
+  await selectSharedOption(
+    page.getByRole("combobox", { name: "稿件状态", exact: true }),
+    "rejected",
+  );
+  await page.getByRole("button", { name: "应用搜索" }).click();
   await page.getByRole("button", { name: "重试", exact: true }).click();
   await expect(page.getByText("暂无稿件。")).toBeVisible();
   await expect(body).toHaveValue("未保存的合成草稿");
@@ -1618,7 +1643,7 @@ test("an empty rejection does not prevent a later confirmed approval without a c
     },
   });
   await page.goto(origin + "/admin.html?tab=review");
-  await page.getByRole("button", { name: sample.title }).click();
+  await page.getByRole("button", { name: sample.title, exact: true }).click();
   await page.getByRole("button", { name: "驳回并退回" }).click();
   await expect(page.getByRole("alert")).toHaveText("请说明驳回原因。");
   await expect(page.getByLabel("审核意见")).toBeFocused();
@@ -1838,7 +1863,7 @@ test("an inaccessible save blocks same-task switching before digest registration
   await expect(
     page.getByText("当前账户不能完成此操作，或记录已不可访问。"),
   ).toBeVisible();
-  await page.getByRole("button", { name: "关闭对话框", exact: true }).click();
+  await page.getByRole("button", { name: "退出编辑", exact: true }).click();
   await expect(save).toHaveCount(0);
   await create.click();
   await expect(cancel).toBeVisible();
@@ -1921,7 +1946,7 @@ test("a successful save blocks same-task switching before digest registration an
   await page.getByRole("button", { name: draft.title, exact: true }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
   await page
-    .getByRole("dialog", { name: "编辑史事" })
+    .getByRole("region", { name: "编辑史事" })
     .getByLabel("标题")
     .fill(saved.title);
   const save = page.getByRole("button", { name: "保存史事原文" });
@@ -2209,7 +2234,7 @@ test("reader-to-admin editor waits for fresh record before showing a cached form
       url.searchParams.get("tab") === "records" &&
       url.searchParams.get("editRecord") === "702",
   );
-  const dialog = page.getByRole("dialog", { name: "编辑史事" });
+  const dialog = page.getByRole("region", { name: "编辑史事" });
   await expect(dialog.getByLabel("标题")).toHaveValue(published.title);
   await page.goBack();
   await expect(edit).toBeVisible();
