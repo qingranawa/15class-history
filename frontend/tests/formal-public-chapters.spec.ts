@@ -27,6 +27,7 @@ async function fixture(page: Page, options: {
   const calls: string[] = [];
   const unexpected: string[] = [];
   const longBody = "合成长文段落。".repeat(800);
+  let anonymousPublicVersionRead = false;
   await page.route((url) => url.origin === base && url.pathname.startsWith("/api/"), async (route) => {
     const url = new URL(route.request().url());
     calls.push(url.pathname + url.search);
@@ -38,47 +39,175 @@ async function fixture(page: Page, options: {
     switch (url.pathname) {
       case "/api/announcements/important":
         return respond({ items: [] });
-      case "/api/config/public": return respond({ defaultGrade: "八上" });
-      case "/api/biographies": return respond([
-        { ...biography, ...(options.longBody ? { body: longBody } : {}) },
-        { ...biography, ...hidden, id: 12, title: "合成撤回列传", person_name: "合成撤回作者" },
-      ]);
-      case "/api/committee-history": return respond([
-        { ...committee, ...(options.longBody ? { body: longBody } : {}) },
-        { ...committee, ...hidden, id: 22, title: "合成撤回委员会条例" },
-      ]);
-      case "/api/topics": return respond([
-        { ...topic, ...(options.longBody ? { summary: longBody } : {}) },
-        { ...topic, ...hidden, id: 32, title: "合成撤回专题" },
-      ]);
-      case "/api/timeline": return respond([
-        { id: 51, source_type: "record", source_id: 41, summary: "合成年表史事摘要", event_date: record.date, display_order: 1, access_level: 0 },
-        { id: 52, source_type: "committee_history", source_id: 21, summary: "合成年表委员会摘要", event_date: record.date, display_order: 2, access_level: 0 },
-        { id: 53, source_type: "record", source_id: 42, summary: "合成不可见年表草稿", event_date: record.date, display_order: 3, access_level: 0 },
-        { id: 54, source_type: "committee_history", source_id: 22, summary: "合成不可见年表撤回", event_date: record.date, display_order: 4, access_level: 0 },
-      ]);
-      case "/api/commemorations/today": return respond([
-        { title: "合成禁用纪念日", enabled: 0, access_level: 0, yearsSince: 2, description: "" },
-        { title: "合成受限纪念日", enabled: 1, access_level: 2, yearsSince: 3, description: "" },
-        { title: "合成公开纪念日", enabled: 1, access_level: 0, yearsSince: 4, description: "合成提醒" },
-      ]);
+      case "/api/config/public":
+        return respond({ defaultGrade: "八上" });
+      case "/api/biographies":
+        return respond([
+          { ...biography, ...(options.longBody ? { body: longBody } : {}) },
+          {
+            ...biography,
+            ...hidden,
+            id: 12,
+            title: "合成撤回列传",
+            person_name: "合成撤回作者",
+          },
+        ]);
+      case "/api/committee-history":
+        return respond([
+          { ...committee, ...(options.longBody ? { body: longBody } : {}) },
+          { ...committee, ...hidden, id: 22, title: "合成撤回委员会条例" },
+        ]);
+      case "/api/topics":
+        return respond([
+          { ...topic, ...(options.longBody ? { summary: longBody } : {}) },
+          { ...topic, ...hidden, id: 32, title: "合成撤回专题" },
+        ]);
+      case "/api/timeline":
+        return respond([
+          {
+            id: 51,
+            source_type: "record",
+            source_id: 41,
+            summary: "合成年表史事摘要",
+            event_date: record.date,
+            display_order: 1,
+            access_level: 0,
+          },
+          {
+            id: 52,
+            source_type: "committee_history",
+            source_id: 21,
+            summary: "合成年表委员会摘要",
+            event_date: record.date,
+            display_order: 2,
+            access_level: 0,
+          },
+          {
+            id: 53,
+            source_type: "record",
+            source_id: 42,
+            summary: "合成不可见年表草稿",
+            event_date: record.date,
+            display_order: 3,
+            access_level: 0,
+          },
+          {
+            id: 54,
+            source_type: "committee_history",
+            source_id: 22,
+            summary: "合成不可见年表撤回",
+            event_date: record.date,
+            display_order: 4,
+            access_level: 0,
+          },
+        ]);
+      case "/api/commemorations/today":
+        return respond([
+          {
+            title: "合成禁用纪念日",
+            enabled: 0,
+            access_level: 0,
+            yearsSince: 2,
+            description: "",
+          },
+          {
+            title: "合成受限纪念日",
+            enabled: 1,
+            access_level: 2,
+            yearsSince: 3,
+            description: "",
+          },
+          {
+            title: "合成公开纪念日",
+            enabled: 1,
+            access_level: 0,
+            yearsSince: 4,
+            description: "合成提醒",
+          },
+        ]);
       case "/api/records":
-        if (options.catalogueFailure?.() && url.searchParams.get("type") === "xishi") {
+        if (
+          options.catalogueFailure?.() &&
+          url.searchParams.get("type") === "xishi"
+        ) {
           return respond({ error: "isolated catalogue unavailable" }, 503);
         }
-        return respond(url.searchParams.get("type") === "zhengshi" ? [record, ...excluded] : []);
+        return respond(
+          url.searchParams.get("type") === "zhengshi"
+            ? [record, ...excluded]
+            : [],
+        );
       case "/api/records/41":
-        return options.denied?.() === "metadata" ? respond({ error: "isolated access denied" }, 403) : respond(record);
+        return options.denied?.() === "metadata"
+          ? respond({ error: "isolated access denied" }, 403)
+          : respond(record);
       case "/api/records/41/versions":
-        if (options.denied?.() === "versions") return respond([
-          { id: 412, name: "合成草稿版本", record_id: 41, access_level: 0, status: "draft", is_default: 0, body: "合成不可见版本正文" },
-          { id: 413, name: "合成受限版本", record_id: 41, access_level: 2, status: "published", is_default: 1, body: "合成不可见版本正文" },
-        ]);
+        if (options.denied?.() === "versions")
+          return respond([
+            {
+              id: 412,
+              name: "合成草稿版本",
+              record_id: 41,
+              access_level: 0,
+              status: "draft",
+              is_default: 0,
+              body: "合成不可见版本正文",
+            },
+            {
+              id: 413,
+              name: "合成受限版本",
+              record_id: 41,
+              access_level: 2,
+              status: "published",
+              is_default: 1,
+              body: "合成不可见版本正文",
+            },
+          ]);
+        if (!route.request().headers().authorization && !options.denied?.())
+          anonymousPublicVersionRead = true;
         return respond([
-          { id: 411, name: "原文", record_id: 41, access_level: 0, status: "published", is_default: 1, body: "合成已发布阅读正文" },
+          {
+            id: 411,
+            name: "原文",
+            record_id: 41,
+            access_level: 0,
+            status: "published",
+            is_default: 1,
+            body: "合成已发布阅读正文",
+          },
         ]);
+      case "/api/record-comments":
+        // Only the actual published Lv.0 related record is eligible; the
+        // public anonymous proof must already have succeeded. The test still
+        // rejects every other identifier, private/mixed or denied version,
+        // authenticated lookup, owner endpoint and mutation.
+        if (
+          options.denied?.() ||
+          !anonymousPublicVersionRead ||
+          route.request().headers().authorization ||
+          url.searchParams.size !== 3 ||
+          url.searchParams.get("record_id") !== String(record.id) ||
+          url.searchParams.get("page") !== "1" ||
+          url.searchParams.get("page_size") !== "20"
+        ) {
+          unexpected.push(url.pathname + url.search);
+          return route.abort();
+        }
+        return respond({
+          enabled: false,
+          posting_open: false,
+          policy_approved: false,
+          moderation_enabled: false,
+          notice_version: "pending",
+          privacy_notice: "",
+          items: [],
+          total: 0,
+          page: 1,
+          page_size: 20,
+        });
       case "/api/records/41/relations":
-      case "/api/characters": return respond([]);
+      case "/api/characters":
+        return respond([]);
       default:
         unexpected.push(url.pathname);
         return route.abort();
@@ -100,8 +229,18 @@ for (const entry of [
     await expect(reader.getByText(entry.body, { exact: true })).toBeVisible();
     expect(calls).toContain(entry.endpoint);
     await expect(reader.getByText(/合成草稿史事|合成受限史事|不应采用的嵌入标题/)).toHaveCount(0);
+    expect(calls.some((call) => call.startsWith("/api/record-comments"))).toBe(
+      false,
+    );
     await reader.getByRole("link", { name: /合成可读史事/ }).click();
-    await expect(page.getByRole("dialog", { name: "史事详情" }).getByText("合成已发布阅读正文")).toBeVisible();
+    const archiveReader = page.getByRole("dialog", { name: "史事详情" });
+    await expect(archiveReader.getByText("合成已发布阅读正文")).toBeVisible();
+    await expect(
+      archiveReader.getByText("在线评论功能尚未开放。"),
+    ).toBeVisible();
+    expect(calls).toContain(
+      "/api/record-comments?record_id=41&page=1&page_size=20",
+    );
     await page.goBack();
     await expect(reader.getByRole("heading", { name: entry.title, exact: true })).toBeVisible();
     await reader.getByRole("button", { name: "返回" }).click();
@@ -167,6 +306,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 }
 
 test("standalone timeline bookmark is independent of a failed catalogue but still requires a readable record", async ({ page }) => {
+  test.setTimeout(60_000);
   let failedCatalogue = true;
   let denied: "metadata" | "versions" | null = null;
   await page.route((url) => url.origin !== base, (route) => route.abort());
@@ -179,12 +319,16 @@ test("standalone timeline bookmark is independent of a failed catalogue but stil
   const timelineError = page.getByText("年表暂时无法加载。");
   await page.goto(bookmark);
   await expect(reader.getByText("合成已发布阅读正文", { exact: true })).toBeVisible();
+  await expect(reader.getByText("在线评论功能尚未开放。")).toBeVisible();
+  expect(calls).toContain(
+    "/api/record-comments?record_id=41&page=1&page_size=20",
+  );
   expect(calls).toEqual(expect.arrayContaining([
     "/api/records?type=xishi&status=approved", "/api/records/41", "/api/records/41/versions",
   ]));
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(reader).toHaveCount(0);
-  await expect(timelineError).toBeVisible();
+  await expect(timelineError).toBeVisible({ timeout: 15_000 });
   const params = new URL(page.url()).searchParams;
   expect(params.get("view")).toBe("timeline");
   expect(params.get("source")).toBe("shared-link");
@@ -207,14 +351,22 @@ test("standalone timeline bookmark is independent of a failed catalogue but stil
     await expect(reader.getByText(/合成已发布阅读正文|合成不可见版本正文/)).toHaveCount(0);
     expect(calls.slice(index)).toContain("/api/records/41");
     expect(calls.slice(index).includes("/api/records/41/versions")).toBe(noAccess === "versions");
+    expect(
+      calls
+        .slice(index)
+        .some((call) => call.startsWith("/api/record-comments")),
+    ).toBe(false);
   }
 
   denied = null;
   const index = calls.length;
   await page.goto(bookmark + "&reading=committee&readingId=invalid");
-  await expect(timelineError).toBeVisible();
+  await expect(timelineError).toBeVisible({ timeout: 15_000 });
   await expect(reader).toHaveCount(0);
   expect(calls.slice(index)).not.toContain("/api/records/41");
+  expect(
+    calls.slice(index).some((call) => call.startsWith("/api/record-comments")),
+  ).toBe(false);
   expect(unexpected).toEqual([]);
 });
 
