@@ -65,7 +65,9 @@ export function RecordVersions({ detail, editEntry }: { detail: ArchiveDetail; e
           )}
         </article>
         <RecordAnnotations
-          commentary={selected.commentary ? <p>{selected.commentary}</p> : undefined}
+          commentary={
+            selected.commentary ? <p>{selected.commentary}</p> : undefined
+          }
           notes={<p>{annotationLines(selected.notes)}</p>}
         />
       </TabsContent>

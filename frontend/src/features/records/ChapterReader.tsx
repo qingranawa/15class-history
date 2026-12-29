@@ -48,7 +48,9 @@ function ChapterArticle({ item, records }: { item: Chapter; records: RecordMap }
       </article>
       {item.kind === "committee" && (
         <RecordAnnotations
-          commentary={item.commentary ? <RecordText value={item.commentary} /> : undefined}
+          commentary={
+            item.commentary ? <RecordText value={item.commentary} /> : undefined
+          }
           notes={item.notes ? <RecordText value={item.notes} /> : undefined}
           notesTitle="注释"
         />
