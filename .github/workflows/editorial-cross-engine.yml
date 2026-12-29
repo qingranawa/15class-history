@@ -19,6 +19,12 @@ on:
         type: string
         default: all
 
+      shared_build:
+        description: Reuse the strict artifact from the same calling workflow run.
+        required: false
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -57,7 +63,17 @@ jobs:
             test -r /usr/lib/x86_64-linux-gnu/faketime/libfaketimeMT.so.1
           fi
       - name: Build the React acceptance artifact
+        if: ${{ !inputs.shared_build }}
         run: npm run build:pages:deployment --prefix frontend
+      - name: Download the verified exact-SHA React build
+        if: inputs.shared_build
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-react-build-${{ github.run_id }}
+          path: ci-react-artifact
+      - name: Verify and install the downloaded React artifact
+        if: inputs.shared_build
+        run: node scripts/ci/react-build-handoff.mjs install
       - name: Run selected editorial workflows and responsive matrix
         env:
           VISUAL_RENDER_PROFILE: ubuntu-hosted-runner

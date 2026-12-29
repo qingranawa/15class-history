@@ -132,12 +132,12 @@ test("acceptance distinguishes pass, failure, cancellation, skip, and not applic
   const needs = {
     scope: { result: "success" },
     l0: { result: "success" },
+    "react-build": { result: "success" },
     "secret-scan": { result: "success" },
     "l1-frontend": { result: "skipped" },
     "l1-backend": { result: "success" },
     "dependency-review": { result: "skipped" },
     "l2-frontend": { result: "skipped" },
-    "l2-backend": { result: "success" },
     "l2-cross-browser": { result: "success" },
   };
   const passed = evaluateAcceptance(plan, needs, {
@@ -146,10 +146,14 @@ test("acceptance distinguishes pass, failure, cancellation, skip, and not applic
   });
   assert.equal(passed.passed, true);
   assert.equal(
+    passed.checks.find((check) => check.name === "l2-backend").reusedFrom,
+    "l1-backend",
+  );
+  assert.equal(
     passed.checks.find((check) => check.name === "l1-frontend").state,
     "not-applicable",
   );
-  needs["l2-backend"].result = "skipped";
+  needs["l1-backend"].result = "skipped";
   const skippedRequired = evaluateAcceptance(plan, needs, {
     eventName: "pull_request",
     draft: false,
@@ -159,13 +163,13 @@ test("acceptance distinguishes pass, failure, cancellation, skip, and not applic
     skippedRequired.checks.find((check) => check.name === "l2-backend").state,
     "skipped",
   );
-  needs["l2-backend"].result = "cancelled";
+  needs["l1-backend"].result = "cancelled";
   assert.equal(
     evaluateAcceptance(plan, needs, { eventName: "pull_request", draft: false })
       .passed,
     false,
   );
-  needs["l2-backend"].result = "failure";
+  needs["l1-backend"].result = "failure";
   assert.equal(
     evaluateAcceptance(plan, needs, { eventName: "pull_request", draft: false })
       .passed,
@@ -180,12 +184,12 @@ test("documentation-only acceptance records code suites as not applicable", () =
     {
       scope: { result: "success" },
       l0: { result: "skipped" },
+      "react-build": { result: "skipped" },
       "secret-scan": { result: "success" },
       "l1-frontend": { result: "skipped" },
       "l1-backend": { result: "skipped" },
       "dependency-review": { result: "skipped" },
       "l2-frontend": { result: "skipped" },
-      "l2-backend": { result: "skipped" },
       "l2-cross-browser": { result: "skipped" },
     },
     { eventName: "pull_request", draft: false },
@@ -207,12 +211,12 @@ test("acceptance rejects missing required states and leaves draft L2 suites not 
   const needs = {
     scope: { result: "success" },
     l0: { result: "success" },
+    "react-build": { result: "success" },
     "secret-scan": { result: "success" },
     "l1-frontend": { result: "skipped" },
     "l1-backend": { result: "success" },
     "dependency-review": { result: "skipped" },
     "l2-frontend": { result: "skipped" },
-    "l2-backend": { result: "skipped" },
     "l2-cross-browser": { result: "skipped" },
   };
   const draftResult = evaluateAcceptance(plan, needs, {
@@ -254,12 +258,12 @@ test("component state and stress results are directly required on frontend accep
   const needs = {
     scope: { result: "success" },
     l0: { result: "success" },
+    "react-build": { result: "success" },
     "secret-scan": { result: "success" },
     "l1-frontend": { result: "success" },
     "l1-backend": { result: "skipped" },
     "dependency-review": { result: "skipped" },
     "l2-frontend": { result: "success" },
-    "l2-backend": { result: "skipped" },
     "l2-cross-browser": { result: "success" },
   };
   const context = { eventName: "pull_request", draft: false };
@@ -295,6 +299,7 @@ test("missing or internally inconsistent scope plans cannot waive a quality chec
   const needs = {
     scope: { result: "success" },
     l0: { result: "success" },
+    "react-build": { result: "success" },
     "secret-scan": { result: "success" },
     "l1-component-states": { result: "success" },
     "l1-frontend": { result: "success" },
@@ -352,4 +357,27 @@ test("failure screenshots use the managed fixture preview, never an external bas
     screenshot: "off",
     trace: "retain-on-failure",
   });
+});
+
+test("the single strict artifact result is mandatory wherever the original L0 build was required", () => {
+  const plan = analyzePaths(["worker/src/routes/records.js"]);
+  const needs = {
+    scope: { result: "success" },
+    l0: { result: "success" },
+    "secret-scan": { result: "success" },
+    "l1-backend": { result: "success" },
+  };
+  const context = { eventName: "pull_request", draft: false };
+  for (const result of ["failure", "cancelled", "skipped", "missing"]) {
+    if (result === "missing") delete needs["react-build"];
+    else needs["react-build"] = { result };
+    const outcome = evaluateAcceptance(plan, needs, context);
+    assert.equal(outcome.passed, false, result);
+    assert.equal(
+      outcome.checks.find((check) => check.name === "react-build").result,
+      result,
+    );
+  }
+  needs["react-build"] = { result: "success" };
+  assert.equal(evaluateAcceptance(plan, needs, context).passed, true);
 });

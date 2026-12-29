@@ -35,6 +35,7 @@ export function evaluateAcceptance(plan, needs, { eventName, draft }) {
   const checks = [
     ["scope", true],
     ["l0", !plan.docsOnly],
+    ["react-build", !plan.docsOnly],
     ["secret-scan", true],
     ["l1-component-states", plan.l1Frontend],
     ["l1-frontend", plan.l1Frontend],
@@ -59,7 +60,8 @@ export function evaluateAcceptance(plan, needs, { eventName, draft }) {
         plan.frontend,
     ],
   ].map(([name, applicable]) => {
-    const result = needs[name]?.result ?? "missing";
+    const reusedFrom = name === "l2-backend" ? "l1-backend" : null;
+    const result = needs[reusedFrom ?? name]?.result ?? "missing";
     const state = !applicable
       ? "not-applicable"
       : result === "success"
@@ -71,7 +73,13 @@ export function evaluateAcceptance(plan, needs, { eventName, draft }) {
             : result === "missing"
               ? "missing"
               : "failed";
-    return { name, applicable, result, state };
+    return {
+      name,
+      applicable,
+      result,
+      state,
+      ...(reusedFrom ? { reusedFrom } : {}),
+    };
   });
   return {
     passed: checks.every(

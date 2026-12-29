@@ -10,9 +10,11 @@ export const reviewedBaselines = Object.freeze({
   home: "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
   guide: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
   contribute: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
-  joinus: "d19644e3203fd1432b240d40983abbd717fd8fb5",
+  // Independently reviewed deployed PR #76 main; authorized joinus-only calibration.
+  joinus: "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
   login: historicalBaseline,
-  account: "41cbb1589c696dd23735042551c1eae48bbe6c19",
+  // Deployed ticket/notice redesign in PRs #75–#76; account-only calibration.
+  account: "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
   // Reviewed grouped public footer: 320px light/dark changes are footer-only.
   submit: "79e9a62c2c761522ca4a9a3877b4995963a27676",
   admin: "87613ad3a3560213bf2ab974abf8c421f254baa6",

@@ -40,7 +40,6 @@ test("the existing CI statuses route frontend work to the React gates", () => {
     assert.ok(circle.includes(name), name);
   }
   for (const command of [
-    "test:components",
     "test:layout",
     "test:browser",
     "test:visual",
@@ -51,7 +50,8 @@ test("the existing CI statuses route frontend work to the React gates", () => {
   }
   assert.doesNotMatch(circle, /cd frontend\s+npm exec --prefix frontend/);
   assert.match(ci, /include-hidden-files: true/);
-  assert.match(ci, /REACT_TEST_ENGINES: chromium,firefox,webkit/);
+  assert.match(ci, /REACT_TEST_ENGINES: firefox,webkit/);
+  assert.match(ci, /REACT_TEST_ENGINES: chromium/);
   assert.match(ci, /LAYOUT_PROBE_TEST: "1"/);
   assert.match(ci, /VISUAL_INJECT_DEFECT: "1"/);
   assert.match(ci, /Visual regression budget exceeded/);
@@ -278,9 +278,9 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
       route === "admin"
         ? "87613ad3a3560213bf2ab974abf8c421f254baa6"
         : route === "account"
-          ? "41cbb1589c696dd23735042551c1eae48bbe6c19"
+          ? "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7"
           : route === "joinus"
-            ? "d19644e3203fd1432b240d40983abbd717fd8fb5"
+            ? "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7"
             : route === "submit"
               ? "79e9a62c2c761522ca4a9a3877b4995963a27676"
               : route === "contribute"
@@ -370,7 +370,9 @@ test("L2 installs, probes and runs every browser under the same HOME", () => {
     "playwright install --with-deps chromium firefox webkit",
   );
   const probe = source.indexOf("Verify every installed browser launches");
-  const full = source.indexOf("Full React E2E in Chromium, Firefox and WebKit");
+  const full = source.indexOf(
+    "Full React E2E in Firefox and WebKit (Chromium verified in L1)",
+  );
   const visual = source.indexOf("Run full visual regression comparison");
   assert.ok(
     configure >= 0 &&
@@ -399,7 +401,7 @@ test("L2 installs, probes and runs every browser under the same HOME", () => {
     /for \(const \[name, engine\] of Object.entries\(browserEngines\)\)/,
   );
   assert.match(source, /engine.launch\(\{ headless: true \}\)/);
-  assert.match(source, /REACT_TEST_ENGINES: chromium,firefox,webkit/);
+  assert.match(source, /REACT_TEST_ENGINES: firefox,webkit/);
 });
 
 test("L2 refuses a missing browser home and persists only an exact trusted workspace", () => {
@@ -929,4 +931,84 @@ test("only Linux hosted WebKit visual browser receives the native date anchor", 
     read("scripts/ci/compare-react-visual.mjs"),
     /nativeClockEnv \? \{ env: nativeClockEnv \} : \{\}/,
   );
+});
+
+test("stage one preserves each required browser profile and shares one verified strict artifact", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const section = (id) =>
+    ci.split("\n  " + id + ":\n")[1].split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
+  assert.equal((ci.match(/npm run build:pages:release/g) || []).length, 1);
+  assert.match(section("react-build"), /npm run build:pages:release/);
+  assert.match(section("react-build"), /react-build-handoff\.mjs seal/);
+  for (const job of ["l1-component-states", "l1-frontend", "l2-frontend"]) {
+    assert.match(section(job), /react-build-handoff\.mjs install/);
+    assert.match(section(job), /ci-react-build-\$\{\{ github\.run_id \}\}/);
+    assert.doesNotMatch(section(job), /npm run build(?::| --)/);
+  }
+  assert.match(
+    section("l1-component-states"),
+    /REACT_TEST_ENGINES: chromium[\s\S]*npm run test:browser/,
+  );
+  assert.match(
+    section("l1-frontend"),
+    /npm run test:layout[\s\S]*REACT_TEST_ENGINES: chromium[\s\S]*npm run test:browser/,
+  );
+  assert.match(
+    section("l2-frontend"),
+    /REACT_TEST_ENGINES: firefox,webkit[\s\S]*npm run test:browser/,
+  );
+  assert.match(
+    section("l2-frontend"),
+    /VISUAL_WIDTHS: 320,360,390,430,768,1024,1440,1920/,
+  );
+  assert.match(section("l2-cross-browser"), /shared_build: true/);
+  assert.match(
+    read(".github/workflows/editorial-cross-engine.yml"),
+    /if: inputs.shared_build[\s\S]*react-build-handoff\.mjs install/,
+  );
+  assert.doesNotMatch(
+    read(".github/workflows/react-foundation.yml"),
+    /^\s{2}(push|pull_request):/m,
+  );
+  assert.match(
+    section("l1-backend"),
+    /npm run test:integration && node --test tests\/performance-query\.test\.mjs/,
+  );
+  assert.doesNotMatch(ci, /^  l2-backend:/m);
+  assert.match(section("pr-acceptance"), /react-build,/);
+  const rootPackage = JSON.parse(read("package.json"));
+  const componentFiles = rootPackage.scripts["test:components"].match(
+    /tests\/[^ ]+\.spec\.ts/g,
+  );
+  assert.ok(componentFiles.length >= 4);
+  assert.equal(
+    rootPackage.scripts["test:browser"],
+    "npm --prefix frontend run test:e2e --",
+  );
+  for (const file of componentFiles)
+    assert.ok(read("frontend/" + file).length > 0);
+});
+
+test("fixed-container Chromium reused by L2 has the identical owned HOME setup and engine lock", () => {
+  const ci = read(".github/workflows/ci.yml");
+  const section = (id) =>
+    ci.split("\n  " + id + ":\n")[1].split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
+  const script = (job) =>
+    section(job)
+      .split("browser process owner's home for all ")[1]
+      .split("\n      - name:")[0]
+      .split("        run: |\n")[1]
+      .replace(/The L[12] browser process/g, "The browser process");
+  assert.equal(script("l1-frontend"), script("l2-frontend"));
+  for (const job of ["l1-frontend", "l2-frontend"]) {
+    assert.match(
+      section(job),
+      /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install --with-deps chromium/,
+    );
+    assert.match(section(job), /node-version: 24\.24\.0/);
+    assert.match(
+      section(job),
+      /node:24\.15\.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7/,
+    );
+  }
 });
