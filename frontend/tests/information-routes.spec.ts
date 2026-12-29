@@ -729,6 +729,7 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
   const confirmationToken = "b".repeat(64);
   const submissionToken = "a".repeat(64);
   let confirms = 0;
+  let revocations = 0;
   const applications: unknown[] = [];
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
@@ -775,6 +776,23 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
         },
       });
     }
+    if (url.pathname === "/api/recruitment/guardian/revoke") {
+      revocations++;
+      expect(route.request().postDataJSON()).toEqual({
+        grant_id: grant,
+        guardian_confirmation_token: confirmationToken,
+      });
+      if (revocations === 1)
+        return route.fulfill({ status: 403, json: { error: "合成撤回拒绝" } });
+      return route.fulfill({
+        json: {
+          grant_id: grant,
+          status: "revoked",
+          application_withdrawn: true,
+          external_copy_requires_cleanup: false,
+        },
+      });
+    }
     if (url.pathname === "/api/recruitment/applications") {
       applications.push(route.request().postDataJSON());
       expect(route.request().headers()["idempotency-key"]).toMatch(
@@ -810,12 +828,16 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
     .click();
   await expect(page.getByLabel(/姓名/)).toHaveCount(0);
   await expect(page.getByLabel(/联系邮箱/)).toHaveCount(0);
-  await page.getByLabel("监护确认编号").fill(grant);
-  await page.getByLabel("监护确认凭据").fill(confirmationToken);
+  await page.getByLabel("监护确认编号", { exact: true }).fill(grant);
+  await page
+    .getByLabel("监护确认凭据", { exact: true })
+    .fill(confirmationToken);
   await expect(
     page.getByRole("button", { name: "确认监护同意并核验" }),
   ).toBeDisabled();
-  await page.getByRole("checkbox").check();
+  await page
+    .getByRole("checkbox", { name: /我是已通过正式核验的监护人/ })
+    .check();
   await page.getByRole("button", { name: "确认监护同意并核验" }).click();
   await expect(
     page.getByRole("alert").filter({ hasText: "未能完成监护确认" }),
@@ -825,7 +847,7 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
   await expect(
     page.getByRole("heading", { name: "监护确认已核验" }),
   ).toBeVisible();
-  await expect(page.getByLabel("监护确认凭据")).toHaveCount(0);
+  await expect(page.getByLabel("监护确认凭据", { exact: true })).toHaveCount(0);
   await page.getByLabel(/姓名/).fill("合成申请者");
   await page.getByLabel(/联系邮箱/).fill("fixture@example.invalid");
   await page.getByLabel(/申请理由/).fill("合成理由");
@@ -834,6 +856,32 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
   await expect(
     page.getByRole("heading", { name: "申请已受理", exact: true }),
   ).toBeVisible();
+  // Confirmation fields have disappeared, but the separately labelled,
+  // independent guardian withdrawal remains available and must not reuse a
+  // submission token. A failed revocation cannot falsify the prior receipt.
+  await page.getByText("监护人撤回同意", { exact: true }).click();
+  const revoke = page.locator("#join-guardian-withdrawal");
+  await revoke.getByLabel("原监护确认编号", { exact: true }).fill(grant);
+  await revoke
+    .getByLabel("原监护确认凭据", { exact: true })
+    .fill(confirmationToken);
+  const revokeButton = revoke.getByRole("button", { name: "确认撤回监护同意" });
+  await expect(revokeButton).toBeDisabled();
+  await revoke.getByRole("checkbox", { name: /我确认撤回监护同意/ }).check();
+  await revokeButton.click();
+  await expect(revoke.getByRole("alert")).toContainText("无法确认监护同意撤回");
+  await expect(
+    page.getByRole("heading", { name: "申请已受理", exact: true }),
+  ).toBeVisible();
+  await revokeButton.click();
+  await expect(revoke.getByRole("status")).toContainText("监护同意已撤回");
+  await expect(
+    page.getByRole("heading", { name: "申请已撤回", exact: true }),
+  ).toBeVisible();
+  await expect(
+    revoke.getByLabel("原监护确认凭据", { exact: true }),
+  ).toHaveCount(0);
+  expect(revocations).toBe(2);
   expect(confirms).toBe(2);
   expect(applications).toHaveLength(1);
   expect(applications[0]).toMatchObject({
