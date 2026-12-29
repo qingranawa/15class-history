@@ -132,7 +132,7 @@ test("complete budget requires the reviewed checker, policy and shell baselines"
   for (const file of [...files, "frontend/package.json"]) copy(file);
   assert.equal(
     reviewedBusinessPolicy(front).artifactLimits.totalOutputBytes,
-    18000000,
+    20000000,
   );
   for (const file of files) {
     fs.appendFileSync(path.join(root, file), " ");
@@ -192,7 +192,7 @@ test("release size limits retain every metric and reject excess in each scope", 
     /unknown release size metric/,
   );
   for (const override of [
-    { artifactLimits: { totalOutputBytes: 18000001 } },
+    { artifactLimits: { totalOutputBytes: 20000001 } },
     { authenticatedJavaScriptLimits: { gzipBytes: 138065 } },
     { authenticatedJavaScriptLimits: { brotliBytes: 119243 } },
     { browserAnonymousJavaScriptRawBytes: 474601 },
@@ -212,9 +212,23 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
   const frozen = JSON.parse(
     fs.readFileSync(path.join(directory, "performance-budget.json"), "utf8"),
   );
-  assert.equal(policy.artifactLimits.totalOutputBytes, 18000000);
+  assert.equal(policy.artifactLimits.totalOutputBytes, 20000000);
   assert.equal(policy.browserAnonymousJavaScriptRawBytes, 474600);
   assert.equal(policy.nonReaderLimits.largestAsyncChunkRawBytes, 88064);
+  assert.deepEqual(
+    [
+      policy.nonReaderLimits.largestDynamicRouteRawBytes,
+      policy.nonReaderLimits.largestDynamicRouteGzipBytes,
+      policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
+    ],
+    [380000, 132000, 116000],
+  );
+  assert.equal(frozen.artifact.initialHtmlRawBytes, 472);
+  assert.equal(frozen.artifact.initialHtmlGzipBytes, 333);
+  assert.equal(frozen.artifact.initialHtmlBrotliBytes, 214);
+  assert.equal(policy.singleAssetLimits["index.html"], 340000);
+  assert.equal(policy.nonReaderLimits.largestAsyncChunkGzipBytes, 28850);
+  assert.equal(policy.nonReaderLimits.largestAsyncChunkBrotliBytes, 25970);
   assert.equal(
     frozen.sessionStartup.anonymousInitialJavaScriptRawBytes,
     344553,
