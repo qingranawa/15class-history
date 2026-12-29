@@ -1,0 +1,17 @@
+name: PR81 targeted Firefox evidence recapture
+
+on:
+  push:
+    branches: [diagnostic/pr81-firefox-recapture-dec29]
+
+permissions:
+  contents: read
+
+jobs:
+  firefox:
+    uses: ./.github/workflows/editorial-cross-engine.yml
+    with:
+      browser: firefox
+      width: "390"
+      theme: dark
+      shared_build: false
