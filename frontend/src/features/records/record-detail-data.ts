@@ -1,19 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod/mini";
+import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { idSchema, metadata, useReadSession, type ReadSession } from "./data";
 
 const versionList = z.array(
   z.object({
     id: idSchema,
-    name: z.string().check(z.minLength(1)),
+    name: z.string().min(1),
     record_id: idSchema,
     status: z.string(),
-    access_level: z.int().check(z.minimum(0), z.maximum(6)),
+    access_level: z.number().int().min(0).max(6),
     is_default: z.union([z.boolean(), z.literal(0), z.literal(1)]),
-    body: z.nullish(z.string()),
-    notes: z.nullish(z.string()),
-    commentary: z.nullish(z.string()),
+    body: z.string().nullish(),
+    notes: z.string().nullish(),
+    commentary: z.string().nullish(),
   }),
 );
 // The relation endpoint can include targets that only appear in the editorial
@@ -22,8 +22,8 @@ const relations = z.array(
   z.object({
     id: idSchema,
     target_record_id: idSchema,
-    relation_type: z.string().check(z.minLength(1)),
-    access_level: z.int().check(z.minimum(0), z.maximum(6)),
+    relation_type: z.string().min(1),
+    access_level: z.number().int().min(0).max(6),
   }),
 );
 export type ArchiveVersion = z.infer<typeof versionList>[number];
