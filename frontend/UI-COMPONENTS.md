@@ -7,7 +7,7 @@
 | 页面/区域 | 入口与主要文件 | 原有实现及样式风险 | 共享组件与迁移状态 |
 |---|---|---|---|
 | 首页档案 | `features/records/ArchiveHome.tsx`, `ArchiveFilters.tsx`, `RecordOrdering.tsx` | 原生筛选面板、排序选择器、二态布局按钮，曾独立使用按钮 CSS | `Button`、Radix `Select`、`Toggle`、`ToggleGroup`、`Dialog`；站内链接用 React Router 的 `Link`，程序化导航用 `useNavigate` |
-| 年表与史书栏目 | `features/records/ReadingSections.tsx`, `ChapterCards.tsx`, `ArchiveTimeline.tsx` | 年份/学期/来源筛选、独立按钮和请求状态 | `NumberInput`、`Select`、`FormField`、`Button`、`EmptyState`、`ErrorState`、`LoadingState` |
+| 年表与史书栏目 | `features/records/ReadingSections.tsx`, `ChapterCards.tsx`, `ArchiveTimeline.tsx` | 年份/学期/来源筛选、独立按钮和请求状态 | `NumberInput`、`Select`、`FormField`、`Button`、`EmptyState`、`ErrorState`、`LoadingState`；同类史事卡片复用 `ArchiveTimelineItem` 与 `ArchiveTimelineContent` 的日期图标、时间节点、标题、摘要和阅读动作。章节保持正常文档流，只有常规史事时间轴使用测位（含双列）；列传、专题与人物保留各自的内容结构。 |
 | 统计 | `features/records/ArchiveStats.tsx`, `archive-insights.css` | 旧按钮切换器以 `aria-pressed` 样式控制状态 | `Tabs`、`TabsList`、`TabsTrigger`、`TabsContent`、共享请求状态；图表数据点用 `Button` |
 | 史事浏览与阅读 | `ArchiveRecordListing.tsx`, `ArchiveReader.tsx`, `RecordVersions.tsx`, `RecordRelations.tsx`, `ChapterReader.tsx` | 原生按钮及重复请求错误卡片 | `Button`、共享 `Tabs`、`EmptyState`、`ErrorState`、`LoadingState` |
 | 搜索及品读 | `ArchiveSearch.tsx`, `ArchiveSearchEntry.tsx`, `RandomReading.tsx` | 表单按钮和结果异常状态样式分散 | `Input`、`Button`、`ErrorState`、`LoadingState` |

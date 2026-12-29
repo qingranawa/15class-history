@@ -37,13 +37,6 @@
   color: var(--primary);
 }
 .chapter-pending > p { margin-bottom: .75rem; }
-.chapter-timeline { max-width: 900px; }
-.chapter-timeline h3 {
-  font: 700 1.55rem/1.35 var(--font-display);
-  font-variant-numeric: lining-nums proportional-nums;
-  margin-bottom: .5em;
-}
-.chapter-timeline .archive-preview { display: block; line-height: 1.55; max-height: 6.2em; }
 .chapter-source {
   display: block;
   margin-bottom: 8px;
@@ -51,7 +44,6 @@
   color: var(--muted-foreground);
 }
 @media (max-width: 600px) {
-  .chapter-timeline h3 { font-size: 1.25rem; }
   .chapter-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chapter-controls .ui-form-field, .chapter-controls .ui-form-field:first-child { width: auto; }
   .chapter-controls__actions { grid-column: 1 / -1; }
