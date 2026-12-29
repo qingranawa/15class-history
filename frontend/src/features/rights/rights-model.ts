@@ -17,6 +17,7 @@ export const issueTypes = [
     fields: [
       ["disputed_content", "争议内容"],
       ["objection_reason", "异议理由"],
+      ["objection_type", "异议类型"],
     ],
   },
   {
@@ -27,6 +28,8 @@ export const issueTypes = [
     fields: [
       ["original_content", "原记载内容"],
       ["proposed_correction", "建议更正内容"],
+      ["correction_reason", "更正理由"],
+      ["factual_basis", "事实依据"],
     ],
   },
   {
@@ -37,6 +40,8 @@ export const issueTypes = [
     fields: [
       ["personal_information", "涉及的个人信息"],
       ["protection_measure", "申请采取的保护措施"],
+      ["related_page", "涉及的史事或页面"],
+      ["additional_notes", "补充说明"],
     ],
   },
   {
@@ -51,7 +56,7 @@ export const issueTypes = [
     name: "其他权利保障事项",
     description: "提出其他依法享有的权利保障请求。",
     category: "rights",
-    fields: [],
+    fields: [["subject", "其他事项主题"]],
   },
   {
     id: "record_report",
@@ -61,6 +66,8 @@ export const issueTypes = [
     fields: [
       ["reported_object", "举报对象"],
       ["alleged_behavior", "涉嫌违规行为"],
+      ["report_category", "监督举报分类"],
+      ["related_persons", "相关人员或史事"],
     ],
   },
   {
@@ -71,6 +78,8 @@ export const issueTypes = [
     fields: [
       ["reported_object", "举报对象"],
       ["alleged_behavior", "涉嫌违规行为"],
+      ["report_category", "监督举报分类"],
+      ["related_persons", "相关人员或史事"],
     ],
   },
   {
@@ -94,7 +103,31 @@ export const issueTypes = [
 
 export type IssueType = (typeof issueTypes)[number]["id"];
 export const issueType = (value: string | null | undefined): IssueType | "" =>
-  issueTypes.some((item) => item.id === value) ? (value as IssueType) : "";
+  value === "privacy_protection"
+    ? "privacy"
+    : issueTypes.some((item) => item.id === value)
+      ? (value as IssueType)
+      : "";
+export const supervisionType = (type: IssueType | "") =>
+  issueTypes.some(
+    (item) => item.id === type && item.category === "supervision",
+  );
+export function ticketHref(type: IssueType | "" = "", record?: number) {
+  const params = new URLSearchParams();
+  if (type)
+    params.set("type", type === "privacy" ? "privacy_protection" : type);
+  if (record) params.set("record", String(record));
+  return `/rights/${supervisionType(type) ? "report" : "ticket"}${params.size ? `?${params}` : ""}`;
+}
+export const caseIdPattern = /^QR-[a-f0-9]{32}$/;
+export const reportCategories = [
+  ["charter_violation", "违反编纂宪章"],
+  ["rights_violation", "侵犯相关人员权益"],
+  ["editorial_misconduct", "违规编纂或传播史事"],
+  ["abuse_of_authority", "不当使用管理权限"],
+  ["rights_handling_misconduct", "权利保障事务处理不当"],
+  ["other", "其他需要委员会调查的事项"],
+] as const;
 export const issueName = (value: string) =>
   issueTypes.find((item) => item.id === value)?.name ?? "权利保障事项";
 
@@ -129,6 +162,8 @@ const caseSummarySchema = z.looseObject({
   status: z.string(),
   created_at: z.string(),
   updated_at: z.optional(z.string()),
+  display_status: z.optional(z.string()),
+  disposition: z.optional(z.nullable(z.string())),
 });
 
 const attachmentSchema = z.looseObject({
@@ -144,6 +179,8 @@ export const caseSchema = z.looseObject({
   status: z.string(),
   created_at: z.string(),
   updated_at: z.optional(z.string()),
+  display_status: z.optional(z.string()),
+  disposition: z.optional(z.nullable(z.string())),
   record_id: z.optional(z.nullable(z.number())),
   related_matter: z.optional(z.nullable(z.string())),
   description: z.optional(z.nullable(z.string())),
@@ -163,6 +200,14 @@ export const caseSchema = z.looseObject({
       complaint_object: z.optional(z.string()),
       original_case_id: z.optional(z.string()),
       appeal_reason: z.optional(z.string()),
+      objection_type: z.optional(z.string()),
+      correction_reason: z.optional(z.string()),
+      factual_basis: z.optional(z.string()),
+      related_page: z.optional(z.string()),
+      additional_notes: z.optional(z.string()),
+      subject: z.optional(z.string()),
+      report_category: z.optional(z.string()),
+      related_persons: z.optional(z.string()),
     }),
   ),
   feedback: z.optional(z.nullable(z.string())),
@@ -191,6 +236,9 @@ export const receiptSchema = z.looseObject({
   case_id: z.string(),
   status: z.string(),
   receipt_token: z.string(),
+  type: z.optional(z.string()),
+  display_status: z.optional(z.string()),
+  disposition: z.optional(z.nullable(z.string())),
   created_at: z.string(),
 });
 export type Receipt = z.infer<typeof receiptSchema>;
@@ -226,6 +274,7 @@ export function isReceiptToken(value: string) {
 
 export const statusLabel = (status: string) =>
   ({
+    submitted: "已提交",
     pending: "待受理",
     accepted: "已受理",
     processing: "办理中",
@@ -234,6 +283,8 @@ export const statusLabel = (status: string) =>
     feedback: "待反馈",
     closed: "已办结",
     withdrawn: "已撤回",
+    rejected: "不予受理",
+    not_accepted: "不予受理",
   })[status] ?? "状态待核实";
 
 export function displayTime(value: string) {

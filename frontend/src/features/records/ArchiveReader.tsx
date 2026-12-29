@@ -13,10 +13,19 @@ import { RecordRelations } from "./RecordRelations";
 import { RecordVersions } from "./RecordVersions";
 import "./archive-reader.css";
 
-const ShareRecord = lazy(() => import("./ShareRecord").then(({ ShareRecord }) => ({ default: ShareRecord })));
-const LocalComments = lazy(() => import("./LocalComments").then(({ LocalComments }) => ({ default: LocalComments })));
-const QuickRecordEdit = lazy(() => import("@/features/admin/QuickRecordEdit")
-  .then(({ QuickRecordEdit }) => ({ default: QuickRecordEdit })));
+const ShareRecord = lazy(() =>
+  import("./ShareRecord").then(({ ShareRecord }) => ({ default: ShareRecord })),
+);
+const LocalComments = lazy(() =>
+  import("./LocalComments").then(({ LocalComments }) => ({
+    default: LocalComments,
+  })),
+);
+const QuickRecordEdit = lazy(() =>
+  import("@/features/admin/QuickRecordEdit").then(({ QuickRecordEdit }) => ({
+    default: QuickRecordEdit,
+  })),
+);
 
 function ReadingProgress() {
   const [value, setValue] = useState(0);
@@ -116,9 +125,12 @@ function NeighborLink({
   nextId?: number | undefined;
   sequence?: number[] | undefined;
 }) {
-  const directionIcon = direction === "previous"
-    ? <ArrowLeft size={15} aria-hidden="true" />
-    : <ArrowRight size={15} aria-hidden="true" />;
+  const directionIcon =
+    direction === "previous" ? (
+      <ArrowLeft size={15} aria-hidden="true" />
+    ) : (
+      <ArrowRight size={15} aria-hidden="true" />
+    );
   if (!id)
     return (
       <span
@@ -157,9 +169,12 @@ function NeighborLinkTarget({
   sequence?: number[] | undefined;
 }) {
   const href = useArchiveHref();
-  const directionIcon = direction === "previous"
-    ? <ArrowLeft size={15} aria-hidden="true" />
-    : <ArrowRight size={15} aria-hidden="true" />;
+  const directionIcon =
+    direction === "previous" ? (
+      <ArrowLeft size={15} aria-hidden="true" />
+    ) : (
+      <ArrowRight size={15} aria-hidden="true" />
+    );
   const query = useRecordDetail(id);
   const detail = currentResult(query);
   if (!detail || query.isError)
@@ -280,11 +295,13 @@ export function ArchiveReader({
         <>
           <RecordVersions
             detail={result}
-            editEntry={supervisor ? (
-              <Suspense fallback={null}>
-                <QuickRecordEdit key={id} id={id} />
-              </Suspense>
-            ) : undefined}
+            editEntry={
+              supervisor ? (
+                <Suspense fallback={null}>
+                  <QuickRecordEdit key={id} id={id} />
+                </Suspense>
+              ) : undefined
+            }
           />
           <RecordPeople detail={result} />
           <RecordRelations id={result.record.id} />
@@ -309,7 +326,7 @@ export function ArchiveReader({
             <Link to="/principle">编纂宪章</Link>
             <Link to="/joinus">加入我们</Link>
             <Link
-              to={`/rights?tab=apply&type=record_objection&record=${result.record.id}`}
+              to={`/rights/ticket?type=record_objection&record=${result.record.id}`}
             >
               权利保障与异议举报
             </Link>

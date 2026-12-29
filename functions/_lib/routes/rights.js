@@ -1,5 +1,5 @@
 import { jsonResponse, errorResponse } from "../utils.js";
-import { withAuth, requireRole } from "../middleware.js";
+import { withAuth, requireRole, getAccessLevel } from "../middleware.js";
 
 const TYPES = [
   ["record_access", "查阅涉及本人的史事", "rights"],
@@ -15,16 +15,47 @@ const TYPES = [
 ].map(([id, name, category]) => ({ id, name, category }));
 const FIELDS = {
   record_access: ["scope"],
-  record_objection: ["disputed_content", "objection_reason"],
-  record_correction: ["original_content", "proposed_correction"],
-  privacy: ["personal_information", "protection_measure"],
+  record_objection: ["disputed_content", "objection_reason", "objection_type"],
+  record_correction: [
+    "original_content",
+    "proposed_correction",
+    "correction_reason",
+    "factual_basis",
+  ],
+  privacy: [
+    "personal_information",
+    "protection_measure",
+    "related_page",
+    "additional_notes",
+  ],
   record_deletion: ["deletion_scope"],
-  other_rights: [],
-  record_report: ["reported_object", "alleged_behavior"],
-  staff_report: ["reported_object", "alleged_behavior"],
+  other_rights: ["subject"],
+  record_report: [
+    "reported_object",
+    "alleged_behavior",
+    "report_category",
+    "related_persons",
+  ],
+  staff_report: [
+    "reported_object",
+    "alleged_behavior",
+    "report_category",
+    "related_persons",
+  ],
   complaint: ["complaint_object"],
   appeal: ["original_case_id", "appeal_reason"],
 };
+const REPORT_CATEGORIES = [
+  "charter_violation",
+  "rights_violation",
+  "editorial_misconduct",
+  "abuse_of_authority",
+  "rights_handling_misconduct",
+  "other",
+];
+const REPORT_TYPES = ["record_report", "staff_report"];
+const canonicalType = (type) =>
+  type === "privacy_protection" ? "privacy" : type;
 const STATUSES = [
   "pending",
   "accepted",
@@ -259,6 +290,12 @@ async function config(env) {
     policy_approved,
     contact_approved,
     guardian_enabled,
+    lookup_enabled:
+      policy_approved &&
+      env.RIGHTS_OWN_RECORD_LOOKUP_APPROVED_SHA256 === env.RIGHTS_POLICY_SHA256,
+    lifecycle_enabled:
+      policy_approved &&
+      env.RIGHTS_TICKET_LIFECYCLE_APPROVED_SHA256 === env.RIGHTS_POLICY_SHA256,
     allowed_handler_ids,
     conflict_screener_ids,
     guardian_verifier_ids,
@@ -270,6 +307,8 @@ function publicConfig(c) {
     notice_version: c.policy_approved ? c.notice_version : "pending",
     privacy_notice: c.policy_approved ? c.privacy_notice : "",
     types: TYPES,
+    report_categories: REPORT_CATEGORIES,
+    own_record_lookup_enabled: c.lookup_enabled,
     attachments: { max_count: 3, max_bytes: MAX_FILE, types: MIME },
     anonymous_submission_enabled: Boolean(
       c.policy_approved && c.anonymous_submission_enabled,
@@ -520,11 +559,29 @@ async function eventStatement(
     ...args,
   );
 }
+const metaFields = `COALESCE((SELECT supervision FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id),0) AS supervision,
+  (SELECT disposition FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id) AS disposition,
+  COALESCE((SELECT json_group_array(id) FROM (SELECT value AS id FROM rights_ticket_meta m JOIN json_each(m.conflict_ids) WHERE m.case_id=rights_cases.case_id UNION SELECT rr.author_id FROM rights_ticket_meta m JOIN records rr ON rr.id=rights_cases.record_id WHERE m.case_id=rights_cases.case_id AND m.supervision=1 UNION SELECT rr.reviewer_id FROM rights_ticket_meta m JOIN records rr ON rr.id=rights_cases.record_id WHERE m.case_id=rights_cases.case_id AND m.supervision=1 AND rr.reviewer_id IS NOT NULL)), '[]') AS conflict_ids`;
+const conflictSQL = (alias = "rights_cases") =>
+  `NOT EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=${alias}.case_id AND (? IN (SELECT value FROM json_each(m.conflict_ids)) OR (m.supervision=1 AND EXISTS(SELECT 1 FROM records rr WHERE rr.id=${alias}.record_id AND (rr.author_id=? OR rr.reviewer_id=?)))))`;
+const unresolvedSQL = (alias = "rights_cases") =>
+  `(${alias}.type<>'staff_report' OR (${alias}.subject_verified=1 AND ${alias}.subject_user_id IS NOT NULL) OR (${alias}.subject_verified=1 AND EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=${alias}.case_id AND m.supervision=1))) AND (NOT EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=${alias}.case_id AND m.supervision=1) OR ${alias}.subject_verified=1)`;
+const conflictIds = (row) => JSON.parse(row.conflict_ids || "[]");
+const lifeAllowed = (c, a) =>
+  c.lifecycle_enabled &&
+  a.credentialType !== "plugin" &&
+  !requireRole(a.user, "Chairperson");
 function summary(row, admin = false) {
   return {
     case_id: row.case_id,
     type: row.type,
     status: row.status,
+    disposition:
+      row.disposition || (row.status === "closed" ? "completed" : null),
+    display_status:
+      row.disposition === "not_accepted" && row.status === "closed"
+        ? "not_accepted"
+        : row.status,
     record_id: row.record_id,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -534,7 +591,7 @@ function summary(row, admin = false) {
 }
 async function findCase(env, id) {
   return env.DB.prepare(
-    "SELECT * FROM rights_cases WHERE case_id=? AND (expires_at IS NULL OR expires_at>?)",
+    `SELECT *,${metaFields} FROM rights_cases WHERE case_id=? AND (expires_at IS NULL OR expires_at>?)`,
   )
     .bind(id, now())
     .first();
@@ -560,27 +617,30 @@ async function owner(request, env, row, receipt) {
 function visibility(c, a, row) {
   if (
     !allowedHandler(c, a) ||
+    conflictIds(row).includes(a.user.id) ||
     row.reported_user_hint === a.user.id ||
     row.subject_user_id === a.user.id ||
     row.applicant_user_id === a.user.id
   )
     return "none";
   if (
-    row.type === "staff_report" &&
-    (!row.subject_verified || row.subject_user_id == null)
+    (row.supervision || row.type === "staff_report") &&
+    (!row.subject_verified || (!row.supervision && row.subject_user_id == null))
   ) {
     return c.conflict_screener_ids.includes(a.user.id) ? "screen" : "none";
   }
   return "full";
 }
-function actions(row, access) {
-  if (["withdrawn", "closed"].includes(row.status)) return [];
+function actions(row, access, lifecycle = false) {
+  if (row.status === "withdrawn") return [];
+  if (row.status === "closed")
+    return lifecycle && access === "full" ? ["reopen"] : [];
   if (access === "screen") return ["resolve_subject"];
   if (access !== "full") return [];
   const list = ["assign"];
   switch (row.status) {
     case "pending":
-      return [...list, "accept"];
+      return [...list, "accept", ...(lifecycle ? ["reject"] : [])];
     case "accepted":
       return [...list, "process", "request_supplement"];
     case "processing":
@@ -595,16 +655,26 @@ function actions(row, access) {
       return [];
   }
 }
-async function detail(env, row, admin = false, access = "full") {
+async function detail(
+  env,
+  row,
+  admin = false,
+  access = "full",
+  lifecycle = false,
+) {
   const base = summary(row, admin);
   const payload = await unsealJSON(env, row.case_id + ":case", row.payload);
   if (access === "screen")
     return {
       ...base,
       record_id: null,
-      fields: { reported_object: payload.fields?.reported_object || "" },
+      fields: row.supervision
+        ? { report_category: payload.fields?.report_category || "other" }
+        : { reported_object: payload.fields?.reported_object || "" },
+      conflict_user_ids: conflictIds(row),
+      subject_resolution_mode: row.supervision ? "multiple" : "legacy",
       subject_user_id: row.subject_user_id,
-      allowed_actions: actions(row, access),
+      allowed_actions: actions(row, access, lifecycle),
       attachments: [],
       timeline: [],
       audit: [],
@@ -676,6 +746,7 @@ async function detail(env, row, admin = false, access = "full") {
           .first()),
       );
     permissionFlags = {
+      withdraw_allowed: !["withdrawn", "closed"].includes(row.status),
       supplements_allowed:
         !["withdrawn", "closed"].includes(row.status) &&
         samePolicy &&
@@ -714,7 +785,7 @@ async function detail(env, row, admin = false, access = "full") {
           applicant_user_id: row.applicant_user_id,
           internal_note: payload.internal_note || "",
           audit,
-          allowed_actions: actions(row, access),
+          allowed_actions: actions(row, access, lifecycle),
           execution: payload.execution || {
             required: false,
             verified: false,
@@ -735,6 +806,7 @@ function guardianVerifier(c, a) {
   );
 }
 async function guardianTicket(env, c, b) {
+  b = { ...b, type: canonicalType(b.type) };
   if (
     !c.open ||
     !c.guardian_enabled ||
@@ -1079,7 +1151,46 @@ async function guardianSelfRevoke(env, b) {
     .run();
   return jsonResponse({ revoked: true });
 }
-async function submit(request, env, c, b, a) {
+async function submit(request, env, c, b, a, dedicated = false) {
+  b = { ...b, type: canonicalType(b.type) };
+  const supervision = dedicated || b.type === "record_report";
+  const conflicts = b.reported_user_ids ?? [];
+  if (
+    !Array.isArray(conflicts) ||
+    conflicts.length > 20 ||
+    conflicts.some((id) => !isId(id)) ||
+    (!dedicated && b.reported_user_ids !== undefined)
+  )
+    return err("回避标识无效");
+  const recusalIds = [
+    ...new Set([
+      ...conflicts,
+      ...(b.reported_user_id == null ? [] : [b.reported_user_id]),
+    ]),
+  ].sort((x, y) => x - y);
+  if (
+    dedicated &&
+    (!REPORT_TYPES.includes(b.type) ||
+      !REPORT_CATEGORIES.includes(b.fields?.report_category))
+  )
+    return err("举报事项分类无效");
+  if (b.anonymous !== undefined && typeof b.anonymous !== "boolean")
+    return err("举报身份选择无效");
+  if (!optionalText(b.contact, 500)) return err("联系说明无效");
+  if (
+    b.anonymous === true &&
+    (!dedicated ||
+      !c.anonymous_submission_enabled ||
+      a.user ||
+      b.contact?.trim())
+  )
+    return err(
+      "当前匿名举报政策或身份选择不允许该操作",
+      409,
+      "anonymous_policy_pending",
+    );
+  if (dedicated && b.anonymous !== true && !a.user && !b.contact?.trim())
+    return err("请选择合法的实名联系或匿名举报渠道", 409);
   if (!c.open) return err("线上受理尚未开放", 503, "not_open");
   if (!(await rate(env, request, "submit", 30, 3600, 600)))
     return err("请求过于频繁", 429);
@@ -1099,7 +1210,8 @@ async function submit(request, env, c, b, a) {
   if (
     (b.record_id != null && !isId(b.record_id)) ||
     (b.reported_user_id != null &&
-      (!isId(b.reported_user_id) || b.type !== "staff_report"))
+      (!isId(b.reported_user_id) ||
+        (!supervision && b.type !== "staff_report")))
   )
     return err("关联标识无效");
   for (const [key, max] of [
@@ -1118,6 +1230,12 @@ async function submit(request, env, c, b, a) {
   )
     return err("事项专属字段无效");
   if (
+    REPORT_TYPES.includes(b.type) &&
+    fields.report_category != null &&
+    !REPORT_CATEGORIES.includes(fields.report_category)
+  )
+    return err("举报事项分类无效");
+  if (
     b.record_id == null &&
     b.reported_user_id == null &&
     ![
@@ -1128,6 +1246,17 @@ async function submit(request, env, c, b, a) {
     ].some((v) => typeof v === "string" && v.trim())
   )
     return err("请提供可识别的事项或史事；无需提交证据或删除理由");
+  if (
+    supervision &&
+    ![
+      b.related_matter,
+      b.description,
+      fields.reported_object,
+      fields.alleged_behavior,
+    ].some((v) => typeof v === "string" && v.trim()) &&
+    b.record_id == null
+  )
+    return err("请描述可识别的举报事项；材料为选填");
   if (a.credentialType === "plugin") return err("请使用站内安全办理渠道", 403);
   // Guest receipt is independent of identity/registration. Only unidentified
   // report operation depends on the separately approved anonymous-report policy.
@@ -1180,6 +1309,9 @@ async function submit(request, env, c, b, a) {
       age_confirmed_14_plus: b.age_confirmed_14_plus,
       guardianTokenHash,
       content,
+      ...(dedicated
+        ? { supervision, anonymous: b.anonymous === true, recusalIds }
+        : {}),
       attachments: b.attachments ?? [],
     }),
   );
@@ -1192,6 +1324,7 @@ async function submit(request, env, c, b, a) {
     return prior.submission_hash === submission_hash
       ? jsonResponse({
           case_id: prior.case_id,
+          type: b.type,
           status: prior.status,
           created_at: prior.created_at,
           receipt_token: b.receipt_token,
@@ -1218,6 +1351,20 @@ async function submit(request, env, c, b, a) {
       : await env.DB.prepare("SELECT id FROM users WHERE id=?")
           .bind(b.reported_user_id)
           .first();
+  const linked =
+    supervision && b.record_id != null
+      ? await env.DB.prepare(
+          "SELECT author_id,reviewer_id FROM records WHERE id=?",
+        )
+          .bind(b.record_id)
+          .first()
+      : null;
+  const initialConflicts = [
+    ...new Set([
+      ...recusalIds,
+      ...[linked?.author_id, linked?.reviewer_id].filter(isId),
+    ]),
+  ].sort((x, y) => x - y);
   const payload = await sealJSON(env, caseId + ":case", content);
   const actorGuard = await sessionGuard(request, a);
   const stmts = [
@@ -1250,6 +1397,13 @@ async function submit(request, env, c, b, a) {
           ]
         : []),
     ),
+    ...(supervision
+      ? [
+          env.DB.prepare(
+            "INSERT INTO rights_ticket_meta(case_id,supervision,conflict_ids) SELECT case_id,1,? FROM rights_cases WHERE case_id=?",
+          ).bind(JSON.stringify(initialConflicts), caseId),
+        ]
+      : []),
     ...(await attachmentStatements(env, caseId, files)),
     await eventStatement(
       env,
@@ -1275,6 +1429,7 @@ async function submit(request, env, c, b, a) {
   return jsonResponse(
     {
       case_id: row.case_id,
+      type: b.type,
       status: row.status,
       created_at: row.created_at,
       receipt_token: b.receipt_token,
@@ -1307,6 +1462,8 @@ async function list(env, request, a, c, admin = false) {
   if (admin) {
     predicates.push("(subject_user_id IS NULL OR subject_user_id<>?)");
     params.push(a.user.id);
+    predicates.push(conflictSQL());
+    params.push(a.user.id, a.user.id, a.user.id);
     predicates.push("(reported_user_hint IS NULL OR reported_user_hint<>?)");
     params.push(a.user.id);
     predicates.push("(applicant_user_id IS NULL OR applicant_user_id<>?)");
@@ -1315,42 +1472,58 @@ async function list(env, request, a, c, admin = false) {
       a.credentialType === "plugin" ||
       !c.conflict_screener_ids.includes(a.user.id)
     )
-      predicates.push(
-        "(type<>'staff_report' OR (subject_verified=1 AND subject_user_id IS NOT NULL))",
-      );
+      predicates.push(unresolvedSQL());
   } else {
     predicates.push("applicant_user_id=?");
     params.push(a.user.id);
   }
-  const scope = predicates.join(" AND ");
-  const scopeParams = params.slice();
-  if (admin) {
-    const status = url.searchParams.get("status"),
-      type = url.searchParams.get("type"),
+  let scope, scopeParams;
+  {
+    const status =
+        url.searchParams.get("status") === "rejected"
+          ? "not_accepted"
+          : url.searchParams.get("status"),
+      type = canonicalType(url.searchParams.get("type")),
       category = url.searchParams.get("category"),
       search = url.searchParams.get("search");
     if (
-      (status && !STATUSES.includes(status)) ||
+      (status && !STATUSES.includes(status) && status !== "not_accepted") ||
       (type && !Object.hasOwn(FIELDS, type)) ||
-      (category && !TYPES.some((t) => t.category === category)) ||
+      (category &&
+        category !== "non_report" &&
+        !TYPES.some((t) => t.category === category)) ||
       (search && (!safeText(search, 64) || !/^QR-[a-f0-9]*$/i.test(search)))
     )
       return err("筛选参数无效；仅支持事项编号查询");
-    if (status) {
-      predicates.push("status=?");
-      params.push(status);
-    }
-    if (type) {
-      predicates.push("type=?");
-      params.push(type);
-    }
     if (category) {
       predicates.push("type IN (SELECT value FROM json_each(?))");
       params.push(
         JSON.stringify(
-          TYPES.filter((t) => t.category === category).map((t) => t.id),
+          TYPES.filter((t) =>
+            category === "non_report"
+              ? t.category !== "report"
+              : t.category === category,
+          ).map((t) => t.id),
         ),
       );
+    }
+    scope = predicates.join(" AND ");
+    scopeParams = params.slice();
+    if (status === "not_accepted")
+      predicates.push(
+        "status='closed' AND EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id AND m.disposition='not_accepted')",
+      );
+    else if (status) {
+      predicates.push("status=?");
+      params.push(status);
+      if (status === "closed")
+        predicates.push(
+          "NOT EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id AND m.disposition='not_accepted')",
+        );
+    }
+    if (type) {
+      predicates.push("type=?");
+      params.push(type);
     }
     if (search) {
       predicates.push("instr(lower(case_id),lower(?))>0");
@@ -1365,7 +1538,7 @@ async function list(env, request, a, c, admin = false) {
     .first();
   const rows = (
     await env.DB.prepare(
-      `SELECT case_id,type,status,CASE WHEN type='staff_report' AND (subject_verified=0 OR subject_user_id IS NULL) THEN NULL ELSE record_id END AS record_id,created_at,updated_at,revision,assigned_to FROM rights_cases WHERE ${where} ORDER BY created_at ${p.order},case_id ${p.order} LIMIT ? OFFSET ?`,
+      `SELECT case_id,type,status,CASE WHEN ${admin ? "NOT (" + unresolvedSQL() + ")" : "0"} THEN NULL ELSE record_id END AS record_id,created_at,updated_at,revision,assigned_to,${metaFields} FROM rights_cases WHERE ${where} ORDER BY created_at ${p.order},case_id ${p.order} LIMIT ? OFFSET ?`,
     )
       .bind(...params, p.page_size, (p.page - 1) * p.page_size)
       .all()
@@ -1379,18 +1552,26 @@ async function list(env, request, a, c, admin = false) {
   if (admin) {
     const counts = (
       await env.DB.prepare(
-        `SELECT status,count(*) AS n FROM rights_cases WHERE ${scope} GROUP BY status`,
+        `SELECT CASE WHEN status='closed' AND EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id AND m.disposition='not_accepted') THEN 'not_accepted' ELSE status END AS state,count(*) AS n FROM rights_cases WHERE ${scope} GROUP BY state`,
       )
         .bind(...scopeParams)
         .all()
     ).results;
-    const n = (status) => counts.find((x) => x.status === status)?.n || 0;
+    const n = (status) => counts.find((x) => x.state === status)?.n || 0;
     result.statistics = {
       pending: n("pending"),
       processing:
         n("accepted") + n("processing") + n("supplement") + n("execution"),
       feedback: n("feedback"),
       closed: n("closed"),
+      not_accepted: n("not_accepted"),
+      active:
+        n("pending") +
+        n("accepted") +
+        n("processing") +
+        n("supplement") +
+        n("execution") +
+        n("feedback"),
     };
   }
   return jsonResponse(result);
@@ -1406,13 +1587,19 @@ function notificationScope(c, a, admin) {
       "(r.reported_user_hint IS NULL OR r.reported_user_hint<>?)",
       "(r.applicant_user_id IS NULL OR r.applicant_user_id<>?)",
     );
-    params.push(a.user.id, a.user.id, a.user.id);
+    predicates.push(conflictSQL("r"));
+    params.push(
+      a.user.id,
+      a.user.id,
+      a.user.id,
+      a.user.id,
+      a.user.id,
+      a.user.id,
+    );
     if (!c.conflict_screener_ids.includes(a.user.id))
-      predicates.push(
-        "(r.type<>'staff_report' OR (r.subject_verified=1 AND r.subject_user_id IS NOT NULL))",
-      );
+      predicates.push(unresolvedSQL("r"));
     predicates.push(
-      "e.action IN ('submit','supplements','withdraw','assign','resolve_subject','request_supplement','feedback','close')",
+      "e.action IN ('submit','supplements','withdraw','assign','resolve_subject','request_supplement','feedback','close','reject','reopen')",
     );
   } else {
     predicates.push("r.applicant_user_id=?", "e.public_payload<>''");
@@ -1882,7 +2069,17 @@ async function executionReady(env, row, payload) {
 }
 function publicPluginSummary(row) {
   const { case_id, type, status, created_at, updated_at, revision } = row;
-  return { case_id, type, status, created_at, updated_at, revision };
+  return {
+    case_id,
+    type,
+    status,
+    created_at,
+    updated_at,
+    revision,
+    ...(row.disposition === "not_accepted" && status === "closed"
+      ? { display_status: "not_accepted", disposition: "not_accepted" }
+      : {}),
+  };
 }
 async function administrativeAction(env, request, c, a, row, b, access) {
   const key = request.headers.get("Idempotency-Key") || "";
@@ -1905,12 +2102,12 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       ? jsonResponse(
           a.credentialType === "plugin"
             ? publicPluginSummary(row)
-            : await detail(env, row, true, access),
+            : await detail(env, row, true, access, lifeAllowed(c, a)),
         )
       : err("该幂等标识已用于其他操作", 409);
   if (request.headers.get("If-Match") !== `"${row.revision}"`)
     return err("事项已变化，请重新读取", 409);
-  if (!actions(row, access).includes(b.action))
+  if (!actions(row, access, lifeAllowed(c, a)).includes(b.action))
     return err("当前状态或办理权限不允许该操作", 403);
   if (
     !optionalText(b.internal_note, 10000) ||
@@ -1923,38 +2120,65 @@ async function administrativeAction(env, request, c, a, row, b, access) {
     subject = row.subject_user_id,
     verified = row.subject_verified,
     expires = row.expires_at;
+  let disposition = row.disposition,
+    conflicts = conflictIds(row);
   const payload = await unsealJSON(env, row.case_id + ":case", row.payload);
-  let message = "";
+  let message = "",
+    historicalOutcome = null;
   let actualExecutionGuard = { sql: "1=1", args: [] };
   switch (b.action) {
     case "resolve_subject": {
       if (
         Object.keys(b).some(
           (k) =>
-            !["action", "subject_user_id", "decision_reference"].includes(k),
+            ![
+              "action",
+              "subject_user_id",
+              "subject_user_ids",
+              "no_implicated_user",
+              "decision_reference",
+            ].includes(k),
         )
       )
         return err("回避核验仅允许登记核验对象与依据");
+      if (access !== "screen" || !b.decision_reference?.trim())
+        return err("须独立核验并登记依据", 403);
+      let ids =
+        b.subject_user_ids ??
+        (b.subject_user_id == null ? [] : [b.subject_user_id]);
       if (
-        access !== "screen" ||
-        !isId(b.subject_user_id) ||
-        b.subject_user_id === a.user.id ||
+        !Array.isArray(ids) ||
+        ids.length > 24 ||
+        ids.some((id) => !isId(id) || id === a.user.id) ||
+        (!row.supervision && (ids.length !== 1 || b.no_implicated_user)) ||
+        (row.supervision && !ids.length !== (b.no_implicated_user === true)) ||
+        conflicts.some((id) => !ids.includes(id)) ||
         (row.reported_user_hint != null &&
-          row.reported_user_hint !== b.subject_user_id) ||
-        !(await env.DB.prepare("SELECT id FROM users WHERE id=?")
-          .bind(b.subject_user_id)
-          .first()) ||
-        !b.decision_reference?.trim()
+          !ids.includes(row.reported_user_hint))
       )
-        return err("需经独立回避核验并登记依据，禁止自行核查本人举报", 403);
-      subject = b.subject_user_id;
+        return err("回避对象须真实核验；不得删除原始指认或自行核查", 403);
+      for (const id of ids)
+        if (
+          !(await env.DB.prepare("SELECT id FROM users WHERE id=?")
+            .bind(id)
+            .first())
+        )
+          return err("须核实有效回避对象", 403);
+      if (row.supervision && row.record_id != null)
+        actualExecutionGuard = {
+          sql: "NOT EXISTS(SELECT 1 FROM records rr WHERE rr.id=? AND (rr.author_id NOT IN (SELECT value FROM json_each(?)) OR (rr.reviewer_id IS NOT NULL AND rr.reviewer_id NOT IN (SELECT value FROM json_each(?)))))",
+          args: [row.record_id, JSON.stringify(ids), JSON.stringify(ids)],
+        };
+      subject = ids[0] ?? null;
+      conflicts = [...new Set([...conflicts, ...ids])];
       verified = 1;
-      if (assigned === subject) assigned = null;
+      if (conflicts.includes(assigned) || assigned === subject) assigned = null;
       break;
     }
     case "assign": {
       const assignees = (await staffList(env, c)).filter(
         (x) =>
+          !conflictIds(row).includes(x.id) &&
           x.id !== row.subject_user_id &&
           x.id !== row.reported_user_hint &&
           x.id !== row.applicant_user_id,
@@ -2085,6 +2309,41 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       payload.feedback = b.public_message;
       message = b.public_message;
       break;
+    case "reject":
+      if (
+        !lifeAllowed(c, a) ||
+        !b.public_message?.trim() ||
+        !safeText(b.remedy_guidance, 5000) ||
+        !b.remedy_guidance.trim() ||
+        !b.decision_reference?.trim()
+      )
+        return err("不予受理需依法说明正式依据、理由与救济渠道", 403);
+      message = b.public_message + "\n救济渠道：" + b.remedy_guidance;
+      payload.feedback = message;
+      disposition = "not_accepted";
+      next = "closed";
+      expires = now() + row.retention_days * 86400;
+      break;
+    case "reopen":
+      if (
+        !lifeAllowed(c, a) ||
+        !b.public_message?.trim() ||
+        !b.decision_reference?.trim()
+      )
+        return err("重开需正式依据及公开说明", 403);
+      message = b.public_message;
+      disposition = null;
+      next = "processing";
+      expires = null;
+      historicalOutcome = {
+        disposition: row.disposition || "completed",
+        feedback: payload.feedback || "",
+        execution: payload.execution || null,
+        closed_at: row.updated_at,
+      };
+      delete payload.feedback;
+      delete payload.execution;
+      break;
     case "close":
       if (!payload.feedback?.trim()) return err("须先向申请人反馈结果", 409);
       if (
@@ -2096,6 +2355,7 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       if (payload.execution?.required)
         actualExecutionGuard = executionPredicate(row, payload);
       next = "closed";
+      disposition = "completed";
       expires = now() + row.retention_days * 86400;
       message = "事项已办结。";
       break;
@@ -2112,16 +2372,17 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       : "";
   const targetGuard =
     b.action === "assign"
-      ? " AND EXISTS(SELECT 1 FROM users assignee WHERE assignee.id=? AND assignee.is_active=1 AND assignee.role IN ('SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair'))"
+      ? ` AND EXISTS(SELECT 1 FROM users assignee WHERE assignee.id=? AND assignee.is_active=1 AND assignee.role IN ('SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair')) AND ${conflictSQL()}`
       : "";
   const roleGuard =
-    b.action === "decision" && payload.execution?.required
+    ["reject", "reopen"].includes(b.action) ||
+    (b.action === "decision" && payload.execution?.required)
       ? " AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.role IN ('Chairperson','ExecutiveDeputyChair'))"
       : "";
   const results = await env.DB.batch([
     env.DB.prepare(
       `UPDATE rights_cases SET status=?,assigned_to=?,subject_user_id=?,subject_verified=?,payload=?,expires_at=?,revision=revision+1,mutation_token=?,updated_at=datetime('now') WHERE case_id=? AND revision=?
-      AND (subject_user_id IS NULL OR subject_user_id<>?) AND (reported_user_hint IS NULL OR reported_user_hint<>?) AND (applicant_user_id IS NULL OR applicant_user_id<>?) AND ${actorGuard.sql} AND ${configGuard}${screenGuard}${targetGuard}${roleGuard} AND (${actualExecutionGuard.sql})`,
+      AND (subject_user_id IS NULL OR subject_user_id<>?) AND (reported_user_hint IS NULL OR reported_user_hint<>?) AND (applicant_user_id IS NULL OR applicant_user_id<>?) AND ${conflictSQL()} AND ${actorGuard.sql} AND ${configGuard}${screenGuard}${targetGuard}${roleGuard} AND (${actualExecutionGuard.sql})`,
     ).bind(
       next,
       assigned,
@@ -2135,13 +2396,25 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       a.user.id,
       a.user.id,
       a.user.id,
+      a.user.id,
+      a.user.id,
+      a.user.id,
       ...actorGuard.args,
       c.revision,
       a.user.id,
       ...(screenGuard ? [a.user.id] : []),
-      ...(targetGuard ? [assigned] : []),
+      ...(targetGuard ? [assigned, assigned, assigned, assigned] : []),
       ...(roleGuard ? [a.user.id] : []),
       ...actualExecutionGuard.args,
+    ),
+    env.DB.prepare(
+      `INSERT INTO rights_ticket_meta(case_id,supervision,disposition,conflict_ids) SELECT case_id,?,?,? FROM rights_cases WHERE case_id=? AND mutation_token=? ON CONFLICT(case_id) DO UPDATE SET disposition=excluded.disposition,conflict_ids=excluded.conflict_ids`,
+    ).bind(
+      row.supervision ? 1 : 0,
+      disposition,
+      JSON.stringify(conflicts),
+      row.case_id,
+      token,
     ),
     await eventStatement(
       env,
@@ -2150,7 +2423,13 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       next,
       a.user.id,
       message,
-      b.internal_note || b.decision_reference || "",
+      [
+        b.decision_reference,
+        b.internal_note,
+        historicalOutcome ? JSON.stringify(historicalOutcome) : null,
+      ]
+        .filter(Boolean)
+        .join("\n"),
       "mutation_token=?",
       [token],
     ),
@@ -2167,7 +2446,7 @@ async function administrativeAction(env, request, c, a, row, b, access) {
   return jsonResponse(
     a.credentialType === "plugin"
       ? publicPluginSummary(updated)
-      : await detail(env, updated, true, nextAccess),
+      : await detail(env, updated, true, nextAccess, lifeAllowed(c, a)),
   );
 }
 async function adminRoute(request, env, path, c) {
@@ -2240,6 +2519,7 @@ async function adminRoute(request, env, path, c) {
     return jsonResponse({
       items: (await staffList(env, c)).filter(
         (x) =>
+          !conflictIds(row).includes(x.id) &&
           x.id !== row.subject_user_id &&
           x.id !== row.reported_user_hint &&
           x.id !== row.applicant_user_id,
@@ -2268,7 +2548,7 @@ async function adminRoute(request, env, path, c) {
     return jsonResponse(
       a.credentialType === "plugin"
         ? publicPluginSummary(row)
-        : await detail(env, row, true, access),
+        : await detail(env, row, true, access, lifeAllowed(c, a)),
     );
   if (match[2] === "action" && request.method === "PUT")
     return administrativeAction(
@@ -2312,6 +2592,111 @@ export async function maintenance(env) {
     ).bind(now()),
   ]);
 }
+async function ownRecords(request, env, c, a) {
+  if (a.credentialType === "plugin") return err("请通过站内本人身份核查", 403);
+  if (!(await rate(env, request, "own-records", 30, 600, 600)))
+    return err("请求过于频繁", 429);
+  const guard = await sessionGuard(request, a);
+  const liveBinding = `FROM users u JOIN class_roster cr ON cr.exam_no=u.roster_exam_no WHERE u.id=? AND u.is_active=1 AND cr.bound_at IS NOT NULL AND cr.revoked_at IS NULL AND ${guard.sql}`;
+  if (request.method === "GET") {
+    const bound = await env.DB.prepare(`SELECT 1 AS bound ${liveBinding}`)
+      .bind(a.user.id, ...guard.args)
+      .first();
+    return jsonResponse({
+      bound: !!bound,
+      legal_name: null,
+      query_enabled: !!bound && c.lookup_enabled,
+      notice_version: c.policy_approved ? c.notice_version : "pending",
+    });
+  }
+  if (!c.lookup_enabled)
+    return err(
+      "当前本人索引核查尚未具备授权；请选择人工查阅事项",
+      403,
+      "identity_review_required",
+    );
+  const b = await bodyJSON(request);
+  if (b.age_confirmed_14_plus !== true)
+    return err(
+      "尚未满足自动核查的年龄同意条件；未满十四周岁可经真实监护同意及人工查阅行使权利",
+      403,
+      "guardian_consent_required",
+    );
+  if (b.consent !== true || b.notice_version !== c.notice_version)
+    return err("仅可核查经验证的本人身份及当前告知", 403);
+  const identity = await env.DB.prepare(
+    `SELECT cr.legal_name,u.access_level,u.role ${liveBinding} AND EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=?)`,
+  )
+    .bind(a.user.id, ...guard.args, c.revision)
+    .first();
+  if (!identity || !identity.legal_name.trim())
+    return err(
+      "当前本人索引核查尚未具备授权；请选择人工查阅事项",
+      403,
+      "identity_review_required",
+    );
+  if (new URL(request.url).pathname === "/api/rights/records/identity")
+    return jsonResponse({
+      bound: true,
+      legal_name: identity.legal_name,
+      query_enabled: true,
+      notice_version: c.notice_version,
+    });
+  if (typeof b.name !== "string" || b.name.trim() !== identity.legal_name)
+    return err("仅可核查经验证的本人身份及当前告知", 403);
+  const page = b.page ?? 1,
+    size = b.page_size ?? 20;
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 10000 ||
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    size > 100 ||
+    !optionalText(b.grade, 40) ||
+    (b.type && !["zhengshi", "waishi", "xishi"].includes(b.type))
+  )
+    return err("筛选或分页无效");
+  const level = getAccessLevel(identity);
+  // No management override, unpublished draft or unreadable version participates.
+  // A name occurrence is only a candidate for independent verification, never proof of identity.
+  const sql = `WITH mine AS (SELECT cr.legal_name,rb.character_id FROM users u JOIN class_roster cr ON cr.exam_no=u.roster_exam_no LEFT JOIN roster_character_bindings rb ON rb.exam_no=cr.exam_no WHERE u.id=? AND u.is_active=1 AND u.role=? AND u.access_level=? AND cr.bound_at IS NOT NULL AND cr.revoked_at IS NULL AND cr.legal_name=? AND ${guard.sql}), matches AS (
+      SELECT r.id,r.title,r.date,r.grade,r.type, CASE WHEN mine.character_id IS NOT NULL AND json_valid(r.related_character_ids) AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(r.related_character_ids) THEN r.related_character_ids ELSE '[]' END) WHERE CAST(value AS INTEGER)=mine.character_id) THEN 'verified_character' ELSE 'own_name_candidate' END AS match_type
+      FROM records r CROSS JOIN mine WHERE r.status='approved' AND r.access_level<=? AND (? IS NULL OR r.grade=?) AND (? IS NULL OR r.type=?) AND EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=?) AND EXISTS(SELECT 1 FROM record_versions v WHERE v.record_id=r.id AND v.status='published' AND v.access_level>=r.access_level AND v.access_level<=?) AND ((mine.character_id IS NOT NULL AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(r.related_character_ids) THEN r.related_character_ids ELSE '[]' END) WHERE CAST(value AS INTEGER)=mine.character_id)) OR instr(r.title,mine.legal_name)>0 OR EXISTS(SELECT 1 FROM record_versions v WHERE v.record_id=r.id AND v.status='published' AND v.access_level>=r.access_level AND v.access_level<=? AND (instr(v.body,mine.legal_name)>0 OR instr(v.notes,mine.legal_name)>0 OR instr(v.commentary,mine.legal_name)>0))))`;
+  const args = [
+    a.user.id,
+    identity.role,
+    identity.access_level,
+    identity.legal_name,
+    ...guard.args,
+    level,
+    b.grade || null,
+    b.grade || null,
+    b.type || null,
+    b.type || null,
+    c.revision,
+    level,
+    level,
+  ];
+  const [count, rows] = await env.DB.batch([
+    env.DB.prepare(
+      "SELECT count(*) AS n FROM (" + sql + " SELECT * FROM matches)",
+    ).bind(...args),
+    env.DB.prepare(
+      "SELECT * FROM (" +
+        sql +
+        " SELECT * FROM matches) ORDER BY grade,type,date DESC,id DESC LIMIT ? OFFSET ?",
+    ).bind(...args, size, (page - 1) * size),
+  ]);
+  return jsonResponse({
+    bound: true,
+    legal_name: identity.legal_name,
+    items: rows.results.map((r) => ({ ...r, detail_url: `/records/${r.id}` })),
+    total: count.results[0].n,
+    page,
+    page_size: size,
+  });
+}
 export async function handleRights(request, env, path) {
   try {
     const c = await config(env);
@@ -2349,12 +2734,32 @@ export async function handleRights(request, env, path) {
         return err("请求过于频繁", 429);
       return await guardianSelfRevoke(env, await bodyJSON(request));
     }
-    if (path === "/api/rights/cases" && request.method === "POST") {
+    if (
+      (path === "/api/rights/records" && request.method === "GET") ||
+      (["/api/rights/records/query", "/api/rights/records/identity"].includes(
+        path,
+      ) &&
+        request.method === "POST")
+    ) {
+      const a = await auth(request, env);
+      return a.response || (await ownRecords(request, env, c, a));
+    }
+    if (
+      ["/api/rights/cases", "/api/rights/reports"].includes(path) &&
+      request.method === "POST"
+    ) {
       if (!c.open) return err("线上受理尚未开放", 503, "not_open");
       const a = await auth(request, env, true);
       return (
         a.response ||
-        (await submit(request, env, c, await bodyJSON(request), a))
+        (await submit(
+          request,
+          env,
+          c,
+          await bodyJSON(request),
+          a,
+          path === "/api/rights/reports",
+        ))
       );
     }
     if (

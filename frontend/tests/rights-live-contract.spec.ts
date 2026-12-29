@@ -159,7 +159,7 @@ test("browser and real Worker enforce independent guardian consent, receipt, att
     await applicant.goto(
       baseURL + "/rights?tab=apply&type=record_access&record=12",
     );
-    const a = applicant.getByRole("tabpanel", { name: "办理申请" });
+    const a = applicant.getByRole("main");
     await a.getByRole("button", { name: /未满14周岁/ }).click();
     await expect(a.locator('textarea,input[type="file"]')).toHaveCount(0);
     await a.getByRole("button", { name: "生成核验承诺码" }).click();
@@ -197,7 +197,7 @@ test("browser and real Worker enforce independent guardian consent, receipt, att
 
     const guardian = await context.newPage();
     await guardian.goto(baseURL + "/rights?tab=apply");
-    const g = guardian.getByRole("tabpanel", { name: "办理申请" });
+    const g = guardian.getByRole("main");
     await g.getByText("监护人本人确认（已获独立核验的确认凭证）").click();
     await g.getByLabel("监护同意核验事项标识").fill(consent_id);
     await g.getByLabel("监护人本人确认凭证").fill(guardian_confirmation_token);
@@ -215,24 +215,26 @@ test("browser and real Worker enforce independent guardian consent, receipt, att
     await a.getByLabel("监护同意一次性票据").fill(ticket);
     await a.getByRole("button", { name: "核验监护同意票据" }).click();
     await expect(a.getByText(/监护同意票据已通过实际核验/)).toBeVisible();
-    await a.getByLabel("查阅范围（选填）").fill("synthetic-only scope");
+    await a.getByLabel("查阅或核查范围（选填）").fill("synthetic-only scope");
     await a.locator('input[type="file"]').setInputFiles({
       name: "synthetic.txt",
       mimeType: "text/plain",
       buffer: Buffer.from("synthetic evidence"),
     });
     await a.getByLabel("已阅读个人信息处理说明").check();
-    await a.getByRole("button", { name: "提交事项" }).click();
-    await expect(a.getByRole("heading", { name: "事项已登记" })).toBeVisible();
+    await a.getByRole("button", { name: "提交工单" }).click();
+    await expect(a.getByRole("heading", { name: "工单已登记" })).toBeVisible();
     const row = db.database.prepare("SELECT case_id FROM rights_cases").get();
     expect(row.case_id).toMatch(/^QR-/);
     const receipt = await a.getByLabel("安全查询凭证").inputValue();
     expect(digest(receipt)).toBe(commitment);
-    await a.getByRole("button", { name: "查询本事项" }).click();
-    const tracking = applicant.getByRole("tabpanel", { name: "我的申请" });
+    await a.getByRole("button", { name: "查询本工单" }).click();
+    const tracking = applicant.getByRole("main");
+    await tracking.getByLabel("工单编号", { exact: true }).fill(row.case_id);
+    await tracking.getByLabel("安全查询凭证").fill(receipt);
     await tracking.getByRole("button", { name: "查询办理进度" }).click();
     await expect(
-      tracking.getByRole("heading", { name: "事项详情" }),
+      tracking.getByRole("heading", { name: "工单详情" }),
     ).toBeVisible();
     await expect(tracking.getByText("synthetic-only scope")).toBeVisible();
     await expect(tracking.getByText("synthetic.txt")).toBeVisible();

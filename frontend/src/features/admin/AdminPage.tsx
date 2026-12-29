@@ -129,7 +129,9 @@ function AdminWorkspace() {
         ? "drafts"
         : search.tab === "logs" || search.tab === "config"
           ? "system"
-          : search.tab;
+          : search.tab === "rights"
+            ? "tickets"
+            : search.tab;
   const active =
     permitted.flatMap((group) => group.links).find(({ id }) => id === requested)
       ?.id ??
@@ -360,8 +362,14 @@ function AdminWorkspace() {
             <RosterWorkspace key={active} mode={active} />
           ) : active === "recruitment" ? (
             <RecruitmentWorkspace />
-          ) : active === "rights" ? (
-            <RightsAdminPage />
+          ) : active === "tickets" || active === "reports" ? (
+            <RightsAdminPage
+              key={active}
+              mode={active}
+              initialStatus={
+                typeof search.status === "string" ? search.status : ""
+              }
+            />
           ) : active === "system" ? (
             <>
               <div className="editorial-tabs" aria-label="系统设置分区">

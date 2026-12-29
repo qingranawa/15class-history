@@ -33,11 +33,14 @@ export const actions = {
   decision: "形成处理决定",
   verify_execution: "核验执行结果",
   feedback: "反馈处理结果",
-  close: "事项办结",
+  close: "工单办结",
+  reject: "不予受理",
+  reopen: "重新开启",
 } as const;
 
 export const fieldLabels: Record<string, string> = {
   scope: "查询范围",
+  report_category: "举报分类",
   disputed_content: "争议内容",
   objection_reason: "异议理由",
   original_content: "原记载内容",
@@ -83,6 +86,8 @@ const row = z.object({
   updated_at: z.string(),
   assigned_to: z.nullable(id),
   revision,
+  disposition: z.nullish(z.enum(["completed", "not_accepted"])),
+  display_status: z.optional(z.string()),
 });
 const count = z.int().check(z.nonnegative());
 export const listSchema = z.object({
@@ -95,6 +100,8 @@ export const listSchema = z.object({
     processing: count,
     feedback: count,
     closed: count,
+    active: z.optional(count),
+    not_accepted: z.optional(count),
   }),
 });
 export const assigneeSchema = z.object({
@@ -105,14 +112,19 @@ export const detailSchema = z.extend(row, {
   description: z.nullish(z.string()),
   requested_action: z.nullish(z.string()),
   fields: z.nullish(stringMap),
+  rejection_reason: z.nullish(z.string()),
+  remedy_guidance: z.nullish(z.string()),
   contact: z.nullish(z.union([z.string(), stringMap])),
   subject_user_id: z.nullish(id),
+  conflict_user_ids: z.optional(z.array(id)),
+  subject_resolution_mode: z.optional(z.enum(["multiple", "legacy"])),
   applicant_user_id: z.nullish(id),
   internal_note: z.nullish(z.string()),
   feedback: z.nullish(z.string()),
   timeline: z.array(
     z.object({
       status,
+      display_status: z.optional(z.string()),
       created_at: z.string(),
       message: z.nullish(z.string()),
     }),
@@ -169,6 +181,21 @@ export const attachmentDataSchema = z.object({
   name: z.string(),
 });
 
+export const reportTypes = new Set<string>(["record_report", "staff_report"]);
+export const filterStatuses = {
+  ...statuses,
+  not_accepted: "不予受理",
+} as const;
+export function caseStatusLabel(value: {
+  status: keyof typeof statuses;
+  disposition?: string | null | undefined;
+  display_status?: string | undefined;
+}) {
+  return value.disposition === "not_accepted" ||
+    value.display_status === "not_accepted"
+    ? filterStatuses.not_accepted
+    : statuses[value.status];
+}
 export type RightsCase = z.infer<typeof detailSchema>;
 export type RightsAction = keyof typeof actions;
 export type RightsList = z.infer<typeof listSchema>;
@@ -176,6 +203,7 @@ export type RightsList = z.infer<typeof listSchema>;
 export function caseListPath(filters: {
   category: string;
   status: string;
+  type?: string;
   search: string;
   sort: string;
   page: number;
@@ -186,6 +214,7 @@ export function caseListPath(filters: {
     sort: filters.sort,
   });
   if (filters.category) search.set("category", filters.category);
+  if (filters.type) search.set("type", filters.type);
   if (filters.status) search.set("status", filters.status);
   if (filters.search.trim()) search.set("search", filters.search.trim());
   return "/api/rights/admin/cases?" + search;

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { z } from "zod/mini";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Textarea } from "@/components/ui/controls";
+import { FormField, Input, Select, Textarea } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
 import { useSession } from "@/session/session-context";
 import { AttachmentInput } from "./RightsApplication";
 import {
   caseSchema,
+  caseIdPattern,
+  reportCategories,
   casesSchema,
   displayTime,
   encodeFiles,
@@ -24,7 +26,7 @@ import {
   type RightsNotice,
 } from "./rights-model";
 
-const isCaseId = (value: string) => /^QR-[a-f0-9]{32}$/.test(value);
+const isCaseId = (value: string) => caseIdPattern.test(value);
 
 const downloadedAttachment = z.object({
   name: z.string(),
@@ -34,11 +36,13 @@ const downloadedAttachment = z.object({
 
 export function RightsTracking({
   active,
+  mode = "query",
   receipt,
   notice,
   onAppeal,
 }: {
   active: boolean;
+  mode?: "query" | "account";
   receipt: Receipt | null;
   notice: RightsNotice | null;
   onAppeal: (caseId: string) => void;
@@ -53,6 +57,8 @@ export function RightsTracking({
   } | null>(null);
   const [items, setItems] = useState<z.infer<typeof casesSchema> | null>(null);
   const [listPage, setListPage] = useState(1);
+  const [typeFilter, setTypeFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [listError, setListError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -76,14 +82,19 @@ export function RightsTracking({
     }
   }, [receipt]);
   useEffect(() => {
-    if (!active || !snapshot.identity || !request) return;
+    if (mode !== "account" || !active || !snapshot.identity || !request) return;
     const controller = new AbortController();
     setListError("");
-    void request(
-      `/api/rights/mine?page=${listPage}&page_size=20`,
-      casesSchema,
-      { signal: controller.signal },
-    )
+    setItems(null);
+    const params = new URLSearchParams({
+      page: String(listPage),
+      page_size: "20",
+    });
+    if (typeFilter) params.set("type", typeFilter);
+    if (statusFilter) params.set("status", statusFilter);
+    void request(`/api/rights/mine?${params}`, casesSchema, {
+      signal: controller.signal,
+    })
       .then((result) => {
         if (!controller.signal.aborted) setItems(result);
       })
@@ -91,7 +102,15 @@ export function RightsTracking({
         if (!controller.signal.aborted) setListError(safeError(failure));
       });
     return () => controller.abort();
-  }, [active, snapshot.identity, request, listPage]);
+  }, [
+    mode,
+    active,
+    snapshot.identity,
+    request,
+    listPage,
+    typeFilter,
+    statusFilter,
+  ]);
 
   function run(action: () => Promise<void>) {
     if (lock.current) return;
@@ -127,6 +146,7 @@ export function RightsTracking({
             post({ receipt_token: receiptToken }),
           )
         : await request!(path, caseSchema);
+      if (result.case_id !== caseId) throw new Error("case mismatch");
       if (mounted.current) {
         setDetails(result);
         setAccess({ caseId, ...(receiptToken ? { token: receiptToken } : {}) });
@@ -135,11 +155,16 @@ export function RightsTracking({
   }
   function track(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!isCaseId(number.trim()) || !isReceiptToken(token.trim())) {
-      setError("请输入完整事项编号与64位安全查询凭证。");
+    if (
+      !isCaseId(number.trim()) ||
+      (token.trim()
+        ? !isReceiptToken(token.trim())
+        : !snapshot.identity || !request)
+    ) {
+      setError("请输入正确工单编号及安全查询凭证，或登录本人账户后核验。");
       return;
     }
-    selectCase(number.trim(), token.trim());
+    selectCase(number.trim(), token.trim() || undefined);
   }
   function postCase(endpoint: string, schema: typeof caseSchema, body: object) {
     if (!access) throw new Error("missing access");
@@ -154,104 +179,168 @@ export function RightsTracking({
       }),
     );
   }
-  const closed = !details || ["closed", "withdrawn"].includes(details.status);
+  const closed =
+    !details ||
+    ["closed", "withdrawn", "not_accepted"].includes(details.status);
 
   return (
     <div className="rights-tracking">
-      <section className="rights-section" aria-labelledby="rights-mine-heading">
-        <p className="rights-kicker">MY CASES</p>
-        <h2 id="rights-mine-heading">我的申请</h2>
-        {snapshot.identity ? (
-          <>
-            {listError && (
-              <p role="alert" className="rights-error">
-                {listError}
-              </p>
-            )}
-            {items?.items.length === 0 && <p>当前账户暂无办理事项。</p>}
-            {items && items.items.length > 0 && (
-              <ul className="rights-case-list">
-                {items.items.map((item) => (
-                  <li key={item.case_id}>
-                    <div>
-                      <strong>{issueName(item.type)}</strong>
-                      <p>
-                        {item.case_id} · {displayTime(item.created_at)} ·{" "}
-                        {statusLabel(item.status)}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => selectCase(item.case_id)}
-                    >
-                      查看详情
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {items && items.total > items.page_size && (
-              <nav className="rights-actions" aria-label="事项分页">
-                <Button
-                  variant="outline"
-                  disabled={listPage <= 1}
-                  onClick={() => setListPage((value) => value - 1)}
-                >
-                  上一页
-                </Button>
-                <span>第 {listPage} 页</span>
-                <Button
-                  variant="outline"
-                  disabled={listPage * items.page_size >= items.total}
-                  onClick={() => setListPage((value) => value + 1)}
-                >
-                  下一页
-                </Button>
-              </nav>
-            )}
-            {!items && !listError && (
-              <p role="status">正在读取账户申请记录。</p>
-            )}
-          </>
-        ) : (
-          <p>
-            无需注册即可凭安全查询凭证办理及查询。已使用站内账户提交的事项也可在{" "}
-            <Link className="text-link" to="/login">
-              登录
-            </Link>{" "}
-            后查看。
-          </p>
-        )}
-      </section>
-      <form className="rights-form" onSubmit={track}>
-        <h2>凭证查询</h2>
-        <FormField label="事项编号">
-          <Input
-            required
-            value={number}
-            maxLength={128}
-            onChange={(event) => setNumber(event.target.value)}
-            autoComplete="off"
-          />
-        </FormField>
-        <FormField label="安全查询凭证">
-          <PasswordInput
-            required
-            value={token}
-            maxLength={64}
-            onChange={(event) => setToken(event.target.value)}
-            autoComplete="off"
-          />
-        </FormField>
-        <Button
-          className="rights-primary"
-          type="submit"
-          disabled={busy || notice?.tracking_enabled === false}
+      {mode === "account" && (
+        <section
+          className="rights-section"
+          aria-labelledby="rights-mine-heading"
         >
-          {busy ? "处理中…" : "查询办理进度"}
-        </Button>
-      </form>
+          <p className="rights-kicker">MY CASES</p>
+          <h2 id="rights-mine-heading">我的工单</h2>
+          {snapshot.identity ? (
+            <>
+              <div className="rights-query-filters">
+                <FormField label="事项类型筛选">
+                  <Select
+                    value={typeFilter}
+                    onChange={(e) => {
+                      setListPage(1);
+                      setDetails(null);
+                      setAccess(null);
+                      setTypeFilter(e.currentTarget.value);
+                    }}
+                  >
+                    <option value="">全部事项</option>
+                    {issueTypes.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+                <FormField label="办理状态筛选">
+                  <Select
+                    value={statusFilter}
+                    onChange={(e) => {
+                      setListPage(1);
+                      setDetails(null);
+                      setAccess(null);
+                      setStatusFilter(e.currentTarget.value);
+                    }}
+                  >
+                    <option value="">全部状态</option>
+                    {[
+                      "pending",
+                      "accepted",
+                      "processing",
+                      "supplement",
+                      "execution",
+                      "feedback",
+                      "closed",
+                      "withdrawn",
+                      "not_accepted",
+                    ].map((value) => (
+                      <option key={value} value={value}>
+                        {statusLabel(value)}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+              </div>
+              {listError && (
+                <p role="alert" className="rights-error">
+                  {listError}
+                </p>
+              )}
+              {items?.items.length === 0 && <p>当前账户暂无办理事项。</p>}
+              {items && items.items.length > 0 && (
+                <ul className="rights-case-list">
+                  {items.items.map((item) => (
+                    <li key={item.case_id}>
+                      <div>
+                        <strong>{issueName(item.type)}</strong>
+                        <p>
+                          {item.case_id} · {displayTime(item.created_at)} ·{" "}
+                          {statusLabel(item.display_status || item.status)}
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => selectCase(item.case_id)}
+                      >
+                        查看详情
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {items && items.total > items.page_size && (
+                <nav className="rights-actions" aria-label="事项分页">
+                  <Button
+                    variant="outline"
+                    disabled={listPage <= 1}
+                    onClick={() => setListPage((value) => value - 1)}
+                  >
+                    上一页
+                  </Button>
+                  <span>第 {listPage} 页</span>
+                  <Button
+                    variant="outline"
+                    disabled={listPage * items.page_size >= items.total}
+                    onClick={() => setListPage((value) => value + 1)}
+                  >
+                    下一页
+                  </Button>
+                </nav>
+              )}
+              {!items && !listError && (
+                <p role="status">正在读取账户工单记录。</p>
+              )}
+            </>
+          ) : (
+            <p>
+              无需注册即可凭安全查询凭证办理及查询。已使用站内账户提交的事项也可在{" "}
+              <Link className="text-link" to="/login">
+                登录
+              </Link>{" "}
+              后查看。
+            </p>
+          )}
+        </section>
+      )}
+      {mode === "query" && (
+        <form className="rights-form" onSubmit={track}>
+          <h2>工单身份核验</h2>
+          <FormField label="工单编号">
+            <Input
+              required
+              value={number}
+              maxLength={128}
+              onChange={(event) => setNumber(event.target.value)}
+              autoComplete="off"
+            />
+          </FormField>
+          <FormField
+            label="安全查询凭证"
+            hint={
+              snapshot.identity
+                ? "本人账户查询时可留空；他人编号不能作为授权依据。"
+                : "提交工单时领取的64位凭证。"
+            }
+          >
+            <PasswordInput
+              required={!snapshot.identity}
+              value={token}
+              maxLength={64}
+              onChange={(event) => setToken(event.target.value)}
+              autoComplete="off"
+            />
+          </FormField>
+          <Button
+            className="rights-primary"
+            type="submit"
+            disabled={busy || notice?.tracking_enabled === false}
+          >
+            {busy ? "处理中…" : "查询办理进度"}
+          </Button>
+        </form>
+      )}
       {error && (
         <p role="alert" className="rights-error">
           {error}
@@ -263,10 +352,10 @@ export function RightsTracking({
           className="rights-form"
           aria-labelledby="rights-case-detail-heading"
         >
-          <h2 id="rights-case-detail-heading">事项详情</h2>
+          <h2 id="rights-case-detail-heading">工单详情</h2>
           <dl className="rights-case-detail">
             <div>
-              <dt>事项编号</dt>
+              <dt>工单编号</dt>
               <dd>{details.case_id}</dd>
             </div>
             <div>
@@ -279,8 +368,18 @@ export function RightsTracking({
             </div>
             <div>
               <dt>办理状态</dt>
-              <dd>{statusLabel(details.status)}</dd>
+              <dd>{statusLabel(details.display_status || details.status)}</dd>
             </div>
+            {details.timeline.length > 0 && (
+              <div>
+                <dt>最新处理进展</dt>
+                <dd>
+                  {details.timeline.at(-1)?.message ||
+                    statusLabel(details.timeline.at(-1)!.status)}{" "}
+                  · {displayTime(details.timeline.at(-1)!.created_at)}
+                </dd>
+              </div>
+            )}
             {details.record_id != null && (
               <div>
                 <dt>关联史事</dt>
@@ -318,7 +417,12 @@ export function RightsTracking({
                 return value ? (
                   <div key={key}>
                     <dt>{label}</dt>
-                    <dd>{value}</dd>
+                    <dd>
+                      {key === "report_category"
+                        ? (reportCategories.find(([id]) => id === value)?.[1] ??
+                          value)
+                        : value}
+                    </dd>
                   </div>
                 ) : null;
               })}

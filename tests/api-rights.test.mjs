@@ -1323,3 +1323,669 @@ test("independent additive rights migration is repeatable and preserves existing
     d.close();
   }
 });
+
+for (const [name, load] of roots) {
+  test(`${name} independent ticket workflow: canonical identity, visibility, report recusal, lifecycle, filters`, async () => {
+    const d = setup(),
+      app = await load();
+    try {
+      d.database
+        .exec(`INSERT INTO users(id,username,password_hash,role) VALUES (6,'synthetic-handler-six','synthetic','SupervisorGeneral'),(7,'synthetic-unbound-seven','synthetic','user');
+        INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251501','TEST-IDENTITY-ALPHA',datetime('now'));
+        UPDATE users SET roster_exam_no='0424251501',access_level=1 WHERE id=2;
+        INSERT INTO characters(id,name) VALUES(1,'TEST-CHARACTER-ALPHA');
+        INSERT INTO roster_character_bindings(exam_no,character_id,verified_by) VALUES('0424251501',1,1);
+        UPDATE records SET title='Synthetic readable',related_character_ids='[]',access_level=0 WHERE id=10;
+        UPDATE record_versions SET body='TEST-IDENTITY-ALPHA candidate',status='published',access_level=0 WHERE record_id=10;
+        UPDATE records SET title='TEST-IDENTITY-ALPHA hidden',access_level=6 WHERE id=11;
+        UPDATE record_versions SET body='TEST-IDENTITY-ALPHA hidden',status='published',access_level=6 WHERE record_id=11;
+        UPDATE records SET title='Synthetic related',related_character_ids='[1]',access_level=1 WHERE id=12;
+        UPDATE record_versions SET body='No textual reference',status='published',access_level=1 WHERE record_id=12;
+        INSERT INTO records(id,title,grade,author_id,status,access_level) VALUES(13,'TEST-IDENTITY-ALPHA draft version','八上',1,'approved',0),(14,'Synthetic only hidden version','八上',1,'approved',0),(15,'TEST-IDENTITY-ALPHA unapproved','八上',1,'draft',0),(16,'Synthetic same surname','八上',1,'approved',0);
+        INSERT INTO record_versions(record_id,name,body,is_original,status,access_level) VALUES (13,'draft','TEST-IDENTITY-ALPHA',1,'draft',0),(14,'public','Other content',1,'published',0),(14,'private','TEST-IDENTITY-ALPHA',0,'published',6),(15,'draft','TEST-IDENTITY-ALPHA',1,'draft',0),(16,'public','TEST-IDENTITY-BETA',1,'published',0);`);
+      const env = {
+        DB: d,
+        JWT_SECRET: SECRET,
+        RIGHTS_DATA_KEY: key,
+        RIGHTS_ACCEPTANCE_ENABLED: "true",
+        RIGHTS_PRIVACY_APPROVED: "true",
+        RIGHTS_RECUSAL_POLICY_APPROVED: "true",
+        RIGHTS_NOTIFICATION_CHANNEL_APPROVED: "true",
+      };
+      const tokens = {};
+      for (let i = 1; i <= 7; i++)
+        tokens[i] = await signJWT({ userId: i }, SECRET);
+      async function call(
+        method,
+        path,
+        user = null,
+        body,
+        rev,
+        idem,
+        extra = {},
+      ) {
+        const headers = {
+          "CF-Connecting-IP": "192.0.2.9",
+          "X-Record-Management": "true",
+          ...extra,
+        };
+        if (user) headers.Authorization = "Bearer " + (tokens[user] || user);
+        if (body !== undefined) headers["Content-Type"] = "application/json";
+        if (rev != null) headers["If-Match"] = `"${rev}"`;
+        if (idem) headers["Idempotency-Key"] = idem;
+        const request = new Request("https://synthetic.example" + path, {
+          method,
+          headers,
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        return name === "Worker"
+          ? app.fetch(request, env, {})
+          : app.onRequest({
+              request,
+              env,
+              params: {
+                path: new URL(request.url).pathname.slice(5).split("/"),
+              },
+              waitUntil() {},
+            });
+      }
+      const conf = {
+        requested_open: true,
+        notice_version: "synthetic-ticket-v1",
+        privacy_notice: "synthetic approved identity and ticket policy",
+        retention_days: 30,
+        allowed_handler_ids: [1, 3, 4, 5, 6],
+        conflict_screener_ids: [3],
+        approved_policy_reference: "synthetic independent decision",
+        anonymous_submission_enabled: true,
+        confirmed_contact: null,
+      };
+      const { requested_open, confirmed_contact, ...approved } = conf;
+      env.RIGHTS_POLICY_SHA256 = createHash("sha256")
+        .update(
+          JSON.stringify({
+            ...approved,
+            guardian_consent_enabled: false,
+            guardian_verifier_ids: [],
+          }),
+        )
+        .digest("hex");
+      assert.equal(
+        (await call("PUT", "/api/rights/admin/config", 1, conf, 1)).status,
+        200,
+      );
+      const query = {
+        name: "TEST-IDENTITY-ALPHA",
+        age_confirmed_14_plus: true,
+        consent: true,
+        notice_version: "synthetic-ticket-v1",
+        page: 1,
+        page_size: 20,
+        grade: "",
+        type: "",
+      };
+      assert.equal((await call("GET", "/api/rights/records")).status, 401);
+      const identity = await (
+        await call("GET", "/api/rights/records", 2)
+      ).json();
+      assert.equal(identity.legal_name, null);
+      assert.equal(identity.bound, true);
+      assert.equal(identity.query_enabled, false);
+      assert.equal(
+        (await call("POST", "/api/rights/records/query", 2, query)).status,
+        403,
+      );
+      env.RIGHTS_OWN_RECORD_LOOKUP_APPROVED_SHA256 = env.RIGHTS_POLICY_SHA256;
+      assert.equal(
+        (await (await call("GET", "/api/rights/records", 2)).json()).legal_name,
+        null,
+      );
+      const confirmedAge = {
+        age_confirmed_14_plus: true,
+        consent: true,
+        notice_version: query.notice_version,
+      };
+      const identityPost = await call(
+        "POST",
+        "/api/rights/records/identity",
+        2,
+        confirmedAge,
+      );
+      assert.equal(identityPost.status, 200);
+      assert.equal((await identityPost.json()).legal_name, query.name);
+      const { age_confirmed_14_plus, ...withoutAge } = query;
+      assert.equal(age_confirmed_14_plus, true);
+      for (const bad of [
+        withoutAge,
+        { ...query, age_confirmed_14_plus: false },
+        { ...query, age_confirmed_14_plus: "true" },
+      ]) {
+        for (const path of [
+          "/api/rights/records/identity",
+          "/api/rights/records/query",
+        ]) {
+          const r = await call("POST", path, 2, bad);
+          assert.equal(r.status, 403);
+          assert.equal((await r.json()).code, "guardian_consent_required");
+        }
+      }
+      assert.equal(
+        (await call("POST", "/api/rights/records/identity", 7, confirmedAge))
+          .status,
+        403,
+      );
+
+      const lookup = await call("POST", "/api/rights/records/query", 2, query);
+      assert.equal(lookup.status, 200, await lookup.clone().text());
+      assert.equal(lookup.headers.get("Cache-Control"), "private, no-store");
+      const result = await lookup.json();
+      assert.equal(result.total, 2);
+      assert.deepEqual(
+        result.items
+          .map((r) => [r.id, r.match_type])
+          .sort((a, b) => a[0] - b[0]),
+        [
+          [10, "own_name_candidate"],
+          [12, "verified_character"],
+        ],
+      );
+      assert.ok(
+        result.items.every(
+          (r) => !("body" in r) && !("content" in r) && !("author_id" in r),
+        ),
+      );
+      const page = await (
+        await call("POST", "/api/rights/records/query", 2, {
+          ...query,
+          page_size: 1,
+        })
+      ).json();
+      assert.equal(page.items.length, 1);
+      assert.equal(page.total, 2);
+      assert.equal(
+        (
+          await call("POST", "/api/rights/records/query", 2, {
+            ...query,
+            name: "TEST-IDENTITY-BETA",
+          })
+        ).status,
+        403,
+      );
+      assert.equal(
+        (await call("POST", "/api/rights/records/query", 7, query)).status,
+        403,
+      );
+      assert.equal(
+        (
+          await call("POST", "/api/rights/records/query", 2, {
+            ...query,
+            consent: false,
+          })
+        ).status,
+        403,
+      );
+      assert.equal(
+        (
+          await call("POST", "/api/rights/records/query", 2, {
+            ...query,
+            notice_version: "stale",
+          })
+        ).status,
+        403,
+      );
+      d.database.exec(
+        "UPDATE class_roster SET revoked_at=datetime('now') WHERE exam_no='0424251501'",
+      );
+      assert.equal(
+        (await call("POST", "/api/rights/records/query", 2, query)).status,
+        403,
+      );
+      d.database.exec(
+        "UPDATE class_roster SET revoked_at=NULL WHERE exam_no='0424251501'",
+      );
+      // Actual private plugin credential must not gain account lookup or report access.
+      const privCred = await call("POST", "/api/plugin-credentials", 1, {
+        scopes: ["rights:read", "rights:review"],
+        expires_in_seconds: 900,
+        request_id: randomUUID(),
+      });
+      assert.equal(privCred.status, 201, await privCred.clone().text());
+      const plugin = (await privCred.json()).token;
+      assert.equal(
+        (await call("GET", "/api/rights/records", plugin)).status,
+        403,
+      );
+      assert.equal(
+        (await call("POST", "/api/rights/records/query", plugin, query)).status,
+        403,
+      );
+      assert.equal((await call("GET", "/api/rights/mine", plugin)).status, 403);
+      const request = (type, extra = {}) => ({
+        type,
+        consent: true,
+        notice_version: "synthetic-ticket-v1",
+        age_confirmed_14_plus: true,
+        receipt_token: receipt(),
+        ...extra,
+      });
+      const submit = async (
+        type,
+        extra = {},
+        path = "/api/rights/cases",
+        owner = 2,
+        idem = randomUUID(),
+      ) => {
+        const b = request(type, extra);
+        const r = await call("POST", path, owner, b, null, idem);
+        assert.equal(r.status, 201, await r.clone().text());
+        return { body: b, data: await r.json(), idem };
+      };
+      const detail = async (id, user = 1) => {
+        const r = await call("GET", `/api/rights/admin/cases/${id}`, user);
+        assert.equal(r.status, 200, await r.clone().text());
+        return r.json();
+      };
+      const action = async (id, user, body, expected = 200) => {
+        const current = await detail(id, user);
+        const r = await call(
+          "PUT",
+          `/api/rights/admin/cases/${id}/action`,
+          user,
+          body,
+          current.revision,
+          randomUUID(),
+        );
+        assert.equal(r.status, expected, await r.clone().text());
+        return r.json();
+      };
+      const intake = await submit("record_deletion", { record_id: 10 });
+      assert.equal(intake.data.type, "record_deletion");
+      const objection = await submit("record_objection", {
+        record_id: 10,
+        fields: {
+          disputed_content: "synthetic passage",
+          objection_type: "事实异议",
+          objection_reason: "synthetic reason",
+        },
+      });
+      const alias = await submit("privacy_protection", {
+        fields: {
+          related_page: "synthetic page",
+          personal_information: "synthetic mark",
+          protection_measure: "匿名",
+          additional_notes: "synthetic",
+        },
+      });
+      assert.equal(alias.data.type, "privacy");
+      assert.equal(
+        (
+          await call(
+            "POST",
+            "/api/rights/cases",
+            2,
+            request("record_correction", {
+              record_id: 10,
+              fields: { objection_type: "wrong field" },
+            }),
+            null,
+            randomUUID(),
+          )
+        ).status,
+        400,
+      );
+      await submit("record_correction", {
+        fields: {
+          original_content: "old",
+          proposed_correction: "new",
+          correction_reason: "reason",
+          factual_basis: "basis",
+        },
+      });
+      assert.equal(
+        (await call("GET", `/api/rights/cases/${objection.data.case_id}`, 7))
+          .status,
+        404,
+      );
+      assert.equal(
+        (
+          await call(
+            "POST",
+            `/api/rights/cases/${objection.data.case_id}/track`,
+            null,
+            { receipt_token: receipt() },
+          )
+        ).status,
+        404,
+      );
+      assert.equal(
+        (await call("GET", "/api/rights/mine?type=privacy_protection", 2))
+          .status,
+        200,
+      );
+      const privacy = await (
+        await call("GET", "/api/rights/mine?type=privacy_protection", 2)
+      ).json();
+      assert.equal(privacy.total, 1);
+      // Lifecycle pin explicitly absent, then synthetic approved: no fabricated authority.
+      assert.ok(
+        !(await detail(intake.data.case_id)).allowed_actions.includes("reject"),
+      );
+      env.RIGHTS_TICKET_LIFECYCLE_APPROVED_SHA256 = env.RIGHTS_POLICY_SHA256;
+      await action(
+        intake.data.case_id,
+        1,
+        { action: "reject", public_message: "reason only" },
+        403,
+      );
+      const rejected = await action(intake.data.case_id, 1, {
+        action: "reject",
+        public_message: "synthetic lawful reason",
+        remedy_guidance: "synthetic remedy",
+        decision_reference: "synthetic approved resolution",
+      });
+      assert.equal(rejected.status, "closed");
+      assert.equal(rejected.display_status, "not_accepted");
+      assert.equal(rejected.disposition, "not_accepted");
+      const safeRejected = await (
+        await call(
+          "GET",
+          `/api/rights/admin/cases/${intake.data.case_id}`,
+          plugin,
+        )
+      ).json();
+      assert.equal(safeRejected.display_status, "not_accepted");
+      assert.equal(safeRejected.disposition, "not_accepted");
+      assert.ok(
+        !JSON.stringify(safeRejected).includes("synthetic lawful reason") &&
+          !JSON.stringify(safeRejected).includes("synthetic remedy") &&
+          !("audit" in safeRejected),
+      );
+      assert.match(rejected.feedback, /synthetic remedy/);
+      const denied = await (
+        await call("GET", "/api/rights/mine?status=rejected", 2)
+      ).json();
+      assert.equal(denied.total, 1);
+      const closed = await (
+        await call("GET", "/api/rights/mine?status=closed", 2)
+      ).json();
+      assert.equal(closed.total, 0);
+      const reopened = await action(intake.data.case_id, 1, {
+        action: "reopen",
+        public_message: "synthetic lawful reopening",
+        decision_reference: "synthetic new approval",
+      });
+      assert.equal(reopened.status, "processing");
+      assert.equal(reopened.disposition, null);
+      assert.ok(
+        reopened.timeline.some((e) =>
+          String(e.message).includes("synthetic remedy"),
+        ),
+      );
+      assert.ok(
+        reopened.audit.some(
+          (e) =>
+            e.action === "reopen" &&
+            String(e.detail).includes("synthetic lawful reason"),
+        ),
+      );
+      const withdrawal = await call(
+        "POST",
+        `/api/rights/cases/${objection.data.case_id}/withdraw`,
+        2,
+        {},
+        null,
+        randomUUID(),
+      );
+      assert.equal(withdrawal.status, 200);
+      assert.ok(
+        !(await detail(objection.data.case_id)).allowed_actions.includes(
+          "reopen",
+        ),
+      );
+      await action(
+        objection.data.case_id,
+        1,
+        {
+          action: "reopen",
+          public_message: "not allowed",
+          decision_reference: "not allowed",
+        },
+        403,
+      );
+      // Dedicated report initial case + metadata written atomically. Original
+      // report targets plus linked record author must remain permanently excluded.
+      const beforeCases = d.database
+        .prepare("SELECT count(*) AS n FROM rights_cases")
+        .get().n;
+      const beforeEvents = d.database
+        .prepare("SELECT count(*) AS n FROM rights_events")
+        .get().n;
+      d.database.exec(
+        "CREATE TRIGGER synthetic_abort_ticket_meta BEFORE INSERT ON rights_ticket_meta WHEN NEW.supervision=1 BEGIN SELECT RAISE(ABORT,'synthetic interrupted metadata insert'); END;",
+      );
+      const failed = await call(
+        "POST",
+        "/api/rights/reports",
+        2,
+        request("record_report", {
+          description: "synthetic transaction rollback",
+          fields: { report_category: "other" },
+        }),
+        null,
+        randomUUID(),
+      );
+      assert.equal(failed.status, 503);
+      assert.equal(
+        d.database.prepare("SELECT count(*) AS n FROM rights_cases").get().n,
+        beforeCases,
+      );
+      assert.equal(
+        d.database.prepare("SELECT count(*) AS n FROM rights_events").get().n,
+        beforeEvents,
+      );
+      d.database.exec("DROP TRIGGER synthetic_abort_ticket_meta");
+      const report = await submit(
+        "record_report",
+        {
+          record_id: 10,
+          reported_user_ids: [4, 5],
+          anonymous: true,
+          description: "SYNTHETIC PRIVATE ALLEGATION",
+          fields: {
+            report_category: "charter_violation",
+            reported_object: "SYNTHETIC PRIVATE OBJECT",
+          },
+        },
+        "/api/rights/reports",
+        null,
+      );
+      const id = report.data.case_id;
+      const repeat = await call(
+        "POST",
+        "/api/rights/reports",
+        null,
+        report.body,
+        null,
+        report.idem,
+      );
+      assert.equal(repeat.status, 200);
+      assert.equal((await repeat.json()).case_id, id);
+      assert.equal(
+        (
+          await call(
+            "POST",
+            "/api/rights/reports",
+            null,
+            { ...report.body, description: "changed" },
+            null,
+            report.idem,
+          )
+        ).status,
+        409,
+      );
+      assert.equal(
+        d.database
+          .prepare(
+            "SELECT COUNT(*) AS n FROM rights_ticket_meta WHERE case_id=?",
+          )
+          .get(id).n,
+        1,
+      );
+      for (const target of [1, 4, 5, 6])
+        assert.equal(
+          (await call("GET", `/api/rights/admin/cases/${id}`, target)).status,
+          404,
+        );
+      const screen = await detail(id, 3);
+      assert.equal(screen.subject_resolution_mode, "multiple");
+      assert.deepEqual(
+        screen.conflict_user_ids.sort((a, b) => a - b),
+        [1, 4, 5],
+      );
+      assert.equal(screen.record_id, null);
+      assert.ok(!JSON.stringify(screen).includes("SYNTHETIC PRIVATE"));
+      await action(
+        id,
+        3,
+        {
+          action: "resolve_subject",
+          subject_user_ids: [4, 5],
+          decision_reference: "attempt remove original conflict",
+        },
+        403,
+      );
+      const resolution = await action(id, 3, {
+        action: "resolve_subject",
+        subject_user_ids: [1, 4, 5],
+        decision_reference: "synthetic independent recusal review",
+      });
+      assert.ok(resolution.description.includes("PRIVATE ALLEGATION"));
+      for (const target of [1, 4, 5]) {
+        assert.equal(
+          (await call("GET", `/api/rights/admin/cases/${id}`, target)).status,
+          404,
+        );
+        const l = await (
+          await call("GET", "/api/rights/admin/cases?category=report", target)
+        ).json();
+        assert.ok(!l.items.some((r) => r.case_id === id));
+        const n = await (
+          await call("GET", "/api/rights/admin/notifications", target)
+        ).json();
+        assert.ok(!n.items.some((r) => r.case_id === id));
+      }
+      assert.equal(
+        (await detail(id, 6)).description,
+        "SYNTHETIC PRIVATE ALLEGATION",
+      );
+      const accessible = await (
+        await call("GET", "/api/rights/admin/cases?category=report", 6)
+      ).json();
+      assert.equal(accessible.statistics.active, 1);
+      assert.equal(
+        (
+          await call("POST", `/api/rights/cases/${id}/track`, null, {
+            receipt_token: report.body.receipt_token,
+          })
+        ).status,
+        200,
+      );
+      const legacyInvalid = await call(
+        "POST",
+        "/api/rights/cases",
+        2,
+        request("record_report", {
+          record_id: 10,
+          reported_user_ids: [4, 5],
+          description: "synthetic incompatible legacy input",
+        }),
+        null,
+        randomUUID(),
+      );
+      assert.equal(legacyInvalid.status, 400);
+      const legacy = await submit(
+        "record_report",
+        { record_id: 10, description: "legacy report private" },
+        "/api/rights/cases",
+        2,
+      );
+      assert.equal(
+        (await call("GET", `/api/rights/admin/cases/${legacy.data.case_id}`, 6))
+          .status,
+        404,
+      );
+      assert.equal(
+        (await detail(legacy.data.case_id, 3)).subject_resolution_mode,
+        "multiple",
+      );
+      assert.equal(
+        (
+          await call(
+            "POST",
+            "/api/rights/reports",
+            2,
+            request("staff_report", {
+              anonymous: true,
+              description: "synthetic",
+              fields: { report_category: "other" },
+            }),
+            null,
+            randomUUID(),
+          )
+        ).status,
+        409,
+      );
+      const service = await (
+        await call("GET", "/api/rights/admin/cases?category=non_report", 6)
+      ).json();
+      assert.ok(
+        service.items.every(
+          (r) => !["record_report", "staff_report"].includes(r.type),
+        ),
+      );
+    } finally {
+      d.close();
+    }
+  });
+}
+test("ticket metadata migration idempotently upgrades old schema and matches fresh schema", () => {
+  const old = new IsolatedD1(),
+    fresh = new IsolatedD1();
+  try {
+    const upgrade = fs.readFileSync(
+      new URL(
+        "../worker/migration-rights-ticket-workflow.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    old.database.exec(
+      schema.split("-- Additive independent ticket workflow")[0],
+    );
+    fresh.database.exec(schema);
+    old.database.exec(
+      "INSERT INTO users(id,username,password_hash) VALUES(1,'synthetic-owner','synthetic')",
+    );
+    old.database.exec(
+      "INSERT INTO rights_cases(case_id,type,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,retention_days) VALUES('QR-00000000000000000000000000000001','record_access','old-receipt','old-key','old-digest','preserved-envelope','old','old-sha',30)",
+    );
+    const before = old.database.prepare("SELECT * FROM rights_cases").all();
+    old.database.exec(upgrade);
+    old.database.exec(upgrade);
+    assert.deepEqual(
+      old.database.prepare("SELECT * FROM rights_cases").all(),
+      before,
+    );
+    assert.deepEqual(
+      old.database.prepare("PRAGMA table_info(rights_ticket_meta)").all(),
+      fresh.database.prepare("PRAGMA table_info(rights_ticket_meta)").all(),
+    );
+    assert.deepEqual(
+      old.database.prepare("PRAGMA foreign_key_check").all(),
+      [],
+    );
+  } finally {
+    old.close();
+    fresh.close();
+  }
+});

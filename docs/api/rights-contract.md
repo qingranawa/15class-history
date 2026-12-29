@@ -35,7 +35,7 @@ JSON.stringify({
 
 ## 事项及公开办理
 
-站内 `/rights` 提供权利告知、办理申请、我的申请及监护人确认与撤销，史事阅读页面可携带已知史事编号进入办理。`/admin?tab=rights` 为符合权限的管理及监护核验入口。页面状态由下述真实接口确定，而非以页面可访问作为受理开放的依据。
+站内 `/rights` 提供权利告知与业务导航，工单、凭证查询、本人史事及监督举报使用第二阶段独立路由。史事阅读页面可携带已知史事编号进入办理。账号中心的「我的工单」及后台 `/admin?tab=tickets`、`/admin?tab=reports` 分别提供本人查看、工单办理、独立监督；旧入口继续兼容。页面状态由真实接口确定，而非以页面可访问作为受理开放的依据。
 
 `GET /api/rights` 返回真实 `open`、`types`、已批准的 `privacy_notice` 和 `notice_version`、联系入口、附件额度、`tracking_enabled`、`anonymous_submission_enabled`、`guardian_consent_enabled`。以下定位/说明任选可识别事项，而非提交证明条件。
 
@@ -107,3 +107,15 @@ JSON.stringify({
 `node --test tests/api-rights.test.mjs` 对真实 Worker 与 Pages 两个入口使用合成 SQLite/D1 适配器，验证真实登记、去重、匿名凭证、授权/回避、原子正规史事执行证据、并发配置/角色/会话撤销、跨源和限流、附件加密、状态/通知、双核验监护同意以及迁移。未使用生产人员、案卷、录音、真实邮件或生产密钥。
 
 正式启用仍需经授权实际制度、回避及监护核验程序、真实受理联系方式、保留周期批准、独立密钥安全注入、生产 D1 迁移及清理调度，生产环境管理员与监护人操作链路的真实验收。未满足条件时保留权利告知及依法可用的替代联系渠道，不伪造办理成功。
+
+## 工单与独立监督入口（第二阶段）
+
+升级已有数据库时，先执行 `worker/migration-rights.sql`（已执行也可重复），再执行 `worker/migration-rights-ticket-workflow.sql`。后者仅追加 `rights_ticket_meta`，旧工单、历史审计、监护凭证与冻结史事均保持原样；新建库 `worker/schema.sql` 已包含同结构。数据库迁移及正式授权仍须完成独立运行验收。
+
+- 权利首页 `/rights`、按事项办理 `/rights/ticket?type=...`、安全查询 `/rights/query`、本人史事查阅 `/rights/records`、监督举报 `/rights/report`、个人工单 `/account?tab=tickets` 独立入口。第十八条的权利行使不受成员身份及访问等级限制；不能自动核查或访问的史事，请由权利查阅工单走依法独立核查，不向未授权用户显示题目、正文或存在性。
+- 新专属可选字段：异议 `objection_type`；更正 `correction_reason,factual_basis`；隐私 `related_page,additional_notes`；其他权利 `subject`。旧字段保持有效，`privacy_protection` 作为 `privacy` 的别名，不改变历史类型；申诉保留 `original_case_id,appeal_reason`。各项仍按可识别事项受理，不将证据、删除原因或注册身份当作普遍必要条件。
+- `GET /api/rights/records` 仅实际站内认证用户可获取自己的经核验名册绑定状态、当期告知版本和 `query_enabled`，不读取或返回姓名。年满十四周岁须本人明确确认年龄条件与当前个人信息处理告知后，方可通过 `POST /api/rights/records/identity` 发送 `{age_confirmed_14_plus:true,consent:true,notice_version}` 获取经核验的本人姓名。`POST /api/rights/records/query` 在消息体提交 `{name,age_confirmed_14_plus:true,consent:true,notice_version,page,page_size,grade?,type?}`；未满十四周岁或不能确认年龄条件时，当前自动查询尚无独立获准的监护同意机制，不采集姓名或执行自动搜索；提供现有真实监护核验及人工查阅途径，权利行使不受年龄条件限制。服务端把用户输入与自身仍有效的 canonical 名册姓名核对，仅当另行正式批准的 `RIGHTS_OWN_RECORD_LOOKUP_APPROVED_SHA256` 与核准 `RIGHTS_POLICY_SHA256` 一致才可查询。用户名、显示名、任意姓名、未验证绑定、撤销绑定、插件凭证或旧告知绝不授予查询权限。只匹配普通阅读等级内、已审定且至少一个已发布可读版本的史事，依据经独立核验的人物绑定或可读版本姓名文本，去重且只返回 `{id,title,date,grade,type,match_type,detail_url}`；`verified_character` 表示经核实的结构化关联，`own_name_candidate` 仅供后续独立核查，不能被视为身份或名誉认定。不得借此功能获取第三方名单、正文、隐藏史事、管理等级或未公开版本。未正式开放查询时不返回姓名，也不读取提交的姓名请求体；姓名仅在私有请求体发送，不进入URL。
+- `POST /api/rights/reports` 复用同一加密、监护、幂等、附件、防枚举、来源和限流规则，类型 `record_report|staff_report`，独立 `report_category` 白名单 `charter_violation|rights_violation|editorial_misconduct|abuse_of_authority|rights_handling_misconduct|other`，`fields.reported_object,alleged_behavior,related_persons` 以及可选 `record_id`、`reported_user_id` 或 `reported_user_ids`（真实已知的账号号）。匿名 `anonymous:true` 仅在独立已批准匿名政策下使用，不带账户 Authorization 或联系方式；仍可凭私有查询凭证追踪。旧 `/api/rights/cases` 的旧报告字段、已存工单保持兼容；不接受新增的多账号回避数组，必须使用专用路径，防止改变旧幂等摘要。新旧入口的新史事举报同样隔离待筛查。
+- 独立举报最初只允许已批准回避筛查员获取最小类别与回避账号标识，禁止浏览申请人、举报事实、材料、联系方式及内部审议。首批已知关联职员标识、关联史事作者/审核者持久登记为回避条件，不视为违规认定；当前史事作者/审核者也即时回避。经过独立核验的 `resolve_subject` 必须保留所有既有回避对象才能开放正常办理，并永不向涉事对象、申请人自己的管理身份或未获准人员开放。新筛查 `subject_resolution_mode:multiple` 返回 `conflict_user_ids` 并接受 `{subject_user_ids:[...],decision_reference}`；如独立证明无任何关联用户方可选择 `{subject_user_ids:[],no_implicated_user:true,decision_reference}`，不可删除原始提示，旧单主体 `legacy` 仍使用 `subject_user_id`。任意多个AI意见不能替代真实独立核验。
+- `GET /api/rights/mine` 和管理列表支持 `status,type,category,search,page,page_size`，类别 `non_report` 排除监督举报，`report` 仅举报。`search` 限事项号前缀。内部历史状态保留不变；`display_status`/`disposition` 区分 `not_accepted`（不予受理）与正常 `closed`（已办结）；`rejected` 为筛选兼容别名。`statistics.active` 为待受理、受理、办理、补充、执行和反馈实数汇总，排除已办结、不予受理、已撤回，按实际授权及类别计数。详情明确 `withdraw_allowed`、`supplements_allowed`。成功回执增加规范 `type`；所有事项仍须以实际账号或安全凭证查询，事项号本身不授权。
+- `reject` 及 `reopen` 是附加的正式办理权力，只有项目负责人层级、原已批准办理权限、当前正式政策与另行准确部署 `RIGHTS_TICKET_LIFECYCLE_APPROVED_SHA256`（等于经核准的 `RIGHTS_POLICY_SHA256`）共同具备时才提供。`reject` 仅待受理，必须 `public_message`（具体理由）、`remedy_guidance`（救济渠道）及 `decision_reference`（正式依据）；`reopen` 仅未过期已关闭，必须公开说明与正式依据；既往反馈、状态及加密审核证据保留，历史执行核验快照写入加密审计，新的执行需重新核对。撤回（包括内容与附件清除）和监护同意撤销均不等同于工单拒绝、删除史事或重开，已撤回工单不可重开。上述操作仍受原事务CAS、会话撤销、角色、回避、配置修订及幂等保护；没有真实政策和依据不得自动假定审批完成。
