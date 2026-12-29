@@ -239,8 +239,10 @@ export default function GuidePage() {
                   </p>
                   <p>
                     公开 HTTPS 地址不可用非标准端口。本机原生客户端可使用
-                    <code>http://localhost:8787/callback</code>（示例）、
-                    127.0.0.1 或 [::1]
+                    <code className="guide-page__callback">
+                      http://localhost:8787/callback
+                    </code>
+                    （示例）、 127.0.0.1 或 [::1]
                     的精确回调。示例端口不是通用配置，请从客户端设置或连接日志复制实际回调；必须提供实际的显式非80端口与路径。不支持其它
                     IP、私网、站内域名、通配符、查询、片段或编码，也不支持任意更换端口。身份未经核验，登记不授予权限。
                   </p>
