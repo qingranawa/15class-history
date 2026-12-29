@@ -102,7 +102,10 @@
   inset: 0 auto 0 12px;
   border-left: 1px solid var(--border);
 }
-.archive-record { position: absolute; left: 40px; width: calc(100% - 40px); min-width: 0; --archive-card-padding: 28px; }
+/* Chapter cards flow naturally; only ArchiveTimeline supplies measured columns. */
+.archive-record { position: relative; margin-inline-start: 40px; min-width: 0; --archive-card-padding: 28px; }
+.archive-record + .archive-record { margin-block-start: 24px; }
+.archive-record[data-column] { position: absolute; left: 40px; width: calc(100% - 40px); margin: 0; }
 .archive-timeline-node {
   position: absolute;
   z-index: 2;
@@ -283,7 +286,8 @@
   .archive-search-trigger kbd {display:none}
   .archive-sort {align-items:flex-start;flex-wrap:wrap}
   .archive-records::before { inset-inline-start: 10px; }
-  .archive-record { left: 34px; width: calc(100% - 34px); --archive-card-padding: 16px; }
+  .archive-record { margin-inline-start: 34px; --archive-card-padding: 16px; }
+  .archive-record[data-column] { left: 34px; width: calc(100% - 34px); margin-inline-start: 0; }
   .archive-timeline-node { left: -28px; }
   .archive-timeline-node::before { width: 20px; }
   .archive-record-link { padding: 16px; }
