@@ -22,7 +22,10 @@ import { handleUsersRoute } from "./routes/users.js";
 import { handleRosterRoute, handleUpdateAccessLevel } from "./routes/roster.js";
 import { handlePublicMcp, isPublicMcpPath } from "./routes/mcp-public-oauth.js";
 import { handleMcpDevice } from "./routes/mcp-device.js";
-import { handlePublications, runScheduledPublications } from "./routes/publications.js";
+import {
+  handlePublications,
+  runScheduledPublications,
+} from "./routes/publications.js";
 import { handleRights } from "./routes/rights.js";
 import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
 
@@ -74,7 +77,9 @@ export default {
     // API 路由
     let response;
     try {
-      if (/^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(path)) {
+      if (
+        /^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(path)
+      ) {
         response = await handlePublications(request, env, path);
       } else if (path === "/api/rights" || path.startsWith("/api/rights/")) {
         response = await handleRights(request, env, path);
