@@ -5,10 +5,17 @@ test("volume binding follows the current grade and leaves the catalog interactiv
 }) => {
   let gradeRequests = 0;
   const coverRequests: string[] = [];
+  const catalogRequests: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (/DeferredVolumeFooter|VolumeFooter|VolumeHeader/.test(path))
       coverRequests.push(path);
+    if (
+      /ArchiveCatalog|ArchiveFilters|ArchiveSearchEntry|RecordOrdering|RandomReading/.test(
+        path,
+      )
+    )
+      catalogRequests.push(path);
   });
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
@@ -23,6 +30,7 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   );
   const header = page.getByRole("region", { name: "卷首" });
   const end = page.getByRole("region", { name: "卷末" });
+  const catalog = page.getByRole("region", { name: "卷目" });
   // Begin with a cold direct reader: none of the book-cover modules belong
   // to its initial resource graph, including the footer scheduler itself.
   await page.goto("/?view=zhengshi&readingRecord=1");
@@ -32,8 +40,16 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   await expect(end).toHaveCount(0);
   expect(gradeRequests).toBe(0);
   expect(coverRequests).toEqual([]);
+  await expect(catalog).toHaveCount(0);
+  expect(catalogRequests).toEqual([]);
   await page.keyboard.press("Escape");
   await expect(header.getByText("九上卷", { exact: true })).toBeVisible();
+  await expect(
+    catalog.getByRole("button", { name: "搜索全部史事" }),
+  ).toBeVisible();
+  expect(catalogRequests.some((path) => /ArchiveCatalog/.test(path))).toBe(
+    true,
+  );
   gradeRequests = 0;
   await page.goto("/?view=grade&grade=七下");
   await expect(header.getByRole("heading", { name: "15班史记" })).toBeVisible();
@@ -42,7 +58,6 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   await expect(end.getByText("七下卷", { exact: true })).toBeVisible();
   await expect(header.getByText("岁在丙午", { exact: true })).toBeVisible();
   await expect(end.getByText("岁在丙午", { exact: true })).toBeVisible();
-  const catalog = page.getByRole("region", { name: "卷目" });
   await expect(
     catalog.getByRole("button", { name: /搜索全部史事/ }),
   ).toBeVisible();

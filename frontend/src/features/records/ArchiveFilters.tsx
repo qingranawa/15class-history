@@ -5,28 +5,44 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import {
-  LEGACY_GRADES, updateLegacyViewSearch, type LegacyGrade, type LegacySearch, type LegacyView,
+  LEGACY_GRADES,
+  updateLegacyViewSearch,
+  type LegacyGrade,
+  type LegacySearch,
+  type LegacyView,
 } from "@/app/legacy-routing";
-import { withoutRecordReader, type getArchiveView } from "./model";
+import { getArchiveView, withoutRecordReader } from "./model";
 
 const groups = [
-  ["史事", [
-    ["zhengshi", "正史"],
-    ["waishi", "外史"],
-    ["xishi", "戏史"],
-    ["latest", "最新"],
-  ]],
-  ["史书栏目", [
-    ["biographies", "列传"],
-    ["committee", "委员会史"],
-    ["timeline", "大事年表"],
-    ["topics", "专题史"],
-  ]],
-  ["资料与统计", [
-    ["characters", "相关人物"],
-    ["stats", "统计"],
-  ]],
-] as const satisfies readonly (readonly [string, readonly (readonly [LegacyView, string])[]])[];
+  [
+    "史事",
+    [
+      ["zhengshi", "正史"],
+      ["waishi", "外史"],
+      ["xishi", "戏史"],
+      ["latest", "最新"],
+    ],
+  ],
+  [
+    "史书栏目",
+    [
+      ["biographies", "列传"],
+      ["committee", "委员会史"],
+      ["timeline", "大事年表"],
+      ["topics", "专题史"],
+    ],
+  ],
+  [
+    "资料与统计",
+    [
+      ["characters", "相关人物"],
+      ["stats", "统计"],
+    ],
+  ],
+] as const satisfies readonly (readonly [
+  string,
+  readonly (readonly [LegacyView, string])[],
+])[];
 
 function changeView(previous: LegacySearch, next: LegacyView) {
   return updateLegacyViewSearch(withoutRecordReader(previous), next);
@@ -46,19 +62,71 @@ function ChoiceButton({
   onClick: () => void;
 }) {
   return (
-    <Button variant="unstyled" type="button" aria-pressed={selected} onClick={onClick}>
+    <Button
+      variant="unstyled"
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+    >
       <span>{label}</span>
-      {selected && <span className="archive-choice-check" aria-hidden="true">✓</span>}
+      {selected && (
+        <span className="archive-choice-check" aria-hidden="true">
+          ✓
+        </span>
+      )}
     </Button>
   );
 }
 
-export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveView> }) {
+export function ArchiveTerms({
+  state,
+}: {
+  state: ReturnType<typeof getArchiveView>;
+}) {
+  const href = useArchiveHref();
+  if (!isTermView(state.view)) return null;
+  return (
+    <div className="archive-term" role="group" aria-label="选择学期">
+      <span className="archive-filter-heading">学期</span>
+      {[null, ...LEGACY_GRADES].map((grade) => (
+        <Link
+          key={grade ?? "all"}
+          className="archive-catalog-link"
+          to={href((previous) =>
+            grade
+              ? { ...changeView(previous, "grade"), grade }
+              : changeView(previous, "zhengshi"),
+          )}
+          preventScrollReset
+          aria-current={
+            (
+              grade
+                ? state.view === "grade" && state.grade === grade
+                : state.view === "zhengshi"
+            )
+              ? "page"
+              : undefined
+          }
+        >
+          {grade ?? "全部"}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export function ArchiveFilters({
+  state,
+}: {
+  state: ReturnType<typeof getArchiveView>;
+}) {
   const navigate = useRouteNavigate();
   const href = useArchiveHref();
   const [open, setOpen] = useState(false);
   const [draftView, setDraftView] = useState<LegacyView>(state.view);
-  const [draftGrade, setDraftGrade] = useState<LegacyGrade>(state.grade ?? "八上");
+  const [draftGrade, setDraftGrade] = useState<LegacyGrade>(
+    state.grade ?? "八上",
+  );
 
   function openSelector() {
     setDraftView(state.view);
@@ -76,18 +144,10 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
     setOpen(false);
   }
 
-  const targetLabel = draftView === "grade" ? `${draftGrade}正史` : ({
-    zhengshi: "全部正史",
-    waishi: "外史",
-    xishi: "戏史",
-    latest: "最新史事",
-    characters: "相关人物",
-    biographies: "列传",
-    committee: "委员会史",
-    timeline: "大事年表",
-    topics: "专题史",
-    stats: "统计",
-  } satisfies Record<Exclude<LegacyView, "grade">, string>)[draftView];
+  const targetLabel =
+    draftView === "grade"
+      ? `${draftGrade}正史`
+      : getArchiveView({ view: draftView }, draftGrade).label;
 
   return (
     <div className="archive-filter-bar">
@@ -105,6 +165,7 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
                 {entries.map(([view, label]) => (
                   <Link
                     key={view}
+                    className="archive-catalog-link"
                     to={href((previous) => changeView(previous, view))}
                     preventScrollReset
                     aria-current={
@@ -121,35 +182,6 @@ export function ArchiveFilters({ state }: { state: ReturnType<typeof getArchiveV
             </div>
           ))}
         </div>
-        {(state.view === "grade" || state.view === "zhengshi") && (
-          <div className="archive-term" role="group" aria-label="选择学期">
-            <span className="archive-filter-heading">学期</span>
-            <Link
-              to={href((previous) => changeView(previous, "zhengshi"))}
-              preventScrollReset
-              aria-current={state.view === "zhengshi" ? "page" : undefined}
-            >
-              全部
-            </Link>
-            {LEGACY_GRADES.map((grade) => (
-              <Link
-                key={grade}
-                to={href((previous) => ({
-                  ...changeView(previous, "grade"),
-                  grade,
-                }))}
-                preventScrollReset
-                aria-current={
-                  state.view === "grade" && state.grade === grade
-                    ? "page"
-                    : undefined
-                }
-              >
-                {grade}
-              </Link>
-            ))}
-          </div>
-        )}
       </nav>
 
       <Button
