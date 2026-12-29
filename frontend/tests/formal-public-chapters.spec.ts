@@ -278,3 +278,247 @@ for (const entry of [
     });
   }
 }
+
+// Variable-size synthetic data exercise the actual normal-flow boundary between
+// chapter cards, year sections and the lazy back cover, not just link visibility.
+async function flowFixture(page: Page, counts: { rows: number }) {
+  const date = (index: number) => (index < 2 ? "2025-11-20" : "2026-09-20");
+  const body = (index: number) =>
+    index % 2
+      ? "合成长篇正文，用于验证动态卡片高度与卷末位置。".repeat(70)
+      : "合成短篇正文。";
+  const entries = (type: string) =>
+    Array.from({ length: counts.rows }, (_, i) => ({
+      ...record,
+      id: 200 + i,
+      type,
+      date: date(i),
+      title: "合成流式史事 " + (i + 1),
+      content: body(i),
+    }));
+  await page.route(
+    (url) => url.origin === base && url.pathname.startsWith("/api/"),
+    async (route) => {
+      if (route.request().method() !== "GET") return route.abort();
+      const url = new URL(route.request().url());
+      const response = (() => {
+        switch (url.pathname) {
+          case "/api/config/public":
+            return { defaultGrade: "八上" };
+          case "/api/records":
+            return entries(url.searchParams.get("type") ?? "zhengshi");
+          case "/api/committee-history":
+            return Array.from({ length: counts.rows }, (_, i) => ({
+              ...committee,
+              id: 300 + i,
+              title: "合成流式委员会 " + (i + 1),
+              body: body(i),
+              event_date: date(i),
+            }));
+          case "/api/timeline":
+            return Array.from({ length: counts.rows }, (_, i) => ({
+              id: 400 + i,
+              source_type: i % 2 ? "committee_history" : "record",
+              source_id: (i % 2 ? 300 : 200) + i,
+              summary: body(i),
+              event_date: date(i),
+              display_order: i,
+              access_level: 0,
+            }));
+          case "/api/biographies":
+            return Array.from({ length: counts.rows }, (_, i) => ({
+              ...biography,
+              id: 500 + i,
+              title: "合成流式列传 " + (i + 1),
+              person_name: "虚构人物" + (i + 1),
+              body: body(i),
+            }));
+          case "/api/topics":
+            return Array.from({ length: counts.rows }, (_, i) => ({
+              ...topic,
+              id: 600 + i,
+              title: "合成流式专题 " + (i + 1),
+              summary: body(i),
+              related_record_ids: [],
+            }));
+          case "/api/characters":
+            return Array.from({ length: counts.rows }, (_, i) => ({
+              id: 700 + i,
+              name: "合成人物" + (i + 1),
+              description: body(i),
+            }));
+          default:
+            return [];
+        }
+      })();
+      await route.fulfill({ json: response });
+    },
+  );
+  await page.route(
+    (url) => url.origin !== base,
+    (route) => route.abort(),
+  );
+}
+
+async function verifyArchiveFlow(page: Page) {
+  const footer = page.getByRole("region", { name: "卷末" });
+  await expect(footer).toBeAttached();
+  // Exercise the actual deferred component rather than relying on its placeholder.
+  await footer.focus();
+  await expect(footer.locator(".volume-footer__frame")).toBeVisible();
+  const result = await page.evaluate(() => {
+    const footer = document.querySelector('[aria-label="卷末"]')!;
+    const browser = document.querySelector(".archive-browser")!;
+    const footerTop = footer.getBoundingClientRect().top;
+    const listGroups = Array.from(
+      document.querySelectorAll(".archive-records"),
+    );
+    const overflowed: string[] = [];
+    const overlaps: string[] = [];
+    const yearOverlaps: string[] = [];
+    let lastYearBottom = -Infinity;
+    for (const year of document.querySelectorAll(".chapter-year")) {
+      const rect = year.getBoundingClientRect();
+      if (rect.top < lastYearBottom - 1)
+        yearOverlaps.push(year.getAttribute("aria-label") ?? "");
+      lastYearBottom = rect.bottom;
+    }
+    for (const list of listGroups) {
+      const boundary = list.getBoundingClientRect();
+      const cards = Array.from(
+        list.querySelectorAll(
+          ":scope > .archive-record > .archive-record-link",
+        ),
+      );
+      const rects = cards.map((card) => card.getBoundingClientRect());
+      for (let i = 0; i < rects.length; i++) {
+        const rect = rects[i]!;
+        if (
+          rect.top < boundary.top - 1 ||
+          rect.bottom > boundary.bottom + 1 ||
+          rect.bottom > footerTop + 1
+        )
+          overflowed.push(cards[i]?.textContent?.slice(0, 30) ?? String(i));
+        for (let j = i + 1; j < rects.length; j++) {
+          const next = rects[j]!;
+          if (
+            Math.min(rect.right, next.right) - Math.max(rect.left, next.left) >
+              1 &&
+            Math.min(rect.bottom, next.bottom) - Math.max(rect.top, next.top) >
+              1
+          )
+            overlaps.push(i + ":" + j);
+        }
+      }
+    }
+    const visibleCards = [
+      ...browser.querySelectorAll(
+        "a.archive-record-link, a.chapter-card, .archive-person-card, .people-directory-card, .archive-stat-summary",
+      ),
+    ];
+    return {
+      overflowed,
+      overlaps,
+      yearOverlaps,
+      browserBottomBeforeFooter:
+        browser.getBoundingClientRect().bottom <= footerTop + 1,
+      allVisibleCardsBeforeFooter: visibleCards.every(
+        (card) => card.getBoundingClientRect().bottom <= footerTop + 1,
+      ),
+      documentFits:
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    };
+  });
+  expect(result).toEqual({
+    overflowed: [],
+    overlaps: [],
+    yearOverlaps: [],
+    browserBottomBeforeFooter: true,
+    allVisibleCardsBeforeFooter: true,
+    documentFits: true,
+  });
+}
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+]) {
+  test(
+    "委员会史与跨年份年表卡片独占实际文档流，卷末不重叠（" +
+      viewport.width +
+      "px）",
+    async ({ page }) => {
+      test.setTimeout(60_000);
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({
+        colorScheme: viewport.width < 768 ? "dark" : "light",
+        reducedMotion: "reduce",
+      });
+      const counts = { rows: 1 };
+      await flowFixture(page, counts);
+      for (const n of [1, 4, 0]) {
+        counts.rows = n;
+        for (const view of ["committee", "timeline"]) {
+          await page.goto(base + "/?view=" + view);
+          if (n)
+            await expect(
+              page.locator(".chapter-timeline > .archive-record"),
+            ).toHaveCount(n);
+          else
+            await expect(
+              page.getByText("此卷尚无记载", { exact: true }),
+            ).toBeVisible();
+          if (view === "timeline" && n === 4)
+            await expect(page.locator(".chapter-year")).toHaveCount(2);
+          await verifyArchiveFlow(page);
+        }
+      }
+    },
+  );
+}
+
+test("主时间轴与其他公开栏目保持正文在卷末之前", async ({ page }) => {
+  test.setTimeout(90_000);
+  const counts = { rows: 4 };
+  await flowFixture(page, counts);
+  for (const [width, theme] of [
+    [390, "light"],
+    [1440, "dark"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    for (const view of [
+      "zhengshi",
+      "waishi",
+      "xishi",
+      "latest",
+      "biographies",
+      "topics",
+      "characters",
+      "stats",
+    ]) {
+      const layout =
+        width >= 768 && ["zhengshi", "waishi", "xishi", "latest"].includes(view)
+          ? "&layout=grid"
+          : "";
+      await page.goto(base + "/?view=" + view + layout);
+      if (["zhengshi", "waishi", "xishi", "latest"].includes(view)) {
+        await expect(
+          page.locator(".archive-records > .archive-record"),
+        ).toHaveCount(4);
+      } else if (view === "stats") {
+        await expect(
+          page.getByRole("region", { name: "统计文字摘要" }),
+        ).toBeVisible();
+      } else {
+        await expect(
+          page.locator(
+            ".archive-browser :is(.archive-person-card, .people-directory-card)",
+          ),
+        ).toHaveCount(4);
+      }
+      await verifyArchiveFlow(page);
+    }
+  }
+});
