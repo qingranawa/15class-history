@@ -6,7 +6,12 @@ import { useSession } from "@/session/session-context";
 import type { Chapter } from "./chapter-data";
 import type { ArchiveRecord } from "./data";
 import { searchableText } from "./record-projection";
-import { calendarDateLabel, previewText, withoutRecordReader } from "./model";
+import { withoutRecordReader } from "./model";
+import {
+  ArchiveTimelineContent,
+  ArchiveTimelineItem,
+  markArchivePreview,
+} from "./ArchiveTimelineCard";
 
 import { Input, Select } from "@/components/ui/controls";
 
@@ -241,24 +246,20 @@ export function ReadingTimeline({
     orderedSequence ??
     cards.flatMap(({ target }) => ("kind" in target ? [] : [target.id]));
   useLayoutEffect(() => {
-    const nodes = list.current?.querySelectorAll(".archive-preview > span");
+    const nodes = list.current?.querySelectorAll<HTMLElement>(
+      ".archive-record-link",
+    );
     if (!nodes?.length) return;
-    const mark = (text: Element) => {
-      const box = text.parentElement;
-      if (box)
-        box.classList.toggle(
-          "is-overflowing",
-          text.scrollHeight > box.clientHeight + 1,
-        );
-    };
     const observer =
       typeof ResizeObserver === "undefined"
         ? undefined
         : new ResizeObserver((entries) =>
-            entries.forEach(({ target }) => mark(target)),
+            entries.forEach(({ target }) =>
+              markArchivePreview(target as HTMLElement),
+            ),
           );
     nodes.forEach((node) => {
-      mark(node);
+      markArchivePreview(node);
       observer?.observe(node);
     });
     return () => observer?.disconnect();
@@ -272,22 +273,17 @@ export function ReadingTimeline({
           (isChapter ? target.body : searchableText(target).content) ||
           "";
         const content = (
-          <>
-            <span className="archive-date">
-              {calendarDateLabel(target.date ?? "") ?? "日期未录"}
-            </span>
-            {source && <span className="chapter-source">来源：{source}</span>}
-            <h3>{target.title}</h3>
-            <span className="archive-preview">
-              <span>{previewText(text.replace(/\s+/g, " "))}</span>
-            </span>
-            <span className="archive-more">
-              {isChapter ? "阅读全文" : "阅读史事"} →
-            </span>
-          </>
+          <ArchiveTimelineContent
+            chapter
+            date={target.date}
+            title={target.title}
+            source={source}
+            preview={text.replace(/\s+/g, " ")}
+            action={isChapter ? "阅读全文" : "阅读史事"}
+          />
         );
         return (
-          <li className="archive-record" key={eventId ?? target.id}>
+          <ArchiveTimelineItem key={eventId ?? target.id}>
             {isChapter ? (
               <ChapterLink className="archive-record-link" item={target}>
                 {content}
@@ -301,7 +297,7 @@ export function ReadingTimeline({
                 {content}
               </ReaderRecordLink>
             )}
-          </li>
+          </ArchiveTimelineItem>
         );
       })}
     </ul>

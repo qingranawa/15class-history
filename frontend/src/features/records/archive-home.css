@@ -274,7 +274,7 @@
   overflow-wrap: anywhere;
 }
 .archive-record-link:hover { border-color: var(--primary); }
-.archive-record h2 {
+.archive-record .archive-card-title {
   font-family: "Noto Serif SC", "Songti SC", "SimSun", serif;
   font-weight: 700;
   font-size: 1.55rem;
@@ -450,7 +450,7 @@
   .archive-timeline-node { left: -28px; }
   .archive-timeline-node::before { width: 20px; }
   .archive-record-link { padding: 16px; }
-  .archive-record h2 { font-size: 1.2rem; }
+  .archive-record .archive-card-title { font-size: 1.2rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

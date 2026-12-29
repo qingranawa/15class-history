@@ -522,3 +522,111 @@ test("主时间轴与其他公开栏目保持正文在卷末之前", async ({ pa
     }
   }
 });
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1440, height: 900 },
+]) {
+  test(
+    "史事卡片统一版式且保留章节正常流（" + viewport.width + "px）",
+    async ({ page }, testInfo) => {
+      test.setTimeout(120_000);
+      await page.setViewportSize(viewport);
+      await flowFixture(page, { rows: 4 });
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+        let reference: unknown;
+        for (const view of [
+          "zhengshi",
+          "waishi",
+          "xishi",
+          "latest",
+          "committee",
+          "timeline",
+        ]) {
+          await page.goto(base + "/?view=" + view);
+          const cards = page.locator(".archive-records > .archive-record");
+          await expect(cards).toHaveCount(4);
+          await expect(cards.locator(".archive-timeline-node")).toHaveCount(4);
+          await expect(cards.locator(".archive-date svg")).toHaveCount(4);
+          const actual = await cards.first().evaluate((card) => {
+            const list = card.parentElement!;
+            const link = card.querySelector<HTMLElement>(
+              ".archive-record-link",
+            )!;
+            const date = card.querySelector<HTMLElement>(".archive-date")!;
+            const heading = card.querySelector<HTMLElement>("h2, h3")!;
+            const preview =
+              card.querySelector<HTMLElement>(".archive-preview")!;
+            const action = card.querySelector<HTMLElement>(".archive-more")!;
+            const styles = (element: HTMLElement, keys: string[]) => {
+              const style = getComputedStyle(element);
+              return keys.map((k) => style.getPropertyValue(k));
+            };
+            return {
+              listWidth: Math.round(list.getBoundingClientRect().width),
+              cardWidth: Math.round(link.getBoundingClientRect().width),
+              cardInset: Math.round(
+                link.getBoundingClientRect().left -
+                  list.getBoundingClientRect().left,
+              ),
+              chrome: styles(link, [
+                "padding-top",
+                "padding-inline-start",
+                "background-color",
+                "border-color",
+                "border-radius",
+              ]),
+              date: styles(date, [
+                "background-color",
+                "font-size",
+                "line-height",
+                "gap",
+                "padding-inline-start",
+              ]),
+              heading: styles(heading, [
+                "font-family",
+                "font-size",
+                "font-weight",
+                "line-height",
+                "margin-bottom",
+              ]),
+              preview: styles(preview, [
+                "display",
+                "line-height",
+                "max-height",
+                "white-space",
+              ]),
+              action: styles(action, ["color", "font-weight", "margin-top"]),
+            };
+          });
+          if (view === "zhengshi") reference = actual;
+          else expect(actual, view).toEqual(reference);
+          if (view === "committee" || view === "timeline") {
+            const flow = await cards.evaluateAll((items) =>
+              items.every(
+                (item) =>
+                  getComputedStyle(item).position === "relative" &&
+                  !item.hasAttribute("data-column"),
+              ),
+            );
+            expect(flow).toBe(true);
+            await verifyArchiveFlow(page);
+          }
+          if (
+            process.env.ARCHIVE_CARD_SCREENSHOTS === "1" &&
+            ["zhengshi", "committee", "timeline"].includes(view)
+          ) {
+            await cards.first().scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: testInfo.outputPath(
+                view + "-" + viewport.width + "-" + colorScheme + ".png",
+              ),
+              animations: "disabled",
+            });
+          }
+        }
+      }
+    },
+  );
+}

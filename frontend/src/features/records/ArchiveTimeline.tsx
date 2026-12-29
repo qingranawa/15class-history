@@ -1,9 +1,13 @@
 import { Link } from "react-router";
 import { useArchiveHref } from "./records-navigation";
-import { CalendarDays } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { ArchiveRecord } from "./data";
-import { calendarDateLabel, previewText, withoutRecordReader } from "./model";
+import { withoutRecordReader } from "./model";
+import {
+  ArchiveTimelineContent,
+  ArchiveTimelineItem,
+  markArchivePreview,
+} from "./ArchiveTimelineCard";
 
 const CARD_GAP = 24;
 const NODE_CLEARANCE = 14;
@@ -31,17 +35,13 @@ export function ArchiveTimeline({
       let previousNode = -NODE_CLEARANCE;
       for (const item of cards) {
         const card = item.children[1] as HTMLElement;
-        const preview = card.querySelector<HTMLElement>(".archive-preview");
         const height = card.getBoundingClientRect().height;
         const column: 0 | 1 = effectiveGrid && heights[0] > heights[1] ? 1 : 0;
         let top = heights[column];
         if (top - previousNode < NODE_CLEARANCE)
           top = previousNode + NODE_CLEARANCE;
         previousNode = top;
-        preview?.classList.toggle(
-          "is-overflowing",
-          preview.scrollHeight > preview.clientHeight + 1,
-        );
+        markArchivePreview(card);
         item.dataset.column = String(column);
         item.style.top = `${top}px`;
         heights[column] = top + height + CARD_GAP;
@@ -75,12 +75,10 @@ export function ArchiveTimeline({
   return (
     <ul ref={list} aria-label="史事时间轴" className="archive-records">
       {records.map((record, index) => {
-        const date = calendarDateLabel(record.date ?? "") ?? "日期未录";
         const previousId = records[index - 1]?.id;
         const nextId = records[index + 1]?.id;
         return (
-          <li key={record.id} className="archive-record" data-column="0">
-            <span className="archive-timeline-node" aria-hidden="true" />
+          <ArchiveTimelineItem key={record.id} measured>
             <Link
               className="archive-record-link"
               to={href((previous) => ({
@@ -98,22 +96,14 @@ export function ArchiveTimeline({
                 },
               }}
             >
-              <span className="archive-date">
-                <CalendarDays aria-hidden="true" />
-                {date}
-              </span>
-              <h2>{record.title}</h2>
-              {record.content && (
-                <p className="archive-preview">
-                  <span>{previewText(record.content)}</span>
-                </p>
-              )}
-              {record.honorific && (
-                <p className="archive-commentary">{record.honorific}</p>
-              )}
-              <span className="archive-more">阅读全文 →</span>
+              <ArchiveTimelineContent
+                date={record.date}
+                title={record.title}
+                preview={record.content || undefined}
+                commentary={record.honorific}
+              />
             </Link>
-          </li>
+          </ArchiveTimelineItem>
         );
       })}
     </ul>
