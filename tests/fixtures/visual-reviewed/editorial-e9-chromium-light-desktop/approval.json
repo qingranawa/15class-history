@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "sourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+  "sourceTree": "0d6c67676a6efc3ffd2273986aad94159efead0f",
+  "runId": 52487539361,
+  "jobId": 162377210734,
+  "artifactId": 18131195804,
+  "officialArtifactDigest": "sha256:ffd47850effa5f5ac3913a1803bccb981e377451696f286dd11223b4ef934488",
+  "officialArtifactSizeBytes": 185346,
+  "reviewAuditSha256": "c9834e6150a85c9c56fc71b8f9a4214caaaa8d5a81c9ed69191226c47149d9ed",
+  "review": "独立Dot与总协调者核实同环境两套官方图像完全相同，项目负责人批准仅已部署主线此单一浅色场景参考。",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "chromium",
+  "browserVersion": "160.0.8195.19",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-1440x900-light": {
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "6e5b3de23a0bc671a6e8591ceeacc97b85ffcd9af0fd120edebe1dad4fdf8e81",
+      "historicalBeforeRgbaSha256": "b09e6d136d9e353782e6f0e4560a89d3644c77f1770984f9d37ba3e23df504e5",
+      "approvedAfterPngSha256": "776cd658d8700c826179715e3e6c8453e4d7b7c108f661cdbf8e1eb753fe46f3",
+      "approvedAfterRgbaSha256": "6f6a34d11e26ed540ffa08f0a305b9c629eb10904c7092ff0c0800fdbd5d4886",
+      "historicalDiffPngSha256": "d9749b84314d9bb62a24f0be4825f357fcab00db8a289572e28f5354b6ddb012",
+      "historicalChangedPercent": 2.0131944444444447,
+      "rawDifferencePixelBounds": [199, 18, 1231, 899],
+      "rawDifferencePixelCount": 227917
+    }
+  },
+  "renderedSourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+  "renderedSourceTree": "0d6c67676a6efc3ffd2273986aad94159efead0f"
+}

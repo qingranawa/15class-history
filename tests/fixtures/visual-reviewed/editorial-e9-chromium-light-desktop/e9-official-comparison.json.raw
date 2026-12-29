@@ -1,0 +1,39 @@
+{
+  "browser": "160.0.8195.19",
+  "renderContext": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1021-aws",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "chromium",
+    "browserVersion": "160.0.8195.19",
+    "sourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+    "sourceTree": "0d6c67676a6efc3ffd2273986aad94159efead0f"
+  },
+  "reviewedBaselines": {
+    "editorial": "1e683f8115e61322626e9aa77bf2064f31d35244"
+  },
+  "pixelThreshold": 0.1,
+  "maxChangedPercent": 2,
+  "comparisons": [
+    {
+      "key": "editorial-1440x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 26091,
+      "percent": 2.0131944444444447
+    }
+  ],
+  "failures": [
+    "editorial-1440x900-light: 2.0132%"
+  ],
+  "captureFailures": [],
+  "injectedDefect": false
+}

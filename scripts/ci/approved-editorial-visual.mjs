@@ -32,6 +32,11 @@ const registrations = [
     audit: "editorial-pr66-chromium-dark-desktop-review-audit.json.raw",
   },
   {
+    name: "editorial-e9-chromium-light-desktop",
+    keys: ["editorial-1440x900-light"],
+    audit: "editorial-e9-chromium-light-desktop-review-audit.json.raw",
+  },
+  {
     name: "editorial-pr49-full",
     widths: [360, 430, 1024],
     audit: "editorial-pr49-l2-review-audit.json.raw",

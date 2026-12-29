@@ -710,6 +710,7 @@ test("extended reviewed scenes retain exact image and environment identity", asy
     ["editorial-pr49-matrix", 4],
     ["editorial-pr49-matrix-diagnostic", 6],
     ["editorial-pr66-chromium-dark-desktop", 1],
+    ["editorial-e9-chromium-light-desktop", 1],
   ]) {
     const folder = new URL(
       "../fixtures/visual-reviewed/" + group + "/",
@@ -854,6 +855,127 @@ test("PR66 exact desktop dark reference retains historical integrity and other s
       ...args,
       key: "editorial-1440x900-light",
       theme: "light",
+    }),
+    null,
+  );
+  assert.equal(approvedSceneReference({ ...args, engine: "firefox" }), null);
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      context: { ...record.context, runnerImageVersion: "different" },
+    }),
+    null,
+  );
+  assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+  assert.throws(
+    () => approvedSceneReference({ ...args, before: after }),
+    /historical baseline pixel hash mismatch/,
+  );
+});
+
+test("e9 exact desktop light reference preserves both official comparisons and other scene gates", async () => {
+  const { approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { createHash } = await import("node:crypto");
+  const { PNG } = await import("pngjs");
+  const { default: pixelmatch } = await import("pixelmatch");
+  const folder = new URL(
+    "../fixtures/visual-reviewed/editorial-e9-chromium-light-desktop/",
+    import.meta.url,
+  );
+  const record = JSON.parse(readFileSync(new URL("approval.json", folder)));
+  const audit = JSON.parse(
+    readFileSync(
+      new URL(
+        "../editorial-e9-chromium-light-desktop-review-audit.json.raw",
+        folder,
+      ),
+    ),
+  );
+  const key = "editorial-1440x900-light";
+  assert.deepEqual(Object.keys(record.scenes), [key]);
+  const scene = record.scenes[key];
+  const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  const originals = {};
+  for (const name of [
+    "e9-official-comparison.json.raw",
+    "pr80-official-comparison.json.raw",
+  ]) {
+    const bytes = readFileSync(new URL(name, folder));
+    assert.equal(sha(bytes), audit.preservedEvidenceSha256[name]);
+    originals[name] = JSON.parse(bytes);
+  }
+  const deployed = originals["e9-official-comparison.json.raw"];
+  const candidate = originals["pr80-official-comparison.json.raw"];
+  const renderIdentity = ({ sourceCommit, sourceTree, ...identity }) =>
+    identity;
+  assert.equal(deployed.renderContext.sourceCommit, record.sourceCommit);
+  assert.equal(deployed.renderContext.sourceTree, record.sourceTree);
+  assert.deepEqual(
+    renderIdentity(deployed.renderContext),
+    renderIdentity(candidate.renderContext),
+  );
+  assert.deepEqual(
+    deployed.comparisons[0],
+    candidate.comparisons.find((entry) => entry.key === key),
+  );
+  assert.equal(deployed.comparisons[0].changed, 26091);
+  for (const report of [deployed, candidate]) {
+    assert.equal(report.pixelThreshold, 0.1);
+    assert.equal(report.maxChangedPercent, 2);
+    assert.deepEqual(report.captureFailures, []);
+  }
+  const readPng = (suffix) => {
+    const bytes = readFileSync(new URL(key + "-" + suffix + ".png", folder));
+    const png = PNG.sync.read(bytes);
+    assert.deepEqual([png.width, png.height], [1440, 900]);
+    assert.equal(
+      sha(bytes),
+      audit.comparisonOfOfficialImages[suffix].pngSha256,
+    );
+    assert.equal(
+      sha(png.data),
+      audit.comparisonOfOfficialImages[suffix].rgbaSha256,
+    );
+    assert.equal(audit.comparisonOfOfficialImages[suffix].byteIdentical, true);
+    assert.equal(audit.comparisonOfOfficialImages[suffix].rgbaChangedPixels, 0);
+    return png;
+  };
+  const before = readPng("before");
+  const after = readPng("after");
+  readPng("diff");
+  assert.equal(
+    pixelmatch(before.data, after.data, null, 1440, 900, { threshold: 0.1 }),
+    26091,
+  );
+  const args = {
+    key,
+    width: 1440,
+    height: 900,
+    theme: "light",
+    route: record.route,
+    role: record.role,
+    engine: record.engine,
+    browserVersion: record.browserVersion,
+    baselineCommit: record.historicalBaseline,
+    before,
+    approvedSourceCommits: new Set([record.sourceCommit]),
+    context: record.context,
+  };
+  const reference = approvedSceneReference(args);
+  assert.equal(reference.sourceCommit, record.sourceCommit);
+  assert.equal(reference.approvedAfterPngSha256, scene.approvedAfterPngSha256);
+  assert.equal(
+    pixelmatch(reference.image.data, after.data, null, 1440, 900, {
+      threshold: 0.1,
+    }),
+    0,
+  );
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      key: "editorial-1440x900-dark",
+      theme: "dark",
     }),
     null,
   );
