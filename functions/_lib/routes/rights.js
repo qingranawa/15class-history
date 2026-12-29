@@ -667,6 +667,7 @@ async function detail(
   if (access === "screen")
     return {
       ...base,
+      admin_access: "screen",
       record_id: null,
       fields: row.supervision
         ? { report_category: payload.fields?.report_category || "other" }
@@ -780,6 +781,15 @@ async function detail(
     ),
     ...(admin
       ? {
+          admin_access: "full",
+          assigned_handler:
+            row.assigned_to == null
+              ? null
+              : await env.DB.prepare(
+                  "SELECT id,username,role FROM users WHERE id=?",
+                )
+                  .bind(row.assigned_to)
+                  .first(),
           contact: payload.contact || "",
           subject_user_id: row.subject_user_id,
           applicant_user_id: row.applicant_user_id,
@@ -2449,6 +2459,91 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       : await detail(env, updated, true, nextAccess, lifeAllowed(c, a)),
   );
 }
+/** Exact, private account lookup for an already authorized recusal screening case.
+ * No name/roster/phone lookup, no prefix enumeration, no applicant association.
+ * The existing resolve_subject transaction remains the sole authority to record
+ * recusal or conclude that there are no implicated accounts.
+ */
+async function subjectOptions(request, env, c, a) {
+  if (a.credentialType === "plugin") return err("请在站内独立核验", 403);
+  const b = await bodyJSON(request);
+  if (
+    Object.keys(b).some((key) => !["case_id", "username"].includes(key)) ||
+    !CASE_ID.test(b.case_id || "") ||
+    (b.username !== undefined &&
+      (!safeText(b.username, 50) ||
+        b.username.trim().length < 2 ||
+        b.username !== b.username.trim()))
+  )
+    return err("请填写已核实的完整账号名");
+  const row = await findCase(env, b.case_id);
+  if (
+    !row ||
+    visibility(c, a, row) !== "screen" ||
+    !actions(row, "screen").includes("resolve_subject")
+  )
+    return notFound();
+  if (
+    !(await rate(env, request, "subject-options:" + row.case_id, 30, 600, 600))
+  )
+    return err("核验查询过于频繁", 429);
+  const required = [
+    ...new Set(
+      [...conflictIds(row), row.reported_user_hint, row.subject_user_id].filter(
+        isId,
+      ),
+    ),
+  ];
+  const actor = await sessionGuard(request, a, "handler");
+  const gate = `SELECT 1 AS allowed FROM rights_cases rc WHERE rc.case_id=? AND rc.revision=? AND (rc.expires_at IS NULL OR rc.expires_at>?) AND rc.status NOT IN ('closed','withdrawn') AND NOT (${unresolvedSQL("rc")}) AND (rc.subject_user_id IS NULL OR rc.subject_user_id<>?) AND (rc.reported_user_hint IS NULL OR rc.reported_user_hint<>?) AND (rc.applicant_user_id IS NULL OR rc.applicant_user_id<>?) AND ${conflictSQL("rc")} AND ${actor.sql} AND EXISTS(SELECT 1 FROM rights_config cfg WHERE cfg.id=1 AND cfg.revision=? AND EXISTS(SELECT 1 FROM json_each(cfg.allowed_handler_ids) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(cfg.conflict_screener_ids) WHERE value=?))`;
+  const args = [
+    row.case_id,
+    row.revision,
+    now(),
+    a.user.id,
+    a.user.id,
+    a.user.id,
+    a.user.id,
+    a.user.id,
+    a.user.id,
+    ...actor.args,
+    c.revision,
+    a.user.id,
+    a.user.id,
+  ];
+  const results = await env.DB.batch([
+    env.DB.prepare(gate).bind(...args),
+    env.DB.prepare(
+      `SELECT id,username,role,is_active FROM users WHERE id<>? AND (id IN (SELECT value FROM json_each(?)) OR (? IS NOT NULL AND username=?)) AND EXISTS(${gate}) ORDER BY id`,
+    ).bind(
+      a.user.id,
+      JSON.stringify(required),
+      b.username ?? null,
+      b.username ?? null,
+      ...args,
+    ),
+  ]);
+  if (!results[0].results.length) return notFound();
+  const project = (item) => ({
+    id: item.id,
+    username: item.username,
+    role: item.role,
+    active: !!item.is_active,
+  });
+  return jsonResponse({
+    required_ids: required,
+    required: results[1].results
+      .filter((item) => required.includes(item.id))
+      .map(project),
+    matches:
+      b.username === undefined
+        ? []
+        : results[1].results
+            .filter((item) => item.username === b.username)
+            .map(project),
+  });
+}
+
 async function adminRoute(request, env, path, c) {
   const a = await auth(request, env);
   if (a.response) return a.response;
@@ -2460,6 +2555,8 @@ async function adminRoute(request, env, path, c) {
       return updateConfig(env, request, c, await bodyJSON(request), a);
   }
   if (!allowedHandler(c, a)) return err("没有已授权的事项办理权限", 403);
+  if (path === "/api/rights/admin/subject-options" && request.method === "POST")
+    return subjectOptions(request, env, c, a);
   if (
     path === "/api/rights/admin/guardian-consents" &&
     request.method === "POST"

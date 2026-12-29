@@ -154,6 +154,7 @@ function VersionForm({
 
 function VersionCard({
   row,
+  original,
   parent,
   defaultRevision,
   editable,
@@ -164,6 +165,7 @@ function VersionCard({
   runVersionMutation,
 }: {
   row: Version;
+  original: Version | undefined;
   parent: RecordRow;
   defaultRevision: number | undefined;
   editable: boolean;
@@ -175,15 +177,81 @@ function VersionCard({
 }) {
   const { write } = useEditor();
   const save = useSave(finish);
+  const [compare, setCompare] = useState(false);
+  const compareId = useId();
+  const compareControl = useRef<HTMLButtonElement>(null);
   return (
     <details className="editorial-card">
       <summary>
         {row.name} · {statuses[row.status]} · Lv.{row.access_level}
         {row.is_default ? " · 默认版本" : ""}
       </summary>
-      {row.body ? <RecordText value={row.body} /> : <p>暂无正文。</p>}
-      {row.commentary && <p className="editorial-prose">{row.commentary}</p>}
-      {row.notes && <p className="editorial-prose">{row.notes}</p>}
+      {original && !row.is_original && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          ref={compareControl}
+          aria-expanded={compare}
+          aria-controls={compare ? compareId : undefined}
+          onClick={() => setCompare((open) => !open)}
+        >
+          对照原文
+        </Button>
+      )}
+      {compare && original && !row.is_original ? (
+        <section id={compareId} aria-label="原文与阅读版本对照">
+          <div className="editorial-actions">
+            <p>仅对照当前已获准读取的版本，不修改史事实质内容。</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setCompare(false);
+                compareControl.current?.focus();
+              }}
+            >
+              关闭对照
+            </Button>
+          </div>
+          <div className="record-version-comparison">
+            {[original, row].map((version) => (
+              <article key={version.id} className="record-editor__paper">
+                <h5>{version.is_original ? "原文" : version.name}</h5>
+                <p>
+                  修订 {version.revision} · Lv.{version.access_level}
+                </p>
+                {version.body ? (
+                  <RecordText value={version.body} />
+                ) : (
+                  <p>暂无正文。</p>
+                )}
+                {version.commentary && (
+                  <>
+                    <h6>史评</h6>
+                    <RecordText value={version.commentary} />
+                  </>
+                )}
+                {version.notes && (
+                  <>
+                    <h6>注释</h6>
+                    <RecordText value={version.notes} />
+                  </>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <>
+          {row.body ? <RecordText value={row.body} /> : <p>暂无正文。</p>}
+          {row.commentary && (
+            <p className="editorial-prose">{row.commentary}</p>
+          )}
+          {row.notes && <p className="editorial-prose">{row.notes}</p>}
+        </>
+      )}
       {editable && (
         <div className="editorial-actions">
           {!row.is_original && (
@@ -486,6 +554,7 @@ export function RecordDetails({
               <VersionCard
                 key={`${version.id}:${version.revision}`}
                 row={version}
+                original={original}
                 parent={row}
                 editable={versionEditable}
                 defaultRevision={defaultRevision}

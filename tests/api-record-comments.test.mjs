@@ -213,6 +213,25 @@ for (const [name, load] of roots)
       assert.equal(q.statistics.pending, 1);
       assert.equal(q.items[0].can_moderate, true);
       assert.ok(!JSON.stringify(q).includes("SYNTHETIC-OWNER"));
+      const filtered = await (
+        await call(
+          "GET",
+          api + "/admin?status=pending&record_id=10&page=1&page_size=20",
+          3,
+        )
+      ).json();
+      assert.equal(filtered.total, 1);
+      assert.equal(filtered.statistics.pending, 1);
+      assert.equal(filtered.items[0].record_id, 10);
+      assert.equal(
+        (await call("GET", api + "/admin?record_id=11", 3)).status,
+        404,
+      );
+      assert.equal(
+        (await call("GET", api + "/admin?record_id=10", 2)).status,
+        403,
+      );
+
       const moderate = (
         id,
         action,
@@ -278,6 +297,19 @@ for (const [name, load] of roots)
       assert.equal(r.status, 200, await r.clone().text());
       const accepted = await r.json();
       assert.equal(accepted.status, "approved");
+      for (const action of ["hide", "restore", "report"]) {
+        assert.equal(
+          (await moderate(comment.id, action, 3, accepted.revision)).status,
+          400,
+        );
+      }
+      assert.equal(
+        d.database
+          .prepare("SELECT status FROM record_comments WHERE id=?")
+          .get(comment.id).status,
+        "approved",
+      );
+
       assert.equal(accepted.revision, 2);
       assert.equal(
         (

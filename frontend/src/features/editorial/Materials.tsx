@@ -350,7 +350,9 @@ function MaterialForm({
               defaultValue={item?.file_url ?? ""}
             />
           </label>
-          <small>只保存外部链接，不上传文件。</small>
+          <small>
+            当前仅登记外部 HTTP(S) 附件链接；不上传、不复制或托管文件。
+          </small>
         </section>
         {error && <p role="alert">{error}</p>}
       </fieldset>
@@ -467,6 +469,243 @@ function MaterialPreview({ row }: { row: Material }) {
         <p>尚无可写入的修订号。此素材暂只读，请刷新后再核对。</p>
       )}
     </div>
+  );
+}
+
+const relatedRecord = z.object({
+  id: z.number().int().positive(),
+  title: z.string(),
+  revision: z.number().int().nonnegative(),
+  status: z.string(),
+});
+const materialRelations = z.object({
+  items: z.array(relatedRecord),
+  choices: z.array(relatedRecord),
+  total: z.number().int().nonnegative(),
+  page: z.number().int().positive(),
+  page_size: z.number().int().positive(),
+  revision: z.number().int().positive(),
+});
+
+function MaterialRecordLinks({
+  row,
+  reload,
+}: {
+  row: Material;
+  reload: () => Promise<void>;
+}) {
+  const { identity, write, runPending } = useEditor();
+  const permitted =
+    roleAtLeast(identity.role, "DraftWriter") &&
+    (identity.role === "DraftWriter" ||
+      roleAtLeast(identity.role, "SupervisorGeneral"));
+  const [expanded, setExpanded] = useState(false);
+  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Notice>();
+  const lock = useRef(false);
+  const base = "/api/materials/" + row.id + "/records";
+  const query = useEditorQuery(
+    ["material-record-links", row.id, term, page],
+    base + "?" + new URLSearchParams({ q: term, page: String(page) }),
+    materialRelations,
+    permitted && expanded,
+    0,
+  );
+  const data = query.isSuccess ? query.data : undefined;
+  if (!permitted) return null;
+  async function update(record: z.infer<typeof relatedRecord>, link: boolean) {
+    if (
+      lock.current ||
+      !data ||
+      query.isFetching ||
+      row.revision !== data.revision ||
+      (link && row.decision !== "accepted")
+    )
+      return;
+    if (
+      !link &&
+      !window.confirm("确认解除此素材与史事的关联？不会删除史事或素材。")
+    )
+      return;
+    lock.current = true;
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      await runPending(async () => {
+        await write(
+          base + "/" + record.id,
+          link ? "PUT" : "DELETE",
+          { record_revision: record.revision },
+          data.revision,
+          true,
+        );
+        const result = await query.refetch();
+        if (
+          !result.isSuccess ||
+          result.data.revision <= data.revision ||
+          result.data.items.some((item) => item.id === record.id) !== link
+        )
+          throw new Error("关联待核对");
+        await reload();
+        setNotice({ text: link ? "已核实史事关联。" : "已核实关联解除。" });
+      });
+    } catch {
+      setNotice({ text: "关联结果待核对。请重新读取后再操作。", error: true });
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="material-record-links" aria-label="关联史事">
+      <Button
+        type="button"
+        variant="outline"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        管理关联史事
+      </Button>
+      {expanded && (
+        <>
+          <p>
+            关联保留素材来源，不改变史事正文、访问等级或审核状态。仅已采纳素材可以新建关联。
+          </p>
+          <Link className="text-link" to="/admin?tab=drafts&action=create">
+            新建稿件（创建后返回关联）
+          </Link>
+          <Feedback notice={notice} />
+          {query.isError ? (
+            <ErrorState
+              title="关联加载失败"
+              onRetry={() => void query.refetch()}
+            />
+          ) : !data ? (
+            <p role="status">正在读取可关联史事…</p>
+          ) : (
+            <>
+              <h4>已关联史事</h4>
+              {data.items.length ? (
+                <ul>
+                  {data.items.map((record) => (
+                    <li key={record.id}>
+                      <span>
+                        #{record.id} · {record.title}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={
+                          busy ||
+                          query.isFetching ||
+                          data.revision !== row.revision
+                        }
+                        onClick={() => void update(record, false)}
+                      >
+                        解除关联
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>暂无可管理的关联。</p>
+              )}
+              <h4>选择可编辑的史事</h4>
+              <form
+                data-dirty-ignore=""
+                className="material-preview__actions"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  setTerm(search.trim());
+                  setPage(1);
+                }}
+              >
+                <Input
+                  aria-label="搜索可关联史事"
+                  value={search}
+                  onChange={(event) => setSearch(event.currentTarget.value)}
+                  placeholder="标题或史事编号"
+                />
+                <Button type="submit" variant="outline">
+                  搜索
+                </Button>
+              </form>
+              {data.choices.length ? (
+                <ul>
+                  {data.choices.map((record) => (
+                    <li key={record.id}>
+                      <span>
+                        #{record.id} · {record.title}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={
+                          busy ||
+                          query.isFetching ||
+                          data.revision !== row.revision ||
+                          row.decision !== "accepted"
+                        }
+                        onClick={() => void update(record, true)}
+                      >
+                        关联
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>无可关联的史事。</p>
+              )}
+              <nav
+                className="material-preview__actions"
+                aria-label="关联候选分页"
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || query.isFetching || page <= 1}
+                  onClick={() => setPage(page - 1)}
+                >
+                  上一页
+                </Button>
+                <span>
+                  第 {page} 页 · 共 {data.total} 条
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={
+                    busy ||
+                    query.isFetching ||
+                    page * data.page_size >= data.total
+                  }
+                  onClick={() => setPage(page + 1)}
+                >
+                  下一页
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || query.isFetching}
+                  onClick={() =>
+                    void (async () => {
+                      await query.refetch();
+                      await reload();
+                    })()
+                  }
+                >
+                  重新读取关联
+                </Button>
+              </nav>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -697,9 +936,27 @@ export function Materials({
             }
           }}
         >
-          上传新素材
+          登记新素材
         </Button>
       </header>
+      <div
+        className="material-workspace__stages"
+        role="group"
+        aria-label="按整理流程查看"
+      >
+        {statuses.map(([value, label]) => (
+          <Button
+            key={value}
+            type="button"
+            variant="outline"
+            aria-pressed={status === value}
+            onClick={() => setStatus(status === value ? "" : value)}
+          >
+            {label}{" "}
+            {rows?.filter((item) => item.status === value).length ?? "—"}
+          </Button>
+        ))}
+      </div>
       <div className="material-toolbar">
         <label className="material-toolbar__search">
           <span>搜索素材</span>
@@ -851,7 +1108,7 @@ export function Materials({
             editing !== undefined
               ? editing
                 ? "编辑素材"
-                : "上传新素材"
+                : "登记新素材"
               : "素材详情"
           }
           onOpenChange={(open) => {
@@ -916,6 +1173,13 @@ export function Materials({
                   key={selectedRow.id + ":" + selectedRow.revision}
                   row={selectedRow}
                 />
+                <MaterialRecordLinks
+                  key={selectedRow.id}
+                  row={selectedRow}
+                  reload={async () => {
+                    await query.refetch();
+                  }}
+                />
                 <div className="material-preview__actions">
                   <Button
                     variant="outline"
@@ -967,7 +1231,12 @@ export function Materials({
                     <Button
                       variant="outline"
                       type="button"
-                      disabled={blocked || selectedRow.revision < 1}
+                      disabled={
+                        blocked ||
+                        selectedRow.revision < 1 ||
+                        (selectedRow.status === "organized" &&
+                          selectedRow.decision !== "accepted")
+                      }
                       onClick={() => {
                         const next = nextStatus[selectedRow.status];
                         if (next)

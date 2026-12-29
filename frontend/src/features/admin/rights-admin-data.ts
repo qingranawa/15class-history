@@ -43,6 +43,13 @@ export const fieldLabels: Record<string, string> = {
   report_category: "举报分类",
   disputed_content: "争议内容",
   objection_reason: "异议理由",
+  objection_type: "异议类型",
+  correction_reason: "更正理由",
+  factual_basis: "事实依据",
+  related_page: "相关页面或史事",
+  additional_notes: "补充说明",
+  subject: "其他权利事项",
+  related_persons: "相关人员",
   original_content: "原记载内容",
   proposed_correction: "建议更正内容",
   personal_information: "涉及个人信息",
@@ -104,10 +111,23 @@ export const listSchema = z.object({
     not_accepted: z.optional(count),
   }),
 });
-export const assigneeSchema = z.object({
-  items: z.array(z.object({ id, username: z.string(), role: z.string() })),
+export const handlerSchema = z.object({
+  id,
+  username: z.string(),
+  role: z.string(),
 });
+export const assigneeSchema = z.object({ items: z.array(handlerSchema) });
+const subjectSchema = z.extend(handlerSchema, { active: z.boolean() });
+export const subjectOptionsSchema = z.object({
+  required_ids: z.array(id),
+  required: z.array(subjectSchema),
+  matches: z.array(subjectSchema),
+});
+export type HandlerOption = z.infer<typeof handlerSchema>;
+export type SubjectOption = z.infer<typeof subjectSchema>;
 export const detailSchema = z.extend(row, {
+  admin_access: z.optional(z.enum(["screen", "full"])),
+  assigned_handler: z.nullish(handlerSchema),
   related_matter: z.nullish(z.string()),
   description: z.nullish(z.string()),
   requested_action: z.nullish(z.string()),

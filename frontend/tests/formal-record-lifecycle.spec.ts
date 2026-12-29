@@ -45,6 +45,7 @@ async function harness(
   page: Page,
   reviewer = false,
   creationReadback?: Promise<void>,
+  includeNeighbor = false,
 ) {
   await page.addInitScript(
     (value) => localStorage.setItem("admin_token", value),
@@ -82,7 +83,16 @@ async function harness(
           // This recreates the real race without changing the revision contract.
           if (creationReadback && writes.length === 1) await creationReadback;
           const status = url.searchParams.get("status");
-          return respond(!status || status === parent.status ? [parent] : []);
+          return respond(
+            !status || status === parent.status
+              ? [
+                  parent,
+                  ...(includeNeighbor
+                    ? [{ ...parent, id: 121, title: "合成其他史事" }]
+                    : []),
+                ]
+              : [],
+          );
         }
         if (path === "/api/records/120/versions")
           return respond([
@@ -307,5 +317,56 @@ test("review-only identities cannot edit another author's versions or see mismat
     }),
   ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "驳回并退回" })).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("reviewer compares only authorized reading versions and returns to the list", async ({
+  page,
+}) => {
+  const writes = await harness(page, true, undefined, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin?tab=review");
+  const neighbor = page.getByRole("button", { name: /合成其他史事/ });
+  await expect(neighbor).toBeVisible();
+  await page.getByRole("button", { name: /合成史事甲/ }).click();
+  await expect(neighbor).toHaveCount(0);
+  const versions = page.getByRole("region", { name: "阅读版本", exact: true });
+  await versions.getByText(/^合成版本乙 · 已发布/).click();
+  const toggle = versions.getByRole("button", { name: "对照原文" });
+  await toggle.click();
+  const comparison = versions.getByRole("region", {
+    name: "原文与阅读版本对照",
+  });
+  await expect(
+    comparison.getByRole("heading", { name: "原文", exact: true }),
+  ).toBeVisible();
+  await expect(
+    comparison.getByText(original.body, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    comparison.getByText(alternate.body, { exact: true }),
+  ).toBeVisible();
+  await expect(versions.getByText("合成高级条目")).toHaveCount(0);
+  await expect(versions.getByText("合成异母条目")).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await comparison.scrollIntoViewIfNeeded();
+  await comparison.screenshot({
+    path: test.info().outputPath("版本对照-桌面.png"),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(comparison).toBeVisible();
+  expect(
+    await comparison.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await comparison.scrollIntoViewIfNeeded();
+  await comparison.screenshot({
+    path: test.info().outputPath("版本对照-手机.png"),
+  });
+  await comparison.getByRole("button", { name: "关闭对照" }).click();
+  await expect(comparison).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await page.getByRole("button", { name: "返回史事列表" }).click();
+  await expect(neighbor).toBeVisible();
   expect(writes).toEqual([]);
 });

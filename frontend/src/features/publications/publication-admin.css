@@ -111,3 +111,17 @@
     grid-template-columns: 1fr;
   }
 }
+
+.publication-queues {
+  margin-block: 1rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--border);
+}
+.publication-action-panel {
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+#publication-preview {
+  scroll-margin-top: 5rem;
+}

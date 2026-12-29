@@ -1,6 +1,11 @@
 // ===================== 素材资料路由 =====================
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
-import { withAuth, requireRole } from "../middleware.js";
+import {
+  withAuth,
+  requireRole,
+  getRecordAccessLevel,
+  requireRecordAccessLevel,
+} from "../middleware.js";
 import {
   collectionRows,
   executeIdempotentMutation,
@@ -8,11 +13,26 @@ import {
   revisionConflict,
 } from "./editorial.js";
 
+function validAttachment(value, type) {
+  if (value == null || value === "") return type === "text";
+  if (typeof value !== "string" || value.length > 4096) return false;
+  try {
+    const url = new URL(value);
+    return (
+      ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function materialRevision(db, materialId) {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS revision FROM audit_logs WHERE target_type='material' AND target_id=?
-    AND action IN ('create_material','update_material','update_material_decision','delete_material')`,
+    AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record')`,
     )
     .bind(materialId)
     .first();
@@ -30,7 +50,7 @@ export async function handleListMaterials(request, env) {
 
   let sql = `SELECT m.*, u.username as submitter_name,
     (SELECT COUNT(*) FROM audit_logs l WHERE l.target_type='material' AND l.target_id=m.id
-      AND l.action IN ('create_material','update_material','update_material_decision','delete_material')) AS revision
+      AND l.action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record')) AS revision
     FROM materials m LEFT JOIN users u ON m.submitter_id = u.id WHERE 1=1`;
   const binds = [];
 
@@ -63,6 +83,9 @@ export async function handleCreateMaterial(request, env) {
   if (!["text", "image", "file"].includes(materialType)) {
     return errorResponse("素材类型无效", 400);
   }
+
+  if (!validAttachment(body.fileUrl, materialType))
+    return errorResponse("附件须为有效且无凭据的 HTTP 或 HTTPS 链接", 400);
 
   const result = await env.DB.batch([
     env.DB.prepare(
@@ -126,6 +149,11 @@ export async function handleUpdateMaterial(request, env, matId) {
   const status = body.status !== undefined ? body.status : existing.status;
   if (!["text", "image", "file"].includes(materialType))
     return errorResponse("素材类型无效", 400);
+  if (
+    (body.fileUrl !== undefined || body.materialType !== undefined) &&
+    !validAttachment(fileUrl, materialType)
+  )
+    return errorResponse("附件须为有效且无凭据的 HTTP 或 HTTPS 链接", 400);
   if (!["submitted", "organized", "in_use", "archived"].includes(status))
     return errorResponse("素材状态无效", 400);
 
@@ -133,7 +161,7 @@ export async function handleUpdateMaterial(request, env, matId) {
     env.DB.prepare(
       `UPDATE materials SET title=?, content=?, material_type=?, file_url=?, status=?, updated_at=datetime('now')
       WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-        AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`,
+        AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?`,
     ).bind(
       title,
       content,
@@ -193,7 +221,7 @@ export async function handleUpdateMaterialDecision(request, env, matId) {
     env.DB.prepare(
       `UPDATE materials SET decision=?, decision_by=?, decision_at=datetime('now'), updated_at=datetime('now')
       WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-        AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`,
+        AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?`,
     ).bind(decision, auth.user.id, matId, matId, expected.value ?? revision),
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
@@ -247,7 +275,7 @@ export async function handleDeleteMaterial(request, env, matId) {
   const deleted = await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM materials WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-      AND action IN ('create_material','update_material','update_material_decision','delete_material'))=?`,
+      AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?`,
     ).bind(matId, matId, expected.value ?? revision),
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
@@ -265,9 +293,196 @@ export async function handleDeleteMaterial(request, env, matId) {
   return jsonResponse({ message: "素材删除成功" });
 }
 
+// Provenance is a private editorial relationship. It does not copy a
+// submission into an approved record, change a decision, or grant access.
+function recordLinkAllowed(user, record, request) {
+  return (
+    !!record &&
+    !requireRecordAccessLevel(user, Number(record.access_level), request) &&
+    (!requireRole(user, "SupervisorGeneral") ||
+      (user.role === "DraftWriter" &&
+        Number(record.author_id) === Number(user.id) &&
+        ["draft", "rejected"].includes(record.status)))
+  );
+}
+
+async function materialRecordContext(request, env, materialId, recordId) {
+  const auth = await withAuth(request, env);
+  if (auth.error) return { response: errorResponse(auth.error, auth.status) };
+  // This private workbench is not exposed as a new plugin/MCP capability.
+  if (
+    auth.credentialType === "plugin" ||
+    requireRole(auth.user, "DraftWriter") ||
+    (requireRole(auth.user, "SupervisorGeneral") &&
+      auth.user.role !== "DraftWriter")
+  )
+    return { response: errorResponse("无权管理素材关联", 403) };
+  const material = await env.DB.prepare(
+    "SELECT id, decision, status FROM materials WHERE id=?",
+  )
+    .bind(materialId)
+    .first();
+  if (!material) return { response: errorResponse("素材不存在", 404) };
+  const record =
+    recordId == null
+      ? null
+      : await env.DB.prepare(
+          "SELECT id,title,status,author_id,access_level,revision FROM records WHERE id=?",
+        )
+          .bind(recordId)
+          .first();
+  if (recordId != null && !recordLinkAllowed(auth.user, record, request))
+    return { response: errorResponse("史事不存在或不可编辑", 404) };
+  return { user: auth.user, material, record };
+}
+
+async function handleMaterialRecordLinks(request, env, materialId, recordId) {
+  const context = await materialRecordContext(
+    request,
+    env,
+    materialId,
+    recordId,
+  );
+  if (context.response) return context.response;
+  const { user, material, record } = context;
+  if (request.method === "GET") {
+    const level = getRecordAccessLevel(user, request);
+    const ownsOnly = !!requireRole(user, "SupervisorGeneral");
+    const access =
+      "r.access_level<=?" +
+      (ownsOnly
+        ? " AND r.author_id=? AND r.status IN ('draft','rejected')"
+        : "");
+    const binds = ownsOnly ? [level, user.id] : [level];
+    const linked = await env.DB.prepare(
+      `SELECT r.id,r.title,r.revision,r.status FROM material_record_links l JOIN records r ON r.id=l.record_id
+      WHERE l.material_id=? AND ${access} ORDER BY r.id`,
+    )
+      .bind(materialId, ...binds)
+      .all();
+    const url = new URL(request.url);
+    const term = (url.searchParams.get("q") || "").trim().slice(0, 100);
+    const page = Math.max(
+      1,
+      Math.min(
+        100000,
+        Number.parseInt(url.searchParams.get("page") || "1", 10) || 1,
+      ),
+    );
+    const where = `${access} AND (instr(r.title,?)>0 OR CAST(r.id AS TEXT)=? OR ?='') AND NOT EXISTS (SELECT 1 FROM material_record_links l WHERE l.material_id=? AND l.record_id=r.id)`;
+    const values = [...binds, term, term, term, materialId];
+    const count = await env.DB.prepare(
+      `SELECT COUNT(*) AS total FROM records r WHERE ${where}`,
+    )
+      .bind(...values)
+      .first();
+    const choices = await env.DB.prepare(
+      `SELECT r.id,r.title,r.revision,r.status FROM records r WHERE ${where} ORDER BY r.id DESC LIMIT 20 OFFSET ?`,
+    )
+      .bind(...values, (page - 1) * 20)
+      .all();
+    return jsonResponse({
+      items: linked.results,
+      choices: choices.results,
+      total: Number(count.total),
+      page,
+      page_size: 20,
+      revision: await materialRevision(env.DB, materialId),
+    });
+  }
+  // Authorize before replay and verify the two source revisions within D1's
+  // atomic batch, including actual actor membership and role/access fields.
+  return executeIdempotentMutation(request, env, user, async () => {
+    const expected = expectedRevision(request);
+    if (expected.response) return expected.response;
+    const body = await parseBody(request);
+    if (
+      !body ||
+      !Number.isSafeInteger(body.record_revision) ||
+      body.record_revision < 0
+    )
+      return errorResponse("必须提供史事修订号", 400);
+    if (Number(record.revision) !== body.record_revision)
+      return errorResponse("史事已发生变化", 409);
+    const revision = await materialRevision(env.DB, materialId);
+    if (revision !== expected.value) return revisionConflict(revision);
+    if (request.method === "PUT" && material.decision !== "accepted")
+      return errorResponse("仅已采纳素材可关联史事", 409);
+    const exists = await env.DB.prepare(
+      "SELECT 1 FROM material_record_links WHERE material_id=? AND record_id=?",
+    )
+      .bind(materialId, recordId)
+      .first();
+    if (
+      (request.method === "PUT" && exists) ||
+      (request.method === "DELETE" && !exists)
+    )
+      return errorResponse("关联状态已变化，请重新读取", 409);
+    const guard = `EXISTS(SELECT 1 FROM materials m WHERE m.id=? ${request.method === "PUT" ? "AND m.decision='accepted'" : ""} AND
+      (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=m.id AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?)
+      AND EXISTS(SELECT 1 FROM records r WHERE r.id=? AND r.revision=? AND r.author_id IS ? AND r.status=? AND r.access_level=?)
+      AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.is_active=1 AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ?)`;
+    const args = [
+      materialId,
+      revision,
+      recordId,
+      body.record_revision,
+      record.author_id,
+      record.status,
+      record.access_level,
+      user.id,
+      user.role,
+      user.access_level,
+      user.roster_exam_no ?? null,
+    ];
+    const create = request.method === "PUT";
+    const sql = create
+      ? `INSERT OR IGNORE INTO material_record_links(material_id,record_id,created_by) SELECT ?,?,? WHERE ${guard}`
+      : `DELETE FROM material_record_links WHERE material_id=? AND record_id=? AND ${guard}`;
+    const changes = await env.DB.batch([
+      env.DB.prepare(sql).bind(
+        ...(create ? [materialId, recordId, user.id] : [materialId, recordId]),
+        ...args,
+      ),
+      env.DB.prepare(
+        "INSERT INTO audit_logs(user_id,action,target_type,target_id,details) SELECT ?,?,'material',?,? WHERE changes()=1",
+      ).bind(
+        user.id,
+        create ? "link_material_record" : "unlink_material_record",
+        materialId,
+        `史事 #${recordId}`,
+      ),
+    ]);
+    if (Number(changes[1]?.meta?.changes || 0) !== 1)
+      return revisionConflict(await materialRevision(env.DB, materialId));
+    return jsonResponse({
+      material_id: materialId,
+      record_id: recordId,
+      linked: create,
+      revision: revision + 1,
+    });
+  });
+}
+
 /** 路由分发 */
 async function dispatchMaterialsRoute(request, env, path) {
   const method = request.method;
+  const links = path.match(/^\/api\/materials\/(\d+)\/records(?:\/(\d+))?$/);
+  if (
+    links &&
+    ((method === "GET" && !links[2]) ||
+      (["PUT", "DELETE"].includes(method) && links[2]))
+  ) {
+    const materialId = Number(links[1]),
+      recordId = links[2] ? Number(links[2]) : null;
+    if (
+      !Number.isSafeInteger(materialId) ||
+      materialId < 1 ||
+      (recordId != null && (!Number.isSafeInteger(recordId) || recordId < 1))
+    )
+      return errorResponse("无效标识", 400);
+    return handleMaterialRecordLinks(request, env, materialId, recordId);
+  }
 
   if (method === "GET" && path === "/api/materials") {
     return handleListMaterials(request, env);

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,7 +11,6 @@ import { z } from "zod/mini";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input, Select } from "@/components/ui/controls";
-import { Dialog } from "@/components/ui/dialog";
 import { LoadingState } from "@/components/ui/states";
 import { useEditor } from "@/features/editorial/lifecycle";
 import { labels } from "./rights-admin-data";
@@ -96,7 +96,11 @@ function workflowError(error: unknown, action: string) {
 /** The metadata list is memory-scoped and queried through the existing
  * authenticated editor transport. The one-time secret never enters a query
  * cache, local/session storage, an URL, a log, or an automated clipboard. */
-export function RightsGuardianAdmin() {
+export function RightsGuardianAdmin({
+  onPanelChange,
+}: {
+  onPanelChange?: (open: boolean) => void;
+}) {
   const { identity, epoch, read } = useEditor();
   const [page, setPage] = useState(1);
   const [panelOpen, setPanelOpen] = useState(false);
@@ -115,6 +119,9 @@ export function RightsGuardianAdmin() {
     refetchOnWindowFocus: true,
     networkMode: "always",
   });
+  useEffect(() => {
+    onPanelChange?.(panelOpen && approved.isSuccess && !approved.isError);
+  }, [panelOpen, approved.isSuccess, approved.isError, onPanelChange]);
   if (!approved.isSuccess || approved.isError) return null;
   const { data, policy } = approved.data;
   return (
@@ -151,6 +158,23 @@ function GuardianPanel({
   const { identity, confirmFormDiscard } = useEditor();
   const issueForm = useRef<HTMLFormElement>(null);
   const [selected, setSelected] = useState<Row | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const scrollTop = useRef(0);
+  function openDetail(item: Row, button: HTMLButtonElement) {
+    trigger.current = button;
+    scrollTop.current = button.closest("main")?.scrollTop ?? 0;
+    setSelected(item);
+  }
+  function closeDetail() {
+    setSelected(null);
+    requestAnimationFrame(() => {
+      const main = document.getElementById("admin-main-content");
+      main?.scrollTo({ top: scrollTop.current });
+      if (trigger.current?.isConnected)
+        trigger.current.focus({ preventScroll: true });
+      else main?.focus({ preventScroll: true });
+    });
+  }
   const [notice, setNotice] = useState("");
   const issueApproved = policy.open && policy.guardian_consent_enabled;
   const canIssue = !checking && issueApproved;
@@ -175,6 +199,7 @@ function GuardianPanel({
           type="button"
           variant="outline"
           aria-expanded={panelOpen}
+          disabled={!!selected}
           onClick={() => {
             if (
               panelOpen &&
@@ -190,129 +215,134 @@ function GuardianPanel({
       </header>
       {panelOpen && (
         <>
-          <p className="rights-guardian__warning">
-            本站不收未成年人或监护人姓名、证件、电话、证据正文或影像。索引须指向批准独立保管的材料。核验未完成，停止签发并告知已核实的替代渠道。
-          </p>
-          <p>
-            当前告知版本：<strong>{policy.notice_version}</strong> ·{" "}
-            {canIssue ? "入口已获准开放" : "暂不签发新的核验凭证"}
-          </p>
-          {!canIssue && (
-            <p className="rights-guardian__muted">
-              获准人员仍可查看登记、核实撤销；暂停签发不影响已有权利。
-            </p>
-          )}
-          {issueApproved && (
-            <IssueForm
-              formRef={issueForm}
-              noticeVersion={policy.notice_version}
-              checking={checking}
-              onRegistered={async (id) => {
-                setNotice(`已登记 ${id}，待另一名人员独立核验；无确认票。`);
-                await reload();
-              }}
-            />
-          )}
-          {notice && <p role="status">{notice}</p>}
-          <div className="rights-guardian__subheading">
-            <h3>核验登记</h3>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={checking}
-              onClick={() => void reload()}
-            >
-              刷新核验登记
-            </Button>
-          </div>
           <div
-            className="access-workspace__scroll"
-            tabIndex={0}
-            role="region"
-            aria-label="监护同意核验登记"
+            className="rights-guardian__browse"
+            style={selected ? { display: "none" } : undefined}
           >
-            <table>
-              <thead>
-                <tr>
-                  {[
-                    "登记编号",
-                    "事项用途",
-                    "核验状态",
-                    "登记人员",
-                    "现阶段有效期",
-                    "操作",
-                  ].map((label) => (
-                    <th key={label} scope="col">
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((item) => (
-                  <tr key={item.consent_id}>
-                    <td className="rights-id">{item.consent_id}</td>
-                    <td>{labels[item.type]}</td>
-                    <td>{states[item.status]}</td>
-                    <td>
-                      {item.issuer_id === identity.id
-                        ? "本人"
-                        : item.issuer_id
-                          ? `账号 #${item.issuer_id}`
-                          : "未登记"}
-                    </td>
-                    <td>{formatTime(item.expires_at)}</td>
-                    <td>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        aria-label={`核验详情 ${item.consent_id}`}
-                        disabled={checking}
-                        onClick={() => {
-                          setNotice("");
-                          setSelected(item);
-                        }}
-                      >
-                        详情
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!data.items.length && (
-              <p className="access-workspace__empty">暂无实际核验登记。</p>
-            )}
-          </div>
-          <div className="rights-pagination">
-            <p>
-              共 {data.total} 项 · 第 {data.page} / {pageCount} 页
+            <p className="rights-guardian__warning">
+              本站不收未成年人或监护人姓名、证件、电话、证据正文或影像。索引须指向批准独立保管的材料。核验未完成，停止签发并告知已核实的替代渠道。
             </p>
-            <div className="rights-actions">
+            <p>
+              当前告知版本：<strong>{policy.notice_version}</strong> ·{" "}
+              {canIssue ? "入口已获准开放" : "暂不签发新的核验凭证"}
+            </p>
+            {!canIssue && (
+              <p className="rights-guardian__muted">
+                获准人员仍可查看登记、核实撤销；暂停签发不影响已有权利。
+              </p>
+            )}
+            {issueApproved && (
+              <IssueForm
+                formRef={issueForm}
+                noticeVersion={policy.notice_version}
+                checking={checking}
+                onRegistered={async (id) => {
+                  setNotice(`已登记 ${id}，待另一名人员独立核验；无确认票。`);
+                  await reload();
+                }}
+              />
+            )}
+            {notice && <p role="status">{notice}</p>}
+            <div className="rights-guardian__subheading">
+              <h3>核验登记</h3>
               <Button
                 type="button"
+                size="sm"
                 variant="outline"
-                disabled={checking || data.page <= 1}
-                onClick={() => {
-                  setSelected(null);
-                  setPage(data.page - 1);
-                }}
+                disabled={checking}
+                onClick={() => void reload()}
               >
-                上一页
+                刷新核验登记
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={checking || data.page >= pageCount}
-                onClick={() => {
-                  setSelected(null);
-                  setPage(data.page + 1);
-                }}
-              >
-                下一页
-              </Button>
+            </div>
+            <div
+              className="access-workspace__scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="监护同意核验登记"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    {[
+                      "登记编号",
+                      "事项用途",
+                      "核验状态",
+                      "登记人员",
+                      "现阶段有效期",
+                      "操作",
+                    ].map((label) => (
+                      <th key={label} scope="col">
+                        {label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.items.map((item) => (
+                    <tr key={item.consent_id}>
+                      <td className="rights-id">{item.consent_id}</td>
+                      <td>{labels[item.type]}</td>
+                      <td>{states[item.status]}</td>
+                      <td>
+                        {item.issuer_id === identity.id
+                          ? "本人"
+                          : item.issuer_id
+                            ? `账号 #${item.issuer_id}`
+                            : "未登记"}
+                      </td>
+                      <td>{formatTime(item.expires_at)}</td>
+                      <td>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          aria-label={`核验详情 ${item.consent_id}`}
+                          disabled={checking}
+                          onClick={(event) => {
+                            setNotice("");
+                            openDetail(item, event.currentTarget);
+                          }}
+                        >
+                          详情
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!data.items.length && (
+                <p className="access-workspace__empty">暂无实际核验登记。</p>
+              )}
+            </div>
+            <div className="rights-pagination">
+              <p>
+                共 {data.total} 项 · 第 {data.page} / {pageCount} 页
+              </p>
+              <div className="rights-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={checking || data.page <= 1}
+                  onClick={() => {
+                    setSelected(null);
+                    setPage(data.page - 1);
+                  }}
+                >
+                  上一页
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={checking || data.page >= pageCount}
+                  onClick={() => {
+                    setSelected(null);
+                    setPage(data.page + 1);
+                  }}
+                >
+                  下一页
+                </Button>
+              </div>
             </div>
           </div>
           {selected && (
@@ -320,7 +350,7 @@ function GuardianPanel({
               key={selected.consent_id}
               selected={selected}
               canApprove={issueApproved}
-              onClose={() => setSelected(null)}
+              onClose={closeDetail}
               onChanged={() => void reload()}
             />
           )}
@@ -593,6 +623,11 @@ function GuardianDetails({
   const approveEditor = useEditor();
   const revokeEditor = useEditor();
   const approveForm = useRef<HTMLFormElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.closest("main")?.scrollTo({ top: 0 });
+    heading.current?.focus({ preventScroll: true });
+  }, [selected.consent_id]);
   const revokeForm = useRef<HTMLFormElement>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [message, setMessage] = useState("");
@@ -831,14 +866,24 @@ function GuardianDetails({
     onClose();
   }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-      title="监护同意核验详情"
-      description="仅获准独立核验员办理；不展示身份、正文或材料。"
+    <section
+      className="rights-guardian-workbench"
+      aria-labelledby="rights-guardian-detail-heading"
     >
+      <header className="rights-guardian-workbench__heading">
+        <Button
+          type="button"
+          variant="outline"
+          aria-disabled={busy}
+          onClick={close}
+        >
+          返回核验登记
+        </Button>
+        <h3 ref={heading} id="rights-guardian-detail-heading" tabIndex={-1}>
+          监护同意核验详情
+        </h3>
+        <p>仅获准独立核验员办理；不展示身份、正文或材料。</p>
+      </header>
       <div className="rights-guardian__detail">
         <p className="rights-id">{selected.consent_id}</p>
         {message && <p role="status">{message}</p>}
@@ -1038,6 +1083,6 @@ function GuardianDetails({
           </>
         )}
       </div>
-    </Dialog>
+    </section>
   );
 }

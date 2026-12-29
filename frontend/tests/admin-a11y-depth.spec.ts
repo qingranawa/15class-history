@@ -297,7 +297,7 @@ test("移动端编辑器加载、读取异常、键盘重试和预览切换可�
     });
     await opener.focus();
     await page.keyboard.press("Enter");
-    const modal = page.getByRole("dialog", { name: "编辑史事" });
+    const modal = page.getByRole("region", { name: "编辑史事" });
     await expect(modal).toBeVisible();
     await expect.poll(() => requested).toBe(true);
     const loading = modal.getByRole("status", { name: "正在读取稿件编辑表单" });

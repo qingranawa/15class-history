@@ -161,7 +161,7 @@ for (const viewport of [
     });
     await expect(composer).toHaveCount(0);
     await page.getByRole("button", { name: "编辑史事：合成已有稿件" }).click();
-    const dialog = page.getByRole("dialog", { name: "编辑史事" });
+    const dialog = page.getByRole("region", { name: "编辑史事" });
     composer = dialog.locator("form.record-editor");
     await expect(
       composer
@@ -176,7 +176,7 @@ for (const viewport of [
     await page.screenshot({ path: testInfo.outputPath("编辑稿件.png") });
     await dialog.getByLabel("原文正文").fill("合成修订正文");
     page.once("dialog", (confirmation) => confirmation.dismiss());
-    await dialog.getByRole("button", { name: "关闭对话框" }).click();
+    await dialog.getByRole("button", { name: "退出编辑" }).click();
     await expect(dialog.getByLabel("原文正文")).toHaveValue("合成修订正文");
     await dialog.getByRole("button", { name: "保存史事原文" }).click();
     await expect.poll(() => writes.length).toBe(2);

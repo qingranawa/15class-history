@@ -1,0 +1,23 @@
+/* Original editing is the main workspace, not a second top-layer window. */
+.record-original-workbench {
+  min-width: 0;
+}
+.record-original-workbench:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.record-original-workbench .record-editor__fields {
+  min-width: 0;
+}
+@media (max-width: 768px) {
+  .admin-layout:has(.record-original-workbench) {
+    inset-block-start: var(--editor-visual-top, 0px);
+    inset-block-end: auto;
+    height: min(100dvh, var(--editor-visual-height, 100dvh));
+  }
+  .record-original-workbench
+    .editorial-form.record-editor
+    > .record-editor__fields {
+    padding: 1rem 0.5rem max(1.5rem, env(safe-area-inset-bottom));
+  }
+}

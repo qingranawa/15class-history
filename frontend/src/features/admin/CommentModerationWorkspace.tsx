@@ -1,8 +1,10 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Select, Textarea } from "@/components/ui/controls";
+import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
 import { ErrorState } from "@/components/ui/states";
 import { ApiError } from "@/api/client";
+import { ticketHref } from "@/features/rights/rights-model";
 import {
   EditorQueryState,
   queryData,
@@ -29,10 +31,12 @@ function ReviewForm({
   item,
   close,
   reload,
+  onVerified,
 }: {
   item: Review;
   close: () => void;
   reload: () => Promise<boolean>;
+  onVerified: (item: OwnComment) => void;
 }) {
   const {
     read,
@@ -111,6 +115,7 @@ function ReviewForm({
           throw new Error("后续修改未保存");
         attempt.current = null;
         setMessage(action === "approve" ? "审核通过。" : "已拒绝。");
+        onVerified(result);
       });
     } catch (cause) {
       if (
@@ -134,10 +139,6 @@ function ReviewForm({
       className="comment-moderation__review"
       onSubmit={(event) => void review(event)}
     >
-      <p>
-        史事 #{item.record_id} · {item.author}
-      </p>
-      <p>{item.text}</p>
       <label>
         审核意见
         <Textarea
@@ -191,7 +192,17 @@ export function CommentModerationWorkspace() {
   const { confirmDiscard } = useEditor();
   const [status, setStatus] = useState<Status>("pending");
   const [page, setPage] = useState(1);
+  const [recordText, setRecordText] = useState("");
+  const [recordFilter, setRecordFilter] = useState<number | null>(null);
+  const [filterError, setFilterError] = useState("");
   const [selected, setSelected] = useState<Review | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const returnId = useRef<string | null>(null);
+  useEffect(() => {
+    if (selected) heading.current?.focus();
+    else if (returnId.current) trigger.current?.focus();
+  }, [selected?.id]);
   const config = useEditorQuery(
     ["comment-config"],
     endpoint + "/config",
@@ -199,15 +210,99 @@ export function CommentModerationWorkspace() {
     true,
     0,
   );
+  const params = new URLSearchParams({
+    status,
+    page: String(page),
+    page_size: "20",
+  });
+  if (recordFilter !== null) params.set("record_id", String(recordFilter));
   const list = useEditorQuery(
-    ["comment-list", status, page],
-    `${endpoint}?status=${status}&page=${page}&page_size=20`,
+    ["comment-list", status, page, recordFilter],
+    `${endpoint}?${params}`,
     adminComments,
     true,
     0,
   );
   const settings = !config.isError ? queryData(config) : undefined;
   const result = queryData(list);
+  function closeDetail() {
+    if (!confirmDiscard()) return;
+    setSelected(null);
+    void list.refetch();
+  }
+  if (selected) {
+    return (
+      <section
+        className="comment-moderation"
+        aria-labelledby="comment-detail-heading"
+      >
+        <header className="comment-moderation__detail-header">
+          <h2 id="comment-detail-heading" tabIndex={-1} ref={heading}>
+            评论详情
+          </h2>
+          <Button type="button" variant="outline" onClick={closeDetail}>
+            返回评论列表
+          </Button>
+        </header>
+        {!result ? (
+          <EditorQueryState query={list} label="评论列表" />
+        ) : (
+          <>
+            <dl className="comment-moderation__metadata">
+              <dt>关联史事</dt>
+              <dd>
+                <Link to={`/records/${selected.record_id}`}>
+                  史事 #{selected.record_id}
+                </Link>
+              </dd>
+              <dt>公开署名</dt>
+              <dd>{selected.author}</dd>
+              <dt>审核状态</dt>
+              <dd>{commentStatuses[selected.status]}</dd>
+              <dt>提交时间</dt>
+              <dd>{selected.created_at}</dd>
+              <dt>更新时间</dt>
+              <dd>{selected.updated_at}</dd>
+            </dl>
+            <section className="comment-moderation__detail-content">
+              <h3>评论正文</h3>
+              <p>{selected.text || "暂无保留正文"}</p>
+              {selected.reason && (
+                <>
+                  <h3>既有审核意见</h3>
+                  <p>{selected.reason}</p>
+                </>
+              )}
+            </section>
+            <p className="comment-moderation__rights">
+              已公开评论涉及隐私、人格或其他权利问题时，可通过
+              <Link to={ticketHref("other_rights", selected.record_id)}>
+                权利保障工单
+              </Link>
+              提出事项。该入口不自动举报、隐藏、删除或恢复评论。
+            </p>
+            {result.can_moderate &&
+            selected.can_moderate &&
+            settings?.moderation_enabled ? (
+              <ReviewForm
+                key={selected.id}
+                item={selected}
+                reload={async () => (await list.refetch()).isSuccess}
+                onVerified={(item) =>
+                  setSelected((current) =>
+                    current?.id === item.id ? { ...current, ...item } : current,
+                  )
+                }
+                close={closeDetail}
+              />
+            ) : (
+              <p>当前评论只读。服务器未授权本项审核操作。</p>
+            )}
+          </>
+        )}
+      </section>
+    );
+  }
   return (
     <section
       className="comment-moderation"
@@ -234,6 +329,67 @@ export function CommentModerationWorkspace() {
       ) : (
         <p role="status">正在读取评论运营状态…</p>
       )}
+      <form
+        className="comment-moderation__filter"
+        data-dirty-ignore=""
+        onSubmit={(event) => {
+          event.preventDefault();
+          const raw = recordText.trim();
+          if (
+            raw &&
+            (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw)))
+          ) {
+            setFilterError("请输入有效的正整数史事编号。");
+            return;
+          }
+          if (!confirmDiscard()) return;
+          setFilterError("");
+          setRecordFilter(raw ? Number(raw) : null);
+          setPage(1);
+          setSelected(null);
+        }}
+      >
+        <label>
+          关联史事编号
+          <Input
+            name="record-filter"
+            type="text"
+            inputMode="numeric"
+            value={recordText}
+            onChange={(event) => {
+              setRecordText(event.currentTarget.value);
+              setFilterError("");
+            }}
+            placeholder="如 12"
+          />
+        </label>
+        <Button variant="outline" type="submit">
+          筛选史事
+        </Button>
+        {recordFilter !== null && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (confirmDiscard()) {
+                setRecordText("");
+                setRecordFilter(null);
+                setPage(1);
+                setSelected(null);
+                setFilterError("");
+              }
+            }}
+          >
+            清除史事筛选
+          </Button>
+        )}
+      </form>
+      {filterError && <p role="alert">{filterError}</p>}
+      {recordFilter !== null && (
+        <p role="status">
+          当前范围：史事 #{recordFilter}（仅返回服务器允许的公开史事评论）。
+        </p>
+      )}
       <label>
         审核状态
         <Select
@@ -256,11 +412,29 @@ export function CommentModerationWorkspace() {
         <EditorQueryState query={list} label="评论列表" />
       ) : (
         <>
-          <p>
-            待审核 {result.statistics.pending} · 已公开{" "}
-            {result.statistics.approved} · 未通过 {result.statistics.rejected} ·
-            已撤回 {result.statistics.withdrawn}
-          </p>
+          <div
+            className="comment-moderation__actions"
+            role="group"
+            aria-label="按审核状态查看"
+          >
+            {Object.entries(commentStatuses).map(([key, label]) => (
+              <Button
+                type="button"
+                variant="outline"
+                aria-pressed={status === key}
+                key={key}
+                onClick={() => {
+                  if (confirmDiscard()) {
+                    setStatus(key as Status);
+                    setPage(1);
+                    setSelected(null);
+                  }
+                }}
+              >
+                {label} {result.statistics[key as Status]}
+              </Button>
+            ))}
+          </div>
           {result.items.length === 0 ? (
             <p>当前无相应评论。</p>
           ) : (
@@ -288,21 +462,25 @@ export function CommentModerationWorkspace() {
                       <td className="comment-moderation__text">{item.text}</td>
                       <td>{commentStatuses[item.status]}</td>
                       <td>
-                        {result.can_moderate &&
-                        item.can_moderate &&
-                        settings?.moderation_enabled ? (
-                          <Button
-                            variant="outline"
-                            type="button"
-                            onClick={() => {
-                              if (confirmDiscard()) setSelected(item);
-                            }}
-                          >
-                            审核
-                          </Button>
-                        ) : (
-                          "不可审核"
-                        )}
+                        <Button
+                          variant="outline"
+                          type="button"
+                          ref={
+                            returnId.current === item.id ? trigger : undefined
+                          }
+                          onClick={() => {
+                            if (confirmDiscard()) {
+                              returnId.current = item.id;
+                              setSelected(item);
+                            }
+                          }}
+                        >
+                          {result.can_moderate &&
+                          item.can_moderate &&
+                          settings?.moderation_enabled
+                            ? "审核"
+                            : "查看"}
+                        </Button>
                       </td>
                     </tr>
                   ))}
@@ -339,18 +517,6 @@ export function CommentModerationWorkspace() {
             </Button>
           </nav>
         </>
-      )}
-      {selected && result?.can_moderate && settings?.moderation_enabled && (
-        <ReviewForm
-          key={String(selected.id)}
-          item={selected}
-          reload={async () => (await list.refetch()).isSuccess}
-          close={() => {
-            if (!confirmDiscard()) return;
-            setSelected(null);
-            void list.refetch();
-          }}
-        />
       )}
     </section>
   );

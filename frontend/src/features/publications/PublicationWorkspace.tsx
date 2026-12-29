@@ -325,12 +325,13 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
     if (!editor.confirmDiscard()) return;
     setMode("list");
     setSelected(null);
+    setNotice("");
     void list.refetch();
   }
-  function saved() {
-    setMode("list");
-    setSelected(null);
-    setNotice("草稿已保存，未执行正式发布。");
+  function saved(id: string) {
+    setSelected(id);
+    setMode("detail");
+    setNotice("草稿已保存并核对，未执行正式发布。");
     void list.refetch();
   }
   function filter(setter: (value: string) => void, value: string) {
@@ -366,6 +367,7 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
   if (mode === "detail" || mode === "edit") {
     return (
       <div className="access-workspace publication-workspace">
+        {notice && <p role="status">{notice}</p>}
         {row ? (
           <PublicationDetail
             key={row.id}
@@ -438,6 +440,32 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
           正式发布授权尚未启用。可按当前账户权限管理草稿；审核或草稿完成不等于正式发布。
         </p>
       )}
+      <nav
+        className="publication-actions publication-queues"
+        aria-label={heading + "工作队列"}
+      >
+        {[
+          "",
+          "draft",
+          "pending_review",
+          "approved",
+          "scheduled",
+          "published",
+          "withdrawn",
+          "archived",
+        ].map((value) => (
+          <Button
+            key={value}
+            type="button"
+            size="sm"
+            aria-pressed={status === value}
+            variant={status === value ? "default" : "outline"}
+            onClick={() => filter(setStatus, value)}
+          >
+            {value ? statuses[value as keyof typeof statuses] : "全部工作"}
+          </Button>
+        ))}
+      </nav>
       <form
         className="publication-filter-form"
         aria-label={heading + "筛选"}
@@ -603,6 +631,7 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
                           aria-label={"查看详情：" + item.title}
                           onClick={() => {
                             setSelected(item.id);
+                            setNotice("");
                             setMode("detail");
                           }}
                         >

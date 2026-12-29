@@ -168,6 +168,19 @@ export function CharactersWorkspace({
     { mode: "new" } | { mode: "edit" | "view"; id: number } | null
   >(initialCreate ? { mode: "new" } : null);
   const [pending, setPending] = useState(false);
+  const [search, setSearch] = useState("");
+  const visible = rows?.filter(
+    (row) =>
+      !search.trim() ||
+      [
+        row.name,
+        ...row.nicknames,
+        row.traits ?? "",
+        row.desc ?? row.description ?? "",
+      ].some((text) =>
+        text.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+      ),
+  );
   const [deleting, setDeleting] = useState<Character | null>(null);
   const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(
     null,
@@ -183,16 +196,33 @@ export function CharactersWorkspace({
       <h1>相关人物</h1>
       <p>查看和维护班史人物档案。</p>
       <div className="editorial-actions">
-        <Button type="button" onClick={() => setEditor({ mode: "new" })}>
+        <Input
+          aria-label="搜索人物档案"
+          placeholder="按姓名、史称或特征搜索"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {rows && (
+          <span>
+            显示 {visible?.length ?? 0} / {rows.length} 人
+          </span>
+        )}
+        <Button
+          type="button"
+          disabled={query.isError}
+          onClick={() => {
+            if (confirmDiscard()) setEditor({ mode: "new" });
+          }}
+        >
           添加人物
         </Button>
       </div>
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
       {!rows ? (
         <EditorQueryState query={query} label="人物档案" />
-      ) : rows.length ? (
+      ) : visible?.length ? (
         <ul className="archive-person-grid admin-person-grid">
-          {rows.map((row) => (
+          {visible.map((row) => (
             <li key={row.id}>
               <article className="archive-person-card">
                 <PersonCardContent person={row} management />
@@ -207,7 +237,11 @@ export function CharactersWorkspace({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setEditor({ mode: "edit", id: row.id })}
+                    disabled={query.isError || pending}
+                    onClick={() => {
+                      if (confirmDiscard())
+                        setEditor({ mode: "edit", id: row.id });
+                    }}
                   >
                     编辑
                   </Button>
@@ -215,7 +249,9 @@ export function CharactersWorkspace({
                     type="button"
                     variant="destructive"
                     disabled={
-                      effectiveContentAccessLevel(identity) < 5 || pending
+                      effectiveContentAccessLevel(identity) < 5 ||
+                      pending ||
+                      query.isError
                     }
                     title={
                       effectiveContentAccessLevel(identity) < 5
@@ -232,7 +268,9 @@ export function CharactersWorkspace({
           ))}
         </ul>
       ) : (
-        <EmptyState title="暂无人物档案" />
+        <EmptyState
+          title={search.trim() ? "没有匹配的人物档案" : "暂无人物档案"}
+        />
       )}
       <Dialog
         open={!!deleting}

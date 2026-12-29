@@ -20,7 +20,9 @@ import {
   writeError,
 } from "@/features/editorial/lifecycle";
 
-import { Input, Select } from "@/components/ui/controls";
+import { FormField, Input, Select } from "@/components/ui/controls";
+import { Dialog } from "@/components/ui/dialog";
+import "./system-workspace.css";
 
 import { Button } from "@/components/ui/button";
 
@@ -156,8 +158,16 @@ function useAction() {
   return { run, reload, notice, busy, stale };
 }
 function UserWorkspace() {
-  const { identity, read, write, epoch, clearDirty, confirmDiscard } =
-    useEditor();
+  const {
+    identity,
+    read,
+    write,
+    epoch,
+    clearDirty,
+    confirmDiscard,
+    beginFormSave,
+    commitFormSave,
+  } = useEditor();
   const client = useQueryClient();
   const list = useEditorQuery(["system-users"], "/api/users", users);
   const rows = queryData(list);
@@ -166,6 +176,25 @@ function UserWorkspace() {
     null,
   );
   const [showAdd, setShowAdd] = useState(false);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [boundFilter, setBoundFilter] = useState("");
+  const [levelFilter, setLevelFilter] = useState("");
+  const [roleChoice, setRoleChoice] = useState<(typeof roles)[number]>("user");
+  const visible = rows?.filter(
+    (row) =>
+      row.id === edit?.id ||
+      ((!search.trim() ||
+        row.username
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase())) &&
+        (!roleFilter || row.role === roleFilter) &&
+        (!boundFilter || row.bound === (boundFilter === "bound")) &&
+        (!levelFilter ||
+          (isHighestCommitteeRole(row.role)
+            ? "committee"
+            : String(row.access_level)) === levelFilter)),
+  );
   const director = isHighestCommitteeRole(identity.role);
   const creationRoles = director ? roles : roles.slice(0, 4);
   const editingRoles = director
@@ -184,7 +213,7 @@ function UserWorkspace() {
   }
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (action.busy || action.stale) return;
+    if (action.busy || action.stale || list.isError) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const username = String(data.get("username") ?? "").trim();
@@ -237,7 +266,58 @@ function UserWorkspace() {
   return (
     <section className="editorial-panel">
       <h2>用户管理</h2>
-      <p>账号角色和内容访问等级分别管理。</p>
+      <p>
+        账号角色决定编纂工作职责；内容访问等级单独管理。班级身份不随角色变更而自动绑定。
+      </p>
+      {rows && (
+        <p>
+          共 {rows.length} 个账号 · 已绑定{" "}
+          {rows.filter((row) => row.bound).length} · 委员{" "}
+          {rows.filter((row) => row.role !== "user").length}
+        </p>
+      )}
+      <div className="access-workspace__filters">
+        <Input
+          aria-label="搜索账号"
+          placeholder="按用户名搜索"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <Select
+          aria-label="筛选职务角色"
+          value={roleFilter}
+          onChange={(event) => setRoleFilter(event.currentTarget.value)}
+        >
+          <option value="">全部职务</option>
+          {roles.map((role) => (
+            <option key={role} value={role}>
+              {labels[role]}
+            </option>
+          ))}
+        </Select>
+        <Select
+          aria-label="筛选职员访问等级"
+          value={levelFilter}
+          onChange={(event) => setLevelFilter(event.currentTarget.value)}
+        >
+          <option value="">全部访问等级</option>
+          <option value="committee">委员会最高权限</option>
+          {[0, 1, 2, 3, 4, 5].map((value) => (
+            <option key={value} value={String(value)}>
+              Lv.{value}
+            </option>
+          ))}
+        </Select>
+        <Select
+          aria-label="筛选班级绑定"
+          value={boundFilter}
+          onChange={(event) => setBoundFilter(event.currentTarget.value)}
+        >
+          <option value="">全部身份状态</option>
+          <option value="bound">已绑定</option>
+          <option value="unbound">未绑定</option>
+        </Select>
+      </div>
       {action.notice()}
       <div className="editorial-actions">
         <Button
@@ -308,7 +388,7 @@ function UserWorkspace() {
           <Button
             variant="unstyled"
             type="submit"
-            disabled={action.busy || action.stale}
+            disabled={action.busy || action.stale || list.isError}
           >
             创建账号
           </Button>
@@ -334,7 +414,7 @@ function UserWorkspace() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visible?.map((row) => (
                 <tr key={row.id}>
                   <td>
                     {row.username}
@@ -360,10 +440,11 @@ function UserWorkspace() {
                           variant="outline"
                           size="sm"
                           type="button"
-                          disabled={action.busy || action.stale}
+                          disabled={action.busy || action.stale || list.isError}
                           onClick={() => {
                             if (!confirmDiscard()) return;
                             setShowAdd(false);
+                            setRoleChoice(row.role);
                             setEdit({ id: row.id, revision: row.revision });
                           }}
                         >
@@ -374,19 +455,32 @@ function UserWorkspace() {
                             variant="outline"
                             size="sm"
                             type="button"
-                            disabled={action.busy || action.stale}
+                            disabled={
+                              action.busy || action.stale || list.isError
+                            }
                             onClick={() => {
-                              if (window.confirm("确认停用这个账号？"))
-                                void action.run(
-                                  () =>
-                                    write(
-                                      "/api/users/" + row.id,
-                                      "DELETE",
-                                      undefined,
-                                      row.revision,
-                                    ),
-                                  "账号已停用。",
+                              if (
+                                !confirmDiscard() ||
+                                !window.confirm(
+                                  "确认停用这个账号？账号将不能继续登录；既有史事及审计记录不随之删除。",
+                                )
+                              )
+                                return;
+                              void action.run(async () => {
+                                await write(
+                                  "/api/users/" + row.id,
+                                  "DELETE",
+                                  undefined,
+                                  row.revision,
+                                  true,
                                 );
+                                const fresh = await list.refetch();
+                                if (
+                                  !fresh.isSuccess ||
+                                  fresh.data.some((item) => item.id === row.id)
+                                )
+                                  throw new Error("停用结果尚未核实");
+                              }, "账号已停用。");
                             }}
                           >
                             停用
@@ -400,23 +494,36 @@ function UserWorkspace() {
                         method="post"
                         onSubmit={(event) => {
                           event.preventDefault();
+                          if (list.isError) return;
+                          const element = event.currentTarget;
                           const role = userRole.safeParse(
-                            new FormData(event.currentTarget).get("role"),
+                            new FormData(element).get("role"),
                           );
                           if (
                             !role.success ||
                             !editingRoles.includes(role.data)
                           )
                             return;
+                          const submitted = beginFormSave(element);
                           void action.run(async () => {
                             await write(
                               "/api/users/" + row.id + "/role",
                               "PUT",
                               { role: role.data },
                               edit.revision,
+                              true,
                             );
-                            clearDirty();
-                            setEdit(null);
+                            const fresh = await list.refetch();
+                            const actual = fresh.isSuccess
+                              ? fresh.data.find((item) => item.id === row.id)
+                              : undefined;
+                            if (
+                              !actual ||
+                              actual.role !== role.data ||
+                              actual.revision <= edit.revision
+                            )
+                              throw new Error("角色更新结果尚未核实");
+                            if (commitFormSave(submitted)) setEdit(null);
                           }, "角色已更新。");
                         }}
                       >
@@ -424,7 +531,13 @@ function UserWorkspace() {
                           新角色
                           <Select
                             name="role"
-                            defaultValue={row.role}
+                            value={roleChoice}
+                            onChange={(event) => {
+                              const result = userRole.safeParse(
+                                event.currentTarget.value,
+                              );
+                              if (result.success) setRoleChoice(result.data);
+                            }}
                             disabled={action.busy}
                           >
                             {editingRoles.map((role) => (
@@ -434,11 +547,15 @@ function UserWorkspace() {
                             ))}
                           </Select>
                         </label>
+                        <p>
+                          原职务：{labels[row.role]} → 新职务：
+                          {labels[roleChoice]}。内容等级与班级身份保持独立。
+                        </p>
                         <Button
                           variant="outline"
                           size="sm"
                           type="submit"
-                          disabled={action.busy || action.stale}
+                          disabled={action.busy || action.stale || list.isError}
                         >
                           保存角色
                         </Button>
@@ -461,9 +578,9 @@ function UserWorkspace() {
                   </td>
                 </tr>
               ))}
-              {!rows.length && (
+              {!visible?.length && (
                 <tr>
-                  <td colSpan={5}>暂无账号。</td>
+                  <td colSpan={5}>没有匹配的账号。</td>
                 </tr>
               )}
             </tbody>
@@ -517,98 +634,181 @@ function LogsWorkspace() {
 
 function ConfigWorkspace() {
   const query = useEditorQuery(["system-config"], "/api/config", config);
-  const { write, clearDirty, confirmDiscard } = useEditor();
+  const editor = useEditor();
   const queryClient = useQueryClient();
   const data = queryData(query);
-  const [reloadVersion, setReloadVersion] = useState(0);
+  const [selected, setSelected] = useState<
+    (typeof LEGACY_GRADES)[number] | null
+  >(null);
+  const [confirmation, setConfirmation] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const action = useAction();
+  const choice = selected ?? data?.defaultGrade;
+  const changed = !!data && choice !== data.defaultGrade;
+  function save() {
+    if (!data || !choice || !changed || action.busy || action.stale) return;
+    setConfirmation(false);
+    const expected = choice,
+      revision = data.configRevision;
+    const token = editor.beginFormSave(form.current ?? undefined);
+    void action.run(async () => {
+      await editor.write(
+        "/api/config",
+        "PUT",
+        { defaultGrade: expected },
+        revision,
+        true,
+      );
+      const actual = await editor.read("/api/config", config);
+      if (actual.defaultGrade !== expected || actual.configRevision <= revision)
+        throw new Error("默认学期保存尚未核对。");
+      if (!editor.commitFormSave(token))
+        throw new Error("已核对提交值，后续修改尚未保存。");
+      editor.clearManualDirty();
+      setSelected(null);
+      editor.refreshQueries();
+      void queryClient.invalidateQueries({
+        queryKey: ["archive-public-config"],
+      });
+    }, "首页默认学期已更新并核对。");
+  }
   return (
-    <section className="editorial-panel">
-      <h2>系统配置</h2>
+    <section className="access-workspace system-workspace">
+      <header className="access-workspace__heading">
+        <div>
+          <h1>系统配置</h1>
+          <p>查看当前系统状态与公开首页配置。</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={action.busy}
+          onClick={() => {
+            if (!editor.confirmDiscard(true)) return;
+            void action.reload(async () => {
+              const result = await query.refetch();
+              if (!result.isSuccess) return false;
+              editor.clearManualDirty();
+              setSelected(null);
+              return true;
+            });
+          }}
+        >
+          重新读取配置
+        </Button>
+      </header>
       {action.notice()}
       {!data ? (
         <EditorQueryState query={query} label="系统配置" />
       ) : (
         <>
-          <dl className="editorial-controls">
-            <div>
-              <dt>注册用户</dt>
-              <dd>{data.users}</dd>
-            </div>
-            <div>
-              <dt>可访问史事</dt>
-              <dd>{data.records}</dd>
-            </div>
-            <div>
-              <dt>素材总数</dt>
-              <dd>{data.materials}</dd>
-            </div>
-          </dl>
-          <h3>可用角色</h3>
-          <p>{data.roles.map((role) => labels[role]).join("、")}</p>
-          <form
-            className="editorial-form"
-            key={data.configRevision + ":" + reloadVersion}
-            method="post"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const value = z
-                .enum(LEGACY_GRADES)
-                .safeParse(new FormData(event.currentTarget).get("grade"));
-              if (!value.success) return;
-              void action.run(async () => {
-                await write(
-                  "/api/config",
-                  "PUT",
-                  { defaultGrade: value.data },
-                  data.configRevision,
-                );
-                clearDirty();
-                void queryClient.invalidateQueries({
-                  queryKey: ["archive-public-config"],
-                });
-              }, "首页默认学期已更新。");
-            }}
-          >
-            <label>
-              首页默认学期
-              <Select
-                name="grade"
-                defaultValue={data.defaultGrade}
-                disabled={action.busy}
-              >
-                {LEGACY_GRADES.map((grade) => (
-                  <option key={grade}>{grade}</option>
-                ))}
-              </Select>
-            </label>
-            <Button
-              variant="unstyled"
-              type="submit"
-              disabled={action.busy || action.stale}
-            >
-              保存默认学期
-            </Button>
-            <Button
-              variant="unstyled"
-              type="button"
-              disabled={action.busy}
-              onClick={() => {
-                if (!confirmDiscard(true)) return;
-                void action.reload(async () => {
-                  const result = await query.refetch();
-                  if (!result.isSuccess) return false;
-                  clearDirty();
-                  setReloadVersion((version) => version + 1);
-                  return true;
-                });
+          <section className="system-section">
+            <h2>系统概况</h2>
+            <dl className="editorial-controls">
+              <div>
+                <dt>注册用户</dt>
+                <dd>{data.users}</dd>
+              </div>
+              <div>
+                <dt>可访问史事</dt>
+                <dd>{data.records}</dd>
+              </div>
+              <div>
+                <dt>素材总数</dt>
+                <dd>{data.materials}</dd>
+              </div>
+            </dl>
+            <h3>角色体系（只读）</h3>
+            <p>{data.roles.map((role) => labels[role]).join("、")}</p>
+          </section>
+          <section className="system-section">
+            <h2>首页展示</h2>
+            <p>
+              当前首页默认学期：<strong>{data.defaultGrade}</strong> · 配置修订{" "}
+              {data.configRevision}
+            </p>
+            <form
+              ref={form}
+              className="editorial-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (changed && !action.busy && !action.stale)
+                  setConfirmation(true);
               }}
             >
-              重新读取配置
-            </Button>
-          </form>
+              <FormField label="首页默认学期">
+                <Select
+                  name="grade"
+                  value={choice ?? data.defaultGrade}
+                  disabled={action.busy || action.stale}
+                  onChange={(event) => {
+                    const value = z
+                      .enum(LEGACY_GRADES)
+                      .safeParse(event.currentTarget.value);
+                    if (!value.success) return;
+                    setSelected(value.data);
+                    if (value.data === data.defaultGrade)
+                      editor.clearManualDirty();
+                    else editor.markManualDirty();
+                  }}
+                >
+                  {LEGACY_GRADES.map((grade) => (
+                    <option key={grade}>{grade}</option>
+                  ))}
+                </Select>
+              </FormField>
+              <p>仅影响首页默认展示学期，不修改现有史事或其他访问权限。</p>
+              <div className="editorial-actions">
+                <Button
+                  type="submit"
+                  disabled={!changed || action.busy || action.stale}
+                >
+                  {action.busy ? "保存并核对中…" : "保存默认学期"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!changed || action.busy}
+                  onClick={() => {
+                    setSelected(null);
+                    editor.clearManualDirty();
+                  }}
+                >
+                  恢复当前配置
+                </Button>
+              </div>
+            </form>
+          </section>
         </>
       )}
+      <Dialog
+        title="确认修改首页默认学期"
+        open={confirmation}
+        onOpenChange={(open) => {
+          if (!open) setConfirmation(false);
+        }}
+      >
+        {data && (
+          <>
+            <p>
+              当前：{data.defaultGrade}；拟调整为：<strong>{choice}</strong>
+              。这将改变访客打开首页时默认展示的学期。
+            </p>
+            <div className="editorial-actions">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConfirmation(false)}
+              >
+                取消
+              </Button>
+              <Button type="button" onClick={save}>
+                确认修改
+              </Button>
+            </div>
+          </>
+        )}
+      </Dialog>
     </section>
   );
 }

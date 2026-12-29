@@ -1,0 +1,26 @@
+.commemoration-calendar {
+  min-width: 0;
+}
+.commemoration-calendar__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.commemoration-calendar__day {
+  min-width: 0;
+  min-height: 2.75rem;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.15rem;
+  padding: 0.3rem;
+}
+.commemoration-calendar__day small {
+  font-size: 0.7rem;
+}
+@media (max-width: 520px) {
+  .commemoration-calendar__days {
+    grid-template-columns: repeat(auto-fit, minmax(2.75rem, 1fr));
+  }
+}

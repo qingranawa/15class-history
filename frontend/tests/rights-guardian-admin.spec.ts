@@ -170,12 +170,15 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
       .getByRole("textbox", { name: "初次核验中性证据索引" })
       .fill("SYNTHETIC-NEXT-DRAFT");
     await first.getByRole("button", { name: `核验详情 ${id}` }).click();
-    const firstDetail = first.getByRole("dialog", { name: "监护同意核验详情" });
+    const firstDetail = first.getByRole("region", { name: "监护同意核验详情" });
     await expect(firstDetail).toContainText("初次登记人不得核验自己登记的事项");
+    await expect(
+      firstDetail.getByRole("heading", { name: "监护同意核验详情" }),
+    ).toBeFocused();
     await expect(
       firstDetail.getByRole("button", { name: "签发监护本人确认票" }),
     ).toHaveCount(0);
-    await firstDetail.getByRole("button", { name: "关闭对话框" }).click();
+    await firstDetail.getByRole("button", { name: "返回核验登记" }).click();
     expect(spurious).toBe(0);
     await expect(
       first.getByRole("textbox", { name: "初次核验中性证据索引" }),
@@ -208,7 +211,7 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
     await second.goto("/admin?tab=rights");
     await second.getByRole("button", { name: "展开核验工作台" }).click();
     await second.getByRole("button", { name: `核验详情 ${id}` }).click();
-    const secondDetail = second.getByRole("dialog", {
+    const secondDetail = second.getByRole("region", {
       name: "监护同意核验详情",
     });
     await expect(secondDetail).toContainText("SYNTHETIC-VERIFICATION-001");
@@ -322,7 +325,7 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
       await prompt.dismiss();
     };
     second.on("dialog", dismissSaved);
-    await secondDetail.getByRole("button", { name: "关闭对话框" }).click();
+    await secondDetail.getByRole("button", { name: "返回核验登记" }).click();
     await expect(secondDetail).toHaveCount(0);
     // Desktop mobile menu varies; direct normal router link is in the drawer.
     await second.getByRole("button", { name: "管理菜单" }).click();

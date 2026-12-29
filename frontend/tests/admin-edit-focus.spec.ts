@@ -123,6 +123,27 @@ for (const fixture of fixtures) {
         : page.locator("li.editorial-card").first();
     await expect(selected).toBeVisible();
     if (fixture.tab !== "materials") {
+      const search = page.getByRole("searchbox", { name: /^搜索/ });
+      await expect(page.locator("li.editorial-card")).toHaveCount(25);
+      await search.fill("合成条目 25");
+      await expect(page.locator("li.editorial-card")).toHaveCount(1);
+      await expect(
+        selected.getByRole("button", { name: /合成条目 25/ }),
+      ).toBeVisible();
+      await search.fill("");
+      await expect(page.locator("li.editorial-card")).toHaveCount(25);
+      if (["committee", "topics", "commemorations"].includes(fixture.tab)) {
+        await expect(
+          page.getByRole("textbox", { name: "标题", exact: true }),
+        ).toHaveCount(0);
+        await page.getByRole("button", { name: "新增条目" }).click();
+        await expect(
+          page.getByRole("textbox", { name: "标题", exact: true }),
+        ).toBeVisible();
+        await expect(page.locator("li.editorial-card")).toHaveCount(0);
+        await page.getByRole("button", { name: "取消", exact: true }).click();
+        await expect(page.locator("li.editorial-card")).toHaveCount(25);
+      }
       await selected.getByRole("button", { name: /合成条目 1/ }).click();
       await expect(
         selected.getByRole("region", { name: "条目预览" }),
@@ -168,6 +189,12 @@ for (const fixture of fixtures) {
         })
         .click();
     }
+    if (fixture.tab !== "materials") {
+      await expect(page.locator("li.editorial-card")).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "取消", exact: true }),
+      ).toBeVisible();
+    }
     const focus =
       fixture.tab === "materials"
         ? page.getByLabel("标题", { exact: true })
@@ -205,7 +232,7 @@ for (const fixture of fixtures) {
       await page.getByRole("button", { name: "取消", exact: true }).click();
       expect(writes).toEqual([]);
       await expect(
-        page.getByRole("heading", { name: "新增委员会史" }),
+        page.getByRole("button", { name: "新增条目" }),
       ).toBeVisible();
       await page.setViewportSize({ width: 390, height: 844 });
       await page.emulateMedia({ colorScheme: "dark" });
@@ -240,3 +267,207 @@ for (const fixture of fixtures) {
     }
   });
 }
+
+test("列传修订工作台只对照真实可读取快照，关闭后返回列表", async ({ page }) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-biography-history"),
+  );
+  const writes: string[] = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== "GET") {
+        writes.push(path);
+        return route.fulfill({ status: 403, json: { error: "测试只读" } });
+      }
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 11,
+            username: "fixture",
+            role: "SupervisorGeneral",
+            accessLevel: 4,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/biographies")
+        return route.fulfill({
+          json: [
+            {
+              id: 19,
+              revision: 3,
+              access_level: 0,
+              title: "合成列传",
+              body: "当前正文",
+              status: "published",
+              person_name: "合成人物",
+            },
+          ],
+        });
+      if (path === "/api/biographies/19/revisions")
+        return route.fulfill({
+          json: [
+            {
+              id: 32,
+              snapshot: JSON.stringify({ title: "修订二", body: "第二次史料" }),
+              editor_kind: "committee",
+              created_at: "2026-12-02",
+            },
+            {
+              id: 31,
+              snapshot: JSON.stringify({ title: "初稿", body: "第一次史料" }),
+              editor_kind: "self",
+              created_at: "2026-12-01",
+            },
+            {
+              id: 30,
+              snapshot: "损坏快照",
+              editor_kind: "committee",
+              created_at: "2026-11-30",
+            },
+          ],
+        });
+      return route.fulfill({ json: [] });
+    },
+  );
+  await page.goto("/admin?tab=biography");
+  await page.getByRole("button", { name: "查看修订历史" }).click();
+  const history = page.getByRole("region", { name: "列传修订历史" });
+  await history.getByRole("button", { name: "对照修订" }).click();
+  const comparison = history.getByRole("region", { name: "列传修订对照" });
+  await expect(
+    comparison.getByText("第二次史料", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    comparison.getByText("第一次史料", { exact: true }),
+  ).toBeVisible();
+  await expect(comparison.getByText("损坏快照")).toHaveCount(0);
+  await expect(
+    history.getByText("存在无法读取的修订快照。", { exact: true }),
+  ).toBeVisible();
+  await comparison.getByRole("button", { name: "关闭对照" }).click();
+  await expect(comparison).toHaveCount(0);
+  await page.getByRole("button", { name: "返回列传管理" }).click();
+  await expect(
+    page.getByRole("button", { name: "查看修订历史" }),
+  ).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test("纪念日历按循环日期过滤可见条目，保留闰日与服务器周年，预选日期不落库", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-calendar"),
+  );
+  const writes: string[] = [];
+  const base = {
+    revision: 2,
+    event_year: 2021,
+    yearsSince: 5,
+    enabled: true,
+    related_record_ids: [],
+    related_topic_ids: [],
+    description: "合成纪念说明",
+  };
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== "GET") {
+        writes.push(path);
+        return route.fulfill({ status: 403, json: { error: "只读" } });
+      }
+      if (path === "/api/auth/me")
+        return route.fulfill({
+          json: {
+            id: 11,
+            username: "fixture",
+            role: "SupervisorGeneral",
+            accessLevel: 4,
+            rosterVerified: false,
+          },
+        });
+      if (path === "/api/commemorations")
+        return route.fulfill({
+          json: [
+            {
+              ...base,
+              id: 21,
+              title: "合成闰日",
+              month: 2,
+              day: 29,
+              access_level: 0,
+            },
+            {
+              ...base,
+              id: 22,
+              title: "合成二月条目",
+              month: 2,
+              day: 1,
+              access_level: 0,
+            },
+            {
+              ...base,
+              id: 23,
+              title: "合成不可见条目",
+              month: 2,
+              day: 29,
+              access_level: 5,
+            },
+            {
+              ...base,
+              id: 24,
+              title: "合成四月条目",
+              month: 4,
+              day: 2,
+              access_level: 0,
+            },
+          ],
+        });
+      return route.fulfill({ json: [] });
+    },
+  );
+  await page.goto("/admin?tab=commemorations");
+  await page.getByRole("button", { name: "纪念日历", exact: true }).click();
+  const calendar = page.getByRole("region", { name: "循环纪念日历" });
+  await calendar.getByRole("combobox", { name: "日历月份" }).click();
+  await page.getByRole("option", { name: "2月", exact: true }).click();
+  await expect(
+    calendar.getByRole("button", { name: "2月29日，1项纪念日" }),
+  ).toBeVisible();
+  await expect(calendar.getByRole("button", { name: /2月30日/ })).toHaveCount(
+    0,
+  );
+  await calendar.getByRole("button", { name: "2月29日，1项纪念日" }).click();
+  const visible = page.locator("li.editorial-card");
+  await expect(visible).toHaveCount(1);
+  await expect(visible).toContainText("合成闰日");
+  await expect(visible).toContainText("5 周年");
+  await expect(page.getByText("合成不可见条目")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(
+    await calendar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBe(true);
+  await calendar.screenshot({
+    path: test.info().outputPath("纪念日历-手机暗色.png"),
+  });
+  await page.getByRole("button", { name: "新增条目" }).click();
+  await expect(page.getByLabel("月份", { exact: true })).toHaveValue("2");
+  await expect(page.getByLabel("日期", { exact: true })).toHaveValue("29");
+  await page.getByLabel("标题", { exact: true }).fill("合成无效日期");
+  await page.getByLabel("日期", { exact: true }).fill("30");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("纪念日日期无效");
+  expect(writes).toEqual([]);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(calendar).toBeVisible();
+  await calendar.getByRole("button", { name: "显示全部日期" }).click();
+  await expect(visible).toHaveCount(3);
+  expect(writes).toEqual([]);
+});

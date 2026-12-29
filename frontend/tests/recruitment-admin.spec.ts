@@ -166,7 +166,7 @@ test("主任招募列表分页、详情、状态审核与邮件重试独立执�
   await expect(page.getByText("当前筛选没有申请。")).toBeVisible();
   await page.getByRole("button", { name: "上一页" }).click();
   await page.getByRole("button", { name: "查看与审核" }).click();
-  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  const dialog = page.getByRole("region", { name: "招募申请详情" });
   await expect(dialog.getByText("synthetic@example.invalid")).toBeVisible();
   await expect(dialog.getByText(/邮件投递结果 · 已投递/)).toBeVisible();
   await selectSharedOption(
@@ -371,7 +371,7 @@ test("recruitment workflow uses only server-allowed actions, active handlers, fe
   });
   await page.goto("/admin?tab=recruitment");
   await page.getByRole("button", { name: "查看与审核" }).click();
-  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  const dialog = page.getByRole("region", { name: "招募申请详情" });
   const select = dialog.getByRole("combobox", { name: "办理动作" });
   await select.click();
   await expect(page.getByRole("option", { name: "审核通过" })).toHaveCount(0);
@@ -493,7 +493,7 @@ test("recruitment preserves written feedback when actual readback fails", async 
   });
   await page.goto("/admin?tab=recruitment");
   await page.getByRole("button", { name: "查看与审核" }).click();
-  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  const dialog = page.getByRole("region", { name: "招募申请详情" });
   await selectSharedOption(
     dialog.getByRole("combobox", { name: "办理动作" }),
     "request_supplement",

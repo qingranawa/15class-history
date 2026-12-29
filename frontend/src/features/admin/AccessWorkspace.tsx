@@ -734,6 +734,52 @@ export function AccessWorkspace() {
               {target.kind === "user" ? "此账号" : targetCount + " 篇史事"}
               调整为 Lv.{level}？
             </p>
+            {!targetQueryError && (
+              <div
+                className="access-workspace__scroll"
+                role="region"
+                aria-label="权限变更预览"
+                tabIndex={0}
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">对象</th>
+                      <th scope="col">当前等级</th>
+                      <th scope="col">目标等级</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(target.kind === "user"
+                      ? [
+                          {
+                            id: target.row.id,
+                            label: target.row.username,
+                            level: target.row.access_level,
+                          },
+                        ]
+                      : target.rows.map((row) => ({
+                          id: row.id,
+                          label: row.title,
+                          level: row.access_level,
+                        }))
+                    ).map((item) => (
+                      <tr key={item.id}>
+                        <td>{item.label}</td>
+                        <td>Lv.{item.level}</td>
+                        <td>Lv.{level}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p>
+                  逐项校验当前修订，失败项需重新读取核对，不会自动重复提交。
+                  {target.kind === "user"
+                    ? "仅改变内容访问等级，不改变职务和班级身份。"
+                    : "仅改变史事公开范围，不改变史事内容及审核状态。"}
+                </p>
+              </div>
+            )}
             {results && (
               <div className="access-workspace__result" role="status">
                 <p>

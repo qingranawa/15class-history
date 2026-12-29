@@ -41,16 +41,19 @@ test("后台菜单与史事编辑在桌面和移动端保持一致，取消不�
   await page.screenshot({ path: resolve(screenshots, "desktop-navigation.png") });
   await page.getByRole("button", { name: "合成史事1", exact: true }).click();
   await page.getByRole("button", { name: "编辑原文" }).click();
-  const dialog = page.getByRole("dialog", { name: "编辑史事" });
+  const dialog = page.getByRole("region", { name: "编辑史事" });
+  await expect(dialog).toBeFocused();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(dialog.getByLabel("关联类型")).toHaveValue("前因");
   await dialog.getByRole("button", { name: "合成史事2", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "关联史事详情" })).toContainText("关联正文");
+  await expect(page.locator("dialog[open]")).toHaveCount(1);
   await page.getByRole("dialog", { name: "关联史事详情" }).getByRole("button", { name: "关闭对话框" }).click();
   await dialog.getByLabel("说明").fill("暂存说明");
   await dialog.locator(".record-relation-editor").scrollIntoViewIfNeeded();
   await page.screenshot({ path: resolve(screenshots, "desktop-editor.png") });
   page.once("dialog", (confirm) => void confirm.accept());
-  await dialog.getByRole("button", { name: "关闭对话框" }).click();
+  await dialog.getByRole("button", { name: "退出编辑" }).click();
   expect(writes).toHaveLength(0);
 
   await page.setViewportSize({ width: 395, height: 651 });

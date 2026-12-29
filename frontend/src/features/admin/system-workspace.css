@@ -1,0 +1,9 @@
+.system-section {
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+.system-section .editorial-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 1rem;
+}

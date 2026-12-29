@@ -1,3 +1,9 @@
+import {
+  previewRoster,
+  appendRosterEntry,
+} from "../src/features/admin/roster-import";
+import { syntheticRosterWorkbook } from "./helpers/roster-workbooks";
+import { readFile } from "node:fs/promises";
 import { selectSharedOption } from "./helpers/select";
 import {
   expect,
@@ -190,10 +196,7 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
   ).toHaveCount(5);
   const options = main.getByLabel("核验人物");
   await options.click();
-  await expect(page.getByRole("option")).toHaveText([
-    "未关联",
-    row.legal_name + " · 21",
-  ]);
+  await expect(page.getByRole("option")).toHaveText(["未关联", row.legal_name]);
   await page.keyboard.press("Escape");
   await selectSharedOption(options, "21");
   const save = main.getByRole("button", { name: "核验并保存" });
@@ -265,11 +268,9 @@ test("名册导入只确认名册条目且不展示激活凭据", async ({ page 
     await dialog.accept();
   });
   await page.goto("/admin.html?tab=roster");
-  await main.getByLabel(/名册 JSON/).fill(
-    JSON.stringify({
-      entries: [{ examNo: "0424251560", legalName: "合成名册人员" }],
-    }),
-  );
+  await main
+    .getByLabel(/名册表格文本/)
+    .fill("考号,姓名\n0424251560,合成名册人员");
   await main.getByRole("button", { name: "导入名册" }).click();
   await expect(main.getByText("已更新 1 条，跳过 0 条。")).toBeVisible();
   expect(confirmation).toContain("确认导入已核对的名册条目");
@@ -317,6 +318,7 @@ test("受委授权的副监制不能修改平级或停用已绑定账号", async
       if (url.pathname === "/api/users") return route.fulfill({ json: rows });
       if (url.pathname === "/api/users/9/role" && request.method() === "PUT") {
         rows[2]!.role = "Reviewer";
+        rows[2]!.revision = 7;
         return route.fulfill({ json: { revision: 7 } });
       }
     },
@@ -370,6 +372,7 @@ test("委员会最高权限可管理其他最高层账号并创建任意委员�
       if (url.pathname === "/api/users") return route.fulfill({ json: rows });
       if (url.pathname === "/api/users/9/role" && request.method() === "PUT") {
         rows[0]!.role = "ExecutiveDeputyChair";
+        rows[0]!.revision = 4;
         return route.fulfill({ json: { revision: 4 } });
       }
     },
@@ -398,7 +401,7 @@ test("委员会最高权限可管理其他最高层账号并创建任意委员�
     role: "ExecutiveDeputyChair",
   });
   await main.getByRole("button", { name: "创建委员账号" }).click();
-  await main.getByLabel("角色").click();
+  await main.getByRole("combobox", { name: "角色", exact: true }).click();
   await expect(
     page.locator('[role="option"][data-value="Chairperson"]'),
   ).toBeVisible();
@@ -452,12 +455,26 @@ test("主任委员保存正式设置并按操作审计列表展示文本", async
     },
   );
   await page.goto("/admin.html?tab=config");
-  await selectSharedOption(main.getByLabel("首页默认学期"), "七下");
+  await selectSharedOption(
+    main.getByRole("combobox", { name: "首页默认学期" }),
+    "七下",
+  );
   page.once("dialog", (dialog) => dialog.dismiss());
   await main.getByRole("button", { name: "操作日志" }).click();
-  await expect(main.getByLabel("首页默认学期")).toHaveText("七下");
+  await expect(main.getByRole("combobox", { name: "首页默认学期" })).toHaveText(
+    "七下",
+  );
   await main.getByRole("button", { name: "保存默认学期" }).click();
-  await expect(main.getByText("首页默认学期已更新。")).toBeVisible();
+  const confirmation = page.getByRole("dialog", {
+    name: "确认修改首页默认学期",
+  });
+  await expect(confirmation).toBeVisible();
+  expect(writes).toHaveLength(0);
+  await confirmation.getByRole("button", { name: "取消" }).click();
+  expect(writes).toHaveLength(0);
+  await main.getByRole("button", { name: "保存默认学期" }).click();
+  await confirmation.getByRole("button", { name: "确认修改" }).click();
+  await expect(main.getByText("首页默认学期已更新并核对。")).toBeVisible();
   mutation(writes[0], "PUT", "/api/config", 9, { defaultGrade: "七下" });
   await main.getByRole("button", { name: "操作日志" }).click();
   await expect(main.getByText(details, { exact: true })).toBeVisible();
@@ -620,10 +637,8 @@ test("名册多表单独立：核验成功不误告警，另一个草稿不被�
   });
   await page.goto("/admin?tab=roster");
   const select = main.getByLabel("核验人物");
-  const entries = main.getByLabel(/名册 JSON/);
-  const draft = JSON.stringify({
-    entries: [{ examNo: "0424251501", legalName: "合成未保存条目" }],
-  });
+  const entries = main.getByLabel(/名册表格文本/);
+  const draft = "考号,姓名\n0424251501,合成未保存条目";
   await entries.fill(draft);
   await selectSharedOption(select, "21");
   await main.getByRole("button", { name: "核验并保存" }).click();
@@ -643,4 +658,201 @@ test("名册多表单独立：核验成功不误告警，另一个草稿不被�
   await page.getByRole("link", { name: "工作台", exact: true }).click();
   await expect(page).toHaveURL(/tab=dashboard/);
   expect(prompts).toHaveLength(prior);
+});
+
+test("名册支持真实Excel模板与工作簿、CSV重复逐行校验，不写入未确认数据", async ({
+  page,
+}) => {
+  const { main, writes } = await setup(
+    page,
+    "SupervisorGeneral",
+    5,
+    (route, url) => {
+      if (url.pathname === "/api/roster/meta")
+        return route.fulfill({ json: { revision: 1, count: 0 } });
+      if (url.pathname === "/api/roster" || url.pathname === "/api/characters")
+        return route.fulfill({ json: [] });
+    },
+  );
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.goto("/admin?tab=roster");
+  const file = main.getByLabel("导入表格文件");
+  const entries = main.getByLabel(/名册表格文本/);
+  const submit = main.getByRole("button", { name: "导入名册" });
+  const downloadPromise = page.waitForEvent("download");
+  await main.getByRole("button", { name: "下载空白名册模板（Excel）" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("roster-template.xlsx");
+  const template = await readFile((await download.path())!);
+  expect(template.subarray(0, 4).toString("hex")).toBe("504b0304");
+  await file.setInputFiles({
+    name: "template.xlsx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: template,
+  });
+  await expect(entries).toHaveValue('"考号","姓名"');
+  await expect(submit).toBeDisabled();
+  await file.setInputFiles({
+    name: "synthetic.xlsx",
+    mimeType:
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: syntheticRosterWorkbook(),
+  });
+  const table = main.getByRole("region", { name: "名册导入预览" });
+  await expect(
+    table.getByRole("row").filter({ hasText: "合成甲" }),
+  ).toContainText("新增");
+  await expect(
+    table.getByRole("row").filter({ hasText: "合成乙" }),
+  ).toContainText("新增");
+  await expect(submit).toBeEnabled();
+  expect(writes).toHaveLength(0);
+  for (const unsafe of ["formula", "external", "macro"] as const) {
+    await file.setInputFiles({
+      name: "unsafe.xlsx",
+      mimeType:
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: syntheticRosterWorkbook(unsafe),
+    });
+    await expect(main.getByText(/无法读取文件。/)).toBeVisible();
+    await expect(file).toBeEnabled();
+    await expect(submit).toBeDisabled();
+    await expect(
+      table.getByRole("row").filter({ hasText: "合成甲" }),
+    ).toContainText("新增");
+    expect(writes).toHaveLength(0);
+  }
+  await file.setInputFiles({
+    name: "synthetic.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("\uFEFF考号,姓名\r\n0424251501,合成CSV"),
+  });
+  await expect(
+    table.getByRole("row").filter({ hasText: "合成CSV" }),
+  ).toContainText("新增");
+  await expect(submit).toBeEnabled();
+  expect(writes).toHaveLength(0);
+  await entries.fill(
+    "考号,姓名\n0424251501,合成甲\n0424251501,合成乙\n错误号,合成丙",
+  );
+  await expect(table.getByText("错误：考号在本次导入中重复")).toHaveCount(2);
+  await expect(table.getByText("错误：考号格式不符合本班名册")).toBeVisible();
+  await expect(submit).toBeDisabled();
+  expect(writes).toHaveLength(0);
+  await entries.fill("考号\t姓名\n0424251501\t合成甲");
+  await main.getByLabel("单条考号").fill("0424251502");
+  await main.getByLabel("单条姓名").fill("合成乙");
+  await main.getByRole("button", { name: "加入导入预览" }).click();
+  await expect(
+    table.getByRole("row").filter({ hasText: "合成乙" }),
+  ).toContainText("新增");
+  await expect(submit).toBeEnabled();
+  expect(writes).toHaveLength(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await table.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: test.info().outputPath("roster-preview-desktop.png"),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await table.scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: test.info().outputPath("roster-preview-mobile-dark.png"),
+  });
+});
+
+test("人员目录搜索与职务过滤不产生写入，最高权限与班级等级分别展示", async ({
+  page,
+}) => {
+  const { main, writes } = await setup(page, "Chairperson", 5, (route, url) => {
+    if (url.pathname === "/api/users")
+      return route.fulfill({
+        json: [
+          {
+            id: 11,
+            username: "合成甲账号",
+            role: "Reviewer",
+            access_level: 2,
+            revision: 1,
+          },
+          {
+            id: 12,
+            username: "合成乙账号",
+            role: "ExecutiveDeputyChair",
+            access_level: 0,
+            revision: 1,
+          },
+        ],
+      });
+    if (url.pathname === "/api/characters")
+      return route.fulfill({
+        json: [
+          { id: 31, name: "合成人物甲", nicknames: ["史称甲"], revision: 1 },
+          { id: 32, name: "合成人物乙", nicknames: ["史称乙"], revision: 1 },
+        ],
+      });
+  });
+  await page.goto("/admin?tab=users");
+  await expect(
+    main.getByRole("row").filter({ hasText: "合成乙账号" }),
+  ).toContainText("委员会最高权限");
+  await main.getByLabel("搜索账号").fill("合成甲");
+  await expect(
+    main.getByRole("row").filter({ hasText: "合成乙账号" }),
+  ).toHaveCount(0);
+  await main.getByLabel("搜索账号").fill("");
+  await selectSharedOption(main.getByLabel("筛选职员访问等级"), "committee");
+  await expect(
+    main.getByRole("row").filter({ hasText: "合成甲账号" }),
+  ).toHaveCount(0);
+  await expect(
+    main.getByRole("row").filter({ hasText: "合成乙账号" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "相关人物" }).click();
+  await main.getByLabel("搜索人物档案").fill("史称甲");
+  await expect(main.getByText("合成人物甲", { exact: true })).toBeVisible();
+  await expect(main.getByText("合成人物乙", { exact: true })).toHaveCount(0);
+  expect(writes).toHaveLength(0);
+});
+
+test("名册文本解析正确处理CSV和TSV安全边界", () => {
+  expect(
+    previewRoster('\uFEFF考号,姓名\n0424251501,"合成,甲"').rows[0]?.legalName,
+  ).toBe("合成,甲");
+  expect(
+    previewRoster("考号\t姓名\n0424251501\t合成甲").rows[0]?.legalName,
+  ).toBe("合成甲");
+  expect(
+    previewRoster(
+      "考号,姓名\n0424251501,合成甲\n0424251501,合成乙",
+    ).rows.filter((row) => row.error?.includes("重复")),
+  ).toHaveLength(2);
+  expect(previewRoster("考号,姓名\n0424251501,=1+1").rows[0]?.error).toContain(
+    "公式",
+  );
+  expect(
+    previewRoster("考号,姓名\n0424251500,合成甲").rows[0]?.error,
+  ).toContain("考号格式");
+  expect(previewRoster("序号,姓名\n0424251501,合成甲").error).toContain("首行");
+  expect(previewRoster('考号,姓名\n0424251501,"合成甲').error).toContain(
+    "引号",
+  );
+  expect(
+    previewRoster("考号,姓名\n0424251501,合成甲,额外").rows[0]?.error,
+  ).toContain("两列");
+  expect(
+    previewRoster(
+      "考号,姓名\n" + Array(61).fill("0424251501,合成甲").join("\n"),
+    ).error,
+  ).toContain("60");
+  expect(
+    previewRoster(
+      appendRosterEntry("考号\t姓名\n0424251501\t合成甲", {
+        examNo: "0424251502",
+        legalName: "合成乙",
+      }),
+    ).rows[1]?.legalName,
+  ).toBe("合成乙");
 });
