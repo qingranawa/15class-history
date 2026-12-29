@@ -68,7 +68,7 @@ dialog.archive-reader {
 .archive-reader-skeleton__line--0 { width: 100%; }
 .archive-reader-skeleton__line--1 { width: 94%; }
 .archive-reader-skeleton__line--2 { width: 71%; margin-block-end: .9rem; }
-.archive-reader-skeleton__commentary { width: 78%; height: 4.6rem; border-radius: 0; border-inline-start: 2px solid var(--primary); }
+.archive-reader-skeleton__commentary { width: 78%; height: 4.6rem; border-radius: 0; }
 .archive-reader-skeleton__notes { width: 88%; height: 3rem; margin-block-start: 10px; }
 .archive-versions {
   display: flex;
@@ -145,17 +145,42 @@ dialog.archive-reader {
   text-underline-offset: .15em;
 }
 .archive-reader-article .archive-text { margin-top: 16px; }
-.archive-reader-article .archive-commentary {
-  margin-top: 22px;
-  padding: 2px 0 2px 16px;
-  border-inline-start: 2px solid var(--primary);
-  color: var(--muted-foreground);
-  font-family: var(--font-display);
-  font-size: 1.025rem;
-  line-height: 1.85;
+/* Record and committee reading annotations, separate from list-card excerpts,
+   local comments, related people and the shared focusable version panel. */
+.archive-reader .archive-reader-annotations {
+  margin-block: 22px 0;
+  border-bottom: 1px solid var(--border);
+}
+.archive-reader .archive-reader-annotation {
+  padding-block: 18px 20px;
+  min-width: 0;
+  color: var(--foreground);
+  font-size: 1.0625rem;
+  line-height: 1.65;
+  text-align: start;
+  overflow-wrap: anywhere;
   white-space: pre-line;
 }
-.archive-reader-article .archive-commentary p { margin: 0; }
+.archive-reader .archive-reader-annotation + .archive-reader-annotation {
+  border-top: 1px solid var(--border);
+}
+.archive-reader .archive-reader-annotation__title {
+  color: var(--primary);
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 0 0 10px;
+}
+.archive-reader .archive-reader-annotation--notes .archive-reader-annotation__title {
+  font-size: 1.125rem;
+  font-weight: 500;
+}
+.archive-reader .archive-reader-annotation > p {
+  margin: 0;
+}
+.archive-reader .archive-reader-annotation > .archive-text {
+  line-height: inherit;
+}
 .archive-reader-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted-foreground); font-size: .82rem; }
 .archive-reader-meta span + span::before { content: "·"; margin-inline-end: 10px; color: var(--border); }
 .archive-reader :is(.archive-notes, .archive-relations, .archive-record-people) {

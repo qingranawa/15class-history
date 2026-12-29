@@ -1729,3 +1729,142 @@ test("移动导航安全区、触屏开合与路由滚动恢复（Chromium/WebKi
     await context.close();
   }
 });
+
+for (const [width, theme] of [
+  [390, "light"],
+  [390, "dark"],
+  [1440, "light"],
+  [1440, "dark"],
+] as const) {
+  test(`reader annotations preserve editorial hierarchy and version focus ${width} ${theme}`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const fixture = routeArchive(page, {
+      versions: (id) => [
+        {
+          ...makeVersion(id, "published", "合成正文。\n合成第二段。", 1),
+          id: 41,
+          name: "原文",
+          commentary: "合成史评第一段。\n合成史评第二段。",
+          notes: null,
+        },
+        {
+          ...makeVersion(id, "published", "合成其他版本。", 0),
+          id: 42,
+          name: "修订版",
+          commentary: null,
+          notes: "合成注释甲, 合成注释乙",
+        },
+        {
+          ...makeVersion(id, "draft", "不得公开", 0),
+          id: 43,
+          name: "不公开版本",
+          commentary: "不得公开史评",
+        },
+      ],
+    });
+    await fixture.attach;
+    await page.goto(baseURL + "/?view=zhengshi&readingRecord=1");
+    const reader = page.getByRole("dialog", { name: "史事详情" });
+    await expect(
+      reader.getByRole("heading", { name: a.title, exact: true }),
+    ).toBeVisible({ timeout: 15_000 });
+    const panel = reader.getByRole("tabpanel");
+    const commentary = reader.getByRole("region", { name: "史评" });
+    const notes = reader.getByRole("region", { name: "史官注释" });
+    await expect(
+      commentary.getByRole("heading", { name: "史评", level: 4 }),
+    ).toBeVisible();
+    await expect(notes.getByText("暂无注释。")).toBeVisible();
+    await expect(
+      notes.getByRole("heading", { name: "史官注释", level: 4 }),
+    ).toBeVisible();
+    await expect(reader.getByText("不得公开史评")).toHaveCount(0);
+    const boxes = await panel.evaluate((node) => {
+      const main = node.querySelector<HTMLElement>(
+        ".archive-reader-article > .archive-text",
+      )!;
+      const sections = [
+        ...node.querySelectorAll<HTMLElement>(".archive-reader-annotation"),
+      ];
+      const columns = sections.map((section) => {
+        const heading = section.querySelector<HTMLElement>("h4")!;
+        const body = section.querySelector<HTMLElement>(
+          ":scope > p, :scope > .archive-text",
+        )!;
+        const rect = section.getBoundingClientRect();
+        const style = getComputedStyle(section);
+        const headingStyle = getComputedStyle(heading);
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          titleLeft: heading.getBoundingClientRect().left,
+          bodyLeft: body.getBoundingClientRect().left,
+          titleColor: headingStyle.color,
+          titleSize: Number.parseFloat(headingStyle.fontSize),
+          titleWeight: Number(headingStyle.fontWeight),
+          borderLeft: style.borderLeftWidth,
+          borderTop: style.borderTopWidth,
+          shadow: style.boxShadow,
+          icons: heading.querySelectorAll("svg").length,
+        };
+      });
+      return {
+        mainLeft: main.getBoundingClientRect().left,
+        mainRight: main.getBoundingClientRect().right,
+        panelTabIndex: node.getAttribute("tabindex"),
+        columns,
+        scrollWidth: main.scrollWidth,
+        clientWidth: main.clientWidth,
+      };
+    });
+    expect(boxes.panelTabIndex).toBe("0");
+    expect(boxes.columns).toHaveLength(2);
+    const [first, second] = boxes.columns;
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    for (const column of boxes.columns) {
+      expect(Math.abs(column.left - boxes.mainLeft)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(column.right - boxes.mainRight)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(column.titleLeft - column.bodyLeft)).toBeLessThanOrEqual(
+        0.5,
+      );
+      expect(column.borderLeft).toBe("0px");
+      expect(column.shadow).toBe("none");
+      expect(column.icons).toBe(0);
+    }
+    expect(first!.titleSize).toBeGreaterThan(second!.titleSize);
+    expect(first!.titleWeight).toBeGreaterThan(second!.titleWeight);
+    expect(first!.titleColor).toBe(second!.titleColor);
+    expect(second!.borderTop).toBe("1px");
+    expect(second!.top).toBeGreaterThanOrEqual(first!.bottom - 0.5);
+    expect(boxes.scrollWidth).toBeLessThanOrEqual(boxes.clientWidth);
+    await panel
+      .locator(".archive-reader-annotations")
+      .screenshot({ path: testInfo.outputPath("annotations.png") });
+
+    await panel.focus();
+    await expect(panel).toBeFocused();
+    expect(
+      await panel.evaluate((node) => getComputedStyle(node).outlineStyle),
+    ).not.toBe("none");
+    await reader.getByRole("tab", { name: "原文" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(reader.getByRole("tab", { name: "修订版" })).toBeFocused();
+    await expect(reader.getByRole("tab", { name: "修订版" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(commentary).toHaveCount(0);
+    await expect(notes.getByText(/合成注释甲/)).toBeVisible();
+    await expect(notes.getByText(/合成注释乙/)).toBeVisible();
+    await expect(reader.getByText("暂无注释。")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(reader).toHaveCount(0);
+    expect(fixture.disallowed).toEqual([]);
+  });
+}
