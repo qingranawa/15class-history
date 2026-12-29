@@ -217,6 +217,11 @@
   overflow-wrap: anywhere;
 }
 
+.guide-page__callback {
+  display: inline-block;
+  max-inline-size: 100%;
+}
+
 .guide-page__endpoint code {
   display: block;
   font-size: 0.9rem;

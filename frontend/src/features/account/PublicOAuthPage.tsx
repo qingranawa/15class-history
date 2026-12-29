@@ -8,6 +8,7 @@ import { ApiError } from "@/api/client";
 import { LoadingState } from "@/components/ui/states";
 import { publicOAuthCanonicalManagement } from "./return-url";
 import { useLocalRequest } from "./use-local-request";
+import { isNativeLoopbackCallback } from "./native-loopback";
 import "./account.css";
 import "./public-oauth.css";
 
@@ -54,6 +55,10 @@ export function PublicOAuthPage() {
   const id = requestId(search);
   const title = useId();
   const [consent, setConsent] = useState<Consent | null>(null);
+  const loopback =
+    consent?.self_registered === true &&
+    !!consent.redirect_uri &&
+    isNativeLoopbackCallback(consent.redirect_uri);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState(false);
@@ -95,7 +100,12 @@ export function PublicOAuthPage() {
       const target = new URL(result.redirect);
       if (
         target.origin !== consent.redirect_origin ||
-        target.protocol !== "https:" ||
+        (target.protocol !== "https:" &&
+          !(
+            target.protocol === "http:" &&
+            loopback &&
+            target.origin + target.pathname === consent.redirect_uri
+          )) ||
         target.username ||
         target.password ||
         target.hash ||
@@ -159,6 +169,12 @@ export function PublicOAuthPage() {
                         请核对你主动接入的应用及回调地址，陌生或不一致的应用请选择拒绝。
                       </p>
                       <code>{consent.redirect_uri}</code>
+                      {loopback && (
+                        <p>
+                          本机 HTTP 回环地址 ·
+                          仅会返回当前设备。请确认客户端正在同一设备监听此端口；网站未核验本机监听程序的身份。电脑客户端应在电脑上完成授权，而非手机。
+                        </p>
+                      )}
                     </div>
                   </div>
                 )}

@@ -99,6 +99,33 @@ function httpsURL(value) {
     return null;
   }
 }
+// Native-only exception to HTTPS for a loopback listener on the user's own
+// device. Accept only canonical spellings, an explicit non-default port and a
+// plain absolute path. URL canonicalization must not turn an alias or dot
+// segment into an allowed address. No redirect probing or wildcard port.
+function nativeLoopbackCallback(value) {
+  if (
+    typeof value !== "string" ||
+    value.length > 1024 ||
+    !/^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):[1-9][0-9]{0,4}\/[A-Za-z0-9._~/-]*$/.test(
+      value,
+    )
+  )
+    return null;
+  try {
+    const u = new URL(value);
+    if (
+      u.href !== value ||
+      !u.port ||
+      u.port === "80" ||
+      u.pathname.includes("//")
+    )
+      return null;
+    return u;
+  } catch {
+    return null;
+  }
+}
 export function parsePublicMcpClientRegistry(raw) {
   let registrations;
   try {
@@ -162,13 +189,16 @@ async function forClient(env, config, id) {
   )
     .bind(id, time())
     .first();
-  return row
+  // Revalidate the stored exact URL and origin before accepting a dynamic
+  // registration on every authorization, token or MCP request.
+  const callback = row ? publicCallback(row.redirect_uri, config.issuer) : null;
+  return row && callback && callback.origin === row.callback_origin
     ? {
         ...config,
         client: row.client_id,
-        name: new URL(row.callback_origin).hostname,
-        redirect: row.redirect_uri,
-        callbackOrigin: row.callback_origin,
+        name: callback.hostname,
+        redirect: callback.href,
+        callbackOrigin: callback.origin,
         dynamic: true,
       }
     : null;
@@ -179,7 +209,7 @@ async function originAllowed(env, c, origin) {
     return true;
   if (!c.dynamicEnabled || typeof origin !== "string" || origin.length > 300)
     return false;
-  const u = httpsURL(origin + "/");
+  const u = httpsURL(origin + "/") || nativeLoopbackCallback(origin + "/");
   if (!u || u.origin !== origin) return false;
   return Boolean(
     await env.DB.prepare(
@@ -189,7 +219,11 @@ async function originAllowed(env, c, origin) {
       .first(),
   );
 }
-function publicCallback(value, issuer) {
+function publicCallback(value, issuer, applicationType) {
+  // Existing clients which omit application_type may use a native loopback;
+  // explicitly declared web clients cannot register any plaintext callback.
+  const native = nativeLoopbackCallback(value);
+  if (native) return applicationType !== "web" ? native : null;
   const u = httpsURL(value);
   if (
     !u ||
@@ -370,10 +404,15 @@ async function register(request, env, c) {
     metadata.redirect_uris.length !== 1
   )
     return err("invalid_redirect_uri");
-  const callback = publicCallback(metadata.redirect_uris[0], c.issuer);
+  const callback = publicCallback(
+    metadata.redirect_uris[0],
+    c.issuer,
+    metadata.application_type,
+  );
   if (!callback) return err("invalid_redirect_uri");
   // No outbound URL access, metadata retrieval, or verification by claimed
-  // branding. Only the immutable, exact HTTPS destination is registered.
+  // branding. Only the immutable exact HTTPS or native loopback destination
+  // is registered; identity and loopback listener ownership are not verified.
   if (
     !(await take(
       env,
@@ -416,6 +455,7 @@ async function register(request, env, c) {
       client_id_issued_at: row.created_at,
       client_name: callback.hostname,
       redirect_uris: [callback.href],
+      ...(callback.protocol === "http:" ? { application_type: "native" } : {}),
       token_endpoint_auth_method: "none",
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

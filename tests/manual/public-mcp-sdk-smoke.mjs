@@ -3,17 +3,24 @@
 // service is used; the SDK itself receives normal HTTP responses.
 import assert from "node:assert/strict";
 import { createServer } from "node:https";
+import { createServer as createLoopbackServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import worker from "../../worker/src/index.js";
+import { onRequest as pages } from "../../functions/api/[[path]].js";
+import { onRequest as authMetadata } from "../../functions/.well-known/oauth-authorization-server.js";
+import { onRequest as resourceMetadata } from "../../functions/.well-known/oauth-protected-resource/api/mcp/public.js";
 import { signJWT } from "../../worker/src/utils.js";
 import { IsolatedD1 } from "../helpers/d1-adapter.mjs";
 
 const sdkRoot = process.env.MCP_SDK_DIR;
-const dynamic = process.env.MCP_SDK_DYNAMIC_REGISTRATION === "true";
+const native = process.env.MCP_SDK_NATIVE_LOOPBACK === "true";
+const dynamic = native || process.env.MCP_SDK_DYNAMIC_REGISTRATION === "true";
+const servePages = process.env.MCP_SDK_SERVER_IMPL === "pages";
+const autoVersion = process.env.MCP_SDK_AUTO_VERSION === "true";
 const [cert, key] = process.argv.slice(2);
 assert.ok(
   sdkRoot && cert && key,
@@ -22,12 +29,20 @@ assert.ok(
 const SDK = JSON.parse(
   readFileSync(path.join(sdkRoot, "package.json"), "utf8"),
 );
-const { Client } = await import(
-  pathToFileURL(path.join(sdkRoot, "dist/esm/client/index.js"))
-);
-const { StreamableHTTPClientTransport } = await import(
-  pathToFileURL(path.join(sdkRoot, "dist/esm/client/streamableHttp.js"))
-);
+const v2 = SDK.name === "@modelcontextprotocol/client";
+const { Client, StreamableHTTPClientTransport } = v2
+  ? await import(
+      pathToFileURL(path.join(sdkRoot, SDK.exports["."].import.default))
+    )
+  : {
+      ...(await import(
+        pathToFileURL(path.join(sdkRoot, "dist/esm/client/index.js"))
+      )),
+      ...(await import(
+        pathToFileURL(path.join(sdkRoot, "dist/esm/client/streamableHttp.js"))
+      )),
+    };
+assert.ok(!autoVersion || v2, "auto-version probing requires v2 SDK");
 const DB = new IsolatedD1();
 DB.database.exec(
   readFileSync(new URL("../../worker/schema.sql", import.meta.url), "utf8"),
@@ -49,7 +64,37 @@ for (let n = 0; n < 6; n++)
     .run("synthetic-private-title-" + n, "八上");
 const env = { DB, JWT_SECRET: "synthetic-sdk-session-only" };
 let issuer;
+let callback, returnedCallback;
+const state = randomBytes(32).toString("hex");
 const traces = [];
+// Real unprivileged local listener: validates the exact destination, issuer and
+// state before capturing the one-time code in memory (no credentials logged).
+const loopbackServer = native
+  ? createLoopbackServer((req, res) => {
+      const target = new URL(req.url, callback);
+      if (
+        req.method !== "GET" ||
+        target.origin + target.pathname !== callback ||
+        target.searchParams.get("iss") !== issuer ||
+        target.searchParams.get("state") !== state ||
+        !/^[0-9a-f]{64}$/.test(target.searchParams.get("code") || "")
+      ) {
+        res.writeHead(400).end("synthetic callback verification failed");
+        return;
+      }
+      returnedCallback = target;
+      res
+        .writeHead(200, {
+          "Content-Type": "text/plain",
+          "Cache-Control": "no-store",
+        })
+        .end("synthetic callback accepted");
+    })
+  : null;
+if (loopbackServer)
+  await new Promise((resolve) =>
+    loopbackServer.listen(0, "127.0.0.1", resolve),
+  );
 const server = createServer(
   { cert: readFileSync(cert), key: readFileSync(key) },
   async (req, res) => {
@@ -61,11 +106,24 @@ const server = createServer(
       for (let i = 0; i < req.rawHeaders.length; i += 2)
         headers.append(req.rawHeaders[i], req.rawHeaders[i + 1]);
       const url = new URL(req.url, issuer);
-      const response = await worker.fetch(
-        new Request(url, { method: req.method, headers, body }),
-        env,
-        {},
-      );
+      const request = new Request(url, { method: req.method, headers, body });
+      const response = servePages
+        ? url.pathname === "/.well-known/oauth-authorization-server"
+          ? await authMetadata({ request, env })
+          : url.pathname.startsWith("/.well-known/oauth-protected-resource")
+            ? await resourceMetadata({ request, env })
+            : await pages({
+                request,
+                env,
+                params: { path: url.pathname.slice(5).split("/") },
+              })
+        : await worker.fetch(request, env, {});
+      let rpc;
+      if (url.pathname === "/api/mcp/public" && body) {
+        try {
+          rpc = JSON.parse(body).method;
+        } catch {}
+      }
       traces.push({
         method: req.method,
         path: url.pathname.replace(
@@ -73,6 +131,7 @@ const server = createServer(
           "/consent/<opaque-request>",
         ),
         status: response.status,
+        ...(rpc ? { rpc, version: headers.get("MCP-Protocol-Version") } : {}),
       });
       res.writeHead(
         response.status,
@@ -89,10 +148,12 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 try {
   issuer = "https://127.0.0.1:" + server.address().port;
   const endpoint = issuer + "/api/mcp/public",
-    callback = dynamic
-      ? "https://synthetic-agent.example.com/oauth/callback"
-      : issuer + "/synthetic-sdk-callback",
     scope = "history:guide";
+  callback = native
+    ? "http://127.0.0.1:" + loopbackServer.address().port + "/callback"
+    : dynamic
+      ? "https://synthetic-agent.example.com/oauth/callback"
+      : issuer + "/synthetic-sdk-callback";
   env.PUBLIC_MCP_ISSUER = issuer;
   env.PUBLIC_MCP_CLIENTS = "[]";
   const beforeDiscovery = await fetch(
@@ -144,8 +205,7 @@ try {
     env.PUBLIC_MCP_CLIENTS = registry.stdout;
     clientInformation = { client_id: clientId, issuer };
   }
-  let tokens, verifier, authorizationUrl;
-  const state = randomBytes(32).toString("hex");
+  let tokens, verifier, authorizationUrl, discovery;
   const provider = {
     get redirectUrl() {
       return callback;
@@ -153,6 +213,7 @@ try {
     get clientMetadata() {
       return {
         client_name: "Synthetic SDK client",
+        ...(native ? { application_type: "native" } : {}),
         redirect_uris: [callback],
         token_endpoint_auth_method: "none",
         grant_types: ["authorization_code", "refresh_token"],
@@ -179,14 +240,24 @@ try {
     codeVerifier() {
       return verifier;
     },
+    saveDiscoveryState(value) {
+      discovery = value;
+    },
+    discoveryState() {
+      return discovery;
+    },
     invalidateCredentials(kind) {
       if (kind === "tokens" || kind === "all") tokens = undefined;
+      if (kind === "discovery" || kind === "all") discovery = undefined;
+      if (kind === "client" || kind === "all") clientInformation = undefined;
+      if (kind === "verifier" || kind === "all") verifier = undefined;
     },
   };
+  const options = autoVersion ? { versionNegotiation: { mode: "auto" } } : {};
   const t1 = new StreamableHTTPClientTransport(new URL(endpoint), {
     authProvider: provider,
   });
-  const client1 = new Client({ name: "synthetic-sdk", version: "1" });
+  const client1 = new Client({ name: "synthetic-sdk", version: "1" }, options);
   await assert.rejects(() => client1.connect(t1));
   assert.ok(authorizationUrl, "SDK must discover authorize endpoint after 401");
   if (dynamic) {
@@ -231,14 +302,40 @@ try {
   assert.equal(redirect.origin + redirect.pathname, callback);
   assert.equal(redirect.searchParams.get("state"), state);
   assert.equal(redirect.searchParams.get("iss"), issuer);
-  await t1.finishAuth(redirect.searchParams.get("code"));
+  if (native) {
+    const wrong = new URL(redirect);
+    wrong.pathname = "/wrong";
+    assert.equal((await fetch(wrong, { redirect: "manual" })).status, 400);
+    wrong.pathname = redirect.pathname;
+    wrong.searchParams.set("state", "spoofed");
+    assert.equal((await fetch(wrong, { redirect: "manual" })).status, 400);
+    wrong.searchParams.set("state", state);
+    wrong.searchParams.set("iss", "https://wrong.invalid");
+    assert.equal((await fetch(wrong, { redirect: "manual" })).status, 400);
+    assert.equal(returnedCallback, undefined);
+    assert.equal((await fetch(redirect, { redirect: "manual" })).status, 200);
+    assert.equal(returnedCallback?.href, redirect.href);
+  }
+  const params = (returnedCallback || redirect).searchParams;
+  await t1.finishAuth(v2 ? params : params.get("code"));
   assert.ok(tokens?.access_token && tokens?.refresh_token);
   await client1.close().catch(() => {});
   const t2 = new StreamableHTTPClientTransport(new URL(endpoint), {
     authProvider: provider,
   });
-  const client2 = new Client({ name: "synthetic-sdk", version: "1" });
+  const client2 = new Client({ name: "synthetic-sdk", version: "1" }, options);
   await client2.connect(t2);
+  assert.equal(t2.protocolVersion, "2025-11-25");
+  if (autoVersion) {
+    assert.ok(
+      traces.some(
+        (t) =>
+          t.rpc === "server/discover" &&
+          t.version === "2026-07-28" &&
+          t.status === 400,
+      ),
+    );
+  }
   const result = await client2.listTools();
   assert.equal(result.tools.length, 8);
   for (const tool of result.tools) {
@@ -257,6 +354,57 @@ try {
         call.structuredContent.published_public_count_range,
         [5, 9],
       );
+  }
+  // Force ONLY the isolated local access grant to expire. A real SDK must
+  // refresh over HTTP, rotate both tokens, then finish an ordinary tool RPC.
+  const oldAccess = tokens.access_token,
+    oldRefresh = tokens.refresh_token;
+  const refreshRequests = traces.filter(
+    (t) => t.path.endsWith("/token") && t.status === 200,
+  ).length;
+  DB.database
+    .prepare("UPDATE mcp_oauth_grants SET access_expires_at=?")
+    .run(Math.floor(Date.now() / 1000) - 1);
+  const afterRefresh = await client2.listTools();
+  assert.equal(afterRefresh.tools.length, 8);
+  assert.notEqual(tokens.access_token, oldAccess);
+  assert.notEqual(tokens.refresh_token, oldRefresh);
+  assert.equal(
+    traces.filter((t) => t.path.endsWith("/token") && t.status === 200).length,
+    refreshRequests + 1,
+  );
+  // Both legacy revisions supported by the server remain discoverable. No
+  // session ID is introduced; unsupported modern-only clients stay rejected.
+  for (const version of ["2025-11-25", "2025-06-18"]) {
+    const init = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + tokens.access_token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: version,
+          clientInfo: { name: "synthetic-probe", version: "1" },
+          capabilities: {},
+        },
+      }),
+    });
+    assert.equal(init.status, 200);
+    assert.equal((await init.json()).result.protocolVersion, version);
+    const list = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + tokens.access_token,
+        "Content-Type": "application/json",
+        "MCP-Protocol-Version": version,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }),
+    });
+    assert.equal((await list.json()).result.tools.length, 8);
   }
   const revoked = await fetch(endpoint + "/revoke", {
     method: "POST",
@@ -338,6 +486,11 @@ try {
         tools_tested: result.tools.length,
         registration_cli: !dynamic,
         dynamic_registration: dynamic,
+        native_loopback_listener: native,
+        backend: servePages ? "Pages" : "Worker",
+        v2_auto_probe: autoVersion,
+        legacy_revisions_tested: ["2025-11-25", "2025-06-18"],
+        oauth_refresh_rotated: true,
         oauth_pkce: true,
         revocation_verified: true,
         requests: traces.length,
@@ -349,6 +502,10 @@ try {
   );
   await client2.close();
 } finally {
+  if (loopbackServer) {
+    loopbackServer.closeAllConnections();
+    await new Promise((resolve) => loopbackServer.close(resolve));
+  }
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
   DB.close();
