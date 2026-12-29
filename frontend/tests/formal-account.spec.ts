@@ -163,6 +163,12 @@ test("class activation is managed from Account, validates exact roster identity,
               : null,
           },
         });
+      if (path === "/api/publications/notices") {
+        expect(request.method()).toBe("GET");
+        return route.fulfill({
+          json: { items: [], total: 0, page: 1, page_size: 20 },
+        });
+      }
       if (path === "/api/materials" || path === "/api/plugin-credentials")
         return route.fulfill({ json: [] });
       if (path !== "/api/auth/roster/activate") return route.abort();

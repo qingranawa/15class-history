@@ -212,7 +212,9 @@ test("publication navigation, search, pagination, safe article and version recor
   await expect(
     page.getByRole("heading", { name: "合成正式文件", exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("已废止", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(".publication-state").getByText("已废止", { exact: true }),
+  ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "编纂宪章相关条款" }),
   ).toHaveAttribute("href", "/principle");
