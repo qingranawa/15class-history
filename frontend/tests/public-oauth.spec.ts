@@ -375,7 +375,24 @@ test("self-service registration has an honest result, responsive editorial layou
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "复制地址" }).click();
   await expect(page.getByText("已复制", { exact: true })).toBeVisible();
-  await page.getByLabel("客户端回调地址").fill(callback);
+  await expect(
+    page.getByRole("heading", { name: "自动登记（DCR）" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "手工登记（Client ID）" }),
+  ).toBeVisible();
+  const callbackField = page.getByLabel("客户端回调地址");
+  await page.getByRole("button", { name: "填写登记表单" }).click();
+  await expect(callbackField).toBeFocused();
+  await callbackField.fill("https://history.qingran.vip/callback");
+  await expect(callbackField).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "登记并获取 Client ID" }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "回调须为固定公开 HTTPS 或本机 HTTP 回环",
+  );
+  expect(calls).toBe(0);
+  await callbackField.fill(callback);
+  await expect(callbackField).toHaveAttribute("aria-invalid", "false");
   await page.getByRole("button", { name: "登记并获取 Client ID" }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "登记暂达上限，请稍后重试。",
@@ -386,6 +403,12 @@ test("self-service registration has an honest result, responsive editorial layou
   await expect(page.getByText(clientId, { exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "复制 Client ID" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "复制回调地址" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "复制权限范围" }),
   ).toBeVisible();
   expect(calls).toBe(2);
   expect(
@@ -471,7 +494,9 @@ test("真实 Worker D1 自助登记允许精确 native 回环且拒绝普通 HTT
       "回调须为固定公开 HTTPS 或本机 HTTP 回环",
     );
     expect(await field.inputValue()).toBe(malicious);
-    expect(registrations).toEqual(["web"]);
+    // A rejected shape is explained before consuming the public registration limit.
+    expect(registrations).toEqual([]);
+    await expect(field).toHaveAttribute("aria-invalid", "true");
     await page.screenshot({
       path: testInfo.outputPath("native-rejected.png"),
       fullPage: true,
@@ -481,7 +506,7 @@ test("真实 Worker D1 自助登记允许精确 native 回环且拒绝普通 HTT
     await expect(page.getByText(/手机上的 localhost 指向手机/)).toBeVisible();
     await submit.click();
     await expect(page.getByText("登记完成 · 尚未授权")).toBeVisible();
-    expect(registrations).toEqual(["web", "native"]);
+    expect(registrations).toEqual(["native"]);
     const row = DB.database
       .prepare("SELECT client_id,redirect_uri FROM mcp_public_dynamic_clients")
       .get()!;
