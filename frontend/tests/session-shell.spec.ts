@@ -864,9 +864,9 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
 });
 
 for (const authenticated of [false, true]) {
-  test(`mobile navigation balances five centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
+  test(`mobile navigation presents a top-aligned editorial index (${authenticated ? "authenticated" : "anonymous"})`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     await page.route(
       (url) => url.origin === baseURL && url.pathname.startsWith("/api/"),
       async (route) => {
@@ -908,7 +908,20 @@ for (const authenticated of [false, true]) {
       const navigation = page.getByRole("navigation", { name: "班史辅助导航" });
       await expect(navigation).toHaveCSS("opacity", "1");
       const links = navigation.getByRole("link");
-      await expect(links).toHaveText([
+      await expect(
+        navigation.locator(".site-navigation__index-label"),
+      ).toBeVisible();
+      await expect(
+        navigation.locator(".site-navigation__index-label"),
+      ).toHaveText("十五班史记 · 卷目INDEX");
+      await expect(
+        navigation.locator(".site-navigation__index-number"),
+      ).toHaveText(["壹", "贰", "叁", "肆", "伍"]);
+      await expect(
+        navigation.locator(".site-navigation__index-signature"),
+      ).toContainText("壹拾伍班班史编纂委员会");
+      const labels = navigation.locator(".site-navigation__link-label");
+      await expect(labels).toHaveText([
         "首页",
         "公告",
         "提交草稿",
@@ -949,6 +962,20 @@ for (const authenticated of [false, true]) {
           docWidth: document.documentElement.scrollWidth,
           transition: style.transitionProperty,
           duration: Number.parseFloat(style.transitionDuration),
+          title: box(nav.querySelector(".site-navigation__index-label")!),
+          footer: box(nav.querySelector(".site-navigation__index-signature")!),
+          labels: Array.from(
+            nav.querySelectorAll(".site-navigation__link-label"),
+            box,
+          ),
+          numbers: Array.from(
+            nav.querySelectorAll(".site-navigation__index-number"),
+            box,
+          ),
+          arrows: Array.from(
+            nav.querySelectorAll(".site-navigation__index-arrow"),
+            box,
+          ),
           links: Array.from(nav.querySelectorAll("a"), box),
         };
       });
@@ -963,18 +990,34 @@ for (const authenticated of [false, true]) {
       expect(geometry.transition).toContain("opacity");
       expect(geometry.duration).toBeGreaterThan(0);
       const rowHeight = geometry.links[0].height;
-      const groupCenter = geometry.links[0].y + (rowHeight * 5) / 2;
       expect(rowHeight).toBeGreaterThanOrEqual(44);
+      expect(Math.abs(geometry.title.y - geometry.top)).toBeLessThanOrEqual(1);
       expect(
-        Math.abs(rowHeight - Math.min(512, geometry.bottom - geometry.top) / 5),
-      ).toBeLessThanOrEqual(1);
-      expect(
-        Math.abs(groupCenter - (geometry.top + geometry.bottom) / 2),
-      ).toBeLessThanOrEqual(1);
+        geometry.links[0].y - geometry.title.y - geometry.title.height,
+      ).toBeLessThanOrEqual(24);
+      expect(geometry.footer.y).toBeGreaterThanOrEqual(
+        geometry.links[4].y + rowHeight,
+      );
+      expect(geometry.footer.y + geometry.footer.height).toBeLessThanOrEqual(
+        geometry.bottom + 1,
+      );
       for (const [index, link] of geometry.links.entries()) {
+        expect(Math.abs(link.x - geometry.title.x)).toBeLessThanOrEqual(1);
         expect(
-          Math.abs(link.x + link.width / 2 - geometry.viewportWidth / 2),
+          Math.abs(geometry.labels[index].x - geometry.labels[0].x),
         ).toBeLessThanOrEqual(1);
+        expect(geometry.numbers[index].x).toBeLessThan(
+          geometry.labels[index].x,
+        );
+        expect(geometry.labels[index].x).toBeLessThan(
+          geometry.viewportWidth / 2,
+        );
+        expect(geometry.arrows[index].x).toBeGreaterThan(
+          geometry.labels[index].x + geometry.labels[index].width,
+        );
+        expect(
+          geometry.arrows[index].x + geometry.arrows[index].width,
+        ).toBeLessThanOrEqual(link.x + link.width + 1);
         expect(link.width).toBeGreaterThan(viewport.width / 2);
         expect(Math.abs(link.height - rowHeight)).toBeLessThanOrEqual(1);
         expect(
@@ -985,6 +1028,11 @@ for (const authenticated of [false, true]) {
         expect(link.background).toBe("rgba(0, 0, 0, 0)");
         expect(link.color).toBe(geometry.links[0].color);
       }
+      await page.screenshot({
+        path: testInfo.outputPath(
+          `editorial-index-${viewport.width}-${viewport.theme}.png`,
+        ),
+      });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await expect(navigation).toHaveCSS("transition-property", "none");
       await page.keyboard.press("Escape");
