@@ -1,4 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { IsolatedD1 } from "../../tests/helpers/d1-adapter.mjs";
+import worker from "../../worker/src/index.js";
 
 const token = "synthetic-agent-browser-session";
 const id = "a".repeat(64);
@@ -20,6 +23,9 @@ async function fixture(
   let revoked = false;
   await page.route("https://client.invalid/**", (route) =>
     route.fulfill({ body: "synthetic callback" }),
+  );
+  await page.route("http://localhost:8787/**", (route) =>
+    route.fulfill({ body: "synthetic native callback" }),
   );
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
@@ -57,7 +63,9 @@ async function fixture(
               client_name: "Synthetic Agent",
               scope: "history:guide",
               expires_at: Math.floor(Date.now() / 1000) + 600,
-              redirect_origin: "https://client.invalid",
+              redirect_origin: dynamicCallback
+                ? new URL(dynamicCallback.registered).origin
+                : "https://client.invalid",
               ...(dynamicCallback
                 ? {
                     self_registered: true,
@@ -367,12 +375,12 @@ test("self-service registration has an honest result, responsive editorial layou
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "复制地址" }).click();
   await expect(page.getByText("已复制", { exact: true })).toBeVisible();
-  await page.getByLabel("客户端 HTTPS 回调地址").fill(callback);
+  await page.getByLabel("客户端回调地址").fill(callback);
   await page.getByRole("button", { name: "登记并获取 Client ID" }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "登记暂达上限，请稍后重试。",
   );
-  await expect(page.getByLabel("客户端 HTTPS 回调地址")).toHaveValue(callback);
+  await expect(page.getByLabel("客户端回调地址")).toHaveValue(callback);
   await page.getByRole("button", { name: "登记并获取 Client ID" }).click();
   await expect(page.getByText("登记完成 · 尚未授权")).toBeVisible();
   await expect(page.getByText(clientId, { exact: true })).toBeVisible();
@@ -407,3 +415,140 @@ test("self-registered consent identifies the unverified callback and blocks a di
   expect(decisions).toEqual([true]);
   await expect(page).toHaveURL(/\/authorize-agent\?request=/);
 });
+
+test("真实 Worker D1 自助登记允许精确 native 回环且拒绝普通 HTTP", async ({
+  page,
+}, testInfo) => {
+  const DB = new IsolatedD1();
+  DB.database.exec(
+    readFileSync(new URL("../../worker/schema.sql", import.meta.url), "utf8"),
+  );
+  const env = {
+    DB,
+    PUBLIC_MCP_ISSUER: "https://history.qingran.vip",
+    PUBLIC_MCP_CLIENTS: "[]",
+    PUBLIC_MCP_DCR_ENABLED: "true",
+    JWT_SECRET: "synthetic-loopback-only",
+  };
+  const registrations: string[] = [];
+  const native = "http://localhost:8787/callback";
+  const malicious = "http://localhost.evil:8787/callback";
+  try {
+    await page.route(
+      "https://history.qingran.vip/api/mcp/public/register",
+      async (route) => {
+        const req = route.request();
+        if (req.method() === "POST") {
+          expect(req.headers().authorization).toBeUndefined();
+          expect(req.headers().cookie).toBeUndefined();
+          const body = req.postDataJSON();
+          registrations.push(body.application_type);
+        }
+        const response = await worker.fetch(
+          new Request(req.url(), {
+            method: req.method(),
+            headers: req.headers(),
+            ...(req.postDataBuffer() ? { body: req.postDataBuffer()! } : {}),
+          }),
+          env,
+          {},
+        );
+        await route.fulfill({
+          status: response.status,
+          headers: Object.fromEntries(response.headers),
+          body: await response.text(),
+        });
+      },
+    );
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/mcp-connect");
+    const field = page.getByLabel("客户端回调地址");
+    const submit = page.getByRole("button", { name: "登记并获取 Client ID" });
+    await field.fill(malicious);
+    await submit.click();
+    await expect(page.getByRole("alert")).toContainText(
+      "回调须为固定公开 HTTPS 或本机 HTTP 回环",
+    );
+    expect(await field.inputValue()).toBe(malicious);
+    expect(registrations).toEqual(["web"]);
+    await page.screenshot({
+      path: testInfo.outputPath("native-rejected.png"),
+      fullPage: true,
+      animations: "disabled",
+    });
+    await field.fill(native);
+    await expect(page.getByText(/手机上的 localhost 指向手机/)).toBeVisible();
+    await submit.click();
+    await expect(page.getByText("登记完成 · 尚未授权")).toBeVisible();
+    expect(registrations).toEqual(["web", "native"]);
+    const row = DB.database
+      .prepare("SELECT client_id,redirect_uri FROM mcp_public_dynamic_clients")
+      .get()!;
+    expect(row.redirect_uri).toBe(native);
+    await expect(
+      page.getByText(String(row.client_id), { exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    await page.screenshot({
+      path: testInfo.outputPath("native-registered-mobile.png"),
+      fullPage: true,
+      animations: "disabled",
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.screenshot({
+      path: testInfo.outputPath("native-registered-desktop.png"),
+      fullPage: true,
+      animations: "disabled",
+    });
+  } finally {
+    DB.close();
+  }
+});
+
+test("native loopback consent discloses same-device risk and allows only exact callback", async ({
+  page,
+}, testInfo) => {
+  const registered = "http://localhost:8787/callback";
+  const { decisions } = await fixture(page, true, {
+    registered,
+    displayed: registered,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(requestPath);
+  await expect(
+    page.getByText(/本机 HTTP 回环地址 · 仅会返回当前设备/),
+  ).toBeVisible();
+  await expect(page.getByText(registered, { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("native-consent-mobile.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "同意并连接" }).click();
+  await expect(page).toHaveURL(/^http:\/\/localhost:8787\/callback\?code=/);
+  expect(decisions).toEqual([true]);
+});
+
+for (const displayed of [
+  "http://localhost:9999/callback",
+  "http://localhost:8787/wrong",
+]) {
+  test(
+    "native loopback consent rejects changed destination " + displayed,
+    async ({ page }) => {
+      const { decisions } = await fixture(page, true, {
+        registered: "http://localhost:8787/callback",
+        displayed,
+      });
+      await page.goto(requestPath);
+      await page.getByRole("button", { name: "同意并连接" }).click();
+      await expect(page.getByRole("alert")).toContainText("未能完成授权");
+      await expect(page).toHaveURL(/\/authorize-agent\?request=/);
+      expect(decisions).toEqual([true]);
+    },
+  );
+}

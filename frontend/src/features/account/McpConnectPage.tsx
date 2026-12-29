@@ -8,6 +8,7 @@ import {
   InformationSurface,
 } from "../information/InformationLayout";
 import { useLocalRequest } from "./use-local-request";
+import { isNativeLoopbackCallback } from "./native-loopback";
 import "./mcp-connect.css";
 
 const endpoint = "https://history.qingran.vip/api/mcp/public";
@@ -63,6 +64,7 @@ export function PublicMcpInfoPage() {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const operation = useLocalRequest();
+  const local = isNativeLoopbackCallback(callback.trim());
   useEffect(() => {
     const previous = document.title;
     document.title = "Agent MCP 接入 · 15班史记";
@@ -85,6 +87,7 @@ export function PublicMcpInfoPage() {
         signal: request.signal,
         body: JSON.stringify({
           redirect_uris: [callback.trim()],
+          application_type: local ? "native" : "web",
           token_endpoint_auth_method: "none",
           grant_types: ["authorization_code", "refresh_token"],
           response_types: ["code"],
@@ -99,7 +102,7 @@ export function PublicMcpInfoPage() {
             : response.status === 503
               ? "自助登记暂未启用，请稍后重试。"
               : body?.error === "invalid_redirect_uri"
-                ? "回调必须为公开 HTTPS 地址，且不含端口、查询参数或片段。"
+                ? "回调须为固定公开 HTTPS 或本机 HTTP 回环（显式非80端口），且无查询、片段、通配符或编码。"
                 : "暂无法登记客户端，请检查填写内容后重试。",
         );
       }
@@ -197,11 +200,12 @@ export function PublicMcpInfoPage() {
           >
             <h2 id="mcp-register-heading">自助登记客户端</h2>
             <p>
-              如果客户端要求预填 Client ID，可登记它实际提供的固定 HTTPS
-              回调。无需联系管理员，也无需填写班史账户、密码或 Token。
+              如果客户端要求预填 Client ID，可登记它实际提供的固定公开 HTTPS
+              或本机 HTTP 回环地址。无需联系管理员，也无需填写班史账户、密码或
+              Token。
             </p>
             <form onSubmit={(event) => void register(event)}>
-              <FormField label="客户端 HTTPS 回调地址">
+              <FormField label="客户端回调地址">
                 <Input
                   type="url"
                   required
@@ -217,8 +221,17 @@ export function PublicMcpInfoPage() {
                 />
               </FormField>
               <p className="mcp-connect__caption">
-                仅支持固定公开 HTTPS 地址，不支持本地回调或通配符。
+                公开 HTTPS 回调不接受非标准端口。本机客户端可用
+                http://localhost:端口/路径、127.0.0.1 或
+                [::1]，必须填写精确端口与路径；不支持通配符、查询参数或片段。
               </p>
+              {local && (
+                <p className="mcp-connect__caption" role="status">
+                  本机回环 · 请在运行 MCP
+                  客户端的同一设备上打开授权页面；手机上的 localhost
+                  指向手机，不会返回电脑。
+                </p>
+              )}
               <Button type="submit" disabled={pending}>
                 {pending ? "正在登记…" : "登记并获取 Client ID"}
                 <ArrowRight size={16} aria-hidden="true" />
@@ -242,6 +255,7 @@ export function PublicMcpInfoPage() {
                   <p>
                     在客户端填入此 ID、相同的回调地址及权限范围{" "}
                     <code>{result.scope}</code>，从客户端发起授权。
+                    {local && " 使用原登记端口及路径，在同一设备完成授权。"}
                   </p>
                 </div>
               )}

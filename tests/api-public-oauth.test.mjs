@@ -1394,3 +1394,303 @@ test("Cloudflare runtime source quotas cannot be bypassed by changing claimed or
     0,
   );
 });
+
+for (const kind of ["worker", "pages"]) {
+  test(
+    kind + " native loopback DCR remains exact, origin-bound and isolated",
+    async (t) => {
+      const DB = new IsolatedD1();
+      t.after(() => DB.close());
+      DB.database.exec(fullSchema);
+      DB.database.exec(
+        "INSERT INTO users(id,username,password_hash) VALUES (1,'synthetic-native-user','unused')",
+      );
+      const env = {
+        DB,
+        JWT_SECRET: "synthetic-native-only",
+        PUBLIC_MCP_ISSUER: site,
+        PUBLIC_MCP_CLIENTS: "[]",
+        PUBLIC_MCP_DCR_ENABLED: "true",
+      };
+      const auth =
+        "Bearer " +
+        (await signJWT(
+          {
+            userId: 1,
+            exp: Math.floor(Date.now() / 1000) + 3600,
+          },
+          env.JWT_SECRET,
+        ));
+      async function call(path, method = "GET", headers = {}, body) {
+        const request = new Request(site + path, { method, headers, body });
+        if (kind === "worker") return worker.fetch(request, env, {});
+        return pages({
+          request,
+          env,
+          params: { path: new URL(request.url).pathname.slice(5).split("/") },
+        });
+      }
+      const register = (uri, application_type) =>
+        call(
+          base + "/register",
+          "POST",
+          {
+            "Content-Type": "application/json",
+          },
+          JSON.stringify({
+            redirect_uris: [uri],
+            application_type,
+            token_endpoint_auth_method: "none",
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+            scope,
+          }),
+        );
+      for (const bad of [
+        "http://localhost/callback",
+        "http://localhost:80/callback",
+        "http://localhost:08787/callback",
+        "http://localhost:0/callback",
+        "http://localhost:65536/callback",
+        "http://localhost:8787",
+        "http://LOCALHOST:8787/callback",
+        "http://localhost.:8787/callback",
+        "http://localhost.evil:8787/callback",
+        "http://127.0.0.2:8787/callback",
+        "http://127.1:8787/callback",
+        "http://2130706433:8787/callback",
+        "http://0x7f000001:8787/callback",
+        "http://192.168.1.1:8787/callback",
+        "http://[0:0:0:0:0:0:0:1]:8787/callback",
+        "http://[::ffff:127.0.0.1]:8787/callback",
+        "http://user:pass@localhost:8787/callback",
+        "http://localhost:8787/callback?q=1",
+        "http://localhost:8787/callback#fragment",
+        "http://localhost:8787/%63allback",
+        "http://localhost:8787/../callback",
+        "http://localhost:8787//callback",
+        "http://localhost:8787/*",
+        "http://localhost:8787/foo\\callback",
+        "http://agent.example.com:8787/callback",
+      ]) {
+        assert.equal((await register(bad, "native")).status, 400, bad);
+      }
+      assert.equal(
+        (await register("http://localhost:8787/callback", "web")).status,
+        400,
+      );
+      const callbacks = [
+        "http://localhost:8787/callback",
+        "http://127.0.0.1:8788/oauth/callback",
+        "http://[::1]:8789/callback",
+      ];
+      for (const [index, redirect] of callbacks.entries()) {
+        const response = await register(
+          redirect,
+          index === 1 ? undefined : "native",
+        );
+        assert.equal(response.status, 201, await response.clone().text());
+        const registered = await response.json();
+        assert.equal(registered.application_type, "native");
+        assert.deepEqual(registered.redirect_uris, [redirect]);
+        assert.equal(registered.client_secret, undefined);
+        assert.equal(registered.token_endpoint_auth_method, "none");
+        const id = registered.client_id;
+        const origin = new URL(redirect).origin;
+        const wrong = origin.replace(/:\d+$/, ":9191");
+        const preflight = await call(base, "OPTIONS", { Origin: origin });
+        assert.equal(preflight.status, 204);
+        assert.equal(
+          preflight.headers.get("Access-Control-Allow-Origin"),
+          origin,
+        );
+        assert.equal(
+          preflight.headers.get("Access-Control-Allow-Credentials"),
+          null,
+        );
+        assert.equal(
+          (await call(base, "OPTIONS", { Origin: wrong })).status,
+          403,
+        );
+        const start = (changes = {}) =>
+          call(
+            base +
+              "/authorize?" +
+              new URLSearchParams({
+                response_type: "code",
+                client_id: id,
+                redirect_uri: redirect,
+                resource,
+                scope,
+                state,
+                code_challenge: challenge,
+                code_challenge_method: "S256",
+                ...changes,
+              }),
+          );
+        for (const abuse of [
+          { redirect_uri: wrong + new URL(redirect).pathname },
+          { redirect_uri: redirect + "/wrong" },
+          { scope: "private:*" },
+          { resource: site },
+          { code_challenge_method: "plain" },
+        ]) {
+          const r = await start(abuse);
+          assert.equal(r.status, 400);
+          assert.equal(r.headers.get("Location"), null);
+        }
+        const initial = await start();
+        assert.equal(initial.status, 303);
+        const cookie = initial.headers.get("Set-Cookie");
+        assert.match(cookie, /Secure; HttpOnly; SameSite=Lax/);
+        const signed = { Authorization: auth, Cookie: cookie.split(";")[0] };
+        const consent =
+          base +
+          "/consent/" +
+          new URL(initial.headers.get("Location")).searchParams.get("request");
+        assert.equal((await call(consent)).status, 401);
+        const details = await (await call(consent, "GET", signed)).json();
+        assert.equal(details.self_registered, true);
+        assert.equal(details.redirect_uri, redirect);
+        assert.equal(details.redirect_origin, origin);
+        const denied = await call(
+          consent,
+          "POST",
+          { ...signed, Origin: origin },
+          JSON.stringify({ approve: true }),
+        );
+        assert.equal(denied.status, 403);
+        assert.equal(denied.headers.get("Access-Control-Allow-Origin"), null);
+        const resolved = await call(
+          consent,
+          "POST",
+          { ...signed, Origin: site },
+          JSON.stringify({ approve: true }),
+        );
+        assert.equal(resolved.status, 200);
+        const callback = new URL((await resolved.json()).redirect);
+        assert.equal(callback.origin + callback.pathname, redirect);
+        assert.equal(callback.searchParams.get("iss"), site);
+        assert.equal(callback.searchParams.get("state"), state);
+        assert.match(callback.searchParams.get("code"), /^[0-9a-f]{64}$/);
+        const form = (path, body, requestOrigin = origin) =>
+          call(
+            path,
+            "POST",
+            {
+              "Content-Type": "application/x-www-form-urlencoded",
+              Origin: requestOrigin,
+            },
+            new URLSearchParams(body),
+          );
+        const exchange = (changes = {}, requestOrigin = origin) =>
+          form(
+            base + "/token",
+            {
+              grant_type: "authorization_code",
+              client_id: id,
+              resource,
+              code: callback.searchParams.get("code"),
+              redirect_uri: redirect,
+              code_verifier: verifier,
+              ...changes,
+            },
+            requestOrigin,
+          );
+        assert.equal(
+          (await exchange({ code_verifier: "x".repeat(43) })).status,
+          400,
+        );
+        assert.equal(
+          (await exchange({ redirect_uri: redirect + "/wrong" })).status,
+          400,
+        );
+        assert.equal((await exchange({}, wrong)).status, 403);
+        const exchanged = await exchange();
+        assert.equal(exchanged.status, 200, await exchanged.clone().text());
+        assert.equal(
+          exchanged.headers.get("Access-Control-Allow-Origin"),
+          origin,
+        );
+        assert.equal(
+          exchanged.headers.get("Access-Control-Allow-Credentials"),
+          null,
+        );
+        const tokens = await exchanged.json();
+        assert.equal((await exchange()).status, 400);
+        const mcp = (method, params = {}, requestOrigin = origin) =>
+          call(
+            base,
+            "POST",
+            {
+              "Content-Type": "application/json",
+              Origin: requestOrigin,
+              Authorization: "Bearer " + tokens.access_token,
+            },
+            JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+          );
+        assert.equal((await mcp("tools/list", {}, wrong)).status, 403);
+        const previousOrigin = index
+          ? new URL(callbacks[index - 1]).origin
+          : null;
+        if (previousOrigin)
+          assert.equal(
+            (await mcp("tools/list", {}, previousOrigin)).status,
+            403,
+          );
+        const tools = (await (await mcp("tools/list")).json()).result.tools;
+        assert.equal(tools.length, 8);
+        for (const tool of tools) {
+          const data = await (
+            await mcp("tools/call", {
+              name: tool.name,
+              arguments:
+                tool.name === "open_history_section"
+                  ? { section: "account" }
+                  : {},
+            })
+          ).json();
+          assert.ok(data.result);
+          assert.doesNotMatch(
+            JSON.stringify(data),
+            /synthetic-native-user|password_hash|hoa_|hor_|hpc_/,
+          );
+        }
+        assert.equal(
+          (
+            await form(
+              base + "/revoke",
+              { client_id: id, token: tokens.access_token },
+              wrong,
+            )
+          ).status,
+          403,
+        );
+        assert.equal(
+          (
+            await form(base + "/revoke", {
+              client_id: id,
+              token: tokens.access_token,
+            })
+          ).status,
+          200,
+        );
+        assert.equal((await mcp("tools/list")).status, 401);
+      }
+      assert.equal(
+        DB.database
+          .prepare("SELECT COUNT(*) AS n FROM mcp_public_dynamic_clients")
+          .get().n,
+        3,
+      );
+      assert.equal(
+        DB.database
+          .prepare(
+            "SELECT COUNT(*) AS n FROM mcp_oauth_grants WHERE revoked_at IS NOT NULL",
+          )
+          .get().n,
+        3,
+      );
+    },
+  );
+}
