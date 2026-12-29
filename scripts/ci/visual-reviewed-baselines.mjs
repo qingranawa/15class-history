@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 // reviewed home volume-cover design and independent information-page updates.
 export const historicalBaseline = "1e683f8115e61322626e9aa77bf2064f31d35244";
 export const reviewedBaselines = Object.freeze({
-  home: "635c2a2c86a750fa5e5cc06fbb8016ed4ebb9405",
+  // Reviewed editorial contents rearrangement; the volume cover and record styles are preserved.
+  home: "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
   guide: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
   contribute: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
   joinus: "d19644e3203fd1432b240d40983abbd717fd8fb5",

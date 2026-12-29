@@ -270,7 +270,7 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
     if (route === "home") {
       assert.equal(
         reviewedBaselines.home,
-        "635c2a2c86a750fa5e5cc06fbb8016ed4ebb9405",
+        "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
       );
       continue;
     }
