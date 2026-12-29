@@ -5,7 +5,7 @@
 }
 @media (width > 68rem) {
   .editorial-page-grid {
-    max-width: min(100% - 0.5rem, var(--public-information-grid-width));
+    max-width: min(100%, var(--public-information-grid-width));
   }
 }
 .editorial-hero {

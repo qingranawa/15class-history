@@ -50,7 +50,7 @@ a {
 
 .main-content,
 .site-footer {
-  width: min(100% - 2rem, var(--public-information-grid-width));
+  width: min(100% - 2.5rem, var(--public-information-grid-width));
   margin-inline: auto;
 }
 

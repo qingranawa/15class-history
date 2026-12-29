@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const siteToken = "synthetic-account-suite-site";
+const rotatedSiteToken = "synthetic-account-suite-site-rotated";
 const adminToken = "synthetic-account-suite-admin";
 
 async function seed(page: Page, signedIn = false) {
@@ -378,7 +379,10 @@ test("password change uses the site credential; wrong current password keeps a v
           expect(request.method()).toBe("GET");
           return route.fulfill({ json: { enabled: true, grants: [] } });
         case "/api/auth/me":
-          if (authorization !== "Bearer " + siteToken)
+          if (
+            authorization !== "Bearer " + siteToken &&
+            authorization !== "Bearer " + rotatedSiteToken
+          )
             return route.fulfill({ status: 401, json: { error: "未登录" } });
           checks++;
           return route.fulfill({
@@ -412,7 +416,9 @@ test("password change uses the site credential; wrong current password keeps a v
               status: 401,
               json: { error: "当前密码错误" },
             });
-          return route.fulfill({ json: { message: "密码修改成功" } });
+          return route.fulfill({
+            json: { message: "密码修改成功", token: rotatedSiteToken },
+          });
         default:
           return route.abort();
       }
@@ -460,7 +466,7 @@ test("password change uses the site credential; wrong current password keeps a v
       site: localStorage.getItem("site_token"),
       admin: localStorage.getItem("admin_token"),
     })),
-  ).toEqual({ site: siteToken, admin: adminToken });
+  ).toEqual({ site: rotatedSiteToken, admin: adminToken });
 });
 
 for (const loginPath of ["/login.html", "/history/login.html"]) {
