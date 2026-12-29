@@ -184,6 +184,8 @@
   color: var(--card-foreground);
   white-space: pre-wrap;
 }
+/* Give the excerpt its own measurable box while preserving the paragraph flow. */
+.archive-preview > span { display: block; }
 .archive-commentary {
   text-align: right;
   font-size: .9rem;
