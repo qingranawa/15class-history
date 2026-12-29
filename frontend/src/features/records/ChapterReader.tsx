@@ -8,6 +8,7 @@ import { linkedRecords, ReaderRecordLink, ReadingTimeline, type RecordMap } from
 import { currentResult, useArchiveCatalogue } from "./data";
 import { calendarDateLabel, withoutRecordReader } from "./model";
 import { RecordText } from "./RecordText";
+import { RecordAnnotations } from "./RecordAnnotations";
 import "./archive-reader.css";
 
 function RelatedEntries({ item }: { item: Chapter }) {
@@ -44,17 +45,15 @@ function ChapterArticle({ item, records }: { item: Chapter; records: RecordMap }
           {date && <p className="archive-date">{date}</p>}
         </header>
         <RecordText value={item.body} />
-        {item.kind === "committee" && item.commentary && (
-          <section className="archive-commentary" aria-label="史评">
-            <RecordText value={item.commentary} />
-          </section>
-        )}
       </article>
-      {item.kind === "committee" && item.notes && (
-        <section className="archive-notes" aria-label="注释">
-          <h4>注释</h4>
-          <RecordText value={item.notes} />
-        </section>
+      {item.kind === "committee" && (
+        <RecordAnnotations
+          commentary={
+            item.commentary ? <RecordText value={item.commentary} /> : undefined
+          }
+          notes={item.notes ? <RecordText value={item.notes} /> : undefined}
+          notesTitle="注释"
+        />
       )}
       {item.kind === "topic" ? (
         <section className="chapter-topic-items" aria-label="专题史事">
