@@ -1,6 +1,24 @@
 /* 首页的数字班史布局，保留旧版的标题、筛选分组、时间轴与双排列。 */
 .main-content:has(> .archive-home) { padding-block-start: 0; }
-.archive-home { max-width: 1180px; margin-inline: auto; }
+.archive-home {
+  --archive-content-width: min(calc(100% - 5.25rem), 67rem);
+  max-width: 1180px;
+  margin-inline: auto;
+}
+.archive-browser {
+  width: var(--archive-content-width);
+  margin-inline: auto;
+  min-width: 0;
+  padding-block-start: .5rem;
+}
+.archive-section-heading {
+  margin: 0 0 1rem;
+  font: 700 clamp(1.75rem, 3vw, 2.4rem)/1.4 var(--font-display);
+  font-variant-numeric: lining-nums proportional-nums;
+}
+@media (max-width: 600px) {
+  .archive-home { --archive-content-width: 100%; }
+}
 .volume-header-placeholder { min-height: clamp(27rem, 69vw, 38rem); }
 .volume-footer-placeholder { min-height: clamp(25rem, 58vw, 42rem); }
 .archive-catalog-placeholder { min-height: clamp(17rem, 34vw, 20rem); display:grid; place-items:center; margin-block:clamp(1.75rem,4vw,2.5rem) 1rem; }

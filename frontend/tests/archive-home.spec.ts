@@ -1878,3 +1878,77 @@ for (const [width, theme] of [
     expect(fixture.disallowed).toEqual([]);
   });
 }
+
+for (const scenario of [
+  { width: 1440, height: 900, theme: "dark" },
+  { width: 390, height: 844, theme: "light" },
+] as const) {
+  test(`all archive headings and content share the catalogue grid (${scenario.width})`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({
+      width: scenario.width,
+      height: scenario.height,
+    });
+    await page.emulateMedia({ colorScheme: scenario.theme });
+    const api = routeArchive(page);
+    await api.attach;
+    for (const [view, label] of [
+      ["grade", "正史"],
+      ["zhengshi", "正史"],
+      ["waishi", "外史"],
+      ["xishi", "戏史"],
+      ["latest", "最新"],
+      ["biographies", "列传"],
+      ["committee", "委员会史"],
+      ["timeline", "大事年表"],
+      ["topics", "专题史"],
+      ["characters", "相关人物"],
+      ["stats", "班史统计"],
+    ]) {
+      await page.goto(`${baseURL}/?view=${view}`, {
+        waitUntil: "domcontentloaded",
+      });
+      const heading = page.locator(
+        ".archive-browser > .archive-section-heading",
+      );
+      await expect(heading).toHaveText(label);
+      await expect(page.locator(".archive-catalog")).toBeVisible();
+      if (view === "characters")
+        await expect(
+          page.getByRole("group", { name: "人物排序" }),
+        ).toBeVisible();
+      if (view === "stats")
+        await expect(
+          page.getByRole("region", { name: "班史统计" }),
+        ).toBeVisible();
+      const m = await page.evaluate(() => {
+        const rect = (selector: string) => {
+          const el = document.querySelector(selector);
+          const r = el?.getBoundingClientRect();
+          return r ? { left: r.left, right: r.right } : null;
+        };
+        return {
+          catalog: rect(".archive-catalog"),
+          body: rect(".archive-browser"),
+          heading: rect(".archive-section-heading"),
+          people: rect(".archive-browser .archive-sort"),
+          stats: rect(".archive-stats"),
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+      for (const box of [m.body, m.heading, m.people, m.stats].filter(
+        Boolean,
+      )) {
+        expect(Math.abs(box!.left - m.catalog!.left)).toBeLessThan(1);
+        expect(Math.abs(box!.right - m.catalog!.right)).toBeLessThan(1);
+      }
+      expect(m.overflow).toBe(false);
+      await expect(
+        page.locator(".archive-browser > .archive-section-heading"),
+      ).toHaveCount(1);
+    }
+    expect(api.disallowed).toEqual([]);
+  });
+}

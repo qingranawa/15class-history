@@ -194,7 +194,6 @@ export function ArchiveStats() {
   }, [data]);
   return (
     <section className="archive-stats" aria-label="班史统计">
-      <h2>班史统计</h2>
       <p>统计对象仅含公开的正史、外史与戏史。</p>
       <Tabs
         value={mode}

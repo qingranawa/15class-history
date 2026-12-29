@@ -25,7 +25,7 @@
   --volume-vermilion: #f09c8a;
 }
 .volume-header {
-  width: min(calc(100% - 5.25rem), 67rem);
+  width: var(--archive-content-width);
   margin-inline: auto;
   padding-top: clamp(2rem, 5.2vw, 3rem);
   text-align: center;
@@ -161,7 +161,6 @@
 
 @media (max-width: 600px) {
   .volume-header {
-    width: 100%;
     padding-top: 1.75rem;
   }
 }
