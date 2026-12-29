@@ -6,7 +6,28 @@ covers_branch: ci/quality-infrastructure
 
 # CI/CD 质量保障与验收规范
 
-2026-12-26 更新：本文件保留原分层治理规范和历史建设记录；当前目录、PR 和验证状态以 main 配置及实际运行证据核验。现行前端及发布预检以 [React Pages 构建](../operations/react-pages-build.md) 为准。
+2026-12-29 更新：本文件保留原分层治理规范和历史建设记录；第一阶段现行执行规则见下节，当前目录、PR 和验证状态以 main 配置及实际运行证据核验。现行前端及发布预检以 [React Pages 构建](../operations/react-pages-build.md) 为准。
+
+## 2026-12-29 第一阶段：CI 无损去重（正式门禁与范围保持）
+
+本节对下面历史工作流说明中涉及重复执行的部分作现行补充；风险分级、文件影响范围、冻结视觉基线、2% 比较门槛、主分支保护与生产发布策略均保持不变。本次不实施风险分级减量和跨运行历史图缓存。仍要求所有适用检查实际成功，未执行、取消、失败、缺失不能视为通过。
+
+| 既有检查/证据                                                                    | 第一阶段执行位置                                  | 范围和验收                                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| L0 lint、格式、类型、架构、核心单测及工作流反向测试                              | `L0 core quality`                                 | 原命令、原代码范围不变。                                                                                                                                                                                                                         |
+| L0 release 严格构建、Pages 产物、隐私检查、两套预算；L1/L2 重复构建              | `Strict React release artifact`                   | 固定 Trixie 镜像、Node 24.24.0，每个适用 workflow run 仅一次候选严格构建。旧 L0 的完整 release/预算命令在这里执行；新增制品交接结果是原 L0 构建的强制替代。                                                                                      |
+| 独立 React foundation 单测、宿主 Chromium 完整 E2E + 原 L1 组件4项               | L0 单测；`L1 component states and content stress` | 原宿主 Chromium 全 E2E 一次，实际完整测试包含 `foundation-components`、`select-interactions`、`local-comments-scope`、`public-insights` 原组件测试。组件 Job 仍直接为 PR Acceptance 必需；Foundation 保留手动诊断，不再独立由 PR/push 重复触发。 |
+| L1 固定容器四宽深浅 layout、像素比较、完整 Chromium E2E                          | `L1 frontend regression`                          | 同一次 `test:layout` 包含几何和像素两类断言、相关页 320/390/768/1440×light/dark；移除后面相同范围的第二次纯像素比较。仍独立运行几何注入负控和 CSS 像素负控，保留失败截图和实际差异。                                                             |
+| L2 固定容器完整三引擎 E2E、八宽全视觉                                            | `L2 full frontend acceptance`                     | L1 已完成同镜像、同 owned HOME、同 SHA Chromium 完整 E2E；L2 继续完整 Firefox/WebKit E2E，并逐一启动三个引擎。八宽×双主题全视觉仍实际运行（包含四宽重叠；暂不做跨 Job 场景证据复用，以免改变环境/截图覆盖），Feature Parity 和产物检查保留。     |
+| L2 独立宿主编纂/响应式矩阵                                                       | `L2 cross-browser and responsive matrix`          | 原 Chromium/Firefox/WebKit 三引擎、六宽含375/430、深浅两主题、宿主渲染环境和布局/像素均不变；不把宿主渲染当固定容器渲染等价。主 CI 复用边界内同一制品。定期和手动复用仍可独立构建。                                                              |
+| L1 backend 完整 API、权限、数据库迁移、MCP、性能查询；旧 L2 backend 重复性能查询 | `L1 backend and data regression`                  | 原完整命令 `npm run test:integration && node --test tests/performance-query.test.mjs` 不减；正式 PR 的逻辑 `l2-backend` 仍适用，Acceptance 明确注明 `reusedFrom: l1-backend` 并继承实际同次结果。                                                |
+| Secret、依赖审查、签名、PR Acceptance                                            | 原工作流和规则集                                  | 保持原触发条件与失败关闭，签名规则不修改。没有风险分级或质量阈值变更。                                                                                                                                                                           |
+
+制品交接使用当前 Actions run 的独立 `ci-react-build-<run_id>` 制品，不允许消费者自行重新构建或从其它运行读取。生产者验证 release 目录和原 React 制品字节一致、严格预算通过，然后生成 manifest（精确 checkout commit、tree、run ID、两个锁文件 SHA-256、Node 版本、固定构建镜像、所有制品文件长度和内容哈希）并上传含隐藏 Vite manifest 的制品。消费者重新核验 checkout、锁文件和运行身份，拒绝缺失/额外/篡改/符号链接、非当前来源、错误审批状态或已有目标制品；消费时再次确认复制后字节一致。此证明是同一 CI run 内构建来源和完整性约束，不冒充用户签名、独立科学验收、生产审批或跨运行可信缓存。
+
+依赖顺序：scope 后 L0、严格制品、Secret Scan、后端与依赖检查并行；制品成功后宿主组件完整 E2E 和固定容器 L1 前端独立并行，两者均由 Acceptance 直接要求；L2 固定容器及宿主矩阵仍等待 L1 固定容器前端成功。review_requested 未改变源码，不再重跑 CI；open/reopen/synchronize/ready_for_review/converted_to_draft 与 main push 原样保留。新提交及正式 PR 均不能复用其他 SHA 结果。历史冻结基线每次仍从对应 Git 归档真实重建；只去除 L1 同轮重复视觉调用，不引入跨运行截图缓存或更新已冻结基线。
+
+阶段一实际节省量须等真实 CI 比对后记录。旧工作流理论存在 7 次候选构建、最多 43 次历史基线构建；当前候选制品每个 run 只构建一次。已保留的历史归档重构与同环境完整视觉复验属于阶段二/三待审范围。上述设计并不保证原先像素超限的产品通过，不隐藏任何真实失败。
 
 ## 1. 目的和适用范围
 
@@ -39,15 +60,15 @@ GitHub `pull_request` 事件已在本仓库 PR #20 实际运行分支版 `CI`：
 
 ## 3. 工作流和 Job 组织
 
-| Workflow                       | 触发                                                                                                                   | 职责                                                                                | 权限与副作用                                                          |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `CI`                           | `push` 到 `main`；PR `opened`、`reopened`、`synchronize`、`ready_for_review`、`review_requested`、`converted_to_draft` | Change scope、L0、适用的 L1/L2、PR Acceptance                                       | `contents: read`；仅使用合成数据；无 deploy、远程 D1 命令或生产写请求 |
-| `Editorial browser engines`    | `workflow_call`                                                                                                        | Chromium、Firefox、WebKit 的编纂流程与 UI 响应式/主题矩阵；可传 browser/width/theme | 由 CI、L4 或手动流程复用，减少重复定义                                |
-| `Quality Manual Validation`    | `workflow_dispatch`                                                                                                    | 选择等级、测试类型、模块、页面、浏览器、视口和主题                                  | 本地/合成数据；无生产部署输入                                         |
-| `Quality Release Validation`   | `workflow_dispatch`                                                                                                    | 本地生产构建、产物扫描、迁移与备份演练；可选在线 GET 烟测                           | 在线部分只访问用户填写的 Pages 和 Worker URL；需要版本字段才通过      |
-| `Quality Scheduled Inspection` | 每周一 06:17 UTC、每月 1 日 07:17 UTC；也可手动选择巡检套件                                                            | 周期独立依赖检查，月度全回归、浏览器、视觉、安全、性能、许可证和恢复演练            | 仅默认分支自动调度；本地/合成验证；无生产写入                         |
+| Workflow                       | 触发                                                                                               | 职责                                                                                | 权限与副作用                                                          |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `CI`                           | `push` 到 `main`；PR `opened`、`reopened`、`synchronize`、`ready_for_review`、`converted_to_draft` | Change scope、L0、适用的 L1/L2、PR Acceptance                                       | `contents: read`；仅使用合成数据；无 deploy、远程 D1 命令或生产写请求 |
+| `Editorial browser engines`    | `workflow_call`                                                                                    | Chromium、Firefox、WebKit 的编纂流程与 UI 响应式/主题矩阵；可传 browser/width/theme | 由 CI、L4 或手动流程复用，减少重复定义                                |
+| `Quality Manual Validation`    | `workflow_dispatch`                                                                                | 选择等级、测试类型、模块、页面、浏览器、视口和主题                                  | 本地/合成数据；无生产部署输入                                         |
+| `Quality Release Validation`   | `workflow_dispatch`                                                                                | 本地生产构建、产物扫描、迁移与备份演练；可选在线 GET 烟测                           | 在线部分只访问用户填写的 Pages 和 Worker URL；需要版本字段才通过      |
+| `Quality Scheduled Inspection` | 每周一 06:17 UTC、每月 1 日 07:17 UTC；也可手动选择巡检套件                                        | 周期独立依赖检查，月度全回归、浏览器、视觉、安全、性能、许可证和恢复演练            | 仅默认分支自动调度；本地/合成验证；无生产写入                         |
 
-L1 的组件状态与内容压力测试在独立的 `l1-component-states`（`ubuntu-latest`）Job 运行；该套件验证空数据、单条数据、超长集合、图表交互和 PNG 下载，不比较像素。依赖固定字体的截图基线检查继续在固定 Trixie 容器执行。 失败时会输出数据集计数及断言栈，并将页面截图和 Playwright trace 保存为保留 14 天的证据 artifact。`l1-frontend` 依赖组件 Job 成功，PR Acceptance 同时直接要求适用的组件 Job 成功；组件失败、取消、缺失或跳过均不能放行，不增加重复执行。验收依据 scope Job 返回的路径列表复算必要检查，路径列表缺失、计划标志不一致均失败关闭；`docs/qa/` 的 Markdown 验收材料与其它质量数据同样纳入现有全量适用门禁，不误判为普通文档。
+L1 的组件状态与内容压力测试在独立的 `l1-component-states`（`ubuntu-latest`）Job 运行；该套件验证空数据、单条数据、超长集合、图表交互和 PNG 下载，不比较像素。依赖固定字体的截图基线检查继续在固定 Trixie 容器执行。 失败时会输出数据集计数及断言栈，并将页面截图和 Playwright trace 保存为保留 14 天的证据 artifact。阶段一后 `l1-frontend` 与宿主组件 Job 在严格制品成功后并行，PR Acceptance 直接要求两者均成功；组件失败、取消、缺失或跳过均不能放行，不增加重复执行。验收依据 scope Job 返回的路径列表复算必要检查，路径列表缺失、计划标志不一致均失败关闭；`docs/qa/` 的 Markdown 验收材料与其它质量数据同样纳入现有全量适用门禁，不误判为普通文档。
 
 主 CI 不配置顶层 `paths` 过滤，避免 GitHub 永久等待一个从未创建的必需检查；纯文档变更由 scope Job 判断后跳过不适用代码套件。当前项目没有自动部署 Workflow，因此不使用 `workflow_run` 作为发布后门槛；加入真实部署流水线时，应在不触发此分支生产写入的前提下单独评估关联方式。所有 PR 都创建 Change scope 和 PR Acceptance；只跳过有明确“不适用”证明的代码套件。Workflow 内使用 `if` 和 `needs` 表达 Job 依赖，复用的浏览器流程使用 `workflow_call`。PR concurrency group 使用 PR number 并取消过期运行。失败日志、截图和矩阵证据保留 14 天；月度报告保留 30 天。
 
@@ -55,7 +76,7 @@ L1 的组件状态与内容压力测试在独立的 `l1-component-states`（`ubu
 
 ```mermaid
 flowchart TD
-  A[PR 创建、更新或请求审查] --> B[Change scope: 直接与间接影响]
+  A[PR 创建、更新或转为正式审查] --> B[Change scope: 直接与间接影响]
   B --> C{仅文档?}
   C -- 是 --> G[Secret Scan 运行；代码检查标为不适用]
   C -- 否 --> D[L0: 静态、格式、类型、构建、单测、产物、密钥]
@@ -79,7 +100,7 @@ flowchart TD
 | 事件                                     | Change scope        | L0                                   | L1           | L2                             | PR Acceptance            |
 | ---------------------------------------- | ------------------- | ------------------------------------ | ------------ | ------------------------------ | ------------------------ |
 | PR `opened` / `reopened` / `synchronize` | 必跑                | 有代码变更则必跑                     | 按影响模块   | 非草稿 PR 按影响模块；草稿不跑 | 每个 PR 必跑             |
-| `ready_for_review` / `review_requested`  | 必跑                | 若代码变化则按当前 head 执行         | 按影响模块   | 按影响及风险执行               | 每个 PR 必跑             |
+| `ready_for_review`                       | 必跑                | 若代码变化则按当前 head 执行         | 按影响模块   | 按影响及风险执行               | 每个 PR 必跑             |
 | `converted_to_draft`                     | 必跑                | 有代码时保留基础验证                 | 按影响模块   | 不适用                         | 每个 PR 必跑             |
 | 纯文档 PR                                | 必跑                | Secret Scan 运行；其他代码检查不适用 | 不适用       | 不适用                         | 代码检查标为 N/A         |
 | push `main`                              | 必跑                | 有代码则运行                         | 按提交变化   | 不适用                         | 不创建 PR Acceptance     |
