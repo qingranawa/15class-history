@@ -63,6 +63,14 @@
   text-align: center;
   letter-spacing: 0;
 }
+@media (width > 850px) {
+  .editorial-hero__mark {
+    /* Keep the decorative glyph inside the right edge without shrinking it. */
+    inline-size: max-content;
+    min-inline-size: 100%;
+    justify-self: end;
+  }
+}
 .editorial-hero__actions {
   display: flex;
   flex-wrap: wrap;

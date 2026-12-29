@@ -7,7 +7,8 @@
 @container people-masonry (width >= 600px) {
   .people-masonry .masonry-list { --masonry-columns: 3; }
 }
-@container people-masonry (width >= 1100px) {
+/* Four 235px cards plus three 12px gaps fit within the unified content grid. */
+@container people-masonry (width >= 976px) {
   .people-masonry .masonry-list { --masonry-columns: 4; }
 }
 .people-directory-card {

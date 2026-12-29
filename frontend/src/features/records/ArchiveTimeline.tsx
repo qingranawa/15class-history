@@ -35,13 +35,13 @@ export function ArchiveTimeline({
       let previousNode = -NODE_CLEARANCE;
       for (const item of cards) {
         const card = item.children[1] as HTMLElement;
+        markArchivePreview(card);
         const height = card.getBoundingClientRect().height;
         const column: 0 | 1 = effectiveGrid && heights[0] > heights[1] ? 1 : 0;
         let top = heights[column];
         if (top - previousNode < NODE_CLEARANCE)
           top = previousNode + NODE_CLEARANCE;
         previousNode = top;
-        markArchivePreview(card);
         item.dataset.column = String(column);
         item.style.top = `${top}px`;
         heights[column] = top + height + CARD_GAP;
