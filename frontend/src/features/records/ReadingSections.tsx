@@ -22,8 +22,6 @@ import { FieldSelect } from "@/components/ui/select";
 
 import { Button } from "@/components/ui/button";
 
-const titles = { biographies: "列传", committee: "委员会史", topics: "专题史", timeline: "大事年表" };
-
 function YearControls({ apply }: { apply: (filter: YearFilter) => void }) {
   const [draft, setDraft] = useState(allYears);
   return (
@@ -272,7 +270,6 @@ export function ReadingSections({ view, search, recordOverlay }: {
       ref={chapterRoot}
       onClickCapture={rememberChapterReturn}
     >
-      <h2 tabIndex={view === "timeline" ? -1 : undefined}>{titles[view]}</h2>
       {view === "timeline" && <YearControls apply={setFilters} />}
       {failure ? (
         <ErrorState

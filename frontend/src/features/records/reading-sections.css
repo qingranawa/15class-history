@@ -1,9 +1,4 @@
 .chapter-section { min-width: 0; overflow-wrap: anywhere; }
-.chapter-section > h2 {
-  margin: 1.5rem 0 1rem;
-  font: 700 clamp(1.75rem, 3vw, 2.4rem)/1.4 var(--font-display);
-  font-variant-numeric: lining-nums proportional-nums;
-}
 .chapter-controls {
   display: flex;
   align-items: flex-end;

@@ -167,6 +167,14 @@ export default function ArchiveHome() {
     publicCommemoration,
   ).result;
   const chapter = chapterView(state.view);
+  const sectionTitle =
+    state.view === "grade" || state.view === "zhengshi"
+      ? "正史"
+      : state.view === "latest"
+        ? "最新"
+        : state.view === "stats"
+          ? "班史统计"
+          : state.label;
 
   useEffect(() => {
     document.title = "15班史记 · 数字班史与档案";
@@ -196,7 +204,7 @@ export default function ArchiveHome() {
       `.chapter-timeline a[data-archive-record-id="${returningId}"]`,
     );
     const heading = section?.querySelector<HTMLElement>(
-      ".chapter-section > h2",
+      ".archive-section-heading",
     );
     (card ?? heading)?.focus();
   }, [standaloneTimeline, state.readingId, mountedVolumeHeader]);
@@ -266,6 +274,12 @@ export default function ArchiveHome() {
         aria-label={state.label}
         className="archive-browser"
       >
+        <h2
+          className="archive-section-heading"
+          tabIndex={state.view === "timeline" ? -1 : undefined}
+        >
+          {sectionTitle}
+        </h2>
         {chapter ? (
           <Suspense fallback={<ChapterPageSkeleton />}>
             <Sections
