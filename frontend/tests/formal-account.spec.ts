@@ -367,8 +367,18 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
 test("password change uses the site credential; wrong current password keeps a valid session", async ({
   page,
 }) => {
-  await seed(page, true);
+  await page.addInitScript(
+    ({ site, admin }) => {
+      if (sessionStorage.getItem("password-fixture-seeded")) return;
+      localStorage.setItem("site_token", site);
+      localStorage.setItem("admin_token", admin);
+      sessionStorage.setItem("password-fixture-seeded", "1");
+    },
+    { site: siteToken, admin: adminToken },
+  );
   let checks = 0;
+  const refreshedToken = "synthetic-account-suite-refreshed";
+  let passwordChanged = false;
   const calls: unknown[] = [];
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
@@ -380,7 +390,10 @@ test("password change uses the site credential; wrong current password keeps a v
           expect(request.method()).toBe("GET");
           return route.fulfill({ json: { enabled: true, grants: [] } });
         case "/api/auth/me":
-          if (authorization !== "Bearer " + siteToken)
+          if (
+            authorization !==
+            "Bearer " + (passwordChanged ? refreshedToken : siteToken)
+          )
             return route.fulfill({ status: 401, json: { error: "未登录" } });
           checks++;
           return route.fulfill({
@@ -414,7 +427,10 @@ test("password change uses the site credential; wrong current password keeps a v
               status: 401,
               json: { error: "当前密码错误" },
             });
-          return route.fulfill({ json: { message: "密码修改成功" } });
+          passwordChanged = true;
+          return route.fulfill({
+            json: { message: "密码修改成功", token: refreshedToken },
+          });
         default:
           return route.abort();
       }
@@ -442,6 +458,9 @@ test("password change uses the site credential; wrong current password keeps a v
   await attempt("Synthetic-wrong-current");
   await expect(passwordForm.getByRole("alert")).toContainText("当前密码错误");
   expect(checks).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => localStorage.getItem("site_token"))).toBe(
+    siteToken,
+  );
   await attempt("Synthetic-correct-current");
   await expect(
     page.getByRole("status").filter({ hasText: "密码已更新。" }),
@@ -462,7 +481,11 @@ test("password change uses the site credential; wrong current password keeps a v
       site: localStorage.getItem("site_token"),
       admin: localStorage.getItem("admin_token"),
     })),
-  ).toEqual({ site: siteToken, admin: adminToken });
+  ).toEqual({ site: refreshedToken, admin: adminToken });
+  await page.reload();
+  await expect(
+    page.getByText("synthetic_existing", { exact: true }).first(),
+  ).toBeVisible();
 });
 
 for (const loginPath of ["/login.html", "/history/login.html"]) {

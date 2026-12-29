@@ -59,7 +59,10 @@ test("legacy credential selection follows the existing site/admin entry scope", 
   assert.equal(selectLegacyTokenKey("/admin.html", ""), "admin_token");
   assert.equal(selectLegacyTokenKey("/history/admin.html", ""), "admin_token");
   assert.equal(selectLegacyTokenKey("/admin.html/", ""), "site_token");
-  assert.equal(selectLegacyTokenKey("/history/editorial.html/", "?embedded=1"), "site_token");
+  assert.equal(
+    selectLegacyTokenKey("/history/editorial.html/", "?embedded=1"),
+    "site_token",
+  );
 });
 
 test("identity and permission changes cancel requests, clear cache, and reject late results", async () => {
@@ -408,7 +411,9 @@ test("scope changes rotate even when both credentials are absent or identical", 
     queryClient,
     credentials,
     fetcher: async (path) =>
-      path === "/api/auth/me" ? jsonResponse(identity()) : jsonResponse({ revoked: true }),
+      path === "/api/auth/me"
+        ? jsonResponse(identity())
+        : jsonResponse({ revoked: true }),
   });
   stop = manager.start();
   const anonymous = manager.getSnapshot();
@@ -454,14 +459,23 @@ test("resource 403 with the same confirmed identity does not discard the active 
   const credentials = createCredentials("synthetic-token-retain");
   const expected = identity();
   const manager = new SessionManager({
-    queryClient, credentials: credentials.credentials,
-    fetcher: async (input) => input === "/api/auth/me"
-      ? new Response(JSON.stringify(expected), { headers: { "Content-Type": "application/json" } })
-      : new Response(JSON.stringify({ error: "synthetic resource refusal" }),
-        { status: 403, headers: { "Content-Type": "application/json" } }),
+    queryClient,
+    credentials: credentials.credentials,
+    fetcher: async (input) =>
+      input === "/api/auth/me"
+        ? new Response(JSON.stringify(expected), {
+            headers: { "Content-Type": "application/json" },
+          })
+        : new Response(
+            JSON.stringify({ error: "synthetic resource refusal" }),
+            { status: 403, headers: { "Content-Type": "application/json" } },
+          ),
   });
   const stable = manager.setIdentity(expected);
-  await assert.rejects(manager.request(stable, "/api/private", identitySchema), (error) => error?.status === 403);
+  await assert.rejects(
+    manager.request(stable, "/api/private", identitySchema),
+    (error) => error?.status === 403,
+  );
   assert.equal(manager.getSnapshot(), stable);
 });
 
@@ -473,9 +487,12 @@ test("local scope rotation retires a stopped manager lease before resuming reads
   const manager = new SessionManager({
     queryClient,
     credentials: {
-      get scopeEpoch() { return scope; },
+      get scopeEpoch() {
+        return scope;
+      },
       getAccessToken: () => "synthetic-unchanged-credential",
-      clearAccessToken: () => assert.fail("resuming another scope must not clear its credential"),
+      clearAccessToken: () =>
+        assert.fail("resuming another scope must not clear its credential"),
     },
     fetcher: async (path) => {
       requests.push(path);
@@ -487,31 +504,48 @@ test("local scope rotation retires a stopped manager lease before resuming reads
   const key = sessionQueryKey(previous, ["old-scope-cache"]);
   queryClient.setQueryData(key, "synthetic-prior-scope");
   scope++;
-  await assert.rejects(manager.request(previous, "/api/private", identitySchema), { name: "AbortError" });
+  await assert.rejects(
+    manager.request(previous, "/api/private", identitySchema),
+    { name: "AbortError" },
+  );
   assert.equal(queryClient.getQueryData(key), undefined);
   assert.deepEqual(requests, ["/api/auth/me"]);
 });
 
 test("disposing a browser credential subscription detaches local and resume observers", async (t) => {
-  const { BrowserSessionCredentialStore } = await import("../src/session/browser-credentials.ts");
+  const { BrowserSessionCredentialStore } =
+    await import("../src/session/browser-credentials.ts");
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
   const localStorage = new Map([["site_token", "fixture-initial"]]);
-  const browser = Object.assign(new EventTarget(), { localStorage: {
-    getItem: (key) => localStorage.get(key) ?? null,
-  } });
-  Object.defineProperty(globalThis, "window", { configurable: true, value: browser });
+  const browser = Object.assign(new EventTarget(), {
+    localStorage: {
+      getItem: (key) => localStorage.get(key) ?? null,
+    },
+  });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: browser,
+  });
   t.after(() => {
-    if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+    if (originalWindow)
+      Object.defineProperty(globalThis, "window", originalWindow);
     else Reflect.deleteProperty(globalThis, "window");
   });
 
   const credentials = new BrowserSessionCredentialStore("site_token");
-  const onStorage = () => browser.dispatchEvent(Object.assign(new Event("storage"), {
-    storageArea: browser.localStorage, key: "site_token",
-  }));
-  const onPageShow = () => browser.dispatchEvent(Object.assign(new Event("pageshow"), {
-    persisted: true,
-  }));
+  const onStorage = () =>
+    browser.dispatchEvent(
+      Object.assign(new Event("storage"), {
+        storageArea: browser.localStorage,
+        key: "site_token",
+      }),
+    );
+  const onPageShow = () =>
+    browser.dispatchEvent(
+      Object.assign(new Event("pageshow"), {
+        persisted: true,
+      }),
+    );
   const calls = [];
   const stop = credentials.subscribe(() => calls.push("old"));
   localStorage.set("site_token", "fixture-before-stop");
@@ -531,7 +565,11 @@ test("disposing a browser credential subscription detaches local and resume obse
   onStorage();
   assert.deepEqual(
     { afterRestart, calls, epochAfterDispose: credentials.credentialEpoch },
-    { afterRestart: ["old", "current"], calls: ["old", "current"], epochAfterDispose: disposedEpoch },
+    {
+      afterRestart: ["old", "current"],
+      calls: ["old", "current"],
+      epochAfterDispose: disposedEpoch,
+    },
   );
 });
 
@@ -559,4 +597,53 @@ test("精简会话校验保留身份、等级与类型边界，剔除额外字�
       false,
     );
   }
+});
+
+test("password token rotation retires stale in-flight unauthorized reads without clearing the replacement", async () => {
+  const queryClient = createAppQueryClient();
+  const credentials = createCredentials("old-password-token");
+  credentials.credentials.replaceSiteToken = (expected, next) => {
+    if (credentials.token !== expected) return false;
+    credentials.credentials.setToken(next);
+    return true;
+  };
+  let capturedSignal;
+  const read = Promise.withResolvers();
+  const manager = new SessionManager({
+    queryClient,
+    credentials: credentials.credentials,
+    fetcher: async (input, init) => {
+      if (input === "/api/old") {
+        capturedSignal = init.signal;
+        assert.equal(
+          new Headers(init.headers).get("Authorization"),
+          "Bearer old-password-token",
+        );
+        return read.promise;
+      }
+      assert.equal(
+        new Headers(init.headers).get("Authorization"),
+        "Bearer refreshed-password-token",
+      );
+      return jsonResponse({ id: 17 });
+    },
+  });
+  const old = manager.setIdentity(identity());
+  const key = sessionQueryKey(old, ["private-records"]);
+  queryClient.setQueryData(key, [{ id: 8 }]);
+  const pending = manager.request(old, "/api/old", identitySchema);
+  const rejected = assert.rejects(pending, { name: "AbortError" });
+  manager.replaceCurrentToken("refreshed-password-token");
+  read.resolve(jsonResponse({ error: "expired" }, 401));
+  await rejected;
+  assert.equal(capturedSignal.aborted, true);
+  assert.equal(queryClient.getQueryData(key), undefined);
+  assert.equal(credentials.token, "refreshed-password-token");
+  const refreshed = manager.getSnapshot();
+  assert.notEqual(refreshed.epoch, old.epoch);
+  assert.equal(refreshed.identity.id, old.identity.id);
+  assert.deepEqual(
+    await manager.request(refreshed, "/api/new", identitySchema),
+    { id: 17 },
+  );
 });

@@ -12,7 +12,7 @@
 .login-brand p { margin: .4rem 0; color: var(--muted-foreground); font-size: .875rem; }
 .login-brand h1, .account-page h1, .account-guard h1 { color: var(--foreground); font: 700 clamp(2rem, 4vw, 2.5rem)/1.25 var(--font-display); font-variant-numeric: lining-nums proportional-nums; margin: .35rem 0; }
 .auth-layout__motto { color: var(--muted-foreground); font-family: var(--font-display); font-size: .875rem; text-align: center; margin-top: 1.5rem; }
-.account-panel, .account-guard { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--card-foreground); }
+.account-panel, .account-guard { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); color: var(--card-foreground); padding: clamp(1rem, 3vw, 1.5rem); }
 .account-secondary { color: var(--muted-foreground); }
 .login-existing { background: var(--muted); border-radius: var(--radius); padding: .75rem; margin-top: 1rem; }
 .login-existing a { margin-inline-start: .5rem; text-decoration: underline; }

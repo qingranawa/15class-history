@@ -747,3 +747,35 @@ for (const [theme, width] of [
     },
   );
 }
+
+test("作者可以预览本人待审稿但不会出现自审操作", async ({ page }) => {
+  const fixture = await startAdminRecordFixture();
+  try {
+    fixture.db.database.exec("UPDATE records SET author_id=1 WHERE id=12");
+    await page.addInitScript(
+      (token) => localStorage.setItem("admin_token", token),
+      fixture.tokens[0],
+    );
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      async (route) => {
+        const url = new URL(route.request().url());
+        await route.fulfill({
+          response: await route.fetch({
+            url: fixture.url + url.pathname + url.search,
+          }),
+        });
+      },
+    );
+    await page.goto("/admin?tab=review");
+    await page.getByRole("button", { name: "合成待审", exact: true }).click();
+    await expect(
+      page.getByText("本人提交的稿件须由其他获授权的审定人员审核。"),
+    ).toBeVisible();
+    await expect(page.getByLabel("审核意见")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "通过审核" })).toHaveCount(0);
+  } finally {
+    await page.unrouteAll({ behavior: "wait" });
+    await fixture.close();
+  }
+});

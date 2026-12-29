@@ -205,21 +205,16 @@ function UserWorkspace() {
             ? "committee"
             : String(row.access_level)) === levelFilter)),
   );
-  const director = isHighestCommitteeRole(identity.role);
-  const creationRoles = director ? roles : roles.slice(0, 4);
-  const editingRoles = director
-    ? roles
-    : roles.filter((role) => level(role) < level(identity.role));
+  // Match the approved server role boundary. Access level is a separate dimension.
+  const canAssignRole = (role: (typeof roles)[number]) =>
+    identity.role === "Chairperson" ||
+    (identity.role === "ExecutiveDeputyChair"
+      ? role !== "Chairperson"
+      : level(role) < level(identity.role));
+  const creationRoles = roles.filter(canAssignRole);
+  const editingRoles = creationRoles;
   function canManage(user: z.infer<typeof users>[number]) {
-    return (
-      user.id !== identity.id &&
-      (director ||
-        (level(user.role) < level(identity.role) &&
-          !(
-            identity.role === "DeputySupervisor" &&
-            user.role === "SupervisorGeneral"
-          )))
-    );
+    return user.id !== identity.id && canAssignRole(user.role);
   }
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

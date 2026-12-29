@@ -1,6 +1,12 @@
 // ===================== 15class-history Pages Functions API 入口 =====================
 // 匹配 /api/* 的所有请求
-import { corsHeaders, errorResponse, jsonResponse } from '../_lib/utils.js';
+import {
+  applyCorsHeaders,
+  errorResponse,
+  handleCORS,
+  jsonResponse,
+  resolveCorsOrigin,
+} from "../_lib/utils.js";
 import {
   handleLogin,
   handleRegister,
@@ -11,12 +17,15 @@ import {
   handleGetRosterIdentity,
 } from "../_lib/routes/auth.js";
 import { handleRecruitmentRoute } from "../_lib/routes/recruitment.js";
-import { handleRecordsRoute } from '../_lib/routes/records.js';
-import { handleEditorialRoute } from '../_lib/routes/editorial.js';
-import { handleCharactersRoute } from '../_lib/routes/characters.js';
-import { handleMaterialsRoute } from '../_lib/routes/materials.js';
-import { handleUsersRoute } from '../_lib/routes/users.js';
-import { handleRosterRoute, handleUpdateAccessLevel } from '../_lib/routes/roster.js';
+import { handleRecordsRoute } from "../_lib/routes/records.js";
+import { handleEditorialRoute } from "../_lib/routes/editorial.js";
+import { handleCharactersRoute } from "../_lib/routes/characters.js";
+import { handleMaterialsRoute } from "../_lib/routes/materials.js";
+import { handleUsersRoute } from "../_lib/routes/users.js";
+import {
+  handleRosterRoute,
+  handleUpdateAccessLevel,
+} from "../_lib/routes/roster.js";
 import {
   handlePublicMcp,
   isPublicMcpPath,
@@ -25,24 +34,25 @@ import { handleMcpDevice } from "../_lib/routes/mcp-device.js";
 import { handlePublications } from "../_lib/routes/publications.js";
 import { handleRecordComments } from "../_lib/routes/record-comments.js";
 import { handleRights } from "../_lib/routes/rights.js";
-import { handlePluginCredentials, handleRevokeSession } from '../_lib/routes/plugin-credentials.js';
+import {
+  handlePluginCredentials,
+  handleRevokeSession,
+} from "../_lib/routes/plugin-credentials.js";
 
 export async function onRequest(context) {
   const { request, env, params } = context;
   const method = request.method;
   // 从 catch-all params 重建路径
   const pathParts = params.path || [];
-  const path = '/api/' + (Array.isArray(pathParts) ? pathParts.join('/') : pathParts);
-  const origin = env.CORS_ORIGIN || '*';
+  const path =
+    "/api/" + (Array.isArray(pathParts) ? pathParts.join("/") : pathParts);
+  const origin = resolveCorsOrigin(request, env);
 
   if (isPublicMcpPath(path)) return handlePublicMcp(request, env, path);
 
   // CORS 预检
-  if (method === 'OPTIONS') {
-    return new Response(null, {
-      status: 204,
-      headers: corsHeaders(origin),
-    });
+  if (method === "OPTIONS") {
+    return handleCORS(request, env);
   }
 
   let response;
@@ -131,15 +141,13 @@ export async function onRequest(context) {
       response = errorResponse("API 路由不存在", 404);
     }
   } catch (err) {
-    console.error('Pages Function error:', err);
-    response = errorResponse('服务器内部错误', 500);
+    console.error("Pages Function error:", err);
+    response = errorResponse("服务器内部错误", 500);
   }
 
   // 附加 CORS 头
   const headers = new Headers(response.headers);
-  headers.set('Access-Control-Allow-Origin', origin);
-  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, If-Match, Idempotency-Key');
+  applyCorsHeaders(headers, origin);
 
   return new Response(response.body, {
     status: response.status,

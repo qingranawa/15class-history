@@ -141,6 +141,7 @@ function isEditorialWrite(method, apiPath) {
       )) ||
     ((method === "PUT" || method === "DELETE") &&
       /^\/records\/\d+$/.test(path)) ||
+    (method === "PUT" && path === "/records/access-level") ||
     (method === "PUT" && path === "/config") ||
     (method === "POST" &&
       /^\/records\/\d+\/(?:submit-review|review)$/.test(path)) ||
@@ -261,7 +262,15 @@ async function appCall(
     }
     if (options.ifMatch !== undefined)
       headers.set("If-Match", `"${options.ifMatch}"`);
-    else if (method === "POST" && apiPath.split("?")[0] === "/timeline")
+    else if (
+      method === "POST" &&
+      ["/timeline", "/records"].includes(apiPath.split("?")[0])
+    )
+      headers.set("If-Match", '"0"');
+    else if (
+      method === "PUT" &&
+      apiPath.split("?")[0] === "/records/access-level"
+    )
       headers.set("If-Match", '"0"');
     else if (method === "POST" && apiPath.split("?")[0] === "/roster") {
       const state = await env.DB.prepare(
@@ -4072,7 +4081,7 @@ for (const root of roots) {
           .get().count,
         1,
       );
-      const approved = await call("POST", "/records/81/review", 5, {
+      const approved = await call("POST", "/records/81/review", 1, {
         action: "approve",
       });
       assert.equal(approved.status, 200);
@@ -4098,7 +4107,7 @@ for (const root of roots) {
       assert.equal((await call("GET", `/records/${createdId}`, 2)).status, 404);
       assert.equal(
         (
-          await call("POST", `/records/${createdId}/review`, 5, {
+          await call("POST", `/records/${createdId}/review`, 1, {
             action: "approve",
           })
         ).status,

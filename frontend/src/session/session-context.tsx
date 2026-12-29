@@ -24,7 +24,9 @@ let startupSnapshot = anonymous;
 // Keep the anonymous path scoped without importing the session runtime.
 function getStartupSnapshot(): SessionSnapshot {
   const epoch = appBrowserCredentials.credentialEpoch;
-  const status = appBrowserCredentials.getAccessToken() ? "restoring" : "anonymous";
+  const status = appBrowserCredentials.getAccessToken()
+    ? "restoring"
+    : "anonymous";
   if (startupSnapshot.epoch !== epoch || startupSnapshot.status !== status) {
     startupSnapshot = { epoch, status, identity: null };
   }
@@ -52,6 +54,7 @@ export interface SessionContextValue {
   ): Promise<void>;
   signOut(): Promise<boolean>;
   retryRestore(): void;
+  replaceCurrentToken(nextToken: string): void;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -60,11 +63,10 @@ export interface SessionProviderProps extends PropsWithChildren {
   manager?: SessionManager;
 }
 
-export function SessionProvider({
-  children,
-  manager,
-}: SessionProviderProps) {
-  const [loadedManager, setLoadedManager] = useState<SessionManager | null>(null);
+export function SessionProvider({ children, manager }: SessionProviderProps) {
+  const [loadedManager, setLoadedManager] = useState<SessionManager | null>(
+    null,
+  );
   const [retryCount, setRetryCount] = useState(0);
   const [failedAttempt, setFailedAttempt] = useState<string | null>(null);
   const [requestedRuntime, setRequestedRuntime] = useState(false);
@@ -88,50 +90,74 @@ export function SessionProvider({
         if (!cancelled) setFailedAttempt(attempt);
       },
     );
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [activeManager, hasCredential, requestedRuntime, attempt]);
 
   const retryRestore = useCallback(() => {
-    if (activeManager) { void activeManager.restoreSession(); return; }
+    if (activeManager) {
+      void activeManager.restoreSession();
+      return;
+    }
     setRequestedRuntime(true);
     setRetryCount((count) => count + 1);
   }, [activeManager]);
 
-  const managerForSignIn = useCallback(async (signal: AbortSignal) => {
-    if (activeManager) return activeManager;
-    try {
-      return (await import("./session-manager")).appSessionManager;
-    } catch (error) {
-      if (!signal.aborted) setFailedAttempt(attempt);
-      throw error;
-    }
-  }, [activeManager, attempt]);
+  const managerForSignIn = useCallback(
+    async (signal: AbortSignal) => {
+      if (activeManager) return activeManager;
+      try {
+        return (await import("./session-manager")).appSessionManager;
+      } catch (error) {
+        if (!signal.aborted) setFailedAttempt(attempt);
+        throw error;
+      }
+    },
+    [activeManager, attempt],
+  );
 
   useEffect(() => activeManager?.start(), [activeManager]);
 
-  const signInSite = useCallback(async (username: string, password: string, signal: AbortSignal) => {
-    const signingManager = await managerForSignIn(signal);
-    if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
-    await signingManager.signInSite(username, password, signal);
-    if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
-  }, [activeManager, managerForSignIn]);
+  const signInSite = useCallback(
+    async (username: string, password: string, signal: AbortSignal) => {
+      const signingManager = await managerForSignIn(signal);
+      if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
+      await signingManager.signInSite(username, password, signal);
+      if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
+    },
+    [activeManager, managerForSignIn],
+  );
 
-  const signInAdmin = useCallback(async (username: string, password: string, signal: AbortSignal) => {
-    const signingManager = await managerForSignIn(signal);
-    if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
-    await signingManager.signInAdmin(username, password, signal);
-    if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
-  }, [activeManager, managerForSignIn]);
+  const signInAdmin = useCallback(
+    async (username: string, password: string, signal: AbortSignal) => {
+      const signingManager = await managerForSignIn(signal);
+      if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
+      await signingManager.signInAdmin(username, password, signal);
+      if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
+    },
+    [activeManager, managerForSignIn],
+  );
 
   const signOut = useCallback(
     () => activeManager?.signOut(snapshot) ?? Promise.resolve(false),
     [activeManager, snapshot],
   );
 
+  const replaceCurrentToken = useCallback(
+    (nextToken: string) => {
+      if (!activeManager) throw new Error("当前会话不可更新");
+      activeManager.replaceCurrentToken(nextToken);
+    },
+    [activeManager],
+  );
+
   const request = useMemo<ApiClient["request"] | null>(
-    () => activeManager && snapshot.status === "authenticated"
-      ? (path, schema, init) => activeManager.request(snapshot, path, schema, init)
-      : null,
+    () =>
+      activeManager && snapshot.status === "authenticated"
+        ? (path, schema, init) =>
+            activeManager.request(snapshot, path, schema, init)
+        : null,
     [activeManager, snapshot],
   );
 
@@ -146,6 +172,7 @@ export function SessionProvider({
       signInAdmin,
       signOut,
       retryRestore,
+      replaceCurrentToken,
     }),
     [
       activeManager,
@@ -157,6 +184,7 @@ export function SessionProvider({
       signInSite,
       signInAdmin,
       signOut,
+      replaceCurrentToken,
     ],
   );
 
