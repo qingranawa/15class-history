@@ -82,7 +82,9 @@
   cursor: pointer;
   list-style: none;
 }
-.admin-person-actions__more summary::-webkit-details-marker { display: none; }
+.admin-person-actions__more summary::-webkit-details-marker {
+  display: none;
+}
 .admin-person-actions__more summary:is(:hover, :focus-visible),
 .admin-person-actions__more[open] summary {
   background: var(--muted);
@@ -114,13 +116,23 @@
   color: var(--muted-foreground);
 }
 @media (max-width: 1000px) {
-  .admin-person-directory__profile { display: none; }
+  .admin-person-directory__profile {
+    display: none;
+  }
 }
 @media (max-width: 560px) {
-  .admin-person-directory__metadata { display: none; }
-  .admin-person-directory :is(th, td) { padding: 0.6rem 0.45rem; }
-  .admin-person-directory__operation { width: 9.5rem; }
-  .admin-person-actions { gap: 0.125rem; }
+  .admin-person-directory__metadata {
+    display: none;
+  }
+  .admin-person-directory :is(th, td) {
+    padding: 0.6rem 0.45rem;
+  }
+  .admin-person-directory__operation {
+    width: 9.5rem;
+  }
+  .admin-person-actions {
+    gap: 0.125rem;
+  }
   .admin-person-actions [data-slot="button"] {
     min-width: 44px;
     min-height: 44px;

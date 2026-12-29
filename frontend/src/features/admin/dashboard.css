@@ -336,7 +336,8 @@ a.dashboard-metric:hover {
     grid-row: auto;
   }
   .dashboard-grid > .dashboard-panel--tasks,
-  .dashboard-grid > .dashboard-panel:last-child:not([class*="dashboard-panel--"]) {
+  .dashboard-grid
+    > .dashboard-panel:last-child:not([class*="dashboard-panel--"]) {
     grid-row: 1;
   }
   .dashboard-donut {
@@ -344,7 +345,9 @@ a.dashboard-metric:hover {
   }
 }
 @media (max-width: 560px) {
-  .dashboard-overview { gap: 0.75rem; }
+  .dashboard-overview {
+    gap: 0.75rem;
+  }
   .dashboard-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-auto-rows: minmax(4.15rem, auto);
@@ -361,9 +364,14 @@ a.dashboard-metric:hover {
   .dashboard-metric--featured .dashboard-metric__label {
     font-size: 0.78rem;
   }
-  .dashboard-metric__label svg { width: 15px; height: 15px; }
+  .dashboard-metric__label svg {
+    width: 15px;
+    height: 15px;
+  }
   .dashboard-metric strong,
-  .dashboard-metric--featured strong { font-size: 1.55rem; }
+  .dashboard-metric--featured strong {
+    font-size: 1.55rem;
+  }
   .dashboard-overview .dashboard-metric--featured .dashboard-skeleton__number {
     width: 3rem;
     height: 1.7rem;

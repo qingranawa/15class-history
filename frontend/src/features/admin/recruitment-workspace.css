@@ -148,7 +148,9 @@
   .recruitment-admin__table .recruitment-admin__row-actions {
     grid-column: 1 / -1;
   }
-  .recruitment-admin__table.admin-directory-table .recruitment-admin__row-actions [data-slot="button"] {
+  .recruitment-admin__table.admin-directory-table
+    .recruitment-admin__row-actions
+    [data-slot="button"] {
     width: 100%;
     min-height: 44px;
   }
