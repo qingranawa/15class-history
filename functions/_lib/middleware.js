@@ -12,6 +12,35 @@ function extractToken(request) {
 export function pluginScope(request) {
   const path = new URL(request.url).pathname;
   const method = request.method;
+  if (
+    (path === "/api/rights/admin/cases" ||
+      /^\/api\/rights\/admin\/cases\/QR-[a-f0-9]{32}$/.test(path)) &&
+    method === "GET"
+  )
+    return "rights:read";
+  if (
+    /^\/api\/rights\/admin\/cases\/QR-[a-f0-9]{32}\/action$/.test(path) &&
+    method === "PUT"
+  )
+    return "rights:review";
+  if (path === "/api/recruitment/admin/config" && method === "GET")
+    return "recruitment:read";
+  if (path === "/api/recruitment/admin/config" && method === "PUT")
+    return "recruitment:configure";
+  if (
+    method === "GET" &&
+    /^\/api\/recruitment\/admin\/applications(?:\/APP-[a-f0-9-]{36})?$/i.test(
+      path,
+    )
+  )
+    return "recruitment:read";
+  if (
+    method === "PUT" &&
+    /^\/api\/recruitment\/admin\/applications\/APP-[a-f0-9-]{36}\/review$/i.test(
+      path,
+    )
+  )
+    return "recruitment:review";
   if (path === "/api/roster/meta" && method === "GET") return "roster:read";
   if (path === "/api/roster/summary" && method === "GET") return "roster:read";
   if (path === "/api/auth/me" && method === "GET") return "identity:read";

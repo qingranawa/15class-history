@@ -9,6 +9,11 @@ import {
   handleActivateRosterIdentity,
   handleGetRosterIdentity,
 } from "./routes/auth.js";
+import {
+  handleRecruitmentRoute,
+  purgeExpiredRecruitment,
+  reconcileRecruitmentMailEvent,
+} from "./routes/recruitment.js";
 import { handleRecordsRoute } from "./routes/records.js";
 import { handleEditorialRoute } from "./routes/editorial.js";
 import { handleCharactersRoute } from "./routes/characters.js";
@@ -17,9 +22,41 @@ import { handleUsersRoute } from "./routes/users.js";
 import { handleRosterRoute, handleUpdateAccessLevel } from "./routes/roster.js";
 import { handlePublicMcp, isPublicMcpPath } from "./routes/mcp-public-oauth.js";
 import { handleMcpDevice } from "./routes/mcp-device.js";
+import { handleRights } from "./routes/rights.js";
 import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
 
 export default {
+  // Optional deployment-scoped cron: configure and verify a real scheduler
+  // before enabling public recruitment. Pages also exposes a restricted
+  // administrator cleanup action. No cron trigger is installed by this code.
+  async scheduled(_controller, env, ctx) {
+    if (env.RECRUITMENT_RETENTION_APPROVED === "true")
+      ctx.waitUntil(purgeExpiredRecruitment(env));
+  },
+  // Optional trusted Email Sending event subscription; this handler has no HTTP route.
+  async queue(batch, env) {
+    // Unknown bindings must not silently consume another subsystem's queue.
+    if (
+      !env.RECRUITMENT_MAIL_EVENTS_QUEUE ||
+      batch.queue !== env.RECRUITMENT_MAIL_EVENTS_QUEUE
+    ) {
+      for (const message of batch.messages) message.retry();
+      return;
+    }
+    for (const message of batch.messages) {
+      try {
+        const result = await reconcileRecruitmentMailEvent(
+          env,
+          batch.queue,
+          message.body,
+        );
+        if (result === "retry") message.retry();
+        else message.ack();
+      } catch {
+        message.retry();
+      }
+    }
+  },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -34,7 +71,14 @@ export default {
     // API 路由
     let response;
     try {
-      if (path.startsWith("/api/mcp/device/")) {
+      if (path === "/api/rights" || path.startsWith("/api/rights/")) {
+        response = await handleRights(request, env, path);
+      } else if (
+        path === "/api/recruitment" ||
+        path.startsWith("/api/recruitment/")
+      ) {
+        response = await handleRecruitmentRoute(request, env, path);
+      } else if (path.startsWith("/api/mcp/device/")) {
         response = await handleMcpDevice(request, env, path);
       } else if (
         path === "/api/plugin-credentials" ||

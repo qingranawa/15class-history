@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import { z } from "zod";
+import type { ZodMiniType } from "zod/mini";
 import { ApiError, type ApiClient } from "@/api/client";
 import { useSession } from "@/session/session-context";
 import type { SessionIdentity } from "@/session/session-manager";
@@ -300,7 +301,7 @@ export function useEditor() {
 export function useEditorQuery<T>(
   key: readonly unknown[],
   path: string,
-  schema: z.ZodType<T>,
+  schema: ZodMiniType<T>,
   enabled = true,
   staleTime = 30_000,
 ) {

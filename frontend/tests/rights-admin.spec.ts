@@ -1,0 +1,259 @@
+import { expect, test } from "@playwright/test";
+import { selectSharedOption } from "./helpers/select";
+
+const caseId = "QR-synthetic-only";
+const row = {
+  case_id: caseId,
+  type: "record_correction",
+  status: "pending",
+  record_id: 42,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  assigned_to: null,
+  revision: 1,
+};
+const initial = {
+  ...row,
+  related_matter: "合成关联事项",
+  description: "合成事实说明",
+  requested_action: "合成诉求",
+  fields: { original_content: "旧合成正文", proposed_correction: "新合成正文" },
+  contact: null,
+  subject_user_id: null,
+  applicant_user_id: null,
+  internal_note: null,
+  feedback: null,
+  timeline: [
+    { status: "pending", created_at: row.created_at, message: "申请登记" },
+  ],
+  attachments: [],
+  audit: [],
+  allowed_actions: ["accept"],
+  execution: {
+    required: false,
+    verified: false,
+    record_id: 42,
+    record_revision: null,
+    action: null,
+  },
+};
+const admin = {
+  id: 1,
+  username: "合成负责人",
+  role: "Chairperson",
+  accessLevel: 5,
+  rosterVerified: false,
+};
+test("rights admin uses actual stats, scoped detail, allowed actions and read-back", async ({
+  page,
+}, testInfo) => {
+  let data: Record<string, unknown> = { ...initial };
+  const writes: Record<string, unknown>[] = [];
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-rights-only"),
+  );
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url()),
+      method = route.request().method();
+    if (url.pathname === "/api/auth/me") return route.fulfill({ json: admin });
+    if (url.pathname === "/api/rights/admin/cases")
+      return route.fulfill({
+        json: {
+          items: [data],
+          total: 1,
+          page: 1,
+          page_size: 20,
+          statistics: {
+            pending: data.status === "pending" ? 1 : 0,
+            processing: data.status === "processing" ? 1 : 0,
+            feedback: 0,
+            closed: 0,
+          },
+        },
+      });
+    if (
+      url.pathname === `/api/rights/admin/cases/${caseId}` &&
+      method === "GET"
+    )
+      return route.fulfill({ json: data });
+    if (
+      url.pathname === `/api/rights/admin/cases/${caseId}/action` &&
+      method === "PUT"
+    ) {
+      expect(route.request().headers()["if-match"]).toBe(`"${data.revision}"`);
+      expect(route.request().headers()["idempotency-key"]).toMatch(
+        /^[a-f0-9-]{36}$/i,
+      );
+      const body = route.request().postDataJSON();
+      writes.push(body);
+      if (body.action === "accept")
+        data = {
+          ...data,
+          status: "processing",
+          revision: 2,
+          allowed_actions: ["process", "feedback"],
+        };
+      if (body.action === "feedback")
+        data = {
+          ...data,
+          status: "feedback",
+          revision: 3,
+          feedback: body.public_message,
+          internal_note: body.internal_note,
+          allowed_actions: [],
+        };
+      return route.fulfill({ json: data });
+    }
+    if (url.pathname === "/api/records/42")
+      return route.fulfill({
+        json: { id: 42, title: "合成史事", revision: 7 },
+      });
+    if (url.pathname === "/api/records/42/versions")
+      return route.fulfill({
+        json: [
+          {
+            id: 7,
+            record_id: 42,
+            revision: 1,
+            name: "原合成版本",
+            status: "published",
+          },
+        ],
+      });
+    return route.fulfill({ json: [] });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/admin?tab=rights");
+  await expect(
+    page.getByRole("heading", { name: "权利保障", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".rights-metric").first()).toHaveText("待受理1");
+  await page.screenshot({
+    path: testInfo.outputPath("rights-admin-dashboard-light.png"),
+  });
+  await page.getByRole("button", { name: `查看 ${caseId}` }).click();
+  const dialog = page.getByRole("dialog", { name: /事项详情/ });
+  await expect(dialog.getByText("合成事实说明", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByText(/合成史事 · 史事 #42 · 当前修订 7/),
+  ).toBeVisible();
+  await selectSharedOption(
+    dialog.getByRole("combobox", { name: "选择办理动作" }),
+    "accept",
+  );
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(dialog.getByText("操作已登记并重新核验。")).toBeVisible();
+  expect(writes[0]).toEqual({ action: "accept" });
+  await selectSharedOption(
+    dialog.getByRole("combobox", { name: "选择办理动作" }),
+    "feedback",
+  );
+  await dialog.getByLabel(/内部办理意见/).fill("内部合成记录");
+  await dialog.getByLabel(/向申请人公开的反馈/).fill("公开合成反馈");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(dialog.getByText("操作已登记并重新核验。")).toBeVisible();
+  expect(writes[1]).toEqual({
+    action: "feedback",
+    internal_note: "内部合成记录",
+    public_message: "公开合成反馈",
+  });
+  await expect(dialog.getByText("公开合成反馈", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("内部合成记录", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("rights-admin-detail-light.png"),
+  });
+});
+
+test("rights admin fails closed on denied detail and unverified execution", async ({
+  page,
+}, testInfo) => {
+  let writes = 0;
+  const deniedRow = { ...row, case_id: "QR-denied-only", type: "staff_report" };
+  const stillPending = {
+    ...initial,
+    status: "execution",
+    allowed_actions: ["verify_execution", "close"],
+    execution: {
+      required: true,
+      verified: false,
+      record_id: 42,
+      record_revision: 6,
+      action: "correction",
+    },
+  };
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-rights-denied"),
+  );
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === "/api/auth/me") return route.fulfill({ json: admin });
+    if (url.pathname === "/api/rights/admin/cases")
+      return route.fulfill({
+        json: {
+          items: [deniedRow, stillPending],
+          total: 2,
+          page: 1,
+          page_size: 20,
+          statistics: { pending: 1, processing: 1, feedback: 0, closed: 0 },
+        },
+      });
+    if (url.pathname === "/api/rights/admin/cases/QR-denied-only")
+      return route.fulfill({ status: 403, json: { error: "合成回避拒绝" } });
+    if (url.pathname === `/api/rights/admin/cases/${caseId}`)
+      return route.fulfill({ json: stillPending });
+    if (url.pathname.endsWith("/action")) {
+      writes++;
+      return route.fulfill({
+        status: 409,
+        json: { error: "未核验实际史事变更", currentRevision: 1 },
+      });
+    }
+    if (url.pathname === "/api/records/42")
+      return route.fulfill({
+        json: { id: 42, title: "合成史事", revision: 7 },
+      });
+    if (url.pathname === "/api/records/42/versions")
+      return route.fulfill({ json: [] });
+    return route.fulfill({ json: [] });
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/admin?tab=rights");
+  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+  await expect(
+    page.getByRole("heading", { name: "权利保障", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({
+    path: testInfo.outputPath("rights-admin-dashboard-mobile-dark.png"),
+  });
+  await page.getByRole("button", { name: "查看 QR-denied-only" }).click();
+  const denied = page.getByRole("dialog", { name: /QR-denied-only/ });
+  await expect(denied.getByText("无法读取此事项")).toBeVisible();
+  await expect(
+    denied.getByRole("button", { name: "提交办理操作" }),
+  ).toHaveCount(0);
+  await denied.getByRole("button", { name: "关闭对话框" }).click();
+  await page.getByRole("button", { name: `查看 ${caseId}` }).click();
+  const dialog = page.getByRole("dialog", { name: /事项详情/ });
+  await expect(dialog.getByText(/服务器执行核验：尚未核验/)).toBeVisible();
+  const action = dialog.getByRole("combobox", { name: "选择办理动作" });
+  await action.click();
+  await expect(page.getByRole("option", { name: "事项办结" })).toHaveCount(0);
+  await page.getByRole("option", { name: "核验执行结果" }).click();
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByText(/服务器执行核验：尚未核验/)).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "提交办理操作" }),
+  ).toBeDisabled();
+  expect(writes).toBe(1);
+  await page.screenshot({
+    path: testInfo.outputPath("rights-admin-unverified-mobile-dark.png"),
+  });
+});

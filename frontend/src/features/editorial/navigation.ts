@@ -20,6 +20,8 @@ type NavigationId =
   | "roster"
   | "users"
   | "access"
+  | "recruitment"
+  | "rights"
   | "system";
 type NavigationItem = { id: NavigationId; label: string; icon: LucideIcon; role: string };
 
@@ -39,12 +41,42 @@ export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
     { id: "topics", label: "专题史", icon: LibraryBig, role: "DraftWriter" },
     { id: "commemorations", label: "纪念日", icon: CalendarHeart, role: "DraftWriter" },
   ] },
-  { label: "组织与权限", items: [
-    { id: "roster", label: "班级名册", icon: ContactRound, role: "SupervisorGeneral" },
-    { id: "users", label: "职员管理", icon: UserCog, role: "SupervisorGeneral" },
-    { id: "access", label: "访问等级", icon: ShieldCheck, role: "SupervisorGeneral" },
-    { id: "system", label: "系统设置", icon: Settings, role: "directors" },
-  ] },
+  {
+    label: "组织与权限",
+    items: [
+      {
+        id: "roster",
+        label: "班级名册",
+        icon: ContactRound,
+        role: "SupervisorGeneral",
+      },
+      {
+        id: "users",
+        label: "职员管理",
+        icon: UserCog,
+        role: "SupervisorGeneral",
+      },
+      {
+        id: "access",
+        label: "访问等级",
+        icon: ShieldCheck,
+        role: "SupervisorGeneral",
+      },
+      {
+        id: "recruitment",
+        label: "招募管理",
+        icon: ContactRound,
+        role: "directors",
+      },
+      {
+        id: "rights",
+        label: "权利保障",
+        icon: ShieldCheck,
+        role: "SupervisorGeneral",
+      },
+      { id: "system", label: "系统设置", icon: Settings, role: "directors" },
+    ],
+  },
 ];
 
 const editorialExtras: NavigationItem[] = [

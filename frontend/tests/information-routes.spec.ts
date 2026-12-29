@@ -74,13 +74,26 @@ test("join recruitment provides real role inquiries without sending a fake appli
   const role = main.getByRole("button", { name: "咨询岗位 执书委员" });
   await role.focus();
   await role.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
   await expect(
-    main.getByRole("heading", { name: "提交加入申请", level: 2 }),
-  ).toBeFocused();
-  await expect(main.getByRole("status")).toHaveText("已选择咨询意向：执书委员");
+    dialog.getByRole("heading", { name: "执书委员", exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "申请此岗位" }),
+  ).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(role).toBeFocused();
   await main.getByRole("button", { name: "咨询岗位 宣传委员" }).click();
-  await expect(main.getByRole("status")).toHaveText("已选择咨询意向：宣传委员");
-  await expect(main.getByText(/暂未开放在线招募申请表/)).toBeVisible();
+  await expect(
+    dialog.getByRole("heading", { name: "宣传委员", exact: true }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "关闭对话框" }).click();
+  await expect(main.getByText("在线招募申请当前未开放")).toBeVisible();
+  await expect(
+    main.getByText("当前没有已获准公开的负责人联系方式。"),
+  ).toBeVisible();
   await expect(
     main.getByRole("link", { name: /阅读《15班史记》编纂宪章/ }),
   ).toHaveAttribute("href", "/principle");
@@ -578,4 +591,271 @@ test("desktop recruitment and navigation share the stable public grid with long 
       expect(grid.outOfBounds).toBe(false);
     }
   }
+});
+
+test("recruitment distinguishes detail, age gate, receipt, retry and withdrawal", async ({
+  page,
+  baseURL,
+}) => {
+  const keys: string[] = [];
+  const payloads: unknown[] = [];
+  let withdrawn = false;
+  const token = "a".repeat(64);
+  const id = "APP-12345678-1234-4234-8234-123456789012";
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) return route.abort();
+    if (url.pathname === "/api/recruitment")
+      return route.fulfill({
+        json: {
+          open: true,
+          notice_version: "test-v1",
+          privacy_notice:
+            "合成测试说明：仅供招募审核，限授权人员访问；可凭编号与凭据撤回。",
+          withdrawal_supported: true,
+          direct_application_min_age: 14,
+          roles: [
+            {
+              id: "collector",
+              name: "执书委员",
+              description: "整理投稿",
+              duties: ["整理资料"],
+              requirements: [],
+              collaboration: "与其他委员协作",
+              workload: null,
+              status: "recruiting",
+            },
+          ],
+          contacts: [
+            {
+              id: "test",
+              title: "合成负责人",
+              name: "合成身份",
+              wechat: "test-contact-not-real",
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/recruitment/applications") {
+      keys.push(route.request().headers()["idempotency-key"] ?? "");
+      payloads.push(route.request().postDataJSON());
+      if (keys.length === 1) return route.abort();
+      return route.fulfill({
+        status: 201,
+        json: {
+          application_id: id,
+          status: "pending",
+          mail_status: "failed",
+          withdrawal_token: token,
+        },
+      });
+    }
+    if (url.pathname === "/api/recruitment/withdraw") {
+      expect(route.request().postDataJSON()).toEqual({
+        application_id: id,
+        withdrawal_token: token,
+      });
+      withdrawn = true;
+      return route.fulfill({
+        json: { application_id: id, status: "withdrawn" },
+      });
+    }
+    if (url.pathname.startsWith("/api/"))
+      return route.fulfill({ status: 401, json: { error: "合成匿名会话" } });
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/joinus");
+  await page.getByRole("button", { name: "咨询岗位 执书委员" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("heading", { name: "执书委员", exact: true }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "申请此岗位", exact: true }).click();
+  await expect(page).toHaveURL(/role=collector#join-application$/);
+  await expect(
+    page.getByRole("heading", { name: "提交加入申请", exact: true }),
+  ).toBeFocused();
+  await expect(page.getByLabel("姓名", { exact: false })).toHaveCount(0);
+  await page.getByRole("button", { name: "我已满14周岁，继续申请" }).click();
+  await expect(page.getByRole("combobox", { name: "意向岗位" })).toHaveText(
+    "执书委员",
+  );
+  await page.getByRole("button", { name: "提交申请", exact: true }).click();
+  await expect(page.getByText("请填写姓名")).toBeVisible();
+  await page.getByLabel(/姓名/).fill("合成申请者");
+  await page.getByLabel(/联系邮箱/).fill("fixture@example.invalid");
+  await page.getByLabel(/申请理由/).fill("合成申请理由");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "提交申请", exact: true }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "未收到申请受理结果" }),
+  ).toBeVisible();
+  await expect(page.getByLabel(/姓名/)).toHaveValue("合成申请者");
+  await page.getByRole("button", { name: "提交申请", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "申请已受理" })).toBeVisible();
+  await expect(page.getByText(/邮件通知暂未投递，申请已登记/)).toBeVisible();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toMatch(/^[\da-f-]{36}$/i);
+  expect(keys[0]).toBe(keys[1]);
+  expect(payloads[0]).toEqual(payloads[1]);
+  expect(payloads[0]).toMatchObject({
+    age_14_or_over: true,
+    role_id: "collector",
+    consent: true,
+    notice_version: "test-v1",
+  });
+  await page.getByText("撤回已提交的申请", { exact: true }).click();
+  await page.getByLabel("申请编号", { exact: true }).fill(id);
+  await page.getByLabel("撤回凭据", { exact: true }).fill(token);
+  await page.getByRole("button", { name: "确认撤回申请" }).click();
+  await expect(page.getByText("撤回申请已受理。")).toBeVisible();
+  expect(withdrawn).toBe(true);
+  expect(
+    await page.evaluate(
+      () =>
+        location.href.includes("123456789012") ||
+        location.href.includes("fixture@example"),
+    ),
+  ).toBe(false);
+});
+
+test("under-14 recruitment requires an actual guardian confirmation before collecting application fields", async ({
+  page,
+  baseURL,
+}) => {
+  let enabled = false;
+  const grant = "RG-12345678-1234-4234-8234-123456789012";
+  const confirmationToken = "b".repeat(64);
+  const submissionToken = "a".repeat(64);
+  let confirms = 0;
+  const applications: unknown[] = [];
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) return route.abort();
+    if (url.pathname === "/api/recruitment")
+      return route.fulfill({
+        json: {
+          open: true,
+          guardian_consent_enabled: enabled,
+          notice_version: "guardian-test-v1",
+          privacy_notice: "合成监护数据处理说明，仅供合成验证。",
+          withdrawal_supported: true,
+          direct_application_min_age: 14,
+          contacts: [],
+          roles: [
+            {
+              id: "collector",
+              name: "执书委员",
+              description: "合成岗位",
+              duties: ["整理合成资料"],
+              requirements: [],
+              collaboration: "合成协作",
+              workload: null,
+              status: "recruiting",
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/recruitment/guardian/confirm") {
+      confirms++;
+      expect(route.request().postDataJSON()).toEqual({
+        grant_id: grant,
+        guardian_confirmation_token: confirmationToken,
+        notice_version: "guardian-test-v1",
+        consent: true,
+      });
+      if (confirms === 1)
+        return route.fulfill({ status: 403, json: { error: "合成核验拒绝" } });
+      return route.fulfill({
+        json: {
+          grant_id: grant,
+          guardian_consent_token: submissionToken,
+          expires_at: new Date(Date.now() + 600_000).toISOString(),
+        },
+      });
+    }
+    if (url.pathname === "/api/recruitment/applications") {
+      applications.push(route.request().postDataJSON());
+      expect(route.request().headers()["idempotency-key"]).toMatch(
+        /^[a-f0-9-]{36}$/i,
+      );
+      return route.fulfill({
+        status: 201,
+        json: {
+          application_id: "APP-12345678-1234-4234-8234-123456789012",
+          status: "pending",
+          mail_status: "pending",
+          withdrawal_token: "c".repeat(64),
+        },
+      });
+    }
+    if (url.pathname.startsWith("/api/"))
+      return route.fulfill({ status: 401, json: { error: "合成匿名会话" } });
+    return route.continue();
+  });
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/joinus?role=collector#join-application");
+  await expect(page.getByText(/在线监护核验入口当前未开放/)).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    page.getByRole("button", { name: "未满14周岁，由已核验的监护人办理" }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel(/姓名/)).toHaveCount(0);
+  enabled = true;
+  await page.reload();
+  await page
+    .getByRole("button", { name: "未满14周岁，由已核验的监护人办理" })
+    .click();
+  await expect(page.getByLabel(/姓名/)).toHaveCount(0);
+  await expect(page.getByLabel(/联系邮箱/)).toHaveCount(0);
+  await page.getByLabel("监护确认编号").fill(grant);
+  await page.getByLabel("监护确认凭据").fill(confirmationToken);
+  await expect(
+    page.getByRole("button", { name: "确认监护同意并核验" }),
+  ).toBeDisabled();
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "确认监护同意并核验" }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "未能完成监护确认" }),
+  ).toBeVisible();
+  await expect(page.getByLabel(/姓名/)).toHaveCount(0);
+  await page.getByRole("button", { name: "确认监护同意并核验" }).click();
+  await expect(
+    page.getByRole("heading", { name: "监护确认已核验" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("监护确认凭据")).toHaveCount(0);
+  await page.getByLabel(/姓名/).fill("合成申请者");
+  await page.getByLabel(/联系邮箱/).fill("fixture@example.invalid");
+  await page.getByLabel(/申请理由/).fill("合成理由");
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "提交申请", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "申请已受理", exact: true }),
+  ).toBeVisible();
+  expect(confirms).toBe(2);
+  expect(applications).toHaveLength(1);
+  expect(applications[0]).toMatchObject({
+    age_14_or_over: false,
+    guardian_grant_id: grant,
+    guardian_consent_token: submissionToken,
+    notice_version: "guardian-test-v1",
+    consent: true,
+  });
+  expect(
+    await page.evaluate(
+      ({ confirmationToken, submissionToken }) =>
+        [
+          location.href,
+          JSON.stringify(localStorage),
+          JSON.stringify(sessionStorage),
+        ].some(
+          (value) =>
+            value.includes(confirmationToken) ||
+            value.includes(submissionToken),
+        ),
+      { confirmationToken, submissionToken },
+    ),
+  ).toBe(false);
 });

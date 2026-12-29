@@ -77,6 +77,18 @@ const SystemWorkspace = lazy(() =>
   })),
 );
 
+const RecruitmentWorkspace = lazy(() =>
+  import("./RecruitmentWorkspace").then(({ RecruitmentWorkspace }) => ({
+    default: RecruitmentWorkspace,
+  })),
+);
+
+const RightsAdminPage = lazy(() =>
+  import("./RightsAdminPage").then(({ RightsAdminPage }) => ({
+    default: RightsAdminPage,
+  })),
+);
+
 const titles = new Map([
   ["MaterialCollector", "执书委员"],
   ["DraftWriter", "执笔委员"],
@@ -346,6 +358,10 @@ function AdminWorkspace() {
             <SystemWorkspace mode="users" />
           ) : active === "roster" || active === "access" ? (
             <RosterWorkspace key={active} mode={active} />
+          ) : active === "recruitment" ? (
+            <RecruitmentWorkspace />
+          ) : active === "rights" ? (
+            <RightsAdminPage />
           ) : active === "system" ? (
             <>
               <div className="editorial-tabs" aria-label="系统设置分区">

@@ -167,13 +167,18 @@ test("book cover and actual footer links remain accessible in mobile and desktop
         ["加入我们", "/joinus"],
         ["使用指南", "/guide"],
         ["MCP 接入", "/mcp-connect"],
-        ["权利保障", "/documents/principle.pdf#page=5"],
-        ["GitHub", "https://github.com/qingranawa/15class-history"],
+        ["权利保障", "/rights"],
       ]) {
         await expect(
           footer.getByRole("link", { name: label, exact: true }),
         ).toHaveAttribute("href", href);
       }
+      await expect(
+        page.getByRole("contentinfo").getByRole("link", { name: "GitHub" }),
+      ).toHaveAttribute(
+        "href",
+        "https://github.com/qingranawa/15class-history",
+      );
       await footer.getByRole("link", { name: "使用指南" }).click();
       await expect(page).toHaveURL(/\/guide$/);
       await expect(page.getByRole("region", { name: "卷末" })).toHaveCount(0);
