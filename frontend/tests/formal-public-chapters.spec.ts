@@ -36,6 +36,8 @@ async function fixture(page: Page, options: {
     }
     const respond = (json: unknown, status = 200) => route.fulfill({ json, status });
     switch (url.pathname) {
+      case "/api/announcements/important":
+        return respond({ items: [] });
       case "/api/config/public": return respond({ defaultGrade: "八上" });
       case "/api/biographies": return respond([
         { ...biography, ...(options.longBody ? { body: longBody } : {}) },

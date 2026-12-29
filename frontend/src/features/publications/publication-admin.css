@@ -1,0 +1,113 @@
+.publication-workspace,
+.publication-detail,
+.publication-form-section,
+.publication-notices {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.publication-detail,
+.publication-form-section {
+  display: grid;
+  gap: 0.8rem;
+}
+.publication-heading,
+.publication-actions,
+.publication-pagination,
+.publication-upload {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.publication-heading,
+.publication-pagination {
+  justify-content: space-between;
+}
+.publication-form-grid,
+.publication-filter-form,
+.publication-meta,
+.publication-dashboard-grid {
+  display: grid;
+  align-items: start;
+  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.publication-filter-form {
+  margin: 1rem 0;
+  align-items: end;
+}
+.publication-form-grid .ui-form-field,
+.publication-filter-form .ui-form-field {
+  min-width: 0;
+}
+.publication-relation {
+  align-items: end;
+}
+.publication-muted,
+.publication-meta dt,
+.publication-history small,
+.publication-attachments small {
+  color: var(--muted-foreground);
+}
+.publication-status {
+  font-weight: 600;
+}
+.publication-meta,
+.publication-paper {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  padding: 1rem;
+}
+.publication-meta dd {
+  margin: 0;
+}
+.publication-paper {
+  line-height: 1.8;
+}
+.publication-attachments,
+.publication-history,
+.publication-notice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.publication-attachments > li,
+.publication-notice-list > li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 0.75rem;
+}
+.publication-attachments > li,
+.publication-history > li,
+.publication-notice-list > li {
+  border-bottom: 1px solid var(--border);
+  padding: 0.7rem 0;
+}
+.publication-attachments small,
+.publication-history small {
+  display: block;
+}
+.publication-dashboard-grid > section {
+  min-width: 0;
+}
+.publication-history details .publication-body {
+  margin-top: 0.6rem;
+}
+.publication-dashboard {
+  margin-block: 1rem;
+}
+@media (max-width: 600px) {
+  .publication-heading,
+  .publication-attachments > li,
+  .publication-notice-list > li {
+    align-items: start;
+    flex-direction: column;
+  }
+  .publication-filter-form {
+    grid-template-columns: 1fr;
+  }
+}

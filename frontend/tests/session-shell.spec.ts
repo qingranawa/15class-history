@@ -211,6 +211,8 @@ test("anonymous first load stays below its browser limit and defers session boot
       requested.add(url.pathname);
       if (url.pathname === "/api/config/public")
         return route.fulfill({ json: { defaultGrade: "八上" } });
+      if (url.pathname === "/api/announcements/important")
+        return route.fulfill({ json: { items: [] } });
       if (url.pathname === "/api/commemorations/today")
         return route.fulfill({
           json: [
@@ -264,11 +266,14 @@ test("anonymous first load stays below its browser limit and defers session boot
     page.getByRole("link", { name: "合成首页已批准记录：阅读全文" }),
   ).toBeVisible();
   await expect(page.getByText("合成首页纪念日", { exact: true })).toBeVisible();
-  expect([...requested].sort()).toEqual([
-    "/api/commemorations/today",
-    "/api/config/public",
-    "/api/records",
-  ]);
+  await expect
+    .poll(() => [...requested].sort())
+    .toEqual([
+      "/api/announcements/important",
+      "/api/commemorations/today",
+      "/api/config/public",
+      "/api/records",
+    ]);
   const loadedJavaScript = await page.evaluate(() =>
     performance
       .getEntriesByType("resource")
@@ -848,7 +853,7 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
 });
 
 for (const authenticated of [false, true]) {
-  test(`mobile navigation groups four compact centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
+  test(`mobile navigation fills five centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
     page,
   }) => {
     await page.route(
@@ -892,7 +897,13 @@ for (const authenticated of [false, true]) {
       const navigation = page.getByRole("navigation", { name: "班史辅助导航" });
       await expect(navigation).toHaveCSS("opacity", "1");
       const links = navigation.getByRole("link");
-      await expect(links).toHaveText(["首页", "提交草稿", "编纂宪章", "指南"]);
+      await expect(links).toHaveText([
+        "首页",
+        "公告",
+        "提交草稿",
+        "编纂宪章",
+        "指南",
+      ]);
       await expect(
         links.filter({ hasText: authenticated ? "提交草稿" : "指南" }),
       ).toHaveAttribute("aria-current", "page");
@@ -929,9 +940,11 @@ for (const authenticated of [false, true]) {
       expect(geometry.transition).toContain("opacity");
       expect(geometry.duration).toBeGreaterThan(0);
       const rowHeight = geometry.links[0].height;
-      const groupCenter = geometry.links[0].y + (rowHeight * 4) / 2;
+      const groupCenter = geometry.links[0].y + (rowHeight * 5) / 2;
       expect(rowHeight).toBeGreaterThanOrEqual(44);
-      expect(rowHeight).toBeLessThanOrEqual(96);
+      expect(
+        Math.abs(rowHeight - (geometry.bottom - geometry.top) / 5),
+      ).toBeLessThanOrEqual(1);
       expect(
         Math.abs(groupCenter - (geometry.top + geometry.bottom) / 2),
       ).toBeLessThanOrEqual(1);

@@ -26,6 +26,7 @@ import { DashboardPageSkeleton } from "@/components/ui/page-skeletons";
 import { listSchema } from "./rights-admin-data";
 import { auditActionLabel } from "./audit-labels";
 import "./dashboard.css";
+import { PublicationDashboard } from "@/features/publications/PublicationDashboard";
 import type { LucideIcon } from "lucide-react";
 
 const recordsSchema = z.array(
@@ -436,6 +437,7 @@ export function Dashboard() {
           </div>
         </section>
       </div>
+      {canReadLogs && <PublicationDashboard />}
       {canReadLogs && (
         <section className="dashboard-panel dashboard-panel--logs">
           <h2>最近操作日志</h2>

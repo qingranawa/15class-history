@@ -543,7 +543,7 @@ test("desktop recruitment and navigation share the stable public grid with long 
       for (const link of await navigation.getByRole("link").all()) {
         await expect(link).toBeVisible();
       }
-      await expect(navigation.getByRole("link")).toHaveCount(4);
+      await expect(navigation.getByRole("link")).toHaveCount(5);
       const grid = await page.evaluate(() => {
         const brand = document
           .querySelector(".site-brand")!

@@ -26,6 +26,10 @@
 | `/account?tab=tickets`                                               | 本人提交的工单与办理时间线                           |
 | `/mcp-connect`                                                       | Agent MCP 自助接入                                   |
 
+| `/announcements`、`/announcements/:id` | 公告与文件中心、正式公告详情 |
+| `/announcements/documents`、`/announcements/documents/:id` | 委员会文件目录、正文及版本 |
+| `/admin?tab=announcements`、`/admin?tab=documents` | 独立公告和文件管理（真实已授权人员） |
+
 旧 `.html` 地址继续兼容；新代码优先使用规范路由。
 
 招募与权利保障为独立业务。受理、后台审核和监护核验依各自正式政策及服务端配置；条件未满足时保持对应入口关闭，已核验的联系渠道才可公开。工程部署、真实受理配置与实际通知送达分别核验；服务端返回的开放状态为准。
@@ -54,4 +58,5 @@ npm --prefix frontend run dev
 
 - [招募受理与邮件服务交接](docs/operations/recruitment.md)
 - [权利保障与监督受理接口](docs/api/rights-contract.md)
+- [公告与委员会文件接口及发布制度](docs/api/publications.md)
 - [标准远程 Agent MCP 接入及授权](docs/api/public-agent-mcp.md)（自助接入入口：`/mcp-connect`；用户详细指南：`/guide#agent-mcp`；实际能力以线上配置为准）
