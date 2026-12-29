@@ -79,9 +79,7 @@ test("join recruitment provides real role inquiries without sending a fake appli
   await expect(
     dialog.getByRole("heading", { name: "执书委员", exact: true }),
   ).toBeVisible();
-  await expect(
-    dialog.getByRole("button", { name: "申请岗位" }),
-  ).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "申请岗位" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(role).toBeFocused();

@@ -20,7 +20,7 @@
 | `/admin?tab=recruitment`、`/admin?tab=tickets`、`/admin?tab=reports` | 招募管理、权利事项办理与监护核验（仅相应授权人员）   |
 | `/principle`、`/guide`、`/contribute`                                | 编纂宪章、使用指南、投稿指南                         |
 | `/joinus`                                                            | 岗位详情、咨询与负责人联系入口                       |
-| `/joinus/apply`、`/joinus/apply/:id`                                    | 独立岗位申请、本人申请进度、补充材料与撤回           |
+| `/joinus/apply`、`/joinus/apply/:id`                                 | 独立岗位申请、本人申请进度、补充材料与撤回           |
 | `/rights`                                                            | 权利告知、六类权益事务及服务导航                     |
 | `/rights/ticket`、`/rights/records`                                  | 专用工单办理、本人史事授权查询                       |
 | `/rights/query`、`/rights/report`                                    | 凭账号或安全凭证查工单、独立监督举报                 |

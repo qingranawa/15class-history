@@ -497,7 +497,10 @@
 .editorial-submission .submission-page .recruitment-center__navigation a {
   text-decoration: none;
 }
-.editorial-submission .submission-page .recruitment-center__navigation a[aria-current="page"] {
+.editorial-submission
+  .submission-page
+  .recruitment-center__navigation
+  a[aria-current="page"] {
   background: var(--join-button);
   color: var(--join-button-text);
 }
