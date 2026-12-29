@@ -1,0 +1,54 @@
+name: Isolated editorial scene evidence (e9)
+
+on:
+  push:
+    branches:
+      - diagnostics/editorial-light-e9-dec29
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    name: Exact deployed tree / Chromium / 1440 light
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e9cc5e60ef061cb935e41eb4975a189d4dfb86f7
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.24.0
+      - name: Verify exact deployed source and install locked dependencies
+        run: |
+          test "$(git rev-parse HEAD)" = e9cc5e60ef061cb935e41eb4975a189d4dfb86f7
+          test "$(git rev-parse HEAD^{tree})" = 0d6c67676a6efc3ffd2273986aad94159efead0f
+          npm ci
+          npm ci --prefix frontend
+          npm exec --prefix frontend -- playwright install --with-deps chromium
+          bash scripts/ci/install-test-browser-runtime.sh
+      - name: Build exact main artifact
+        run: |
+          GITHUB_SHA=e9cc5e60ef061cb935e41eb4975a189d4dfb86f7 npm run build:pages:deployment --prefix frontend
+      - name: Capture one synthetic historical comparison without changing its threshold
+        env:
+          VISUAL_RENDER_PROFILE: ubuntu-hosted-runner
+          REACT_VISUAL_ENGINE: chromium
+          VISUAL_PAGES: editorial
+          VISUAL_WIDTHS: "1440"
+          VISUAL_THEMES: light
+          VISUAL_SAVE_ALL: "1"
+          HISTORY_SCREENSHOT_DIR: ui-matrix-artifacts
+        run: |
+          GITHUB_SHA=e9cc5e60ef061cb935e41eb4975a189d4dfb86f7 npm run test:visual
+      - name: Preserve the official comparison and exact-source metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: editorial-1440-light-e9-evidence
+          path: ui-matrix-artifacts/
+          if-no-files-found: error
+          retention-days: 7
