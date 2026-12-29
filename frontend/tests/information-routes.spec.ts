@@ -490,3 +490,92 @@ for (const viewport of [
     }
   });
 }
+
+test("desktop recruitment and navigation share the stable public grid with long account names", async ({
+  page,
+  baseURL,
+}) => {
+  const username =
+    "synthetic-reviewer-with-a-deliberately-long-account-name-".repeat(2);
+  await page.addInitScript(() => {
+    localStorage.setItem("site_token", "synthetic-grid-token");
+  });
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== new URL(baseURL!).origin) return route.abort();
+    if (url.pathname === "/api/auth/me") {
+      return route.fulfill({
+        status: 200,
+        json: {
+          id: 71,
+          username,
+          role: "Reviewer",
+          accessLevel: 3,
+          rosterVerified: true,
+        },
+      });
+    }
+    if (url.pathname.startsWith("/api/"))
+      return route.fulfill({ status: 401, json: { error: "合成隔离" } });
+    return route.continue();
+  });
+  await page.goto("/joinus");
+  await expect(page.getByLabel(`账户菜单：${username}`)).toBeVisible();
+  const navigation = page.getByRole("navigation", { name: "班史辅助导航" });
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    for (const width of [1089, 1100, 1280, 1440, 1600, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const link of await navigation.getByRole("link").all()) {
+        await expect(link).toBeVisible();
+      }
+      await expect(navigation.getByRole("link")).toHaveCount(4);
+      const grid = await page.evaluate(() => {
+        const brand = document
+          .querySelector(".site-brand")!
+          .getBoundingClientRect();
+        const content = document
+          .querySelector("main h1")!
+          .getBoundingClientRect();
+        const layout = document
+          .querySelector(".archive-information-layout--recruitment")!
+          .getBoundingClientRect();
+        const boxes = [
+          ...document.querySelectorAll(
+            ".site-header .site-brand, .site-header .site-navigation__link, .account-menu > summary",
+          ),
+        ].map((element) => element.getBoundingClientRect());
+        return {
+          brandX: brand.left,
+          contentX: content.left,
+          layoutWidth: layout.width,
+          documentWidth: document.documentElement.scrollWidth,
+          visibleWidth: document.documentElement.clientWidth,
+          overlap: boxes.some((a, index) =>
+            boxes
+              .slice(index + 1)
+              .some(
+                (b) =>
+                  a.left < b.right &&
+                  a.right > b.left &&
+                  a.top < b.bottom &&
+                  a.bottom > b.top,
+              ),
+          ),
+          outOfBounds: boxes.some(
+            (box) =>
+              box.left < -0.5 ||
+              box.right > document.documentElement.clientWidth + 0.5,
+          ),
+        };
+      });
+      expect(Math.abs(grid.brandX - grid.contentX)).toBeLessThanOrEqual(1);
+      expect(grid.layoutWidth).toBeGreaterThanOrEqual(1048);
+      expect(grid.layoutWidth).toBeLessThanOrEqual(1056.5);
+      expect(grid.documentWidth).toBeLessThanOrEqual(grid.visibleWidth);
+      expect(grid.overlap).toBe(false);
+      expect(grid.outOfBounds).toBe(false);
+    }
+  }
+});

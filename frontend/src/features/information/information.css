@@ -1,5 +1,10 @@
 .archive-information-layout { margin-inline: auto; }
 .archive-information-layout--recruitment { max-width: 72rem; }
+@media (width > 68rem) {
+  .archive-information-layout--recruitment {
+    max-width: min(100% - .5rem, var(--public-information-grid-width));
+  }
+}
 .information-surface { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
 .archive-information { max-width: 52rem; margin: clamp(1rem, 5vw, 3rem) auto; }
 .archive-information__content { padding: clamp(1.125rem, 5vw, 3.25rem); color: var(--card-foreground); overflow-wrap: anywhere; }

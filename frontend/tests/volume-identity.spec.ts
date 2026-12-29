@@ -92,6 +92,12 @@ test("book cover and actual footer links remain accessible in mobile and desktop
       ]) {
         await expect(numeral).toHaveCSS("font-family", /Brand Numerals/);
         await expect(numeral).toHaveCSS("font-weight", "600");
+        const bounds = await numeral.evaluate((element) => ({
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+        }));
+        expect(bounds.clientWidth).toBeGreaterThan(0);
+        expect(bounds.scrollWidth).toBeLessThanOrEqual(bounds.clientWidth + 1);
       }
       const loadedNumerals = await page.evaluate(async () => {
         const faces = await document.fonts.load(
@@ -101,6 +107,22 @@ test("book cover and actual footer links remain accessible in mobile and desktop
         return faces.some((face) => face.status === "loaded");
       });
       expect(loadedNumerals).toBe(true);
+      await expect(
+        header.locator(".volume-header__number-strut"),
+      ).toHaveAttribute("aria-hidden", "true");
+      const selectableTitle = await header
+        .getByRole("heading")
+        .evaluate((h1) => {
+          const range = document.createRange();
+          range.selectNodeContents(h1);
+          const selection = getSelection()!;
+          selection.removeAllRanges();
+          selection.addRange(range);
+          const text = selection.toString();
+          selection.removeAllRanges();
+          return text;
+        });
+      expect(selectableTitle).toBe("15班史记");
       const inkRatio = await header
         .getByRole("heading")
         .evaluate(async (h1) => {

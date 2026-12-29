@@ -24,3 +24,10 @@
 .site-brand__mark {
   letter-spacing: -0.02em;
 }
+
+.site-brand__number {
+  /* Preserve the existing brand label's proportional two-digit advance. */
+  display: inline-block;
+  min-inline-size: 1.05em;
+  text-align: center;
+}

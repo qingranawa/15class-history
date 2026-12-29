@@ -207,6 +207,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
         <div className="site-header__inner">
           <Link
             className="site-brand"
+            aria-label="15班史记"
             to="/"
             onClick={() => closeMobileMenu("/")}
           >

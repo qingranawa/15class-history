@@ -34,6 +34,8 @@
   --font-family-sans:
     "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --radius: 0.625rem;
+  /* Shared stable desktop outer grid, matching the existing 1440px navigation. */
+  --public-information-grid-width: 66rem;
 }
 
 :root[data-theme="dark"] {
