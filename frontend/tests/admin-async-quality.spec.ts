@@ -146,7 +146,9 @@ test("名册导入提交期间冻结输入并禁止退出，读取失败后锁�
           operation.start();
           await operation.waiting;
           failRead = true;
-          await route.fulfill({ json: { issuedCount: 1, skippedCount: 0 } });
+          await route.fulfill({
+            json: { issuedCount: 1, skippedCount: 0, revision: 2 },
+          });
         })();
       }
       return route.fulfill({ json: [] });
@@ -172,7 +174,11 @@ test("名册导入提交期间冻结输入并禁止退出，读取失败后锁�
   }
   await expect(page.getByText(/重新读取失败/)).toBeVisible({ timeout: 6000 });
   await expect(submit).toBeDisabled();
-  await expect(entries).toHaveValue("");
+  await expect(entries).toHaveValue(
+    JSON.stringify({
+      entries: [{ examNo: "0424251560", legalName: "合成测试名字" }],
+    }),
+  );
   failRead = false;
   await page.getByRole("button", { name: "重新读取名册" }).click();
   await expect(submit).toBeEnabled();
@@ -238,8 +244,14 @@ test("访问等级写后等待读回时浏览器后退不得退出未确认操�
     verification.release();
   }
   await expect(
-    page.getByText("已重新读取数据。", { exact: true }),
+    page.getByText("已重新读取并核对数据。", { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("row").filter({ hasText: record.title }),
+  ).toContainText("Lv.2");
+  await expect(
+    page.getByRole("dialog", { name: "调整史事访问等级" }),
+  ).toHaveCount(0);
   expect(writes).toBe(1);
 });
 
@@ -338,14 +350,15 @@ test("访问等级权限拒绝后不再展示先前失败结果中的受限史�
     "2",
   );
   await dialog.getByRole("button", { name: "确认调整" }).click();
-  const result = page.locator(".access-workspace__result");
+  const result = dialog.locator(".access-workspace__result");
   await expect(result).toContainText(record.title);
   await expect(result).toContainText("失败 1 条");
   denied = true;
-  await page.getByRole("button", { name: "重新读取", exact: true }).click();
+  await dialog.getByRole("button", { name: "重新读取", exact: true }).click();
   await expect(
-    page.getByText("重新读取失败，请稍后重试。", { exact: true }),
+    page.getByText("当前权限已变化，无法继续核对。", { exact: true }),
   ).toBeVisible();
+  await expect(dialog).toHaveCount(0);
   await expect(result).toHaveCount(0);
   await expect(page.getByText(record.title, { exact: true })).toHaveCount(0);
   expect(writes).toBe(1);

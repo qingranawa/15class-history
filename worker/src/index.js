@@ -26,8 +26,18 @@ import {
   handlePublications,
   runScheduledPublications,
 } from "./routes/publications.js";
-import { handleRights } from "./routes/rights.js";
-import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
+import {
+  handleRecordComments,
+  purgeExpiredComments,
+} from "./routes/record-comments.js";
+import {
+  handleRights,
+  maintenance as maintainRightsRetention,
+} from "./routes/rights.js";
+import {
+  handlePluginCredentials,
+  handleRevokeSession,
+} from "./routes/plugin-credentials.js";
 
 export default {
   // Optional deployment-scoped cron: configure and verify a real scheduler
@@ -36,6 +46,10 @@ export default {
   async scheduled(_controller, env, ctx) {
     if (env.RECRUITMENT_RETENTION_APPROVED === "true")
       ctx.waitUntil(purgeExpiredRecruitment(env));
+    if (env.RIGHTS_RETENTION_APPROVED === "true")
+      ctx.waitUntil(maintainRightsRetention(env));
+    if (env.RECORD_COMMENTS_RETENTION_APPROVED === "true")
+      ctx.waitUntil(purgeExpiredComments(env));
     if (env.PUBLICATIONS_SCHEDULER_ENABLED === "true")
       ctx.waitUntil(runScheduledPublications(env));
   },
@@ -78,6 +92,11 @@ export default {
     let response;
     try {
       if (
+        path === "/api/record-comments" ||
+        path.startsWith("/api/record-comments/")
+      ) {
+        response = await handleRecordComments(request, env, path);
+      } else if (
         /^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(
           path,
         )
@@ -163,8 +182,14 @@ export default {
     // 附加 CORS 头
     const headers = new Headers(response.headers);
     headers.set("Access-Control-Allow-Origin", origin);
-    headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization, If-Match, Idempotency-Key");
+    headers.set(
+      "Access-Control-Allow-Methods",
+      "GET, POST, PUT, DELETE, OPTIONS",
+    );
+    headers.set(
+      "Access-Control-Allow-Headers",
+      "Content-Type, Authorization, If-Match, Idempotency-Key",
+    );
 
     return new Response(response.body, {
       status: response.status,

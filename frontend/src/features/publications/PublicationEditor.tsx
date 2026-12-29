@@ -191,6 +191,7 @@ export function PublicationEditor({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
+    const submitted = editor.beginFormSave(event.currentTarget);
     setBusy(true);
     setError("");
     try {
@@ -200,8 +201,11 @@ export function PublicationEditor({
         payload(kind, draft),
         row?.revision,
       );
-      editor.clearDirty();
-      onSaved();
+      if (editor.commitFormSave(submitted)) {
+        editor.clearDirty();
+        onSaved();
+      } else
+        setError("提交时的内容已保存，后续修改仍保留，请核对最新修订后继续。");
     } catch (e) {
       setError(publicationError(e));
     } finally {

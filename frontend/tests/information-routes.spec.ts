@@ -70,7 +70,7 @@ test("join recruitment provides real role inquiries without sending a fake appli
   ).toHaveAttribute("href", "#positions");
   await expect(
     main.getByRole("link", { name: "提交加入申请" }),
-  ).toHaveAttribute("href", "#join-application");
+  ).toHaveAttribute("href", "/joinus/apply");
   const role = main.getByRole("button", { name: "咨询岗位 执书委员" });
   await role.focus();
   await role.press("Enter");
@@ -79,9 +79,7 @@ test("join recruitment provides real role inquiries without sending a fake appli
   await expect(
     dialog.getByRole("heading", { name: "执书委员", exact: true }),
   ).toBeVisible();
-  await expect(
-    dialog.getByRole("button", { name: "申请此岗位" }),
-  ).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "申请岗位" })).toBeDisabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(role).toBeFocused();
@@ -90,7 +88,6 @@ test("join recruitment provides real role inquiries without sending a fake appli
     dialog.getByRole("heading", { name: "宣传委员", exact: true }),
   ).toBeVisible();
   await dialog.getByRole("button", { name: "关闭对话框" }).click();
-  await expect(main.getByText("在线招募申请当前未开放")).toBeVisible();
   await expect(
     main.getByText("当前没有已获准公开的负责人联系方式。"),
   ).toBeVisible();
@@ -104,6 +101,9 @@ test("join recruitment provides real role inquiries without sending a fake appli
         document.documentElement.clientWidth,
     ),
   ).toBe(true);
+  await main.getByRole("link", { name: "提交加入申请" }).click();
+  await expect(page).toHaveURL(/\/joinus\/apply$/);
+  await expect(main.getByText("在线招募申请当前未开放")).toBeVisible();
   expect(writes).toBe(0);
 });
 
@@ -215,7 +215,7 @@ for (const width of [390, 1440]) {
           await layout.getByRole("link", { name: "探索招募岗位" }).click();
           await expect(page).toHaveURL(/#positions$/);
           await layout.getByRole("link", { name: "加入编纂委员会" }).click();
-          await expect(page).toHaveURL(/#join-application$/);
+          await expect(page).toHaveURL(/\/joinus\/apply$/);
         }
         expect(
           await page.evaluate(
@@ -609,6 +609,7 @@ test("recruitment distinguishes detail, age gate, receipt, retry and withdrawal"
       return route.fulfill({
         json: {
           open: true,
+          workflow_enabled: true,
           notice_version: "test-v1",
           privacy_notice:
             "合成测试说明：仅供招募审核，限授权人员访问；可凭编号与凭据撤回。",
@@ -645,6 +646,9 @@ test("recruitment distinguishes detail, age gate, receipt, retry and withdrawal"
         json: {
           application_id: id,
           status: "pending",
+          workflow_status: "pending",
+          role_id: "collector",
+          created_at: "2026-12-29T00:00:00Z",
           mail_status: "failed",
           withdrawal_token: token,
         },
@@ -671,8 +675,8 @@ test("recruitment distinguishes detail, age gate, receipt, retry and withdrawal"
   await expect(
     dialog.getByRole("heading", { name: "执书委员", exact: true }),
   ).toBeVisible();
-  await dialog.getByRole("button", { name: "申请此岗位", exact: true }).click();
-  await expect(page).toHaveURL(/role=collector#join-application$/);
+  await dialog.getByRole("button", { name: "申请岗位", exact: true }).click();
+  await expect(page).toHaveURL(/\/joinus\/apply\?position=collector$/);
   await expect(
     page.getByRole("heading", { name: "提交加入申请", exact: true }),
   ).toBeFocused();
@@ -686,6 +690,7 @@ test("recruitment distinguishes detail, age gate, receipt, retry and withdrawal"
   await page.getByLabel(/姓名/).fill("合成申请者");
   await page.getByLabel(/联系邮箱/).fill("fixture@example.invalid");
   await page.getByLabel(/申请理由/).fill("合成申请理由");
+  await page.getByLabel(/岗位理解/).fill("合成岗位理解");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "提交申请", exact: true }).click();
   await expect(
@@ -738,6 +743,7 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
       return route.fulfill({
         json: {
           open: true,
+          workflow_enabled: true,
           guardian_consent_enabled: enabled,
           notice_version: "guardian-test-v1",
           privacy_notice: "合成监护数据处理说明，仅供合成验证。",
@@ -803,6 +809,9 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
         json: {
           application_id: "APP-12345678-1234-4234-8234-123456789012",
           status: "pending",
+          workflow_status: "pending",
+          role_id: "collector",
+          created_at: "2026-12-29T00:00:00Z",
           mail_status: "pending",
           withdrawal_token: "c".repeat(64),
         },
@@ -851,6 +860,7 @@ test("under-14 recruitment requires an actual guardian confirmation before colle
   await page.getByLabel(/姓名/).fill("合成申请者");
   await page.getByLabel(/联系邮箱/).fill("fixture@example.invalid");
   await page.getByLabel(/申请理由/).fill("合成理由");
+  await page.getByLabel(/岗位理解/).fill("合成岗位理解");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "提交申请", exact: true }).click();
   await expect(

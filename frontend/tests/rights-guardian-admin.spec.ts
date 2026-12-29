@@ -107,6 +107,7 @@ async function fixture() {
 test("real browser and isolated D1: issue, independent reviewer, one-time display and revoke", async ({
   browser,
 }, testInfo) => {
+  test.setTimeout(90_000);
   const { d, policy, install } = await fixture();
   const ctx1 = await browser.newContext({
     viewport: { width: 1440, height: 900 },
@@ -151,6 +152,23 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
     await expect(
       first.getByRole("status").filter({ hasText: id }),
     ).toContainText("待另一名人员独立核验");
+    // Registration is confirmed by a real GET, so closing and reopening the
+    // saved panel must not produce a false unsaved warning.
+    let spurious = 0;
+    const dismissUnexpected = async (
+      prompt: import("@playwright/test").Dialog,
+    ) => {
+      spurious++;
+      await prompt.dismiss();
+    };
+    first.on("dialog", dismissUnexpected);
+    await first.getByRole("button", { name: "收起核验工作台" }).click();
+    await first.getByRole("button", { name: "展开核验工作台" }).click();
+    expect(spurious).toBe(0);
+    // A separate unsaved issuance must not be mistaken for the read-only detail.
+    await first
+      .getByRole("textbox", { name: "初次核验中性证据索引" })
+      .fill("SYNTHETIC-NEXT-DRAFT");
     await first.getByRole("button", { name: `核验详情 ${id}` }).click();
     const firstDetail = first.getByRole("dialog", { name: "监护同意核验详情" });
     await expect(firstDetail).toContainText("初次登记人不得核验自己登记的事项");
@@ -158,6 +176,19 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
       firstDetail.getByRole("button", { name: "签发监护本人确认票" }),
     ).toHaveCount(0);
     await firstDetail.getByRole("button", { name: "关闭对话框" }).click();
+    expect(spurious).toBe(0);
+    await expect(
+      first.getByRole("textbox", { name: "初次核验中性证据索引" }),
+    ).toHaveValue("SYNTHETIC-NEXT-DRAFT");
+    await first.getByRole("button", { name: "收起核验工作台" }).click();
+    expect(spurious).toBe(1);
+    await expect(
+      first.getByRole("textbox", { name: "初次核验中性证据索引" }),
+    ).toHaveValue("SYNTHETIC-NEXT-DRAFT");
+    first.off("dialog", dismissUnexpected);
+    first.once("dialog", (p) => p.accept());
+    await first.getByRole("button", { name: "收起核验工作台" }).click();
+    await first.getByRole("button", { name: "展开核验工作台" }).click();
     await first
       .locator(".rights-guardian")
       .evaluate((element) => element.scrollIntoView({ block: "start" }));
@@ -181,6 +212,9 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
       name: "监护同意核验详情",
     });
     await expect(secondDetail).toContainText("SYNTHETIC-VERIFICATION-001");
+    await secondDetail
+      .getByRole("textbox", { name: "撤销核验中性证据索引" })
+      .fill("SYNTHETIC-OTHER-DRAFT");
     const approval = secondDetail.getByRole("form", {
       name: "独立核验签发确认票",
     });
@@ -223,6 +257,9 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
       .click();
     await expect(secret).toHaveCount(0);
     await expect(secondDetail).toContainText("待监护本人确认");
+    await expect(
+      secondDetail.getByRole("textbox", { name: "撤销核验中性证据索引" }),
+    ).toHaveValue("SYNTHETIC-OTHER-DRAFT");
     await expect(second.locator("html")).toHaveAttribute("data-theme", "dark");
     expect(
       await second.evaluate(
@@ -279,6 +316,20 @@ test("real browser and isolated D1: issue, independent reviewer, one-time displa
       ),
     ).toBe(false);
     expect(policy.notice_version).toBe("synthetic-guardian-browser-v1");
+    let afterSavePrompts = 0;
+    const dismissSaved = async (prompt: import("@playwright/test").Dialog) => {
+      afterSavePrompts++;
+      await prompt.dismiss();
+    };
+    second.on("dialog", dismissSaved);
+    await secondDetail.getByRole("button", { name: "关闭对话框" }).click();
+    await expect(secondDetail).toHaveCount(0);
+    // Desktop mobile menu varies; direct normal router link is in the drawer.
+    await second.getByRole("button", { name: "管理菜单" }).click();
+    await second.getByRole("link", { name: "监督举报" }).click();
+    await expect(second).toHaveURL(/tab=reports/);
+    expect(afterSavePrompts).toBe(0);
+    second.off("dialog", dismissSaved);
   } finally {
     await ctx1.close();
     await ctx2.close();

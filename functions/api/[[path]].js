@@ -23,6 +23,7 @@ import {
 } from "../_lib/routes/mcp-public-oauth.js";
 import { handleMcpDevice } from "../_lib/routes/mcp-device.js";
 import { handlePublications } from "../_lib/routes/publications.js";
+import { handleRecordComments } from "../_lib/routes/record-comments.js";
 import { handleRights } from "../_lib/routes/rights.js";
 import { handlePluginCredentials, handleRevokeSession } from '../_lib/routes/plugin-credentials.js';
 
@@ -47,6 +48,11 @@ export async function onRequest(context) {
   let response;
   try {
     if (
+      path === "/api/record-comments" ||
+      path.startsWith("/api/record-comments/")
+    ) {
+      response = await handleRecordComments(request, env, path);
+    } else if (
       /^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(
         path,
       )

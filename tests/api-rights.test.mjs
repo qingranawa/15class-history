@@ -919,7 +919,9 @@ for (const [name, load] of roots) {
         assert.equal(withdrawn.description, "");
         assert.equal(withdrawn.attachments.length, 0);
         d.database
-          .prepare("UPDATE rights_cases SET expires_at=0 WHERE case_id=?")
+          .prepare(
+            "UPDATE rights_cases SET expires_at=0,updated_at=datetime('now','-31 days') WHERE case_id=?",
+          )
           .run(pending.case_id);
         assert.equal(
           (
@@ -1987,5 +1989,275 @@ test("ticket metadata migration idempotently upgrades old schema and matches fre
   } finally {
     old.close();
     fresh.close();
+  }
+});
+
+test("rights scheduled and manual retention require pinned policy, terminal age and atomic revision; preserve other data", async () => {
+  const d = setup();
+  try {
+    const worker = await roots[0][1]();
+    const pages = await roots[1][1]();
+    const conf = {
+      notice_version: "synthetic-retention-v1",
+      privacy_notice: "synthetic reviewed retention",
+      retention_days: 30,
+      allowed_handler_ids: [1, 3],
+      conflict_screener_ids: [3],
+      approved_policy_reference: "synthetic-retention-decision",
+      anonymous_submission_enabled: false,
+      guardian_consent_enabled: false,
+      guardian_verifier_ids: [],
+    };
+    const pin = createHash("sha256").update(JSON.stringify(conf)).digest("hex");
+    const env = {
+      DB: d,
+      JWT_SECRET: SECRET,
+      RIGHTS_DATA_KEY: key,
+      RIGHTS_POLICY_SHA256: pin,
+      RIGHTS_PRIVACY_APPROVED: "true",
+      RIGHTS_RECUSAL_POLICY_APPROVED: "true",
+      RIGHTS_ACCEPTANCE_ENABLED: "false",
+    };
+    // Intake deliberately remains closed; retention is independent of public opening.
+    d.database
+      .prepare(
+        "UPDATE rights_config SET notice_version=?,privacy_notice=?,retention_days=?,allowed_handler_ids=?,conflict_screener_ids=?,approved_policy_reference=?,revision=2 WHERE id=1",
+      )
+      .run(
+        conf.notice_version,
+        conf.privacy_notice,
+        conf.retention_days,
+        JSON.stringify(conf.allowed_handler_ids),
+        JSON.stringify(conf.conflict_screener_ids),
+        conf.approved_policy_reference,
+      );
+    const time = Math.floor(Date.now() / 1000);
+    const caseId = (n) => "QR-" + String(n).padStart(32, "0");
+    const insert = d.database.prepare(
+      "INSERT INTO rights_cases(case_id,type,status,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,retention_days,updated_at,expires_at) VALUES(?,'record_access',?,?,?,?,?,?,?,?,datetime(?,'unixepoch'),?)",
+    );
+    function addCase(
+      n,
+      status,
+      expiry,
+      age = 31,
+      policy = pin,
+      notice = conf.notice_version,
+      days = 30,
+    ) {
+      const id = caseId(n);
+      insert.run(
+        id,
+        status,
+        `receipt-${n}`,
+        `submission-${n}`,
+        `request-${n}`,
+        "synthetic envelope",
+        notice,
+        policy,
+        days,
+        time - age * 86400,
+        expiry,
+      );
+      const event = d.database
+        .prepare(
+          "INSERT INTO rights_events(case_id,action,status,public_payload,private_payload) VALUES(?,'synthetic',?,'synthetic-event','synthetic-audit')",
+        )
+        .run(id, status);
+      d.database
+        .prepare(
+          "INSERT INTO rights_attachments(id,case_id,mime,size,name_payload,content_payload) VALUES(?,?,'text/plain',1,'synthetic name','synthetic attachment')",
+        )
+        .run(`attachment-${n}`, id);
+      d.database
+        .prepare(
+          "INSERT INTO rights_actions(case_id,request_key,request_hash,revision) VALUES(?,'request-key','hash',1)",
+        )
+        .run(id);
+      d.database
+        .prepare(
+          "INSERT INTO rights_notification_reads(event_id,user_id) VALUES(?,1)",
+        )
+        .run(event.lastInsertRowid);
+      d.database
+        .prepare("INSERT INTO rights_ticket_meta(case_id) VALUES(?)")
+        .run(id);
+    }
+    addCase(1, "closed", time - 1);
+    addCase(2, "withdrawn", time - 1);
+    addCase(3, "closed", time + 86400);
+    addCase(4, "processing", time - 1); // malformed stale deadline never deletes an unfinished case
+    addCase(5, "pending", null);
+    addCase(6, "closed", time - 1, 1); // early expiry cannot bypass actual retention
+    addCase(7, "closed", time - 1, 31, "historical-unverified-pin");
+    addCase(8, "withdrawn", time - 1, 31, pin, "historical-notice");
+    addCase(9, "closed", time - 1, 31, pin, conf.notice_version, 29);
+    addCase(10, "feedback", time - 1);
+    const guardian = d.database.prepare(
+      "INSERT INTO rights_guardian_consents(consent_id,token_hash,receipt_commitment,type,notice_version,policy_sha256,issue_key,issue_request_hash,issuer_id,verification_payload,created_at,expires_at,consumed_at,case_id) VALUES(?,?,?,'record_access',?,?,?,?,1,'synthetic',?,?,?,?)",
+    );
+    const addGuardian = (n, expiry, caseNumber = null, policy = pin) => {
+      guardian.run(
+        `guardian-${n}`,
+        `token-${n}`,
+        `commitment-${n}`,
+        conf.notice_version,
+        policy,
+        `issue-${n}`,
+        `hash-${n}`,
+        time - 31 * 86400,
+        expiry,
+        caseNumber === null ? null : time - 31 * 86400,
+        caseNumber === null ? null : caseId(caseNumber),
+      );
+    };
+    addGuardian(1, time - 1); // expired unbound
+    addGuardian(2, time + 60);
+    addGuardian(3, time - 1, 1); // deleted after its approved case expires
+    addGuardian(4, time - 1, 4); // still attached to unfinished case
+    addGuardian(5, time - 1, null, "historical-unverified-pin");
+    const rate = d.database.prepare(
+      "INSERT INTO rights_rate_limits(bucket,count,expires_at) VALUES(?,1,?)",
+    );
+    rate.run("expired-synthetic", time - 1);
+    rate.run("live-synthetic", time + 60);
+    const cases = () =>
+      d.database
+        .prepare("SELECT case_id FROM rights_cases ORDER BY case_id")
+        .all()
+        .map((r) => r.case_id);
+    const ids = (table, column) =>
+      d.database
+        .prepare(`SELECT ${column} AS id FROM ${table} ORDER BY ${column}`)
+        .all()
+        .map((r) => r.id);
+    const inventory = () => ({
+      cases: cases(),
+      events: ids("rights_events", "case_id"),
+      attachments: ids("rights_attachments", "case_id"),
+      actions: ids("rights_actions", "case_id"),
+      reads: ids("rights_notification_reads", "event_id"),
+      metadata: ids("rights_ticket_meta", "case_id"),
+      guardian: ids("rights_guardian_consents", "consent_id"),
+      rate: ids("rights_rate_limits", "bucket"),
+    });
+    const original = inventory();
+    const records = d.database
+      .prepare("SELECT * FROM records ORDER BY id")
+      .all();
+    const users = d.database.prepare("SELECT * FROM users ORDER BY id").all();
+    async function tick() {
+      const tasks = [];
+      await worker.scheduled({}, env, {
+        waitUntil: (task) => tasks.push(task),
+      });
+      return Promise.all(tasks);
+    }
+    assert.deepEqual(
+      await tick(),
+      [],
+      "no scheduling opt-in; no cleanup started",
+    );
+    assert.deepEqual(inventory(), original);
+    env.RIGHTS_RETENTION_APPROVED = "true";
+    env.RIGHTS_POLICY_SHA256 = "0".repeat(64);
+    assert.deepEqual(
+      await tick(),
+      [false],
+      "nonmatching approved hash fails closed",
+    );
+    assert.deepEqual(inventory(), original);
+    env.RIGHTS_POLICY_SHA256 = pin;
+    delete env.RIGHTS_PRIVACY_APPROVED;
+    assert.deepEqual(await tick(), [false], "privacy approval required");
+    assert.deepEqual(inventory(), original);
+    env.RIGHTS_PRIVACY_APPROVED = "true";
+    // Change the revision after policy verification but before D1 executes all
+    // deletes. Every statement must fail closed against that stale revision.
+    const batch = d.batch.bind(d);
+    let changed = false;
+    d.batch = async (statements) => {
+      if (!changed) {
+        changed = true;
+        d.database.exec(
+          "UPDATE rights_config SET revision=revision+1 WHERE id=1",
+        );
+      }
+      return batch(statements);
+    };
+    assert.deepEqual(
+      await tick(),
+      [false],
+      "stale revision reports no authorized cleanup",
+    );
+    d.batch = batch;
+    assert.equal(changed, true);
+    assert.deepEqual(inventory(), original);
+    assert.deepEqual(await tick(), [true]);
+    const survivors = [3, 4, 5, 6, 7, 8, 9, 10].map(caseId);
+    assert.deepEqual(cases(), survivors);
+    const after = inventory();
+    for (const field of ["events", "attachments", "actions", "metadata"])
+      assert.deepEqual(
+        after[field],
+        survivors,
+        `${field} cascade only matches eligible cases`,
+      );
+    assert.equal(after.reads.length, survivors.length);
+    assert.deepEqual(after.guardian, [
+      "guardian-2",
+      "guardian-4",
+      "guardian-5",
+    ]);
+    assert.deepEqual(after.rate, ["live-synthetic"]);
+    assert.deepEqual(await tick(), [true]);
+    assert.deepEqual(inventory(), after, "repeat scheduling is idempotent");
+    // Actual Pages endpoint shares the same DB; manual authority remains
+    // restricted even when optional schedule is disabled or policy disappears.
+    delete env.RIGHTS_RETENTION_APPROVED;
+    addCase(11, "closed", time - 1);
+    const adminToken = await signJWT({ userId: 1 }, SECRET);
+    const deniedToken = await signJWT({ userId: 3 }, SECRET);
+    const manual = (token) =>
+      pages.onRequest({
+        request: new Request(
+          "https://synthetic.example/api/rights/admin/maintenance",
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + token,
+              "Content-Type": "application/json",
+            },
+            body: "{}",
+          },
+        ),
+        env,
+        params: { path: ["rights", "admin", "maintenance"] },
+        waitUntil() {},
+      });
+    assert.equal((await manual(deniedToken)).status, 403);
+    delete env.RIGHTS_PRIVACY_APPROVED;
+    assert.equal((await manual(adminToken)).status, 403);
+    assert.ok(cases().includes(caseId(11)));
+    env.RIGHTS_PRIVACY_APPROVED = "true";
+    const cleaned = await manual(adminToken);
+    assert.equal(cleaned.status, 200);
+    assert.deepEqual(await cleaned.json(), { done: true });
+    assert.deepEqual(
+      inventory(),
+      after,
+      "manual and scheduled paths clear the same related data",
+    );
+    assert.deepEqual(
+      d.database.prepare("SELECT * FROM records ORDER BY id").all(),
+      records,
+    );
+    assert.deepEqual(
+      d.database.prepare("SELECT * FROM users ORDER BY id").all(),
+      users,
+    );
+    assert.deepEqual(d.database.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    d.close();
   }
 });

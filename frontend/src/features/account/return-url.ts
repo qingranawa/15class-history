@@ -5,6 +5,7 @@ const canonicalReturnPaths = new Set([
   "/guide",
   "/contribute",
   "/joinus",
+  "/joinus/apply",
   "/principle",
   "/submit",
 ]);
@@ -39,6 +40,9 @@ export function accountReturnPath(value: unknown, current: string): string {
         !destination.hash
         ? destination.pathname + destination.search
         : "/";
+    }
+    if (/^\/joinus\/apply\/APP-[a-f0-9-]{36}$/i.test(destination.pathname)) {
+      return destination.pathname;
     }
     if (canonicalReturnPaths.has(destination.pathname)) {
       return destination.pathname + destination.search + destination.hash;

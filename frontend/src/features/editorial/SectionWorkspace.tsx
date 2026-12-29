@@ -927,7 +927,7 @@ export function BiographyWorkspace({
           <SafeForm
             key={`${item?.id ?? "own-new"}:${item?.revision ?? 0}:${formKey}`}
             reload={async () => {
-              if (!discard(true)) return true;
+              if (!discard(true)) return false;
               const result = await (own ? ownedQuery : listQuery).refetch();
               if (!result.isSuccess) return false;
               saved();

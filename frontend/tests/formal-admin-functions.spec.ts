@@ -140,7 +140,7 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
     activation_attempts: 0,
     character_id: null as number | null,
     biography_id: 99,
-    biography_character_id: null,
+    biography_character_id: null as number | null,
     biography_revision: 8,
   };
   const { main, writes } = await setup(
@@ -167,6 +167,9 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
           });
         }
         row.character_id = 21;
+        row.revision = 5;
+        row.biography_character_id = 21;
+        row.biography_revision = 9;
         return route.fulfill({ json: { revision: 5 } });
       }
     },
@@ -206,7 +209,7 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
   await expect(save).toBeEnabled();
   await selectSharedOption(options, "21");
   await save.click();
-  await expect(main.getByText("人物归属已更新。")).toBeVisible();
+  await expect(main.getByText("人物归属已更新并核对。")).toBeVisible();
   mutation(writes[1], "POST", "/api/roster/0424251560/character", 4, {
     characterId: 21,
     biographyRevision: 8,
@@ -215,23 +218,43 @@ test("Lv.5 名册只列同名候选，核验附双修订，冲突后不自动重
 
 test("名册导入只确认名册条目且不展示激活凭据", async ({ page }) => {
   const activationCredential = "synthetic-unused-activation-credential";
+  let imported = false;
   const { main, writes } = await setup(
     page,
     "SupervisorGeneral",
     5,
     (route, url, request) => {
       if (url.pathname === "/api/roster/meta")
-        return route.fulfill({ json: { revision: 1, count: 0 } });
+        return route.fulfill({
+          json: { revision: imported ? 2 : 1, count: imported ? 1 : 0 },
+        });
       if (url.pathname === "/api/roster" && request.method() === "GET")
-        return route.fulfill({ json: [] });
-      if (url.pathname === "/api/roster" && request.method() === "POST")
+        return route.fulfill({
+          json: imported
+            ? [
+                {
+                  exam_no: "0424251560",
+                  legal_name: "合成名册人员",
+                  revision: 1,
+                  username: null,
+                  bound_at: null,
+                  revoked_at: null,
+                  activation_attempts: 0,
+                },
+              ]
+            : [],
+        });
+      if (url.pathname === "/api/roster" && request.method() === "POST") {
+        imported = true;
         return route.fulfill({
           json: {
             issuedCount: 1,
             skippedCount: 0,
+            revision: 2,
             issued: [{ examNo: "0424251560", activationCredential }],
           },
         });
+      }
       if (url.pathname === "/api/characters")
         return route.fulfill({ json: [] });
     },
@@ -553,4 +576,71 @@ test("名册与职员表格在窄屏和明暗主题中保持可访问的列关�
     }
   }
   expect(writes).toHaveLength(0);
+});
+
+test("名册多表单独立：核验成功不误告警，另一个草稿不被清除，恢复原值可直接离开", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  const row = {
+    exam_no: "0424251560",
+    legal_name: "合成名册人员",
+    revision: 3,
+    username: "合成账户",
+    bound_at: "2026-01-01",
+    revoked_at: null,
+    activation_attempts: 0,
+    character_id: null as number | null,
+    biography_id: null,
+    biography_character_id: null,
+    biography_revision: null,
+  };
+  const { main, writes } = await setup(
+    page,
+    "SupervisorGeneral",
+    5,
+    (route, url, request) => {
+      if (url.pathname === "/api/roster/meta")
+        return route.fulfill({ json: { revision: 1, count: 1 } });
+      if (url.pathname === "/api/roster") return route.fulfill({ json: [row] });
+      if (url.pathname === "/api/characters")
+        return route.fulfill({ json: [{ id: 21, name: row.legal_name }] });
+      if (url.pathname.endsWith("/character") && request.method() === "POST") {
+        row.revision++;
+        row.character_id = 21;
+        return route.fulfill({ json: { revision: row.revision } });
+      }
+    },
+  );
+  const prompts: string[] = [];
+  page.on("dialog", async (dialog) => {
+    prompts.push(dialog.message());
+    if (dialog.message().includes("尚未保存")) await dialog.dismiss();
+    else await dialog.accept();
+  });
+  await page.goto("/admin?tab=roster");
+  const select = main.getByLabel("核验人物");
+  const entries = main.getByLabel(/名册 JSON/);
+  const draft = JSON.stringify({
+    entries: [{ examNo: "0424251501", legalName: "合成未保存条目" }],
+  });
+  await entries.fill(draft);
+  await selectSharedOption(select, "21");
+  await main.getByRole("button", { name: "核验并保存" }).click();
+  await expect(main.getByText("人物归属已更新并核对。")).toBeVisible();
+  await expect(entries).toHaveValue(draft);
+  await page.getByRole("link", { name: "工作台", exact: true }).click();
+  await expect
+    .poll(() => prompts.some((text) => text.includes("尚未保存")))
+    .toBe(true);
+  await expect(page).toHaveURL(/tab=roster/);
+  expect(writes).toHaveLength(1);
+  await entries.fill("");
+  await select.click();
+  await page.getByRole("option", { name: "未关联", exact: true }).click();
+  await selectSharedOption(select, "21");
+  const prior = prompts.length;
+  await page.getByRole("link", { name: "工作台", exact: true }).click();
+  await expect(page).toHaveURL(/tab=dashboard/);
+  expect(prompts).toHaveLength(prior);
 });

@@ -42,7 +42,12 @@ function record(kind: Kind) {
 async function fixture(
   page: Page,
   director = true,
-  options: { formal?: boolean; notice?: boolean; total?: number } = {},
+  options: {
+    formal?: boolean;
+    notice?: boolean;
+    total?: number;
+    failActionReadback?: boolean;
+  } = {},
 ) {
   const calls: {
     path: string;
@@ -57,6 +62,7 @@ async function fixture(
     localStorage.setItem("site_token", "synthetic-publication-site");
   });
   let noticeRead: string | null = null;
+  let actionCommitted = false;
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
     async (route) => {
@@ -105,8 +111,10 @@ async function fixture(
         noticeRead = "2026-12-29T01:00:00Z";
         return send({ id: record("announcement").id, read_at: noticeRead });
       }
-      if (url.pathname.endsWith("/action") && method === "POST")
+      if (url.pathname.endsWith("/action") && method === "POST") {
+        actionCommitted = true;
         return send({ id: record("document").id, revision: 2 });
+      }
       if (url.pathname.endsWith("/versions") && method === "GET")
         return send({
           items: [
@@ -129,7 +137,7 @@ async function fixture(
             {
               id: "AUD-synthetic",
               actor_id: 901,
-              revision: 1,
+              revision: actionCommitted ? 2 : 1,
               at: "2026-12-29T00:00:00Z",
               action: "publish",
               reason: "合成审议",
@@ -186,11 +194,14 @@ async function fixture(
       if (match) {
         let kind = match[1] as Kind;
         if (method !== "GET") return send({ id: 101, revision: 2 });
+        if (match[2] && actionCommitted && options.failActionReadback)
+          return send({ error: "合成回读失败" }, 503);
         const row = options.formal
           ? {
               ...record(kind),
-              status: "approved",
-              allowed_actions: ["publish"],
+              status: actionCommitted ? "published" : "approved",
+              revision: actionCommitted ? 2 : 1,
+              allowed_actions: actionCommitted ? [] : ["publish"],
             }
           : record(kind);
         return send(
@@ -359,4 +370,34 @@ test("账户通知仅使用服务端授权结果并在实际PUT确认后标记�
       (c) => c.method === "PUT" && c.path.endsWith("/read") && !!c.operation,
     ),
   ).toBe(true);
+});
+
+test("正式发布写入返回但回读失败时保留授权依据，核对后不重复写入", async ({
+  page,
+}) => {
+  const options = { formal: true, failActionReadback: true };
+  const calls = await fixture(page, true, options);
+  await page.goto(base + "/admin?tab=documents");
+  await page.getByRole("button", { name: "查看详情：合成发布草稿" }).click();
+  await page.getByRole("button", { name: "正式发布", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "正式发布" });
+  await dialog.getByLabel("真实授权依据").fill("FIXTURE-DECISION");
+  await dialog.getByRole("button", { name: "确认正式发布" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "重新核对操作" }),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("真实授权依据")).toHaveValue(
+    "FIXTURE-DECISION",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "确认正式发布" }),
+  ).toBeDisabled();
+  options.failActionReadback = false;
+  await dialog.getByRole("button", { name: "重新核对操作" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(
+    calls.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/action"),
+    ),
+  ).toHaveLength(1);
 });

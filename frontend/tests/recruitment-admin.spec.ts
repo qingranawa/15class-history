@@ -20,6 +20,13 @@ const sample = {
   experience: "",
   notes: "",
   status: "pending",
+  workflow_status: "pending",
+  assigned_to: null as number | null,
+  allowed_actions: ["accept_intake"],
+  role_understanding: "合成岗位理解",
+  materials: "合成材料说明",
+  messages: [] as { id: number; kind: string; text: string; at: string }[],
+  timeline: [] as { action: string; status: string; at: string }[],
   mail_status: "failed",
   mail_detail: "rejected",
   mail_attempts: 1,
@@ -28,7 +35,14 @@ const sample = {
   revision: 2,
   review_note: "",
   internal_note: "",
-  history: [],
+  history: [
+    {
+      action: "mail_result",
+      status: "delivered",
+      at: "2026-12-29T00:00:00Z",
+      actor_id: null,
+    },
+  ],
 };
 const config = {
   open: false,
@@ -107,22 +121,23 @@ test("主任招募列表分页、详情、状态审核与邮件重试独立执�
     }
     if (url.pathname === base + "/" + id)
       return route.fulfill({ json: detail });
-    if (url.pathname === base + "/" + id + "/review") {
+    if (url.pathname === base + "/" + id + "/workflow") {
       reviewWrites++;
       expect(route.request().headers()["if-match"]).toBe('"2"');
       expect(route.request().headers()["idempotency-key"]).toMatch(
         /^[0-9a-f-]{36}$/,
       );
       expect(route.request().postDataJSON()).toEqual({
-        status: "reviewing",
-        review_note: "合成审阅",
-        internal_note: "",
+        action: "accept_intake",
+        internal_note: "合成审阅",
       });
       detail = {
         ...detail,
         status: "reviewing",
+        workflow_status: "reviewing",
+        allowed_actions: ["assign", "contact"],
         revision: 3,
-        review_note: "合成审阅",
+        internal_note: "合成审阅",
       };
       return route.fulfill({ json: detail });
     }
@@ -153,12 +168,13 @@ test("主任招募列表分页、详情、状态审核与邮件重试独立执�
   await page.getByRole("button", { name: "查看与审核" }).click();
   const dialog = page.getByRole("dialog", { name: "招募申请详情" });
   await expect(dialog.getByText("synthetic@example.invalid")).toBeVisible();
+  await expect(dialog.getByText(/邮件投递结果 · 已投递/)).toBeVisible();
   await selectSharedOption(
-    dialog.getByRole("combobox", { name: "申请状态" }),
-    "reviewing",
+    dialog.getByRole("combobox", { name: "办理动作" }),
+    "accept_intake",
   );
-  await dialog.getByLabel("审核意见", { exact: true }).fill("合成审阅");
-  await dialog.getByRole("button", { name: "保存审核结果" }).click();
+  await dialog.getByLabel("内部备注", { exact: true }).fill("合成审阅");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
   await expect(
     dialog.getByText("已重新读取最新内容，请核对后再提交。"),
   ).toBeVisible();
@@ -243,4 +259,261 @@ test("配置区保持服务端实际未开放，修改联系人撤销原公开�
       .locator("#admin-main-content")
       .evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
   ).toBe(true);
+});
+
+test("recruitment workflow uses only server-allowed actions, active handlers, feedback and no appointment", async ({
+  page,
+}) => {
+  // Five sequential real interactions, each with an independent read-back.
+  test.setTimeout(90000);
+  let detail = { ...sample, allowed_actions: ["accept_intake"] };
+  const writes: Record<string, unknown>[] = [];
+  let unexpected = 0;
+  await setup(page, (route, url) => {
+    const base = "/api/recruitment/admin/applications";
+    if (url.pathname === base)
+      return route.fulfill({
+        json: { items: [detail], total: 1, page: 1, page_size: 20 },
+      });
+    if (url.pathname === base + "/" + id)
+      return route.fulfill({ json: detail });
+    if (url.pathname === "/api/recruitment/admin/handlers")
+      return route.fulfill({
+        json: {
+          items: [
+            { id: 21, username: "合成审核员", role: "ExecutiveDeputyChair" },
+          ],
+        },
+      });
+    if (url.pathname === base + "/" + id + "/workflow") {
+      expect(route.request().headers()["if-match"]).toBe(
+        `"${detail.revision}"`,
+      );
+      expect(route.request().headers()["idempotency-key"]).toMatch(
+        /^[a-f0-9-]{36}$/,
+      );
+      const body = route.request().postDataJSON();
+      writes.push(body);
+      if (body.action === "accept_intake")
+        detail = {
+          ...detail,
+          status: "reviewing",
+          workflow_status: "reviewing",
+          allowed_actions: ["assign", "request_supplement"],
+          revision: detail.revision + 1,
+        };
+      else if (body.action === "assign")
+        detail = {
+          ...detail,
+          assigned_to: 21,
+          revision: detail.revision + 1,
+          allowed_actions: ["request_supplement"],
+        };
+      else if (body.action === "request_supplement")
+        detail = {
+          ...detail,
+          status: "reviewing",
+          workflow_status: "supplement",
+          revision: detail.revision + 1,
+          allowed_actions: ["contact"],
+          messages: [
+            {
+              id: 1,
+              kind: "supplement_request",
+              text: body.message,
+              at: sample.updated_at,
+            },
+          ],
+        };
+      else if (body.action === "contact")
+        detail = {
+          ...detail,
+          status: "contact",
+          workflow_status: "contact",
+          revision: detail.revision + 1,
+          allowed_actions: ["approve", "reject"],
+          messages: [
+            ...detail.messages,
+            {
+              id: 2,
+              kind: "contact",
+              text: body.message,
+              at: sample.updated_at,
+            },
+          ],
+        };
+      else if (body.action === "approve")
+        detail = {
+          ...detail,
+          status: "accepted",
+          workflow_status: "accepted",
+          revision: detail.revision + 1,
+          allowed_actions: [],
+          messages: [
+            ...detail.messages,
+            {
+              id: 3,
+              kind: "decision",
+              text: body.message,
+              at: sample.updated_at,
+            },
+          ],
+        };
+      return route.fulfill({ json: detail });
+    }
+    if (route.request().method() !== "GET") {
+      unexpected++;
+      return route.fulfill({
+        status: 403,
+        json: { error: "outside workflow" },
+      });
+    }
+  });
+  await page.goto("/admin?tab=recruitment");
+  await page.getByRole("button", { name: "查看与审核" }).click();
+  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  const select = dialog.getByRole("combobox", { name: "办理动作" });
+  await select.click();
+  await expect(page.getByRole("option", { name: "审核通过" })).toHaveCount(0);
+  await page.getByRole("option", { name: "登记受理" }).click();
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(
+    dialog.getByText("已重新读取最新内容，请核对后再提交。"),
+  ).toBeVisible();
+  await selectSharedOption(select, "assign");
+  await selectSharedOption(
+    dialog.getByRole("combobox", { name: "审核人员" }),
+    "21",
+  );
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(dialog.getByText("账号 #21", { exact: true })).toBeVisible();
+  await selectSharedOption(select, "request_supplement");
+  await dialog.getByLabel("向申请人公开的正式内容").fill("合成补料要求");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(dialog.getByText("合成补料要求", { exact: true })).toBeVisible();
+  await selectSharedOption(select, "contact");
+  await dialog.getByLabel("向申请人公开的正式内容").fill("合成交流确认");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(dialog.getByText("合成交流确认", { exact: true })).toBeVisible();
+  await selectSharedOption(select, "approve");
+  await dialog.getByLabel("向申请人公开的正式内容").fill("合成正式审核决定");
+  page.once("dialog", (d) => d.accept());
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(
+    dialog.getByText("当前没有服务端核准的审核操作。"),
+  ).toBeVisible();
+  await expect(
+    dialog.getByText("合成正式审核决定", { exact: true }),
+  ).toBeVisible();
+  expect(writes.map((w) => w.action)).toEqual([
+    "accept_intake",
+    "assign",
+    "request_supplement",
+    "contact",
+    "approve",
+  ]);
+  expect(unexpected).toBe(0);
+});
+
+test("workbench uses actual aggregate counts and links to requested pending filter", async ({
+  page,
+}) => {
+  let stats = 0;
+  await setup(page, (route, url) => {
+    if (url.pathname === "/api/recruitment/admin/statistics") {
+      stats++;
+      return route.fulfill({
+        json: {
+          counts: {
+            pending: 3,
+            reviewing: 2,
+            supplement: 1,
+            contact: 4,
+            accepted: 5,
+            rejected: 1,
+            withdrawn: 0,
+          },
+          total: 16,
+        },
+      });
+    }
+    if (url.pathname === "/api/recruitment/admin/applications") {
+      expect(url.searchParams.get("status")).toBe("pending");
+      return route.fulfill({
+        json: { items: [sample], total: 1, page: 1, page_size: 20 },
+      });
+    }
+  });
+  await page.goto("/admin");
+  await expect(
+    page.getByRole("link", { name: "待受理招募申请 · 3" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "待办理招募申请 · 7" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "待受理招募申请 · 3" }).click();
+  await expect(
+    page.getByRole("region", { name: "招募申请列表" }),
+  ).toBeVisible();
+  expect(stats).toBeGreaterThan(0);
+});
+
+test("recruitment preserves written feedback when actual readback fails", async ({
+  page,
+}) => {
+  let detail = { ...sample, allowed_actions: ["request_supplement"] };
+  let writes = 0,
+    failedRead = false;
+  await setup(page, (route, url) => {
+    const base = "/api/recruitment/admin/applications";
+    if (url.pathname === base)
+      return route.fulfill({
+        json: { items: [detail], total: 1, page: 1, page_size: 20 },
+      });
+    if (url.pathname === base + "/" + id) {
+      if (failedRead)
+        return route.fulfill({
+          status: 503,
+          json: { error: "synthetic unavailable" },
+        });
+      return route.fulfill({ json: detail });
+    }
+    if (url.pathname === base + "/" + id + "/workflow") {
+      writes++;
+      failedRead = true;
+      detail = {
+        ...detail,
+        workflow_status: "supplement",
+        status: "contact",
+        revision: detail.revision + 1,
+        allowed_actions: [],
+      };
+      return route.fulfill({ json: detail });
+    }
+  });
+  await page.goto("/admin?tab=recruitment");
+  await page.getByRole("button", { name: "查看与审核" }).click();
+  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  await selectSharedOption(
+    dialog.getByRole("combobox", { name: "办理动作" }),
+    "request_supplement",
+  );
+  await dialog.getByLabel("向申请人公开的正式内容").fill("合成保留反馈");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(
+    dialog.getByRole("alert").filter({ hasText: "未能确认操作结果" }),
+  ).toBeVisible();
+  await expect(dialog.getByLabel("向申请人公开的正式内容")).toHaveValue(
+    "合成保留反馈",
+  );
+  expect(writes).toBe(1);
+  await expect(
+    dialog.getByRole("button", { name: "提交办理操作" }),
+  ).toBeDisabled();
+  page.once("dialog", (d) => d.dismiss());
+  await dialog
+    .getByRole("button", { name: "关闭", exact: true })
+    .last()
+    .click();
+  await expect(dialog).toBeVisible();
 });

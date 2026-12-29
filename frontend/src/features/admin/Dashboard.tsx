@@ -29,6 +29,18 @@ import "./dashboard.css";
 import { PublicationDashboard } from "@/features/publications/PublicationDashboard";
 import type { LucideIcon } from "lucide-react";
 
+const recruitmentStats = z.object({
+  counts: z.object({
+    pending: z.number().int().nonnegative(),
+    reviewing: z.number().int().nonnegative(),
+    supplement: z.number().int().nonnegative(),
+    contact: z.number().int().nonnegative(),
+    accepted: z.number().int().nonnegative(),
+    rejected: z.number().int().nonnegative(),
+    withdrawn: z.number().int().nonnegative(),
+  }),
+  total: z.number().int().nonnegative(),
+});
 const recordsSchema = z.array(
   z.object({
     id: z.number(),
@@ -215,6 +227,13 @@ export function Dashboard() {
     0,
   );
   const canReadLogs = isHighestCommitteeRole(identity.role);
+  const recruitment = useEditorQuery(
+    ["dashboard-recruitment"],
+    "/api/recruitment/admin/statistics",
+    recruitmentStats,
+    canReadLogs,
+    0,
+  );
   const logs = useEditorQuery(
     ["dashboard-logs"],
     "/api/logs?limit=5",
@@ -413,6 +432,26 @@ export function Dashboard() {
                 </Link>
               </p>
             </>
+          )}
+          {canReadLogs && (
+            <p>
+              <Link to="/admin?tab=recruitment&status=pending">
+                待受理招募申请
+                {recruitment.isSuccess
+                  ? ` · ${recruitment.data.counts.pending}`
+                  : " · 数量待核实"}
+              </Link>
+            </p>
+          )}
+          {canReadLogs && (
+            <p>
+              <Link to="/admin?tab=recruitment">
+                待办理招募申请
+                {recruitment.isSuccess
+                  ? ` · ${recruitment.data.counts.reviewing + recruitment.data.counts.supplement + recruitment.data.counts.contact}`
+                  : " · 数量待核实"}
+              </Link>
+            </p>
           )}
           <h3>快捷操作</h3>
           <div className="dashboard-actions">

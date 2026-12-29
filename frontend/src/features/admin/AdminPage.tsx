@@ -77,6 +77,14 @@ const SystemWorkspace = lazy(() =>
   })),
 );
 
+const CommentModerationWorkspace = lazy(() =>
+  import("./CommentModerationWorkspace").then(
+    ({ CommentModerationWorkspace }) => ({
+      default: CommentModerationWorkspace,
+    }),
+  ),
+);
+
 const RecruitmentWorkspace = lazy(() =>
   import("./RecruitmentWorkspace").then(({ RecruitmentWorkspace }) => ({
     default: RecruitmentWorkspace,
@@ -366,6 +374,8 @@ function AdminWorkspace() {
             <SystemWorkspace mode="users" />
           ) : active === "roster" || active === "access" ? (
             <RosterWorkspace key={active} mode={active} />
+          ) : active === "comments" ? (
+            <CommentModerationWorkspace />
           ) : active === "recruitment" ? (
             <RecruitmentWorkspace />
           ) : active === "tickets" || active === "reports" ? (

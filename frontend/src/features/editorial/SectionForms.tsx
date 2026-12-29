@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { writeError } from "./lifecycle";
+import { useEditor, writeError } from "./lifecycle";
 
 export function SafeForm({
   children,
@@ -27,6 +27,8 @@ export function SafeForm({
   }) => ReactNode;
   cancel?: (() => void) | undefined;
 }) {
+  const { beginFormSave, commitFormSave, runPending } = useEditor();
+  const formRef = useRef<HTMLFormElement>(null);
   const operation = useRef(false);
   const [busy, setBusy] = useState(false);
   const [reloading, setReloading] = useState(false);
@@ -40,13 +42,19 @@ export function SafeForm({
     event.preventDefault();
     if (operation.current || conflict) return;
     operation.current = true;
-    const data = new FormData(event.currentTarget);
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const submitted = beginFormSave(form);
     setNotice(null);
     setBusy(true);
     try {
-      await save(data);
-      setNotice({ failed: false, text: "已保存。" });
-      after?.();
+      await runPending(() => save(data));
+      const clean = commitFormSave(submitted);
+      setNotice({
+        failed: false,
+        text: clean ? "已保存。" : "已保存提交时的内容，仍有随后修改未保存。",
+      });
+      if (clean) after?.();
     } catch (error) {
       if (error instanceof ApiError) {
         if (error.status === 404) {
@@ -67,8 +75,16 @@ export function SafeForm({
     operation.current = true;
     setReloading(true);
     try {
-      if ((await reload()) === false)
+      // Start the callback first: an existing discard-confirmation must run
+      // before this operation's guard is added. Guard its async read-back.
+      const result = reload();
+      if ((await runPending(async () => result)) === false)
         setNotice({ failed: true, text: "重新读取失败，请稍后重试。" });
+      else if (formRef.current?.isConnected) {
+        commitFormSave(beginFormSave(formRef.current));
+        setConflict(false);
+        setNotice({ failed: false, text: "已重新读取。" });
+      }
     } catch {
       setNotice({ failed: true, text: "重新读取失败，请稍后重试。" });
     } finally {
@@ -82,6 +98,7 @@ export function SafeForm({
     );
   return (
     <form
+      ref={formRef}
       className="editorial-form"
       method="post"
       onSubmit={(event) => {

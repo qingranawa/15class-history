@@ -20,6 +20,7 @@ import {
   hasAction,
   kinds,
   publicPath,
+  publicationSchema,
   recordPath,
   relationKinds,
   relationTypes,
@@ -47,6 +48,42 @@ function encodeBytes(bytes: Uint8Array) {
 function Attachments({ row }: { row: Publication }) {
   const editor = useEditor();
   const [file, setFile] = useState<File | null>(null);
+  const fileGuard = useEditor();
+  const [uploadBlocked, setUploadBlocked] = useState(false);
+  const uploadPending = useRef<{
+    token: ReturnType<typeof fileGuard.beginFormSave>;
+    expected: File;
+    knownIds: string[];
+    revision: number;
+  } | null>(null);
+  async function verifyAttachment() {
+    const pending = uploadPending.current;
+    if (!pending) throw new Error("没有待核对的附件提交。");
+    const actual = await editor.read(
+      recordPath(row.kind, row.id),
+      publicationSchema,
+    );
+    if (
+      actual.id !== row.id ||
+      actual.revision <= pending.revision ||
+      actual.attachments.filter(
+        (item) =>
+          !pending.knownIds.includes(item.id) &&
+          item.filename === pending.expected.name &&
+          item.mime === pending.expected.type &&
+          item.size === pending.expected.size,
+      ).length !== 1
+    )
+      throw new Error("附件保存结果尚未核对，请重新读取。");
+    if (!fileGuard.commitFormSave(pending.token))
+      throw new Error("提交时附件已核对，后来选择的文件仍保留。");
+    fileGuard.clearManualDirty();
+    uploadPending.current = null;
+    setUploadBlocked(false);
+    setFile(null);
+    if (uploadKey.current) uploadKey.current.value = "";
+    editor.refreshQueries();
+  }
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const lock = useRef(false);
@@ -64,6 +101,7 @@ function Attachments({ row }: { row: Publication }) {
       await editor.runPending(action);
       setNotice(success);
     } catch (e) {
+      if (uploadPending.current) setUploadBlocked(true);
       setNotice(publicationError(e));
     } finally {
       lock.current = false;
@@ -72,17 +110,26 @@ function Attachments({ row }: { row: Publication }) {
   }
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file || !hasAction(row, "upload_attachment")) return;
+    if (!file || uploadBlocked || !hasAction(row, "upload_attachment")) return;
+    if (
+      !allowedMime.includes(file.type) ||
+      file.size < 1 ||
+      file.size > maximumBytes ||
+      row.attachments.length >= 4
+    ) {
+      setNotice(
+        "仅可上传最多4个小型PDF、纯文本、PNG或JPEG文件；每项不超过256KiB。",
+      );
+      return;
+    }
+    fileGuard.markManualDirty();
+    uploadPending.current = {
+      token: fileGuard.beginFormSave(event.currentTarget),
+      expected: file,
+      knownIds: row.attachments.map((item) => item.id),
+      revision: row.revision,
+    };
     await run(async () => {
-      if (
-        !allowedMime.includes(file.type) ||
-        file.size < 1 ||
-        file.size > maximumBytes ||
-        row.attachments.length >= 4
-      )
-        throw new Error(
-          "仅可上传最多4个小型PDF、纯文本、PNG或JPEG文件；每项不超过256KiB。",
-        );
       const content_base64 = encodeBytes(
         new Uint8Array(await file.arrayBuffer()),
       );
@@ -91,10 +138,11 @@ function Attachments({ row }: { row: Publication }) {
         "POST",
         { filename: file.name, mime: file.type, content_base64 },
         row.revision,
+        true,
       );
-      setFile(null);
-      if (uploadKey.current) uploadKey.current.value = "";
-    }, "附件已由服务端保存。");
+      setUploadBlocked(true);
+      await verifyAttachment();
+    }, "附件已由服务端保存并核对。");
   }
   async function download(item: Publication["attachments"][number]) {
     await run(async () => {
@@ -181,13 +229,50 @@ function Attachments({ row }: { row: Publication }) {
               ref={uploadKey}
               type="file"
               accept={allowedMime.join(",")}
-              disabled={busy}
-              onChange={(e) => setFile(e.currentTarget.files?.[0] ?? null)}
+              disabled={busy || uploadBlocked}
+              onChange={(e) => {
+                const next = e.currentTarget.files?.[0] ?? null;
+                setFile(next);
+                if (next) fileGuard.markManualDirty();
+                else fileGuard.clearManualDirty();
+              }}
             />
           </FormField>
-          <Button type="submit" disabled={!file || busy}>
+          <Button type="submit" disabled={!file || busy || uploadBlocked}>
             上传附件
           </Button>
+          {uploadBlocked && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => void run(verifyAttachment, "附件结果已核对。")}
+              >
+                重新核对附件
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "附件提交结果尚待核对，确定放弃本地待提交文件？此操作不删除已保存附件。",
+                    )
+                  ) {
+                    uploadPending.current = null;
+                    fileGuard.clearManualDirty();
+                    setUploadBlocked(false);
+                    setFile(null);
+                    if (uploadKey.current) uploadKey.current.value = "";
+                  }
+                }}
+              >
+                放弃本地文件
+              </Button>
+            </>
+          )}
         </form>
       )}
       {notice && <p role="status">{notice}</p>}
@@ -344,6 +429,52 @@ function ActionDialog({
   const [schedule, setSchedule] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const pending = useRef<ReturnType<typeof editor.beginFormSave> | null>(null);
+  const changed = !!reason || !!authority || !!schedule;
+  function closeAction() {
+    if (busy) return;
+    if (
+      (changed || blocked) &&
+      !window.confirm("当前正式操作尚未确认，确定放弃本地输入吗？")
+    )
+      return;
+    editor.clearManualDirty();
+    close();
+  }
+  function mark(next: string, others: string[]) {
+    if (next || others.some(Boolean)) editor.markManualDirty();
+    else editor.clearManualDirty();
+  }
+  async function verifyAction() {
+    if (!pending.current) throw new Error("没有待核对的正式操作。");
+    const path = recordPath(row.kind, row.id);
+    const [detail, audit] = await Promise.all([
+      editor.read(path, publicationSchema),
+      editor.read(path + "/audit", auditListSchema),
+    ]);
+    if (
+      detail.id !== row.id ||
+      detail.revision <= row.revision ||
+      !audit.items.some(
+        (item) =>
+          item.revision === row.revision + 1 &&
+          item.action === action &&
+          item.actor_id === editor.identity.id,
+      )
+    )
+      throw new Error(
+        "正式操作尚未获得服务器修订及审计记录的核对，请重新读取。",
+      );
+    if (!editor.commitFormSave(pending.current))
+      throw new Error("提交时的操作已核对，后续修改仍需处理。");
+    editor.clearManualDirty();
+    pending.current = null;
+    setBlocked(false);
+    editor.refreshQueries();
+    onDone();
+    close();
+  }
   const formal = formalActions.has(action);
   const requiresReference =
     formal && row.kind === "document" && !["pin", "unpin"].includes(action);
@@ -357,7 +488,7 @@ function ActionDialog({
   ].includes(action);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !hasAction(row, action)) return;
+    if (busy || blocked || !hasAction(row, action)) return;
     setBusy(true);
     setError("");
     try {
@@ -376,22 +507,27 @@ function ActionDialog({
         (!publish_at || new Date(publish_at).valueOf() <= Date.now())
       )
         throw new Error("定时发布时间应晚于当前时间。");
-      await editor.write(
-        recordPath(row.kind, row.id) + "/action",
-        "POST",
-        {
-          action,
-          ...(reason.trim() ? { reason: reason.trim() } : {}),
-          ...(requiresReference
-            ? { authority_reference: authority.trim() }
-            : {}),
-          ...(publish_at ? { publish_at } : {}),
-        },
-        row.revision,
-      );
-      onDone();
-      close();
+      editor.markManualDirty();
+      pending.current = editor.beginFormSave(event.currentTarget);
+      await editor.runPending(async () => {
+        await editor.write(
+          recordPath(row.kind, row.id) + "/action",
+          "POST",
+          {
+            action,
+            ...(reason.trim() ? { reason: reason.trim() } : {}),
+            ...(requiresReference
+              ? { authority_reference: authority.trim() }
+              : {}),
+            ...(publish_at ? { publish_at } : {}),
+          },
+          row.revision,
+          true,
+        );
+        await verifyAction();
+      });
     } catch (e) {
+      if (pending.current) setBlocked(true);
       setError(publicationError(e));
     } finally {
       setBusy(false);
@@ -402,7 +538,7 @@ function ActionDialog({
       title={actionLabels[action]}
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (!open && !busy) closeAction();
       }}
     >
       <form className="publication-form-section" onSubmit={submit}>
@@ -427,7 +563,12 @@ function ActionDialog({
               maxLength={120}
               pattern="[A-Za-z0-9_.-]{8,120}"
               value={authority}
-              onChange={(e) => setAuthority(e.currentTarget.value)}
+              disabled={busy || blocked}
+              onChange={(e) => {
+                const next = e.currentTarget.value;
+                setAuthority(next);
+                mark(next, [reason, schedule]);
+              }}
             />
           </FormField>
         )}
@@ -437,7 +578,12 @@ function ActionDialog({
               type="datetime-local"
               required
               value={schedule}
-              onChange={(e) => setSchedule(e.currentTarget.value)}
+              disabled={busy || blocked}
+              onChange={(e) => {
+                const next = e.currentTarget.value;
+                setSchedule(next);
+                mark(next, [reason, authority]);
+              }}
             />
           </FormField>
         )}
@@ -447,7 +593,12 @@ function ActionDialog({
             required={requiresReason}
             rows={3}
             maxLength={600}
-            onChange={(e) => setReason(e.currentTarget.value)}
+            disabled={busy || blocked}
+            onChange={(e) => {
+              const next = e.currentTarget.value;
+              setReason(next);
+              mark(next, [authority, schedule]);
+            }}
           />
         </FormField>
         {error && <p role="alert">{error}</p>}
@@ -456,11 +607,30 @@ function ActionDialog({
             type="button"
             variant="outline"
             disabled={busy}
-            onClick={close}
+            onClick={closeAction}
           >
             取消
           </Button>
-          <Button type="submit" disabled={busy || !hasAction(row, action)}>
+          {blocked && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                void editor
+                  .runPending(verifyAction)
+                  .catch((e) => setError(publicationError(e)))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              重新核对操作
+            </Button>
+          )}
+          <Button
+            type="submit"
+            disabled={busy || blocked || !hasAction(row, action)}
+          >
             {busy ? "正在提交…" : "确认" + actionLabels[action]}
           </Button>
         </div>

@@ -1,0 +1,85 @@
+{
+  "review": "独立Dot核实两份官方同环境合成截图。原历史前图、已部署主线后图和差异图与PR #80三张原图逐字节一致；业务编辑器及导航已经部署，无本轮视觉回归。项目负责人于2026-12-29 17:09（UTC+8）明确批准仅此单场景校准。",
+  "case": "editorial-1440x900-light",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "fixture": "仓库既有合成视觉数据，非生产记录",
+  "deployedOfficial": {
+    "runId": 52487539361,
+    "jobId": 162377210734,
+    "artifactId": 18131195804,
+    "diagnosticBranchCommit": "d47af2e2a7a0a792cd3171299331e55d642bf2bd",
+    "sourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+    "sourceTree": "0d6c67676a6efc3ffd2273986aad94159efead0f",
+    "renderedSourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+    "renderedSourceTree": "0d6c67676a6efc3ffd2273986aad94159efead0f",
+    "archiveSha256": "ffd47850effa5f5ac3913a1803bccb981e377451696f286dd11223b4ef934488",
+    "byteSize": 185346,
+    "comparison": {
+      "key": "editorial-1440x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 26091,
+      "percent": 2.0131944444444447
+    }
+  },
+  "candidateOfficial": {
+    "pr": 80,
+    "runId": 52480581119,
+    "jobId": 162362193890,
+    "artifactId": 18128462586,
+    "sourceCommit": "809762c09af2e88b313f6ae4556a481962608c90",
+    "sourceTree": "e7b67170eaa17ab51f4ab5c860d14e11e132e1b9",
+    "renderedSourceCommit": "214276da8f8c595eec138d9b9ae65d007a2729c7",
+    "renderedSourceTree": "e7b67170eaa17ab51f4ab5c860d14e11e132e1b9",
+    "archiveSha256": "3241cbd4b41d3ba365a5a6b9e8f2ce9e84ce71b2925f7e51a4c2d1c13cfbef97",
+    "comparison": {
+      "key": "editorial-1440x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 26091,
+      "percent": 2.0131944444444447
+    }
+  },
+  "observedIdenticalRenderContext": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1021-aws",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "chromium",
+    "browserVersion": "160.0.8195.19",
+    "sourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+    "sourceTree": "0d6c67676a6efc3ffd2273986aad94159efead0f"
+  },
+  "comparisonOfOfficialImages": {
+    "before": {
+      "pngSha256": "6e5b3de23a0bc671a6e8591ceeacc97b85ffcd9af0fd120edebe1dad4fdf8e81",
+      "rgbaSha256": "b09e6d136d9e353782e6f0e4560a89d3644c77f1770984f9d37ba3e23df504e5",
+      "byteIdentical": true,
+      "rgbaChangedPixels": 0
+    },
+    "after": {
+      "pngSha256": "776cd658d8700c826179715e3e6c8453e4d7b7c108f661cdbf8e1eb753fe46f3",
+      "rgbaSha256": "6f6a34d11e26ed540ffa08f0a305b9c629eb10904c7092ff0c0800fdbd5d4886",
+      "byteIdentical": true,
+      "rgbaChangedPixels": 0
+    },
+    "diff": {
+      "pngSha256": "d9749b84314d9bb62a24f0be4825f357fcab00db8a289572e28f5354b6ddb012",
+      "rgbaSha256": "e9da52751fd1d9a0f6c23470e89819e8b56a2e2c92e5909f1c44feb84d4936e2",
+      "byteIdentical": true,
+      "rgbaChangedPixels": 0
+    }
+  },
+  "preservedEvidenceSha256": {
+    "e9-official-comparison.json.raw": "486d57c8acd8e557ef9bbdd59a91526aa0885d77c2905a505bb65b2836c0c1ab",
+    "pr80-official-comparison.json.raw": "f7736ff60e3a48c04c1af2aca9bb61fda18dea1feb5e9a779106de0aff7ff6e4"
+  },
+  "scope": "仅Ubuntu Hosted Chromium 160.0.8195.19、runner ubuntu26 20261214.36.1、1440×900浅色、现有精确渲染环境。原历史来源及原0.1/2%门禁、其余场景、完整性/布局检查和注入缺陷负控不变。"
+}

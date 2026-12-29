@@ -369,6 +369,7 @@ test("review conflicts do not resubmit until an explicit refresh; new decision g
 
 test("批量调整等级为每条史事提交修订号并重新读取结果", async ({ page }) => {
   let current = 1;
+  let revision = sample.revision;
   const seen = await fakeApi(page, {
     seed: true,
     custom(req) {
@@ -379,10 +380,11 @@ test("批量调整等级为每条史事提交修订号并重新读取结果", as
         return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 1 }];
       }
       if (req.path === "/api/records" && req.method === "GET")
-        return [200, [{ ...sample, access_level: current }]];
+        return [200, [{ ...sample, access_level: current, revision }]];
       if (req.path === "/api/records/702" && req.method === "PUT") {
         current = 6;
-        return [200, { id: 702, revision: 4 }];
+        revision++;
+        return [200, { id: 702, revision }];
       }
     },
   });
@@ -399,6 +401,10 @@ test("批量调整等级为每条史事提交修订号并重新读取结果", as
   await expect(
     page.getByRole("status").filter({ hasText: "成功 1 条，失败 0 条" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("row").filter({ hasText: sample.title }),
+  ).toContainText("Lv.6");
+  expect(revision).toBe(4);
   const writes = seen.filter(({ method }) => method === "PUT");
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
@@ -1756,7 +1762,7 @@ test("a refused new draft retains the unsaved text and does not retry or falsely
   ]);
 });
 
-test("a late inaccessible save never clears a newer draft's unsaved guard", async ({
+test("an inaccessible save blocks same-task switching before digest registration and preserves the next draft", async ({
   page,
 }) => {
   const draft = {
@@ -1813,7 +1819,8 @@ test("a late inaccessible save never clears a newer draft's unsaved guard", asyn
   const save = page.getByRole("button", { name: "保存史事原文" });
   const create = page.getByRole("button", { name: "新建稿件" });
   const response = page.waitForResponse(origin + "/api/records/702");
-  // Switch in the same task, before the async operation digest registers the in-flight write.
+  // A same-task attempt used to escape the guard before the async digest;
+  // the now-synchronous operation barrier must refuse that attempt.
   await save.evaluate(
     (button, next) => {
       (button as HTMLButtonElement).click();
@@ -1822,13 +1829,21 @@ test("a late inaccessible save never clears a newer draft's unsaved guard", asyn
     await create.elementHandle(),
   );
   const cancel = page.getByRole("button", { name: "取消新建" });
-  await expect(cancel).toBeVisible();
-  const body = page.getByLabel("原文正文");
-  await body.fill("合成新稿仍需保护");
+  await expect(cancel).toHaveCount(0);
+  await expect(save).toBeVisible();
   release();
   const refusal = await response;
   expect(refusal.status()).toBe(404);
   await refusal.finished();
+  await expect(
+    page.getByText("当前账户不能完成此操作，或记录已不可访问。"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "关闭对话框", exact: true }).click();
+  await expect(save).toHaveCount(0);
+  await create.click();
+  await expect(cancel).toBeVisible();
+  const body = page.getByLabel("原文正文");
+  await body.fill("合成新稿仍需保护");
   const prompts: string[] = [];
   page.on("dialog", async (dialog) => {
     prompts.push(dialog.message());
@@ -1843,7 +1858,7 @@ test("a late inaccessible save never clears a newer draft's unsaved guard", asyn
   ]);
 });
 
-test("a late successful save commits but leaves a newer draft's unsaved guard intact", async ({
+test("a successful save blocks same-task switching before digest registration and protects the next draft", async ({
   page,
 }) => {
   const draft = {
@@ -1912,8 +1927,8 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
   const save = page.getByRole("button", { name: "保存史事原文" });
   const create = page.getByRole("button", { name: "新建稿件" });
   const response = page.waitForResponse(origin + "/api/records/702");
-  page.once("dialog", (dialog) => dialog.accept());
-  // Switch in the same task, before the async operation digest registers the in-flight write.
+  // A same-task attempt used to escape the guard before the async digest;
+  // the now-synchronous operation barrier must refuse that attempt.
   await save.evaluate(
     (button, next) => {
       (button as HTMLButtonElement).click();
@@ -1922,15 +1937,19 @@ test("a late successful save commits but leaves a newer draft's unsaved guard in
     await create.elementHandle(),
   );
   const cancel = page.getByRole("button", { name: "取消新建" });
-  await expect(cancel).toBeVisible();
-  const body = page.getByLabel("原文正文");
-  await body.fill("合成新稿仍需保护");
+  await expect(cancel).toHaveCount(0);
+  await expect(save).toBeVisible();
   release();
   const result = await response;
   expect(result.status()).toBe(200);
   await expect(
     page.getByRole("button", { name: saved.title, exact: true }),
   ).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await create.click();
+  await expect(cancel).toBeVisible();
+  const body = page.getByLabel("原文正文");
+  await body.fill("合成新稿仍需保护");
   const prompts: string[] = [];
   page.on("dialog", async (dialog) => {
     prompts.push(dialog.message());

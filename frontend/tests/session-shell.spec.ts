@@ -137,7 +137,18 @@ test("shell restores, switches and signs out synthetic identities", async ({
         ...document.querySelectorAll(
           ".site-header a:not(.site-account-status__identity), .account-menu > summary, .site-account-status > button",
         ),
-      ].map((element) => element.getBoundingClientRect());
+      ].map((element) => {
+        const rect = element.getBoundingClientRect();
+        // Firefox exposes fractional grid edges as float32-backed DOMRects.
+        // Normalize sub-layout-unit representation noise, not real overlaps.
+        const edge = (value: number) => Math.round(value * 1_000) / 1_000;
+        return {
+          left: edge(rect.left),
+          right: edge(rect.right),
+          top: edge(rect.top),
+          bottom: edge(rect.bottom),
+        };
+      });
       return {
         width: document.documentElement.clientWidth,
         scrollWidth: document.documentElement.scrollWidth,

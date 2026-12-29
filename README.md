@@ -19,7 +19,8 @@
 | `/admin?tab=materials`                                               | 素材列表、搜索筛选、详情预览与整理操作               |
 | `/admin?tab=recruitment`、`/admin?tab=tickets`、`/admin?tab=reports` | 招募管理、权利事项办理与监护核验（仅相应授权人员）   |
 | `/principle`、`/guide`、`/contribute`                                | 编纂宪章、使用指南、投稿指南                         |
-| `/joinus`                                                            | 岗位详情、咨询、申请与负责人联系入口                 |
+| `/joinus`                                                            | 岗位详情、咨询与负责人联系入口                       |
+| `/joinus/apply`、`/joinus/apply/:id`                                 | 独立岗位申请、本人申请进度、补充材料与撤回           |
 | `/rights`                                                            | 权利告知、六类权益事务及服务导航                     |
 | `/rights/ticket`、`/rights/records`                                  | 专用工单办理、本人史事授权查询                       |
 | `/rights/query`、`/rights/report`                                    | 凭账号或安全凭证查工单、独立监督举报                 |
@@ -31,6 +32,8 @@
 | `/admin?tab=announcements`、`/admin?tab=documents` | 独立公告和文件管理（真实已授权人员） |
 
 旧 `.html` 地址继续兼容；新代码优先使用规范路由。
+
+史事在线评注「雁过留声」仅对完整已发布的公开史事开放。经核验身份及当期同意提交、独立审核后方能公开；本人可撤回，旧本机内容不读取、不上传、不删除。`/admin?tab=comments` 为获准审核员工作区；正式运营仍依实际政策、密钥和审核权限，未满足条件保持关闭。
 
 招募与权利保障为独立业务。受理、后台审核和监护核验依各自正式政策及服务端配置；条件未满足时保持对应入口关闭，已核验的联系渠道才可公开。工程部署、真实受理配置与实际通知送达分别核验；服务端返回的开放状态为准。
 
@@ -58,5 +61,6 @@ npm --prefix frontend run dev
 
 - [招募受理与邮件服务交接](docs/operations/recruitment.md)
 - [权利保障与监督受理接口](docs/api/rights-contract.md)
+- [在线评注接口及运营前置条件](docs/api/record-comments-contract.md)
 - [公告与委员会文件接口及发布制度](docs/api/publications.md)
 - [标准远程 Agent MCP 接入及授权](docs/api/public-agent-mcp.md)（自助接入入口：`/mcp-connect`；用户详细指南：`/guide#agent-mcp`；实际能力以线上配置为准）

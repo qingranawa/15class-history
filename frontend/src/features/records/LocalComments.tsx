@@ -1,135 +1,524 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { Feather } from "lucide-react";
+import { createApiClient, ApiError } from "@/api/client";
 import { useSession } from "@/session/session-context";
+import { Button } from "@/components/ui/button";
+import { Checkbox, Input, Textarea } from "@/components/ui/controls";
 import { confirmPublicComments } from "./comment-visibility";
+import {
+  commentStatuses,
+  commentWithdrawal,
+  ownComment,
+  ownComments,
+  publicComments,
+  type OwnComment,
+} from "./comment-contract";
 import type { ArchiveDetail } from "./record-detail-data";
 import "./archive-parity.css";
 
-import { Input, Textarea } from "@/components/ui/controls";
-import { Feather } from "lucide-react";
+const endpoint = "/api/record-comments";
+const anonymous = createApiClient({
+  fetcher: (path, init) => fetch(path, { ...init, credentials: "omit" }),
+});
+const path = (record: number, page: number, own = false) =>
+  `${endpoint}${own ? "/mine" : ""}?record_id=${record}&page=${page}&page_size=20`;
 
-import { Button } from "@/components/ui/button";
-
-type Note = { id: string; author: string; text: string; time: string };
-
-export function LocalComments({ detail }: { detail: ArchiveDetail }) {
-  const { snapshot } = useSession();
-  const [scope, setScope] = useState<"checking" | "public" | "temporary">("checking");
-  const knownRestricted = detail.record.access_level > 0 ||
-    detail.versions.some((version) => version.access_level > 0);
-  const authorScope = snapshot.identity?.id ?? "guest";
-  const eligible = !knownRestricted && detail.versions.length > 0;
-  useEffect(() => {
-    if (!knownRestricted || snapshot.status === "restoring") return;
-    // Retire only the current viewer's unclassified legacy key for this exact
-    // confirmed restricted reader. Never sweep other records/accounts or delete
-    // keys written after a positive anonymous check.
-    try { localStorage.removeItem(`hs_comments_v2:${authorScope}:${detail.record.id}`); }
-    catch { /* Storage may be inaccessible; its contents are never read here. */ }
-  }, [authorScope, detail.record.id, knownRestricted, snapshot.status]);
-  useEffect(() => {
-    if (!eligible || snapshot.status === "restoring") return;
-    const controller = new AbortController();
-    void confirmPublicComments(detail, controller.signal).then((isPublic) => {
-      if (!controller.signal.aborted) setScope(isPublic ? "public" : "temporary");
-    });
-    return () => controller.abort();
-  }, [detail, eligible, snapshot.status]);
-
-  if (snapshot.status === "restoring") return null;
-  if (eligible && scope === "checking") return <p role="status">正在核对评注可见范围…</p>;
-  // Unclassified v2 notes are not migrated from an unknown historical
-  // visibility state. Proven public v3 notes are hidden, not overwritten,
-  // whenever the reader is not independently verified public now.
-  const key = eligible && scope === "public"
-    ? `hs_comments_public_v3:${authorScope}:${detail.record.id}`
-    : null;
-  return <Notes key={key ?? "temporary"} storageKey={key} author={snapshot.identity?.username ?? ""}
-    verify={(signal) => confirmPublicComments(detail, signal)} deny={() => setScope("temporary")} />;
-}
-
-function read(key: string): Note[] {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((item): item is Note => item !== null &&
-      typeof item === "object" && typeof item.id === "string" && typeof item.author === "string" &&
-      typeof item.text === "string" && typeof item.time === "string") : [];
-  } catch { return []; }
-}
-
-function Notes({ storageKey, author, verify, deny }: {
-  storageKey: string | null; author: string; verify: (signal: AbortSignal) => Promise<boolean>; deny: () => void;
+function Pages({
+  name,
+  page,
+  total,
+  onPage,
+}: {
+  name: string;
+  page: number;
+  total: number;
+  onPage: (page: number) => void;
 }) {
-  const [items, setItems] = useState<Note[]>(() => storageKey ? read(storageKey) : []);
-  const [notice, setNotice] = useState("");
+  if (total <= 20 && page === 1) return null;
+  return (
+    <nav className="archive-comment-pagination" aria-label={name}>
+      <Button
+        variant="outline"
+        type="button"
+        disabled={page === 1}
+        onClick={() => onPage(page - 1)}
+      >
+        上一页
+      </Button>
+      <span>
+        第 {page} 页，共 {Math.max(1, Math.ceil(total / 20))} 页
+      </span>
+      <Button
+        variant="outline"
+        type="button"
+        disabled={page * 20 >= total}
+        onClick={() => onPage(page + 1)}
+      >
+        下一页
+      </Button>
+    </nav>
+  );
+}
 
-  const inFlight = useRef<AbortController | null>(null);
+export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
+  const { snapshot, request } = useSession();
+  const record = detail.record.id;
+  const cache = useQueryClient();
+  const scope = [
+    "record-comments",
+    snapshot.epoch,
+    snapshot.identity?.id ?? null,
+    record,
+  ] as const;
+  const [page, setPage] = useState(1);
+  const [ownPage, setOwnPage] = useState(1);
+  const [age, setAge] = useState<"unknown" | "adult" | "minor">("unknown");
+  const [consent, setConsent] = useState(false);
+  const [acceptedNotice, setAcceptedNotice] = useState("");
+  const [draft, setDraft] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const formRef = useRef<HTMLFormElement>(null);
+  const inFlight = useRef<AbortController | null>(null);
+  const retry = useRef<{ payload: string; key: string } | null>(null);
+  const authenticated = snapshot.status === "authenticated" && !!request;
+  const eligible =
+    detail.record.access_level === 0 &&
+    detail.versions.length > 0 &&
+    detail.versions.every(
+      (version) => version.access_level === 0 && version.status === "published",
+    );
+  const proof = useQuery({
+    queryKey: [...scope, "public-proof"],
+    enabled: eligible && snapshot.status !== "restoring",
+    gcTime: 0,
+    staleTime: 0,
+    queryFn: ({ signal }) => confirmPublicComments(detail, signal),
+  });
+  const verified = eligible && proof.data === true && !proof.isError;
+  const list = useQuery({
+    queryKey: [...scope, "public", page],
+    enabled: verified,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    queryFn: ({ signal }) =>
+      anonymous.request(path(record, page), publicComments, { signal }),
+  });
+  const publicList = !list.isError && verified ? list.data : undefined;
+  const mine = useQuery({
+    queryKey: [...scope, "mine", ownPage],
+    enabled: verified && !!publicList && authenticated,
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    queryFn: ({ signal }) =>
+      request!(path(record, ownPage, true), ownComments, { signal }),
+  });
+  const permitted =
+    !!publicList?.enabled &&
+    !!publicList.posting_open &&
+    authenticated &&
+    !mine.isError &&
+    mine.data?.can_post === true;
+  const notice = publicList?.notice_version ?? "";
+  const consentCurrent = consent && acceptedNotice === notice && !!notice;
+
   useEffect(() => {
-    const clear = () => {
-      if (document.visibilityState !== "hidden") return;
-      inFlight.current?.abort();
-      if (!storageKey) { setItems([]); formRef.current?.reset(); }
+    const operation = () => {
+      if (document.visibilityState === "hidden") inFlight.current?.abort();
     };
-    document.addEventListener("visibilitychange", clear);
+    document.addEventListener("visibilitychange", operation);
     return () => {
       inFlight.current?.abort();
-      document.removeEventListener("visibilitychange", clear);
+      document.removeEventListener("visibilitychange", operation);
     };
-  }, [storageKey]);
-
-  async function save(update: (previous: Note[]) => Note[]) {
-    if (!storageKey) {
-      setItems(update);
-      setNotice("");
-      return true;
+  }, []);
+  useEffect(() => {
+    if (
+      !eligible ||
+      proof.data === false ||
+      (notice && acceptedNotice && acceptedNotice !== notice)
+    ) {
+      setConsent(false);
+      setDraft("");
+      retry.current = null;
     }
-    if (inFlight.current) return false;
+  }, [eligible, proof.data, notice, acceptedNotice]);
+
+  async function mutate(
+    operation: string,
+    body: object | undefined,
+    revision?: number,
+  ) {
+    if (!request || inFlight.current) return null;
+    const serialized = JSON.stringify([operation, body, revision]);
+    if (retry.current && retry.current.payload !== serialized) {
+      setError("上次评论操作结果尚待核对，请保留原提交内容并重试同一操作。");
+      return null;
+    }
+    retry.current ??= { payload: serialized, key: crypto.randomUUID() };
     const controller = new AbortController();
     inFlight.current = controller;
     setBusy(true);
+    setError("");
+    setMessage("");
     try {
-      const publicNow = await verify(controller.signal);
-      if (controller.signal.aborted) return false;
-      if (!publicNow) { deny(); return false; }
-      const next = update(read(storageKey));
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      setItems(next); setNotice(""); return true;
-    } catch { setNotice("本机存储不可用，评注未保存。"); return false; }
-    finally {
-      if (inFlight.current === controller) { inFlight.current = null; setBusy(false); }
+      const headers = new Headers({ "Idempotency-Key": retry.current.key });
+      if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
+      const init = {
+        method: "POST",
+        headers,
+        signal: controller.signal,
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      };
+      const result =
+        operation === endpoint
+          ? await request(operation, ownComment, init)
+          : await request(operation, commentWithdrawal, init);
+      if (controller.signal.aborted) return null;
+      if ("record_id" in result && result.record_id !== record)
+        throw new Error("评论响应与当前史事不符");
+      // Verify the response is for the exact action; retain its idempotency
+      // identity if the read-back fails or does not confirm this mutation.
+      if (
+        operation === endpoint &&
+        (!("record_id" in result) || result.record_id !== record)
+      )
+        throw new Error("评论响应不一致");
+      if (
+        operation !== endpoint &&
+        (result.status !== "withdrawn" ||
+          !operation.endsWith("/" + result.id + "/withdraw") ||
+          revision === undefined ||
+          result.revision <= revision)
+      )
+        throw new Error("撤回结果不一致");
+      const readback = await mine.refetch();
+      if (controller.signal.aborted) return null;
+      const matched =
+        readback.isSuccess &&
+        readback.data.items.some(
+          (item) =>
+            item.id === result.id &&
+            item.status === result.status &&
+            item.revision === result.revision,
+        );
+      // The owner list may be paged; reload page 1 for a new submitted comment.
+      if (!matched && operation === endpoint) {
+        const first = await request(path(record, 1, true), ownComments, {
+          signal: controller.signal,
+        });
+        if (
+          !first.items.some(
+            (item) =>
+              item.id === result.id &&
+              item.status === result.status &&
+              item.revision === result.revision,
+          )
+        )
+          throw new Error("评论登记待核对");
+      } else if (!matched) throw new Error("撤回登记待核对");
+      if (controller.signal.aborted) return null;
+      retry.current = null;
+      void cache.invalidateQueries({ queryKey: scope });
+      return result;
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        if (
+          cause instanceof ApiError &&
+          cause.status < 500 &&
+          cause.status !== 409
+        )
+          retry.current = null;
+        setError(
+          cause instanceof ApiError
+            ? cause.message
+            : "请求未确认，请保留内容后重试。",
+        );
+        if (cause instanceof ApiError && cause.status === 409)
+          void cache.invalidateQueries({ queryKey: scope });
+      }
+      return null;
+    } finally {
+      if (inFlight.current === controller) {
+        inFlight.current = null;
+        setBusy(false);
+      }
     }
   }
-
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const text = String(data.get("note") ?? "").trim();
-    const name = String(data.get("author") ?? "").trim();
-    if (!text) { setNotice("请填写评注内容。"); return; }
-    if (await save((previous) => [{ id: crypto.randomUUID(), text, author: name || "匿名", time: new Date().toISOString() }, ...previous])) {
-      form.reset();
+    if (!permitted || age !== "adult" || !consentCurrent || !draft.trim())
+      return;
+    const result = await mutate(endpoint, {
+      record_id: record,
+      text: draft.trim(),
+      consent: true,
+      notice_version: notice,
+      age_confirmed_14_plus: true,
+    });
+    if (result) {
+      setDraft((current) => (current.trim() === draft.trim() ? "" : current));
+      setMessage(
+        result.status === "pending"
+          ? "评论已提交，等待审核；尚未公开。"
+          : `评论当前状态：${commentStatuses[result.status]}。`,
+      );
+      setOwnPage(1);
     }
   }
+  async function withdraw(item: OwnComment) {
+    if (
+      item.record_id !== record ||
+      !window.confirm("撤回这条评论？撤回后不再公开。")
+    )
+      return;
+    if (
+      await mutate(
+        `${endpoint}/${encodeURIComponent(String(item.id))}/withdraw`,
+        {},
+        item.revision,
+      )
+    )
+      setMessage("评论已撤回。");
+  }
 
-  return <section className="archive-notes archive-local-comments" aria-label="雁过留声">
-    <h4><Feather size={16} aria-hidden="true" /> 雁过留声</h4>
-    <p className="archive-local-comments__storage-note">{storageKey ? "公开史事的评注只保存在本机浏览器，并按当前账户分开；不会发送给他人。"
-      : "此处仅提供临时评注。离开阅读页、切换账户或页面不再可见时清除，不会写入本机存储。"}</p>
-    {storageKey && <p className="archive-local-comments__storage-note">旧版本机评注未迁入新版。这里不会读取或删除旧评注，你仍可添加新评注。</p>}
-    <form ref={formRef} onSubmit={(event) => { void submit(event); }} className="archive-parity-comment-form">
-      <label>署名 <Input name="author" defaultValue={author} maxLength={40} placeholder="匿名" /></label>
-      <label>评注内容 <Textarea name="note" required maxLength={1200} rows={3} placeholder="留下你的评注…" /></label>
-      <Button variant="unstyled" className="archive-parity-button" type="submit" disabled={busy}>留下评注</Button>
-    </form>
-    {notice && <p role="alert">{notice}</p>}
-    {!items.length ? <p>暂无评注。</p> : <ul>{items.map((item) => <li key={item.id} className="archive-parity-result">
-      <strong>{item.author}</strong>{" "}
-      <time dateTime={item.time}>{new Date(item.time).toLocaleString("zh-CN")}</time>
-      <p>{item.text}</p>
-      <Button variant="unstyled" className="archive-parity-button" type="button" aria-label="删除此条本地评注"
-        disabled={busy} onClick={() => { if (window.confirm("删除此条本地评注？")) void save((previous) => previous.filter(({ id }) => id !== item.id)); }}>删除</Button>
-    </li>)}</ul>}
-  </section>;
+  return (
+    <section
+      className="archive-notes archive-local-comments"
+      aria-label="雁过留声"
+    >
+      <h4>
+        <Feather size={16} aria-hidden="true" /> 雁过留声
+      </h4>
+      <p className="archive-local-comments__storage-note">
+        公开评论经审议后展示；旧版本机评注不会自动读取、上传或删除。
+      </p>
+      {!eligible || proof.data === false ? (
+        <p>此史事未确认全部阅读内容公开，在线评论不可用。</p>
+      ) : snapshot.status === "restoring" ||
+        proof.isPending ||
+        list.isPending ? (
+        <p role="status">正在核对评论可见范围…</p>
+      ) : list.isError ? (
+        <div>
+          <p role="alert">评论暂时无法加载。</p>
+          <Button
+            variant="outline"
+            type="button"
+            onClick={() => void list.refetch()}
+          >
+            重试
+          </Button>
+        </div>
+      ) : (
+        publicList && (
+          <>
+            {!publicList.enabled ? (
+              <p>在线评论功能尚未开放。</p>
+            ) : !publicList.posting_open ? (
+              <p>目前暂停接收评论，已公开评论仍可查看。</p>
+            ) : !authenticated ? (
+              <p>
+                <Link to="/account">登录账户</Link>后才可提交评论。
+              </p>
+            ) : mine.isPending ? (
+              <p role="status">正在核验评论提交资格…</p>
+            ) : !permitted ? (
+              <p>当前账户尚无已核验的评论发布资格。</p>
+            ) : (
+              <>
+                <fieldset
+                  className="archive-comment-eligibility"
+                  disabled={busy}
+                >
+                  <legend>提交前确认</legend>
+                  <label>
+                    <Input
+                      type="radio"
+                      name="comment-age"
+                      checked={age === "adult"}
+                      onChange={() => setAge("adult")}
+                    />{" "}
+                    已满十四周岁
+                  </label>
+                  <label>
+                    <Input
+                      type="radio"
+                      name="comment-age"
+                      checked={age === "minor"}
+                      onChange={() => {
+                        setAge("minor");
+                        setConsent(false);
+                        setDraft("");
+                      }}
+                    />{" "}
+                    未满十四周岁或暂不确认
+                  </label>
+                </fieldset>
+                {age === "minor" && (
+                  <p>
+                    未获得经批准的监护同意流程前，不收集评论正文。仍可通过
+                    <Link to="/rights">权利保障</Link>联系依法处理相关事项。
+                  </p>
+                )}
+                {age === "adult" && (
+                  <>
+                    <p className="archive-local-comments__storage-note">
+                      {publicList.privacy_notice}
+                    </p>
+                    <label className="archive-comment-consent">
+                      <Checkbox
+                        checked={consentCurrent}
+                        disabled={busy || !notice || !publicList.privacy_notice}
+                        onChange={(event) => {
+                          setConsent(event.currentTarget.checked);
+                          setAcceptedNotice(notice);
+                          if (!event.currentTarget.checked) setDraft("");
+                        }}
+                      />{" "}
+                      已阅读并同意本次评论信息处理说明
+                    </label>
+                    {consentCurrent && (
+                      <form
+                        onSubmit={(event) => void submit(event)}
+                        className="archive-parity-comment-form"
+                      >
+                        <label>
+                          署名
+                          <Input
+                            readOnly
+                            value="由系统生成"
+                            aria-describedby="comment-author-help"
+                          />
+                        </label>
+                        <label>
+                          评论内容
+                          <Textarea
+                            name="comment"
+                            value={draft}
+                            onChange={(event) =>
+                              setDraft(event.currentTarget.value)
+                            }
+                            required
+                            maxLength={1200}
+                            rows={1}
+                            placeholder="留下你的评注…"
+                            disabled={busy}
+                          />
+                        </label>
+                        <Button
+                          type="submit"
+                          variant="outline"
+                          className="archive-comment-submit"
+                          disabled={busy || !draft.trim()}
+                        >
+                          {busy ? "提交中…" : "提交评论"}
+                        </Button>
+                      </form>
+                    )}
+                    {consentCurrent && (
+                      <p
+                        id="comment-author-help"
+                        className="archive-local-comments__storage-note"
+                      >
+                        署名由服务端生成，不公开账户真实姓名。请勿填写他人个人信息。
+                      </p>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+            {error && <p role="alert">{error}</p>}
+            {message && <p role="status">{message}</p>}
+            {publicList.enabled && (
+              <>
+                <h5>公开评论</h5>
+                {publicList.items.length ? (
+                  <ul className="archive-comment-list">
+                    {publicList.items.map((item) => (
+                      <li key={item.id} className="archive-parity-result">
+                        <strong>{item.author}</strong>{" "}
+                        <time dateTime={item.created_at}>
+                          {new Date(item.created_at).toLocaleString("zh-CN")}
+                        </time>
+                        <p>{item.text}</p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>暂无公开评论。</p>
+                )}
+                <Pages
+                  name="公开评论分页"
+                  page={page}
+                  total={publicList.total}
+                  onPage={setPage}
+                />
+              </>
+            )}
+            {authenticated && (
+              <>
+                <h5>我的评论与审核状态</h5>
+                {mine.isPending ? (
+                  <p role="status">正在加载我的评论…</p>
+                ) : mine.isError ? (
+                  <div>
+                    <p role="alert">我的评论暂时无法加载。</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void mine.refetch()}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                ) : !mine.data?.items.length ? (
+                  <p>暂无我的评论。</p>
+                ) : (
+                  <>
+                    <ul className="archive-comment-list">
+                      {mine.data.items
+                        .filter((item) => item.record_id === record)
+                        .map((item) => (
+                          <li key={item.id} className="archive-parity-result">
+                            <strong>{commentStatuses[item.status]}</strong>{" "}
+                            <time dateTime={item.created_at}>
+                              {new Date(item.created_at).toLocaleString(
+                                "zh-CN",
+                              )}
+                            </time>
+                            <p>{item.text}</p>
+                            {item.reason && <p>审核意见：{item.reason}</p>}
+                            {item.status !== "withdrawn" && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => void withdraw(item)}
+                              >
+                                撤回评论
+                              </Button>
+                            )}
+                          </li>
+                        ))}
+                    </ul>
+                    <Pages
+                      name="我的评论分页"
+                      page={ownPage}
+                      total={mine.data.total}
+                      onPage={setOwnPage}
+                    />
+                  </>
+                )}
+              </>
+            )}
+          </>
+        )
+      )}
+    </section>
+  );
 }

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@/api/client";
@@ -243,13 +249,25 @@ function CaseAction({
   caseData,
   refresh,
   onBusy,
+  onUnconfirmed,
+  formRef,
 }: {
+  formRef: RefObject<HTMLFormElement | null>;
   caseData: RightsCase;
   refresh: () => Promise<RightsCase | undefined>;
   onBusy: (busy: boolean) => void;
+  onUnconfirmed: (unconfirmed: boolean) => void;
 }) {
-  const { write, read, runPending, markDirty, clearDirty, confirmDiscard } =
-    useEditor();
+  const {
+    write,
+    read,
+    runPending,
+    markDirty,
+    markManualDirty,
+    beginFormSave,
+    commitFormSave,
+    confirmFormDiscard,
+  } = useEditor();
   const [action, setAction] = useState<RightsAction | "">("");
   const [internalNote, setInternalNote] = useState("");
   const [publicMessage, setPublicMessage] = useState("");
@@ -293,7 +311,8 @@ function CaseAction({
     "reopen",
   ].includes(action);
   function changeAction(value: RightsAction | "") {
-    if (!confirmDiscard()) return;
+    if (formRef.current && !confirmFormDiscard(formRef.current)) return;
+    onUnconfirmed(false);
     setAction(value);
     setNotice("");
     setPublicMessage("");
@@ -307,7 +326,6 @@ function CaseAction({
     setExpectedContent("");
     setExpectedTitle("");
     setExpectedAccess("1");
-    clearDirty();
   }
 
   async function perform(event: FormEvent<HTMLFormElement>) {
@@ -390,6 +408,10 @@ function CaseAction({
     }
     if (internalNote.trim()) payload.internal_note = internalNote.trim();
     if (publicAction) payload.public_message = publicMessage.trim();
+    // Even operations with no editable text need a pending/unknown-result token.
+    markManualDirty();
+    onUnconfirmed(true);
+    const submitted = beginFormSave(event.currentTarget);
     busyRef.current = true;
     setBusy(true);
     onBusy(true);
@@ -437,7 +459,11 @@ function CaseAction({
           throw new Error("办理结果待核对");
         if (action === "verify_execution" && !updated.execution.verified)
           throw new Error("服务器尚未确认史事执行结果");
-        clearDirty();
+        if (!commitFormSave(submitted)) {
+          setNotice("操作已登记并重新核验；保留此后编辑。");
+          return;
+        }
+        onUnconfirmed(false);
         setAction("");
         setAssignee("");
         setSubject("");
@@ -475,7 +501,12 @@ function CaseAction({
       </div>
     );
   return (
-    <form className="rights-action-form" onSubmit={perform} aria-busy={busy}>
+    <form
+      ref={formRef}
+      className="rights-action-form"
+      onSubmit={perform}
+      aria-busy={busy}
+    >
       <h3>办理操作</h3>
       <p>
         仅展示服务端核准的动作。内部记录不会自动成为对申请人的公开反馈。涉及史事变更，须使用现行史事管理入口完成实际处理，再由服务器核验结果。
@@ -790,11 +821,19 @@ function CaseDetail({
   onClose: () => void;
   reloadList: () => Promise<unknown>;
 }) {
-  const { confirmDiscard } = useEditor();
+  const { confirmFormDiscard } = useEditor();
+  const actionForm = useRef<HTMLFormElement>(null);
   const query = useCaseDetail(caseId);
   const [busy, setBusy] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  // Preserve an unsaved action during transient read-back errors without showing
+  // stale private details. Explicit loss of access must immediately remove it.
+  const denied =
+    query.error instanceof ApiError &&
+    [401, 403, 404].includes(query.error.status);
   const data =
-    query.isSuccess &&
+    !denied &&
+    query.data &&
     query.data.case_id === caseId &&
     reportTypes.has(query.data.type) === (mode === "reports")
       ? query.data
@@ -814,11 +853,30 @@ function CaseDetail({
       title={`工单详情 · ${caseId}`}
       description="申请内容、内部意见及办理记录仅对授权人员开放"
       onOpenChange={(open) => {
-        if (!open && !busy && confirmDiscard()) onClose();
+        if (open || busy) return;
+        if (actionForm.current && !confirmFormDiscard(actionForm.current))
+          return;
+        if (
+          !actionForm.current &&
+          unconfirmed &&
+          !denied &&
+          !window.confirm("办理结果尚未核实，确定离开吗？")
+        )
+          return;
+        onClose();
       }}
     >
+      {query.isError && (
+        <ErrorState
+          title="无法读取此事项"
+          description="未获授权、事项不存在或读取失败。未展示旧详情。"
+          onRetry={() => {
+            void query.refetch();
+          }}
+        />
+      )}
       {!data ? (
-        query.isError || query.isSuccess ? (
+        !query.isError && query.isSuccess ? (
           <ErrorState
             title="无法读取此事项"
             description="未获授权、事项不存在或读取失败。未保留旧详情。"
@@ -826,11 +884,14 @@ function CaseDetail({
               void query.refetch();
             }}
           />
-        ) : (
+        ) : !query.isError ? (
           <LoadingState label="正在读取事项" />
-        )
+        ) : null
       ) : (
-        <div className="rights-detail">
+        <div
+          className="rights-detail"
+          style={query.isError ? { display: "none" } : undefined}
+        >
           <div className="rights-detail__summary">
             <Status data={data} />
             <span>{labels[data.type]}</span>
@@ -932,7 +993,13 @@ function CaseDetail({
               )}
             </section>
           )}
-          <CaseAction caseData={data} refresh={refresh} onBusy={setBusy} />
+          <CaseAction
+            caseData={data}
+            refresh={refresh}
+            onBusy={setBusy}
+            onUnconfirmed={setUnconfirmed}
+            formRef={actionForm}
+          />
           <section className="rights-detail__section">
             <h3>公开进度时间线</h3>
             {data.timeline.length ? (

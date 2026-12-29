@@ -1,5 +1,5 @@
 import { z } from "zod/mini";
-import { createApiClient } from "@/api/client";
+import { createApiClient, type ApiClient } from "@/api/client";
 
 const roleIds = ["collector", "writer", "reviewer", "publicity"] as const;
 const statusValues = ["recruiting", "paused", "closed", "pending"] as const;
@@ -16,6 +16,7 @@ const roleSchema = z.object({
 });
 const configSchema = z.object({
   open: z.boolean(),
+  workflow_enabled: z.optional(z.boolean()),
   notice_version: z.string(),
   roles: z.array(roleSchema),
   contacts: z.array(
@@ -31,9 +32,30 @@ const configSchema = z.object({
   direct_application_min_age: z.optional(z.literal(14)),
   guardian_consent_enabled: z.optional(z.boolean()),
 });
+const applicationStatus = z.enum([
+  "pending",
+  "reviewing",
+  "contact",
+  "accepted",
+  "rejected",
+  "withdrawn",
+]);
+const workflowStatus = z.enum([
+  "pending",
+  "reviewing",
+  "contact",
+  "accepted",
+  "rejected",
+  "withdrawn",
+  "supplement",
+]);
+const applicationRole = z.enum([...roleIds, "undecided"]);
 const receiptSchema = z.object({
   application_id: z.string(),
-  status: z.enum(["pending", "withdrawn"]),
+  status: applicationStatus,
+  workflow_status: z.optional(workflowStatus),
+  role_id: z.optional(applicationRole),
+  created_at: z.optional(z.string()),
   mail_status: z.enum(["pending", "sent", "failed"]),
   withdrawal_token: z.string(),
 });
@@ -125,6 +147,8 @@ export type RecruitmentApplication = {
   wechat?: string;
   reason: string;
   experience?: string;
+  role_understanding?: string;
+  materials?: string;
   notes?: string;
   consent: true;
   notice_version: string;
@@ -173,8 +197,9 @@ export function submitRecruitment(
   application: RecruitmentApplication,
   key: string,
   signal: AbortSignal,
+  request: ApiClient["request"] = client.request,
 ) {
-  return client.request("/api/recruitment/applications", receiptSchema, {
+  return request("/api/recruitment/applications", receiptSchema, {
     method: "POST",
     body: JSON.stringify(application),
     headers: { "Idempotency-Key": key },
@@ -217,3 +242,142 @@ export function revokeRecruitmentGuardian(
     },
   );
 }
+
+export const applicationStatusLabels = {
+  pending: "待审核",
+  reviewing: "审核中",
+  contact: "待进一步沟通",
+  accepted: "已通过",
+  rejected: "未通过",
+  withdrawn: "已撤回",
+  supplement: "待补充材料",
+} as const;
+export const applicationRoleLabel = (role: ApplicationRole) =>
+  role === "undecided"
+    ? "暂未确定"
+    : (initialRoles.find((item) => item.id === role)?.name ?? role);
+
+const historySummary = z.object({
+  application_id: z.string(),
+  role_id: applicationRole,
+  status: applicationStatus,
+  workflow_status: workflowStatus,
+  revision: z.int(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  expires_at: z.nullable(z.string()),
+});
+const historyDetail = z.extend(historySummary, {
+  name: z.optional(z.nullable(z.string())),
+  email: z.optional(z.nullable(z.string())),
+  wechat: z.optional(z.nullable(z.string())),
+  reason: z.optional(z.nullable(z.string())),
+  experience: z.optional(z.nullable(z.string())),
+  notes: z.optional(z.nullable(z.string())),
+  review_note: z.nullable(z.string()),
+  role_understanding: z.optional(z.nullable(z.string())),
+  materials: z.optional(z.nullable(z.string())),
+  timeline: z.array(
+    z.object({ action: z.string(), status: workflowStatus, at: z.string() }),
+  ),
+  messages: z.array(
+    z.object({
+      id: z.string(),
+      kind: z.string(),
+      text: z.string(),
+      at: z.string(),
+    }),
+  ),
+  allowed_actions: z.array(z.enum(["supplement", "withdraw"])),
+});
+const historyPage = z.object({
+  items: z.array(historySummary),
+  total: z.int(),
+  page: z.int(),
+  page_size: z.int(),
+});
+export type RecruitmentHistoryDetail = z.infer<typeof historyDetail>;
+export const applicationIdPattern = /^APP-[a-f0-9-]{36}$/i;
+export type TrackingCredential = {
+  application_id: string;
+  withdrawal_token: string;
+};
+export const recruitmentHistory = {
+  list: (request: ApiClient["request"], page: number, signal: AbortSignal) =>
+    request(
+      "/api/recruitment/my/applications?page=" + page + "&page_size=20",
+      historyPage,
+      { signal, cache: "no-store" },
+    ),
+  detail: (request: ApiClient["request"], id: string, signal: AbortSignal) =>
+    request(
+      "/api/recruitment/my/applications/" + encodeURIComponent(id),
+      historyDetail,
+      { signal, cache: "no-store" },
+    ),
+  track: (credential: TrackingCredential, signal: AbortSignal) =>
+    client.request("/api/recruitment/track", historyDetail, {
+      method: "POST",
+      body: JSON.stringify(credential),
+      signal,
+      cache: "no-store",
+    }),
+  claim: (
+    request: ApiClient["request"],
+    credential: TrackingCredential,
+    signal: AbortSignal,
+  ) =>
+    request("/api/recruitment/my/claim", historyDetail, {
+      method: "POST",
+      body: JSON.stringify(credential),
+      signal,
+      cache: "no-store",
+    }),
+  change: (
+    request: ApiClient["request"] | null,
+    item: RecruitmentHistoryDetail,
+    action: "supplement" | "withdraw",
+    text: string,
+    credential: TrackingCredential | null,
+    key: string,
+    signal: AbortSignal,
+  ) => {
+    const headers = {
+      "If-Match": String(item.revision),
+      "Idempotency-Key": key,
+    };
+    if (credential && !request) {
+      if (action === "withdraw")
+        return client.request("/api/recruitment/withdraw", withdrawalSchema, {
+          method: "POST",
+          body: JSON.stringify(credential),
+          headers,
+          signal,
+        });
+      return client.request(
+        "/api/recruitment/track/supplement",
+        historyDetail,
+        {
+          method: "POST",
+          body: JSON.stringify({ ...credential, text }),
+          headers,
+          signal,
+        },
+      );
+    }
+    if (!request) throw new Error("会话不可用");
+    return request(
+      "/api/recruitment/my/applications/" +
+        encodeURIComponent(item.application_id) +
+        "/" +
+        action,
+      historyDetail,
+      {
+        method: "POST",
+        body: JSON.stringify(action === "supplement" ? { text } : {}),
+        headers,
+        signal,
+      },
+    );
+  },
+};

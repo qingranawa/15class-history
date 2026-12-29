@@ -18,6 +18,7 @@ async function attach(page: Page, ready = true) {
     approval = 0,
     revoke = 0;
   let current = { ...grant };
+  let issued: typeof grant | undefined;
   const token = "synthetic-confirmation-token-not-real";
   await page.addInitScript(() =>
     localStorage.setItem("admin_token", "fixture-guardian-review"),
@@ -47,13 +48,14 @@ async function attach(page: Page, ready = true) {
                 json: {
                   items: [
                     current,
+                    ...(issued ? [issued] : []),
                     {
                       ...grant,
                       grant_id: "RG-20000000-0000-4000-8000-000000000002",
                       issued_by: 1,
                     },
                   ],
-                  total: 2,
+                  total: issued ? 3 : 2,
                 },
               }
             : { status: 503, json: { error: "not configured" } },
@@ -74,7 +76,13 @@ async function attach(page: Page, ready = true) {
           precheck_consent_verified: true,
           notice_version: "fixture-policy",
         });
-        return route.fulfill({ status: 201, json: grant });
+        issued = {
+          ...grant,
+          grant_id: "RG-30000000-0000-4000-8000-000000000003",
+          issued_by: 1,
+          verification_reference: "fixture-first-01",
+        };
+        return route.fulfill({ status: 201, json: issued });
       }
       if (path === base + "/" + id + "/approve") {
         approval++;

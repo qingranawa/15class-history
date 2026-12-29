@@ -1,19 +1,9 @@
 name: React foundation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "frontend/**"
-      - "docs/qa/react-foundation-performance-baseline.json"
-      - "docs/qa/react-foundation-performance-baseline.md"
-      - ".github/workflows/react-foundation.yml"
-  pull_request:
-    paths:
-      - "frontend/**"
-      - "docs/qa/react-foundation-performance-baseline.json"
-      - "docs/qa/react-foundation-performance-baseline.md"
-      - ".github/workflows/react-foundation.yml"
+  workflow_dispatch:
+
+# Hosted full Chromium and React units/build remain required within CI.
 
 permissions:
   contents: read

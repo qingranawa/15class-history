@@ -1,5 +1,7 @@
 import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
 import { z } from "zod/mini";
+import { useQuery } from "@tanstack/react-query";
+import { useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
@@ -26,6 +28,7 @@ const root = "/api/recruitment/admin";
 const statuses = z.enum([
   "pending",
   "reviewing",
+  "supplement",
   "contact",
   "accepted",
   "rejected",
@@ -34,6 +37,7 @@ const statuses = z.enum([
 const applicationLabels: Record<z.infer<typeof statuses>, string> = {
   pending: "待审核",
   reviewing: "审核中",
+  supplement: "待补充材料",
   contact: "待进一步沟通",
   accepted: "已通过",
   rejected: "未通过",
@@ -83,12 +87,42 @@ const configSchema = z.object({
   notice_version: z.string(),
   readiness: z.object({ ready: z.boolean(), missing: z.array(z.string()) }),
 });
+const workflowActions = {
+  accept_intake: "登记受理",
+  assign: "分派审核人员",
+  request_supplement: "要求补充材料",
+  contact: "进入交流确认",
+  approve: "审核通过",
+  reject: "审核未获通过",
+  feedback: "正式反馈",
+  resume: "恢复审核",
+  withdraw: "撤回并擦除申请资料",
+} as const;
+const workflowAction = z.enum(
+  Object.keys(workflowActions) as [
+    keyof typeof workflowActions,
+    ...(keyof typeof workflowActions)[],
+  ],
+);
+const handlersSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.int().check(z.positive()),
+      username: z.string(),
+      role: z.string(),
+    }),
+  ),
+});
 const row = z.object({
   application_id: z.string(),
   name: z.string(),
   role_id: z.string(),
   email: z.string(),
   status: statuses,
+  workflow_status: z.optional(statuses),
+  assigned_to: z.nullish(z.int().check(z.positive())),
+  assigned_username: z.nullish(z.string()),
+  allowed_actions: z.optional(z.array(z.string())),
   mail_status: z.enum(["pending", "sent", "failed"]),
   mail_detail: z.optional(
     z.enum([
@@ -107,6 +141,27 @@ const row = z.object({
 });
 const detailSchema = z.extend(row, {
   wechat: z.nullish(z.string()),
+  role_understanding: z.nullish(z.string()),
+  materials: z.nullish(z.string()),
+  messages: z.optional(
+    z.array(
+      z.object({
+        id: z.union([z.int(), z.string()]),
+        kind: z.string(),
+        text: z.string(),
+        at: z.string(),
+      }),
+    ),
+  ),
+  timeline: z.optional(
+    z.array(
+      z.object({
+        action: z.string(),
+        status: z.nullish(statuses),
+        at: z.string(),
+      }),
+    ),
+  ),
   reason: z.string(),
   experience: z.nullish(z.string()),
   notes: z.nullish(z.string()),
@@ -116,7 +171,7 @@ const detailSchema = z.extend(row, {
   history: z.array(
     z.object({
       action: z.string(),
-      status: z.nullish(statuses),
+      status: z.nullish(z.string()),
       at: z.string(),
       actor_id: z.nullish(z.int()),
     }),
@@ -136,6 +191,9 @@ const mailLabel = (status: string, detail?: string) => {
   if (detail === "unknown") return "投递结果待核对";
   if (detail === "sending") return "发送中";
   if (detail === "queued") return "待发送";
+  if (detail === "delivered") return "已投递";
+  if (detail === "rejected") return "投递失败";
+  if (detail === "not_attempted") return "待发送";
   if (detail === "cancelled") return "已取消";
   const labels: Record<string, string> = {
     pending: "待发送",
@@ -162,34 +220,64 @@ const actions: Record<string, string> = {
   submitted: "提交申请",
   review: "更新审核",
   reviewed: "更新审核",
-  withdraw: "撤回申请",
   withdrawn: "撤回申请",
   retry_mail: "重试邮件",
   mail_sent: "邮件已投递",
   mail_failed: "邮件投递失败",
+  mail_result: "邮件投递结果",
+  mail_retry: "邮件重试",
+  ...workflowActions,
+  supplement_request: "要求补充材料",
+  supplement: "申请人补充材料",
+  decision: "审核决定",
 };
 
-function useSave() {
-  const { runPending, write, clearDirty } = useEditor();
+function useSave(editor: ReturnType<typeof useEditor>) {
+  const {
+    runPending,
+    write,
+    beginFormSave,
+    commitFormSave,
+    hasNewerFormChanges,
+    refreshQueries,
+  } = editor;
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; text: string }>();
-  async function run(
+  async function run<T>(
     path: string,
     method: "PUT" | "POST",
     body: object,
-    revision?: number,
-  ) {
-    if (lock.current || stale) return false;
+    revision: number,
+    form: HTMLFormElement | undefined,
+    readback: () => Promise<T | undefined>,
+  ): Promise<T | undefined> {
+    if (lock.current || stale) return undefined;
+    const submitted = beginFormSave(form);
     lock.current = true;
     setBusy(true);
     setNotice(undefined);
     try {
-      await runPending(() => write(path, method, body, revision));
-      clearDirty();
-      setNotice({ error: false, text: "操作已受理，正在重新读取最新状态。" });
-      return true;
+      return await runPending(async () => {
+        await write(path, method, body, revision, true);
+        const verified = await readback();
+        if (!verified) throw new Error("操作结果尚待核对");
+        if (hasNewerFormChanges(submitted) || !commitFormSave(submitted)) {
+          setStale(true);
+          setNotice({
+            error: true,
+            text: "提交时的内容已核对，后续修改未保存。请保留草稿并核对后继续。",
+          });
+          return undefined;
+        }
+        setNotice({
+          error: false,
+          text: "已重新读取最新内容，请核对后再提交。",
+        });
+        refreshQueries();
+        return verified;
+      });
     } catch (error) {
       setStale(true);
       // Error messages are intentionally generic; do not reflect submitted
@@ -202,7 +290,7 @@ function useSave() {
             ? message
             : "未能确认操作结果。请先重新读取，核对最新内容与投递状态。",
       });
-      return false;
+      return undefined;
     } finally {
       lock.current = false;
       setBusy(false);
@@ -246,12 +334,38 @@ function ReviewForm({
   reload: () => Promise<Detail | undefined>;
   close: () => void;
 }) {
-  const { markDirty, clearDirty, confirmDiscard } = useEditor();
+  const editor = useEditor();
+  const { markDirty, clearDirty, confirmDiscard, runPending, beginFormSave } =
+    editor;
+  const formRef = useRef<HTMLFormElement>(null);
   const [initial, setInitial] = useState(current);
-  const [status, setStatus] = useState(current.status);
-  const [review, setReview] = useState(current.review_note ?? "");
-  const [note, setNote] = useState(current.internal_note ?? "");
-  const save = useSave();
+  const [action, setAction] = useState<keyof typeof workflowActions | "">("");
+  const [message, setMessage] = useState("");
+  const [note, setNote] = useState("");
+  const [assignee, setAssignee] = useState("");
+  // Keep the submitted form's option set stable during read-back. The current
+  // revision still locks the form immediately if server permissions change.
+  const allowed = (initial.allowed_actions ?? []).filter(
+    (item): item is keyof typeof workflowActions =>
+      Object.hasOwn(workflowActions, item),
+  );
+  const actionAllowed = !!action && allowed.includes(action);
+  const requiresMessage = [
+    "request_supplement",
+    "contact",
+    "approve",
+    "reject",
+    "feedback",
+    "withdraw",
+  ].includes(action);
+  const handlers = useEditorQuery(
+    ["recruitment", "handlers"],
+    root + "/handlers",
+    handlersSchema,
+    action === "assign" && actionAllowed,
+    0,
+  );
+  const save = useSave(editor);
   const [reloading, setReloading] = useState(false);
   const locked =
     save.busy ||
@@ -260,56 +374,111 @@ function ReviewForm({
     initial.revision !== current.revision;
   const path =
     root + "/applications/" + encodeURIComponent(current.application_id);
-  const terminal = initial.status === "withdrawn";
-  const decided =
-    initial.status === "accepted" || initial.status === "rejected";
-  const changed =
-    status !== initial.status ||
-    review !== (initial.review_note ?? "") ||
-    note !== (initial.internal_note ?? "");
+  const terminal = (initial.workflow_status ?? initial.status) === "withdrawn";
+  const changed = !!action || !!message || !!note || !!assignee;
   function reset(next: Detail) {
     setInitial(next);
-    setStatus(next.status);
-    setReview(next.review_note ?? "");
-    setNote(next.internal_note ?? "");
-    clearDirty();
+    setAction("");
+    setMessage("");
+    setNote("");
+    setAssignee("");
   }
-  async function refresh(discard: boolean) {
+  async function refresh(discard: boolean, afterRevision?: number) {
     if (reloading || (discard && !confirmDiscard(true))) return;
     setReloading(true);
-    const next = await reload();
+    const next = await runPending(reload);
     setReloading(false);
-    if (next) {
+    if (
+      next &&
+      (afterRevision === undefined || next.revision > afterRevision)
+    ) {
+      clearDirty();
       reset(next);
       save.verifiedReload();
     } else save.failedReload();
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (locked || terminal || !changed) return;
+    if (locked || terminal || !actionAllowed) return;
+    if (requiresMessage && !message.trim()) {
+      save.invalid("请填写向申请人公开的处理内容。");
+      return;
+    }
     if (
-      status !== initial.status &&
-      ["accepted", "rejected", "withdrawn"].includes(status) &&
+      action === "assign" &&
+      (!handlers.isSuccess ||
+        !handlers.data.items.some((item) => String(item.id) === assignee))
+    ) {
+      save.invalid("请从服务器核准的人员中选择。");
+      return;
+    }
+    if (
+      ["approve", "reject"].includes(action) &&
       !window.confirm(
-        status === "withdrawn"
-          ? "确认撤回并擦除申请人的姓名、联系方式和申请内容？此操作不可恢复。"
-          : "确认记录本次审核结果？申请通过不会自动任命或授予任何权限。",
+        "确认记录本次审核结果？审核通过不自动任命成员，也不授予任何权限。",
       )
     )
       return;
     if (
-      await save.run(
-        path + "/review",
-        "PUT",
-        {
-          status,
-          review_note: review.trim(),
-          internal_note: note.trim(),
-        },
-        initial.revision,
+      action === "withdraw" &&
+      !window.confirm(
+        "确认依照现行制度撤回并擦除申请人姓名、联系方式及申请资料？此操作不可恢复。",
       )
     )
-      await refresh(false);
+      return;
+    const body: Record<string, unknown> = { action };
+    if (action === "assign") body.assigned_to = Number(assignee);
+    if (requiresMessage) body.message = message.trim();
+    if (note.trim()) body.internal_note = note.trim();
+    const revision = initial.revision;
+    const verified = await save.run(
+      path + "/workflow",
+      "PUT",
+      body,
+      revision,
+      event.currentTarget,
+      async () => {
+        const next = await reload();
+        if (
+          !next ||
+          next.application_id !== initial.application_id ||
+          next.revision <= revision
+        )
+          return undefined;
+        const expected = (
+          {
+            accept_intake: "reviewing",
+            request_supplement: "supplement",
+            contact: "contact",
+            approve: "accepted",
+            reject: "rejected",
+            resume: "reviewing",
+            withdraw: "withdrawn",
+          } as const
+        )[
+          action as
+            | "accept_intake"
+            | "request_supplement"
+            | "contact"
+            | "approve"
+            | "reject"
+            | "resume"
+            | "withdraw"
+        ];
+        if (expected && (next.workflow_status ?? next.status) !== expected)
+          return undefined;
+        if (action === "assign" && next.assigned_to !== Number(assignee))
+          return undefined;
+        if (
+          requiresMessage &&
+          action !== "withdraw" &&
+          !next.messages?.some((row) => row.text === message.trim())
+        )
+          return undefined;
+        return next;
+      },
+    );
+    if (verified) reset(verified);
   }
   return (
     <>
@@ -324,12 +493,26 @@ function ReviewForm({
         <dd>{current.wechat || "未填写"}</dd>
         <dt>意向岗位</dt>
         <dd>{roleLabels[current.role_id] ?? "未知岗位"}</dd>
+        <dt>当前状态</dt>
+        <dd>{applicationLabels[current.workflow_status ?? current.status]}</dd>
+        <dt>审核人员</dt>
+        <dd>
+          {current.assigned_to
+            ? current.assigned_username || `账号 #${current.assigned_to}`
+            : "未分派"}
+        </dd>
         <dt>申请时间</dt>
         <dd>{current.created_at}</dd>
         <dt>申请理由</dt>
         <dd className="editorial-prose">{current.reason}</dd>
         <dt>个人经历与特长</dt>
         <dd className="editorial-prose">{current.experience || "未填写"}</dd>
+        <dt>岗位理解</dt>
+        <dd className="editorial-prose">
+          {current.role_understanding || "未填写"}
+        </dd>
+        <dt>相关材料说明</dt>
+        <dd className="editorial-prose">{current.materials || "未填写"}</dd>
         <dt>其他说明</dt>
         <dd className="editorial-prose">{current.notes || "未填写"}</dd>
         <dt>邮件投递</dt>
@@ -351,15 +534,23 @@ function ReviewForm({
           onClick={() => {
             if (!window.confirm("确认重试发送申请受理通知？")) return;
             void (async () => {
-              if (
-                await save.run(
-                  path + "/retry-mail",
-                  "POST",
-                  {},
-                  initial.revision,
-                )
-              )
-                await refresh(false);
+              const revision = initial.revision;
+              const verified = await save.run(
+                path + "/retry-mail",
+                "POST",
+                {},
+                revision,
+                formRef.current ?? undefined,
+                async () => {
+                  const next = await reload();
+                  return next &&
+                    next.application_id === initial.application_id &&
+                    next.revision > revision
+                    ? next
+                    : undefined;
+                },
+              );
+              if (verified) reset(verified);
             })();
           }}
         >
@@ -375,71 +566,108 @@ function ReviewForm({
         </Button>
       </div>
       <form
+        key={initial.revision}
+        ref={formRef}
         className="recruitment-admin__form"
         onSubmit={(event) => void submit(event)}
       >
-        <h3>审核意见</h3>
+        <h3>审核办理</h3>
         <p>
-          此处记录申请审查结果；成员任命与权限另按编纂宪章及组织管理制度办理。
+          仅展示服务器当前授权的操作。审核通过不自动任命或授予权限；向申请人的正式反馈不等同于邮件投递成功。
         </p>
-        <label>
-          申请状态
-          <Select
-            aria-label="申请状态"
-            value={status}
-            disabled={locked || terminal}
-            onChange={({ currentTarget }) => {
-              const next = statuses.safeParse(currentTarget.value);
-              if (next.success) {
-                setStatus(next.data);
+        {!allowed.length && <p>当前没有服务端核准的审核操作。</p>}
+        {!!allowed.length && (
+          <label>
+            办理动作
+            <Select
+              aria-label="办理动作"
+              value={action}
+              disabled={locked || terminal}
+              onChange={({ currentTarget }) => {
+                // The Radix option notification occurs after its trigger value
+                // changes. Do not mistake choosing the initial action for a
+                // request to discard an existing draft's content.
+                if ((message || note || assignee) && !confirmDiscard()) return;
+                const next = workflowAction.safeParse(currentTarget.value);
+                setAction(
+                  next.success && allowed.includes(next.data) ? next.data : "",
+                );
+                setMessage("");
+                setNote("");
+                setAssignee("");
+                if (formRef.current) beginFormSave(formRef.current);
+                clearDirty();
                 markDirty();
-              }
-            }}
-          >
-            {Object.entries(applicationLabels)
-              .filter(
-                ([code]) =>
-                  code === initial.status ||
-                  (!terminal &&
-                    (decided
-                      ? ["reviewing", "withdrawn"].includes(code)
-                      : code !== "pending")),
-              )
-              .map(([code, label]) => (
+              }}
+            >
+              <option value="">请选择</option>
+              {allowed.map((code) => (
                 <option key={code} value={code}>
-                  {label}
+                  {workflowActions[code]}
                 </option>
               ))}
-          </Select>
-        </label>
-        <label>
-          审核意见
-          <Textarea
-            value={review}
-            maxLength={2000}
-            rows={4}
-            autoComplete="off"
-            disabled={locked || terminal}
-            onChange={(e) => {
-              setReview(e.currentTarget.value);
-              markDirty();
-            }}
-          />
-        </label>
-        <label>
-          内部备注
-          <Textarea
-            value={note}
-            maxLength={2000}
-            rows={4}
-            autoComplete="off"
-            disabled={locked || terminal}
-            onChange={(e) => {
-              setNote(e.currentTarget.value);
-              markDirty();
-            }}
-          />
-        </label>
+            </Select>
+          </label>
+        )}
+        {action === "assign" && (
+          <label>
+            审核人员
+            <Select
+              required
+              aria-label="审核人员"
+              value={assignee}
+              disabled={locked || !handlers.isSuccess}
+              onChange={({ currentTarget }) => {
+                setAssignee(currentTarget.value);
+                markDirty();
+              }}
+            >
+              <option value="">请选择</option>
+              {handlers.isSuccess &&
+                handlers.data.items.map((item) => (
+                  <option key={item.id} value={String(item.id)}>
+                    {item.username} · 账号 #{item.id}
+                  </option>
+                ))}
+            </Select>
+            {handlers.isError && (
+              <p role="alert">无法读取审核人员，暂不能分派。</p>
+            )}
+          </label>
+        )}
+        {requiresMessage && (
+          <label>
+            向申请人公开的正式内容
+            <Textarea
+              required
+              value={message}
+              maxLength={2000}
+              rows={4}
+              autoComplete="off"
+              disabled={locked || terminal}
+              onChange={(e) => {
+                setMessage(e.currentTarget.value);
+                markDirty();
+              }}
+            />
+          </label>
+        )}
+        {!!action && (
+          <label>
+            内部备注
+            <Textarea
+              value={note}
+              maxLength={2000}
+              rows={4}
+              autoComplete="off"
+              disabled={locked || terminal}
+              onChange={(e) => {
+                setNote(e.currentTarget.value);
+                markDirty();
+              }}
+            />
+          </label>
+        )}
         <Feedback notice={save.notice} />
         {initial.revision !== current.revision && (
           <p role="alert">申请已变化，请重新读取并核对后再修改。</p>
@@ -453,12 +681,51 @@ function ReviewForm({
           >
             关闭
           </Button>
-          <Button type="submit" disabled={locked || terminal || !changed}>
-            {save.busy ? "处理中…" : "保存审核结果"}
+          <Button
+            type="submit"
+            disabled={
+              locked ||
+              terminal ||
+              !actionAllowed ||
+              (action === "assign" && !assignee)
+            }
+          >
+            {save.busy ? "处理中…" : "提交办理操作"}
           </Button>
         </div>
       </form>
-      <h3>审核操作记录</h3>
+      <h3>申请人可查看的正式交流</h3>
+      {current.messages?.length ? (
+        <ol className="recruitment-admin__history">
+          {current.messages.map((entry) => (
+            <li key={entry.id}>
+              {entry.at} · {actions[entry.kind] ?? "交流记录"}
+              <p className="editorial-prose">{entry.text}</p>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>暂无正式交流。</p>
+      )}
+      <h3>既有审核结果及内部备注</h3>
+      <p className="editorial-prose">{current.review_note || "暂无既有结果"}</p>
+      <p className="editorial-prose">
+        {current.internal_note || "暂无内部备注"}
+      </p>
+      <h3>办理时间线</h3>
+      {current.timeline?.length ? (
+        <ol className="recruitment-admin__history">
+          {current.timeline.map((entry, index) => (
+            <li key={index}>
+              {entry.at} · {actions[entry.action] ?? "状态更新"}
+              {entry.status ? ` · ${applicationLabels[entry.status]}` : ""}
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p>暂无办理时间线。</p>
+      )}
+      <h3>完整审核操作记录</h3>
       {current.history.length === 0 ? (
         <p>暂无审核操作。</p>
       ) : (
@@ -466,7 +733,16 @@ function ReviewForm({
           {current.history.map((event, index) => (
             <li key={index}>
               {event.at} · {actions[event.action] ?? "状态更新"}
-              {event.status ? " · " + applicationLabels[event.status] : ""}
+              {event.status
+                ? " · " +
+                  (Object.hasOwn(applicationLabels, event.status)
+                    ? applicationLabels[
+                        event.status as keyof typeof applicationLabels
+                      ]
+                    : ["mail_result", "mail_retry"].includes(event.action)
+                      ? mailLabel("", event.status)
+                      : "历史状态待核实")
+                : ""}
               {event.actor_id != null ? " · 操作账号 #" + event.actor_id : ""}
             </li>
           ))}
@@ -477,15 +753,21 @@ function ReviewForm({
 }
 
 function ApplicationDetail({ id, close }: { id: string; close: () => void }) {
-  const { confirmDiscard } = useEditor();
-  const query = useEditorQuery(
-    ["recruitment", "detail", id],
-    root + "/applications/" + encodeURIComponent(id),
-    detailSchema,
-    true,
-    0,
-  );
-  const current = queryData(query);
+  const { confirmDiscard, identity, epoch, read } = useEditor();
+  const query = useQuery({
+    queryKey: ["editor", identity.id, epoch, "recruitment-private-detail", id],
+    queryFn: ({ signal }) =>
+      read(root + "/applications/" + encodeURIComponent(id), detailSchema, {
+        signal,
+      }),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+    networkMode: "always",
+  });
+  const previous = queryData(query);
+  const current = previous?.application_id === id ? previous : undefined;
   const closeDialog = () => {
     if (confirmDiscard()) close();
   };
@@ -517,7 +799,11 @@ function ApplicationDetail({ id, close }: { id: string; close: () => void }) {
 }
 
 function Applications() {
-  const [status, setStatus] = useState("");
+  const { search: locationSearch } = useLocation();
+  const requested = new URLSearchParams(locationSearch).get("status");
+  const [status, setStatus] = useState(
+    requested && Object.hasOwn(applicationLabels, requested) ? requested : "",
+  );
   const [role, setRole] = useState("");
   const [search, setSearch] = useState("");
   const [applied, setApplied] = useState("");
@@ -532,14 +818,24 @@ function Applications() {
   if (status) params.set("status", status);
   if (role) params.set("role_id", role);
   if (applied) params.set("search", applied);
-  const query = useEditorQuery(
-    ["recruitment", "list"],
-    root + "/applications?" + params,
-    listSchema,
-    true,
-    0,
-  );
-  const data = queryData(query);
+  const { identity, epoch, read } = useEditor();
+  const query = useQuery({
+    queryKey: [
+      "editor",
+      identity.id,
+      epoch,
+      "recruitment-private-list",
+      params.toString(),
+    ],
+    queryFn: ({ signal }) =>
+      read(root + "/applications?" + params, listSchema, { signal }),
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+    networkMode: "always",
+  });
+  const data = query.isSuccess ? query.data : undefined;
   const last = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
   return (
     <section className="editorial-panel access-workspace">
@@ -633,6 +929,7 @@ function Applications() {
                     "申请人",
                     "意向岗位",
                     "申请状态",
+                    "审核人员",
                     "邮件投递",
                     "申请时间",
                     "操作",
@@ -651,7 +948,15 @@ function Applications() {
                     </td>
                     <td>{entry.name}</td>
                     <td>{roleLabels[entry.role_id] ?? "未知岗位"}</td>
-                    <td>{applicationLabels[entry.status]}</td>
+                    <td>
+                      {applicationLabels[entry.workflow_status ?? entry.status]}
+                    </td>
+                    <td>
+                      {entry.assigned_to
+                        ? entry.assigned_username ||
+                          `账号 #${entry.assigned_to}`
+                        : "未分派"}
+                    </td>
                     <td>{mailLabel(entry.mail_status, entry.mail_detail)}</td>
                     <td>{entry.created_at}</td>
                     <td>
@@ -718,11 +1023,12 @@ function ConfigForm({
   current: Config;
   reload: () => Promise<Config | undefined>;
 }) {
-  const { markDirty, clearDirty, confirmDiscard } = useEditor();
+  const editor = useEditor();
+  const { markDirty, clearDirty, confirmDiscard, runPending } = editor;
   const [base, setBase] = useState(current.revision);
   const [draft, setDraft] = useState(current);
   const [reloadGeneration, setReloadGeneration] = useState(0);
-  const save = useSave();
+  const save = useSave(editor);
   const [reloading, setReloading] = useState(false);
   const locked =
     save.busy || save.stale || reloading || base !== current.revision;
@@ -747,7 +1053,7 @@ function ConfigForm({
   async function refresh(discard: boolean) {
     if (reloading || (discard && !confirmDiscard(true))) return;
     setReloading(true);
-    const latest = await reload();
+    const latest = await runPending(reload);
     setReloading(false);
     if (latest) {
       setBase(latest.revision);
@@ -787,20 +1093,58 @@ function ConfigForm({
     }
     const payload = {
       open: draft.requested_open,
-      roles: draft.roles,
+      roles: draft.roles.map((role) => ({
+        ...role,
+        description: role.description.trim(),
+        collaboration: role.collaboration.trim(),
+        duties: role.duties.map((x) => x.trim()),
+        requirements: role.requirements.map((x) => x.trim()),
+        workload: role.workload?.trim() ?? null,
+      })),
       contacts: draft.contacts.map((c) => ({
         ...c,
+        name: c.name.trim(),
+        wechat: c.wechat.trim(),
         public: c.public && c.consent_confirmed,
       })),
       recruitment_email: draft.recruitment_email?.trim() || null,
       privacy_notice: draft.privacy_notice.trim(),
       notice_version: draft.notice_version.trim(),
     };
-    if (await save.run(root + "/config", "PUT", payload, base))
-      await refresh(false);
+    const verified = await save.run(
+      root + "/config",
+      "PUT",
+      payload,
+      base,
+      event.currentTarget,
+      async () => {
+        const latest = await reload();
+        if (
+          !latest ||
+          latest.revision <= base ||
+          latest.requested_open !== payload.open ||
+          latest.recruitment_email !== payload.recruitment_email ||
+          latest.privacy_notice !== payload.privacy_notice ||
+          latest.notice_version !== payload.notice_version ||
+          JSON.stringify(latest.roles) !== JSON.stringify(payload.roles) ||
+          JSON.stringify(latest.contacts) !== JSON.stringify(payload.contacts)
+        )
+          return undefined;
+        return latest;
+      },
+    );
+    if (verified) {
+      setBase(verified.revision);
+      setDraft(verified);
+      setReloadGeneration((n) => n + 1);
+    }
   }
   return (
-    <form className="recruitment-admin__form" onSubmit={(e) => void submit(e)}>
+    <form
+      key={reloadGeneration}
+      className="recruitment-admin__form"
+      onSubmit={(e) => void submit(e)}
+    >
       <p role="status">线上申请入口：{current.open ? "已开放" : "未开放"}</p>
       {!current.readiness.ready && (
         <section aria-label="尚未满足的开通条件">
@@ -855,8 +1199,17 @@ function ConfigForm({
         {draft.roles.map((role) => (
           <section className="editorial-form__section" key={role.id}>
             <h4>{roleLabels[role.id]}</h4>
+            <p>
+              当前实际入口：
+              {current.open &&
+              current.roles.find((item) => item.id === role.id)?.status ===
+                "recruiting"
+                ? "可受理该岗位申请"
+                : "未开放"}
+              ；以下设置保存后生效。
+            </p>
             <label>
-              招募状态
+              岗位招募状态（独立控制）
               <Select
                 aria-label={roleLabels[role.id] + "招募状态"}
                 value={role.status}

@@ -39,6 +39,7 @@ const importSchema = z
 const importResult = z.object({
   issuedCount: z.number().int().nonnegative(),
   skippedCount: z.number().int().nonnegative(),
+  revision: z.number().int().positive(),
 });
 const rosterSchema = z.array(
   z.object({
@@ -120,7 +121,7 @@ function useOperation() {
 }
 
 function Roster() {
-  const { identity, read, write } = useEditor();
+  const { identity, read, write, beginFormSave, commitFormSave } = useEditor();
   const canBind =
     roleAtLeast(identity.role, "SupervisorGeneral") &&
     effectiveContentAccessLevel(identity) >= 5;
@@ -141,7 +142,11 @@ function Roster() {
     people = queryData(peopleQuery);
   const op = useOperation();
   // Digest and operation ID are memory-only; credentials, records or raw JSON are never retained for replay.
-  const pending = useRef<{ digest: string; key: string } | null>(null);
+  const pending = useRef<{
+    digest: string;
+    key: string;
+    revision: number;
+  } | null>(null);
   const reload = () =>
     op.reload(async () => {
       const results = await Promise.all([
@@ -214,6 +219,7 @@ function Roster() {
                           key={row.revision}
                           className="editorial-form admin-directory-table__form"
                           onSubmit={(event) => {
+                            const element = event.currentTarget;
                             const value = form(event).get("character");
                             const characterId = value ? Number(value) : null;
                             if (
@@ -229,6 +235,7 @@ function Roster() {
                               !window.confirm("确认已核对人物档案的真实归属？")
                             )
                               return;
+                            const submitted = beginFormSave(element);
                             void op.run(async () => {
                               await write(
                                 "/api/roster/" + row.exam_no + "/character",
@@ -239,8 +246,31 @@ function Roster() {
                                     row.biography_revision ?? null,
                                 },
                                 row.revision,
+                                true,
                               );
-                              return "人物归属已更新。";
+                              const result = await rowsQuery.refetch();
+                              const actual = result.isSuccess
+                                ? result.data.find(
+                                    (item) => item.exam_no === row.exam_no,
+                                  )
+                                : undefined;
+                              if (
+                                !actual ||
+                                actual.revision <= row.revision ||
+                                (actual.character_id ?? null) !== characterId ||
+                                (row.biography_id !== null &&
+                                  row.biography_id !== undefined &&
+                                  ((actual.biography_character_id ?? null) !==
+                                    characterId ||
+                                    (actual.biography_revision ?? 0) <=
+                                      (row.biography_revision ?? 0)))
+                              )
+                                throw new RosterReadbackFailure(
+                                  "写入已返回，人物归属尚未核对。请重新读取名册。",
+                                );
+                              commitFormSave(submitted);
+                              await metaQuery.refetch();
+                              return "人物归属已更新并核对。";
                             });
                           }}
                         >
@@ -331,28 +361,46 @@ function Roster() {
               return;
             }
             if (!window.confirm("确认导入已核对的名册条目？")) return;
+            const submitted = beginFormSave(element);
             void op.run(async () => {
               const body = JSON.stringify(parsed.data);
               const digest = Array.from(
                 new Uint8Array(
                   await crypto.subtle.digest(
                     "SHA-256",
-                    new TextEncoder().encode(metaRevision + "\n" + body),
+                    new TextEncoder().encode(body),
                   ),
                 ),
               ).join(".");
-              if (pending.current?.digest !== digest)
-                pending.current = { key: crypto.randomUUID(), digest };
-              const result = await read("/api/roster", importResult, {
-                method: "POST",
-                body,
-                headers: {
-                  "Idempotency-Key": pending.current.key,
-                  "If-Match": '"' + metaRevision + '"',
-                },
-              });
-              pending.current = null;
-              element.reset();
+              if (pending.current && pending.current.digest !== digest)
+                throw new RosterReadbackFailure(
+                  "上次导入结果尚待核对，请使用相同提交内容及原操作凭据重试，避免重复写入。",
+                );
+              pending.current ??= {
+                key: crypto.randomUUID(),
+                digest,
+                revision: metaRevision,
+              };
+              const attempt = pending.current;
+              let result: z.infer<typeof importResult>;
+              try {
+                result = await read("/api/roster", importResult, {
+                  method: "POST",
+                  body,
+                  headers: {
+                    "Idempotency-Key": attempt.key,
+                    "If-Match": '"' + attempt.revision + '"',
+                  },
+                });
+              } catch (error) {
+                if (
+                  error instanceof ApiError &&
+                  error.status < 500 &&
+                  (error.status !== 409 || error.currentRevision !== undefined)
+                )
+                  pending.current = null;
+                throw error;
+              }
               const summary =
                 "已更新 " +
                 result.issuedCount +
@@ -367,6 +415,27 @@ function Roster() {
                 throw new RosterReadbackFailure(
                   summary + "重新读取失败，请重新读取名册核对结果。",
                 );
+              const latest = refreshed[1];
+              if (
+                !latest?.isSuccess ||
+                latest.data.revision < result.revision ||
+                result.revision !== attempt.revision + 1 ||
+                result.issuedCount + result.skippedCount !==
+                  parsed.data.entries.length ||
+                !refreshed[0]?.isSuccess ||
+                parsed.data.entries.filter((entry) =>
+                  refreshed[0]!.data?.some(
+                    (row) =>
+                      row.exam_no === entry.examNo &&
+                      row.legal_name === entry.legalName,
+                  ),
+                ).length < result.issuedCount
+              )
+                throw new RosterReadbackFailure(
+                  summary + "名册修订尚未核对，请重新读取。",
+                );
+              pending.current = null;
+              if (commitFormSave(submitted)) element.reset();
               return summary;
             });
           }}

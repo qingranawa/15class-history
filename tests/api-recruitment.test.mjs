@@ -234,7 +234,7 @@ for (const [name, load] of implementations) {
         assert.equal(cfg0.open, false);
         assert.deepEqual(
           cfg0.roles.map((r) => r.status),
-          Array(4).fill("pending"),
+          Array(4).fill("recruiting"),
         );
         assert.deepEqual(cfg0.contacts, []);
         assert.equal(cfg0.direct_application_min_age, 14);
@@ -244,7 +244,8 @@ for (const [name, load] of implementations) {
         assert.equal((await getAdmin("/config", wrongRole)).status, 403);
         assert.equal((await call("GET", "/admin/config")).status, 401);
         const config = await (await getAdmin("/config")).json();
-        assert.equal(config.revision, 1);
+        // One-time canonical role initialization advances the config CAS revision.
+        assert.equal(config.revision, 2);
         const update = {
           open: true,
           roles: config.roles.map((role, i) => ({
@@ -263,11 +264,16 @@ for (const [name, load] of implementations) {
           notice_version: "test-policy-1",
         };
         env.RECRUITMENT_POLICY_SHA256 = approvalHash(env, update);
-        const cfgResult = await mutate("/config", update, 1, deputy);
+        const cfgResult = await mutate(
+          "/config",
+          update,
+          config.revision,
+          deputy,
+        );
         assert.equal(cfgResult.status, 200, await cfgResult.clone().text());
         const cfg1 = await cfgResult.json();
         assert.equal(cfg1.open, true);
-        assert.equal(cfg1.revision, 2);
+        assert.equal(cfg1.revision, config.revision + 1);
         assert.deepEqual((await (await call("GET", "")).json()).contacts, []);
         env.RECRUITMENT_CONTACTS_APPROVED = "true";
         env.RECRUITMENT_CONTACTS_SHA256 = hash(JSON.stringify(update.contacts));
@@ -280,11 +286,20 @@ for (const [name, load] of implementations) {
         assert.equal("contacts" in redactedCfg, false);
         assert.equal("recruitment_email" in redactedCfg, false);
         assert.equal(
-          (await mutate("/config", { roles: update.roles }, 2, pluginConfig))
-            .status,
+          (
+            await mutate(
+              "/config",
+              { roles: update.roles },
+              cfg1.revision,
+              pluginConfig,
+            )
+          ).status,
           400,
         );
-        assert.equal((await mutate("/config", update, 1)).status, 409);
+        assert.equal(
+          (await mutate("/config", update, config.revision)).status,
+          409,
+        );
         assert.equal(
           (await post({ ...fixtures, age_14_or_over: false })).status,
           400,
@@ -595,7 +610,7 @@ for (const [name, load] of implementations) {
             await mutate(
               "/config",
               { ...update, privacy_notice: "未经核准更新" },
-              2,
+              cfg1.revision,
             )
           ).status,
           409,
@@ -607,7 +622,7 @@ for (const [name, load] of implementations) {
             privacy_notice: "未经核准更新",
             notice_version: "test-policy-2",
           },
-          2,
+          cfg1.revision,
         );
         assert.equal(changedPrivacy.status, 409);
         assert.equal((await (await call("GET", "")).json()).open, true);
@@ -619,13 +634,20 @@ for (const [name, load] of implementations) {
         // Only after the independent approval pin changes may a new candidate
         // be stored; without its separately approved notice it remains closed.
         env.RECRUITMENT_POLICY_SHA256 = approvalHash(env, pendingConfig);
-        const drafted = await mutate("/config", pendingConfig, 2);
+        const drafted = await mutate("/config", pendingConfig, cfg1.revision);
         assert.equal(drafted.status, 200);
-        assert.equal((await drafted.json()).open, false);
+        const pendingRevision = await drafted.json();
+        assert.equal(pendingRevision.open, false);
+        assert.equal(pendingRevision.revision, cfg1.revision + 1);
         // Scoped MCP can change a single known status without seeing or
         // overwriting the protected contact and mail configuration.
         const oneRole = { roles: [{ id: "writer", status: "recruiting" }] };
-        const scopeChange = await mutate("/config", oneRole, 3, pluginConfig);
+        const scopeChange = await mutate(
+          "/config",
+          oneRole,
+          pendingRevision.revision,
+          pluginConfig,
+        );
         assert.equal(scopeChange.status, 200, await scopeChange.clone().text());
         const scopeCfg = await scopeChange.json();
         assert.equal(
@@ -647,7 +669,7 @@ for (const [name, load] of implementations) {
                   { id: "writer", status: "paused" },
                 ],
               },
-              4,
+              scopeCfg.revision,
               pluginConfig,
             )
           ).status,
@@ -658,7 +680,7 @@ for (const [name, load] of implementations) {
             await mutate(
               "/config",
               { roles: [], recruitment_email: "synthetic@example.invalid" },
-              4,
+              scopeCfg.revision,
               pluginConfig,
             )
           ).status,
@@ -924,7 +946,7 @@ for (const [name, load] of implementations) {
           notice_version: "test-policy-1",
         };
         env.RECRUITMENT_POLICY_SHA256 = approvalHash(env, approvedConfig);
-        const actual = await putCfg(approvedConfig, 1);
+        const actual = await putCfg(approvedConfig, initial.revision);
         assert.equal(actual.status, 200, await actual.clone().text());
         assert.equal((await actual.json()).open, true);
         const proposal = (n) => ({
