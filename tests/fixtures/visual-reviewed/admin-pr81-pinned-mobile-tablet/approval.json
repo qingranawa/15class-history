@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 2,
+  "sourceCommit": "27b41caa6185832724ebb21b80ee0df8974163e7",
+  "sourceTree": "ca0402a097a7231f52ff9ab5b4bf8962a4e46688",
+  "runId": 52529081661,
+  "jobId": 162519734547,
+  "artifactId": 18149291793,
+  "officialArtifactDigest": "sha256:6b49883736e60d653b6a59842c1bb17c8e6b8990f5debcae12af13010705ee26",
+  "officialArtifactSizeBytes": 2168717,
+  "reviewAuditSha256": "e5cd67476e28c1d24dbae45aa33168502714f7a7ef8b4086b1dc9a418f45f5e4",
+  "review": "总管逐图复核官方 CI 合成场景，项目负责人 2026-12-29 21:53 UTC+8 明确批准仅指定12个场景更新参考；不改变阈值或其他浏览器。",
+  "route": "/admin",
+  "role": "Chairperson",
+  "engine": "chromium",
+  "browserVersion": "160.0.8195.19",
+  "context": {
+    "profile": "pinned-node-trixie-container",
+    "configuredContainerImage": "node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7",
+    "osRelease": {
+      "VERSION_ID": "13",
+      "VERSION_CODENAME": "trixie",
+      "ID": "debian"
+    },
+    "platform": "linux",
+    "architecture": "x64"
+  },
+  "historicalBaseline": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+  "scenes": {
+    "admin-320x900-light": {
+      "width": 320,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "a858a164a0670c4f749a7ef188ea78a7bf8760a8a9ff0dd76be38c324c6bf2cd",
+      "historicalBeforeRgbaSha256": "609288a4fdaa8d7b318de2268d2c1d68bc1c77cdfff9c3a3248715e8916eb738",
+      "approvedAfterPngSha256": "ed2e75caa039206036e0680e68bb83d54cf5cec316867a1cbfaafa28931b5845",
+      "approvedAfterRgbaSha256": "01675be7d7e52aa09a899d7c548ca56b14371ca719935e9df48edf846cb2a64e",
+      "comparisonDiffPngSha256": "b2c3d9749f0970382ad8edd15b357c8af8bb8d617dae3c5b2ef90a39f091d771",
+      "historicalChangedPercent": 8.474305555555556,
+      "previousReferenceChangedPercent": 8.474305555555556
+    },
+    "admin-320x900-dark": {
+      "width": 320,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "8619317acb77259574f87ee49fd8161274dc24dafb65652831be7c413846ca93",
+      "historicalBeforeRgbaSha256": "198b50b58e76cafd9a20e0a0ee6ae28cda48844394c5ec596efac5230a318209",
+      "approvedAfterPngSha256": "196c12e86091c5205ba23d0bc5f0625e50b270f04a510b0d5462cf6efb1e7a6e",
+      "approvedAfterRgbaSha256": "22afb801c6737694716fa1e86adea2ca8c4cfb4c06f34cc8e764cf6ea962143d",
+      "comparisonDiffPngSha256": "e522b57646dfb8ba6022c9acce9014ef29ba22c3a94f468e7bad270f1149d1a1",
+      "historicalChangedPercent": 8.492013888888888,
+      "previousReferenceChangedPercent": 8.492013888888888
+    },
+    "admin-390x900-light": {
+      "width": 390,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "65181328ce50390eae097704c97053e76bea975b7e7ddfb6f323ef22cbfbb55b",
+      "historicalBeforeRgbaSha256": "684f85df1001ff6586b97ceb4b4941fc68ff29fd20039a703bdbcb6a408a9d65",
+      "approvedAfterPngSha256": "3252886e68c8795d04f67a1a0d39301edf8c1ba4127408294bc96c71e53576cf",
+      "approvedAfterRgbaSha256": "37ed9d7bbb3c2d19022053996355222696e63b6806d2ff80c2ac0395357c455f",
+      "comparisonDiffPngSha256": "8ebe4c80ac426c53c765389bd408e6327d783daa6df178a62f1b3e862cc9172f",
+      "historicalChangedPercent": 7.775498575498576,
+      "previousReferenceChangedPercent": 7.775498575498576
+    },
+    "admin-390x900-dark": {
+      "width": 390,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "d4fcde097f2ce233d6a8a5b7898f4eb69abe7a24ce1e0bc62fcd1b73151a17d4",
+      "historicalBeforeRgbaSha256": "0362d6783be049dd2ab3f0a0b9bf2fd785dfae2a1ccdb55c48d4ae4609421008",
+      "approvedAfterPngSha256": "39d1d19fc262371a66e63bfff2123ca2a15b3d249938d5f486580d0afd7afccc",
+      "approvedAfterRgbaSha256": "8d04596d66a1471092d4b9fa16ccf707ff02c9b0121ee7ebd01e871fe8820232",
+      "comparisonDiffPngSha256": "f7fded1e35dee71ac3fd4172582c57fb03587b534e1d4ea1eb9bd8f384687885",
+      "historicalChangedPercent": 7.813675213675214,
+      "previousReferenceChangedPercent": 7.813675213675214
+    },
+    "admin-768x900-light": {
+      "width": 768,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "f69151ffe3ea76592cfae9fd512640be2a76addaf172d747e3a3df433b48ca97",
+      "historicalBeforeRgbaSha256": "19219534822b8c0bde8995e2bc6cf952a441b4c0ea9ae4df68e0cccdbe243ca6",
+      "approvedAfterPngSha256": "f6e16016895cf69e519ba235043996511b68caa16f4de4acfa469ae42878491e",
+      "approvedAfterRgbaSha256": "abef85036a74ec6779a452f768cbbb2228d463e1beb8966b7f09a12ec32dd7d6",
+      "comparisonDiffPngSha256": "aa8344c6eb9918900744ad2784aae3f1e88bd4dd62cd0aec0f314472276d3407",
+      "historicalChangedPercent": 6.357928240740741,
+      "previousReferenceChangedPercent": 6.357928240740741
+    },
+    "admin-768x900-dark": {
+      "width": 768,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "5bd569eb6f45ccd2d5e739fba7633f731f9bc024f424d59fa65ba1762bfcc4d3",
+      "historicalBeforeRgbaSha256": "c0caff7099c16f73be537583bde7aa17fdc191c5da66afcb85a6abb62dbe8408",
+      "approvedAfterPngSha256": "abb19b97a5ccf41b528cf755e5d33be45dd27d65fbfb064ea857a223017acb63",
+      "approvedAfterRgbaSha256": "13e185b21766f7eb053c193bb34263ac3c21dfa626c0796cd8e1748c4ca9391a",
+      "comparisonDiffPngSha256": "30b296782213983b6f3fdb7687c43f41a2f8a5f8aa35605bb552b65900652d28",
+      "historicalChangedPercent": 6.368923611111112,
+      "previousReferenceChangedPercent": 6.368923611111112
+    }
+  },
+  "renderedSourceCommit": "1194c9cfb90cd8645228dbc016c22a46a637b360",
+  "renderedSourceTree": "ca0402a097a7231f52ff9ab5b4bf8962a4e46688"
+}

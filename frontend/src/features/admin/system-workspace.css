@@ -1,0 +1,97 @@
+.system-section {
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+.system-section .editorial-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 1rem;
+}
+.system-log-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.system-log-pagination > div {
+  display: flex;
+  gap: 0.5rem;
+}
+.system-log-details {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.system-log-details dt {
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+.system-log-details dd {
+  margin: 0 0 0.5rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .admin-directory-table:has(.system-adaptive-table) {
+    max-height: none;
+    overflow: visible;
+  }
+  .system-adaptive-table {
+    display: grid;
+    width: 100%;
+    white-space: normal;
+  }
+  .system-adaptive-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .system-adaptive-table tbody {
+    display: grid;
+  }
+  .system-adaptive-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .system-adaptive-table tr:last-child {
+    border-bottom: 0;
+  }
+  .access-workspace__scroll .system-adaptive-table td {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .system-adaptive-table td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+    margin-bottom: 0.125rem;
+  }
+  .system-adaptive-table td:first-child,
+  .system-adaptive-table td:last-child,
+  .system-adaptive-table td[colspan] {
+    grid-column: 1 / -1;
+  }
+  .system-adaptive-table td:last-child {
+    padding-top: 0.25rem;
+  }
+  .admin-directory-table
+    .system-adaptive-table
+    td:last-child
+    [data-slot="button"] {
+    min-height: 44px;
+  }
+  .system-adaptive-table .admin-directory-table__form {
+    min-width: 0;
+  }
+}

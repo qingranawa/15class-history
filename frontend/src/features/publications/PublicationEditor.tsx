@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Checkbox,
@@ -19,6 +19,7 @@ import {
   kindPath,
   recordPath,
   kinds,
+  publicationSchema,
   relationKinds,
   relationTypes,
   visibilities,
@@ -168,7 +169,7 @@ export function PublicationEditor({
   row?: Publication;
   categories: PublicationCategory[];
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (id: string) => void;
 }) {
   const editor = useEditor();
   const [draft, setDraft] = useState(() => initialDraft(row));
@@ -188,28 +189,126 @@ export function PublicationEditor({
       draft.relations.map((r, i) => (i === index ? { ...r, ...value } : r)),
     );
   }
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
-    const submitted = editor.beginFormSave(event.currentTarget);
+  const [blocked, setBlocked] = useState(false);
+  const pending = useRef<{
+    token: ReturnType<typeof editor.beginFormSave>;
+    value: ReturnType<typeof payload>;
+    receipt: Publication | null;
+  } | null>(null);
+  const lock = useRef(false);
+  function matches(actual: Publication, expected: ReturnType<typeof payload>) {
+    const { relations, audience_user_ids, body, signatory, ...fields } =
+      expected;
+    return (
+      Object.entries(fields).every(
+        ([key, value]) => actual[key as keyof Publication] === value,
+      ) &&
+      actual.body === body.trim() &&
+      (actual.signatory || "") === (signatory || "") &&
+      JSON.stringify(actual.audience_user_ids) ===
+        JSON.stringify(audience_user_ids) &&
+      JSON.stringify(
+        actual.relations.map((r) => [
+          r.kind,
+          r.target_id,
+          r.relation_type,
+          r.label || "",
+        ]),
+      ) ===
+        JSON.stringify(
+          relations.map((r) => [
+            r.kind,
+            r.target_id,
+            r.relation_type,
+            r.label || "",
+          ]),
+        )
+    );
+  }
+  async function verifyPending() {
+    const current = pending.current;
+    if (!current) throw new Error("没有待核对的草稿保存。");
+    if (!current.receipt) {
+      const receipt = await editor.writeResult(
+        row ? recordPath(kind, row.id) : kindPath(kind),
+        row ? "PUT" : "POST",
+        current.value,
+        row?.revision,
+        true,
+        publicationSchema,
+      );
+      current.receipt = receipt;
+    }
+    const receipt = current.receipt;
+    if (
+      receipt.kind !== kind ||
+      !new RegExp(
+        kind === "document" ? "^DOC-[0-9a-f-]{36}$" : "^ANN-[0-9a-f-]{36}$",
+        "i",
+      ).test(receipt.id) ||
+      (row
+        ? receipt.id !== row.id || receipt.revision <= row.revision
+        : receipt.revision !== 1) ||
+      !matches(receipt, current.value)
+    )
+      throw new Error(
+        "服务器保存回执与提交内容不一致，请返回管理列表人工核对。",
+      );
+    const actual = await editor.read(
+      recordPath(kind, receipt.id),
+      publicationSchema,
+    );
+    if (
+      actual.id !== receipt.id ||
+      actual.revision !== receipt.revision ||
+      actual.kind !== kind ||
+      !matches(actual, current.value)
+    )
+      throw new Error("草稿读回尚未匹配本次修订，请核对最新记录。");
+    if (!editor.commitFormSave(current.token))
+      throw new Error("提交时的内容已核对，后续修改仍待处理。");
+    pending.current = null;
+    setBlocked(false);
+    editor.clearManualDirty();
+    editor.refreshQueries();
+    onSaved(actual.id);
+  }
+  async function runSave() {
+    if (lock.current) return;
+    lock.current = true;
     setBusy(true);
     setError("");
     try {
-      await editor.write(
-        row ? recordPath(kind, row.id) : kindPath(kind),
-        row ? "PUT" : "POST",
-        payload(kind, draft),
-        row?.revision,
-      );
-      if (editor.commitFormSave(submitted)) {
-        editor.clearDirty();
-        onSaved();
-      } else
-        setError("提交时的内容已保存，后续修改仍保留，请核对最新修订后继续。");
+      await editor.runPending(verifyPending);
     } catch (e) {
+      if (
+        !pending.current?.receipt &&
+        e instanceof ApiError &&
+        e.status < 500 &&
+        e.status !== 409
+      ) {
+        pending.current = null;
+        setBlocked(false);
+      } else setBlocked(true);
       setError(publicationError(e));
     } finally {
+      lock.current = false;
       setBusy(false);
+    }
+  }
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || blocked) return;
+    try {
+      const value = payload(kind, draft);
+      pending.current = {
+        token: editor.beginFormSave(event.currentTarget),
+        value,
+        receipt: null,
+      };
+      await runSave();
+    } catch (e) {
+      setError(publicationError(e));
     }
   }
   const available = categories.filter(
@@ -221,7 +320,7 @@ export function PublicationEditor({
         row ? "编辑" + kinds[kind] + "草稿" : "新建" + kinds[kind] + "草稿"
       }
       onSubmit={save}
-      disabled={busy}
+      disabled={busy || blocked}
       returnAction={
         <Button
           type="button"
@@ -235,9 +334,15 @@ export function PublicationEditor({
         </Button>
       }
       submitAction={
-        <Button type="submit" disabled={busy}>
-          {busy ? "正在保存…" : "保存草稿"}
-        </Button>
+        blocked ? (
+          <Button type="button" disabled={busy} onClick={() => void runSave()}>
+            重新核对草稿
+          </Button>
+        ) : (
+          <Button type="submit" disabled={busy}>
+            {busy ? "正在保存…" : "保存草稿"}
+          </Button>
+        )
       }
       status={
         <>
@@ -245,6 +350,9 @@ export function PublicationEditor({
             保存草稿不等于正式发布或生效；审核、发布及效力变更由各自独立流程处理。
           </p>
           {error && <p role="alert">{error}</p>}
+          {blocked && (
+            <p>保持本次提交内容不变；已有回执时只读核对，不重复创建草稿。</p>
+          )}
         </>
       }
     >

@@ -1,7 +1,8 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Select, Checkbox } from "@/components/ui/controls";
+import { FormField, Input, Checkbox, Select } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/states";
 import {
@@ -257,7 +258,6 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
   const location = useLocation();
   const search = new URLSearchParams(location.search);
   const initialStatus = search.get("status") ?? "";
-  const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState(
     Object.hasOwn(statuses, initialStatus) ? initialStatus : "",
@@ -325,21 +325,17 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
     if (!editor.confirmDiscard()) return;
     setMode("list");
     setSelected(null);
+    setNotice("");
     void list.refetch();
   }
-  function saved() {
-    setMode("list");
-    setSelected(null);
-    setNotice("草稿已保存，未执行正式发布。");
+  function saved(id: string) {
+    setSelected(id);
+    setMode("detail");
+    setNotice("草稿已保存并核对，未执行正式发布。");
     void list.refetch();
   }
   function filter(setter: (value: string) => void, value: string) {
     setter(value);
-    setPage(1);
-  }
-  function searchList(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setQuery(q.trim());
     setPage(1);
   }
   const heading = kinds[kind] + "管理";
@@ -366,6 +362,7 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
   if (mode === "detail" || mode === "edit") {
     return (
       <div className="access-workspace publication-workspace">
+        {notice && <p role="status">{notice}</p>}
         {row ? (
           <PublicationDetail
             key={row.id}
@@ -396,7 +393,7 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
       className="access-workspace publication-workspace"
       aria-labelledby="publication-workspace-title"
     >
-      <div className="access-workspace__heading publication-heading">
+      <div className="access-workspace__heading publication-heading admin-workspace-heading">
         <div>
           <h1 id="publication-workspace-title">{heading}</h1>
           <p>
@@ -438,93 +435,96 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
           正式发布授权尚未启用。可按当前账户权限管理草稿；审核或草稿完成不等于正式发布。
         </p>
       )}
-      <form
-        className="publication-filter-form"
-        aria-label={heading + "筛选"}
-        onSubmit={searchList}
+      <nav
+        className="publication-actions publication-queues"
+        aria-label={heading + "工作队列"}
       >
-        <FormField label="搜索">
-          <Input
-            type="search"
-            value={q}
-            placeholder="标题、文号或发文机构"
-            onChange={(e) => setQ(e.currentTarget.value)}
-          />
-        </FormField>
-        <FormField label="发布状态">
+        <div className="publication-queues__desktop" data-dirty-ignore="">
+          {[["", "全部工作"] as const, ...Object.entries(statuses)].map(
+            ([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                aria-pressed={status === value}
+                variant={status === value ? "default" : "outline"}
+                onClick={() => filter(setStatus, value)}
+              >
+                {label}
+              </Button>
+            ),
+          )}
+        </div>
+        <label className="publication-queues__mobile" data-dirty-ignore="">
+          工作队列
           <Select
             value={status}
-            onChange={(e) => filter(setStatus, e.currentTarget.value)}
+            aria-label={heading + "工作队列状态"}
+            onChange={(event) => filter(setStatus, event.currentTarget.value)}
           >
-            <option value="">全部状态</option>
+            <option value="">全部工作</option>
             {Object.entries(statuses).map(([value, label]) => (
               <option key={value} value={value}>
                 {label}
               </option>
             ))}
           </Select>
-        </FormField>
-        {kind === "document" && (
-          <FormField label="文件效力">
-            <Select
-              value={effect}
-              onChange={(e) => filter(setEffect, e.currentTarget.value)}
-            >
-              <option value="">全部效力</option>
-              {Object.entries(effects).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-        )}
-        <FormField label="访问范围">
-          <Select
-            value={visibility}
-            onChange={(e) => filter(setVisibility, e.currentTarget.value)}
-          >
-            <option value="">全部范围</option>
-            {Object.entries(visibilities).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        </FormField>
-        <FormField label="分类">
-          <Select
-            value={category}
-            onChange={(e) => filter(setCategory, e.currentTarget.value)}
-          >
-            <option value="">全部分类</option>
-            {categoriesData
-              .filter((c) => c.kind === kind)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.active ? "" : "（停用）"}
-                </option>
-              ))}
-          </Select>
-        </FormField>
-        <Button type="submit">搜索</Button>
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => {
-            setQ("");
-            setQuery("");
-            setStatus("");
-            setEffect("");
-            setVisibility("");
-            setCategory("");
-            setPage(1);
-          }}
-        >
-          清除筛选
-        </Button>
-      </form>
+        </label>
+      </nav>
+      <SearchToolbar
+        title={heading}
+        fields={{
+          q: {
+            label: "搜索",
+            value: query,
+            placeholder: "标题、文号或发文机构",
+          },
+          status: {
+            label: "发布状态",
+            value: status,
+            options: [["", "全部状态"], ...Object.entries(statuses)],
+          },
+          ...(kind === "document"
+            ? {
+                effect: {
+                  label: "文件效力",
+                  value: effect,
+                  options: [["", "全部效力"], ...Object.entries(effects)],
+                },
+              }
+            : {}),
+          visibility: {
+            label: "访问范围",
+            value: visibility,
+            options: [["", "全部范围"], ...Object.entries(visibilities)],
+          },
+          category: {
+            label: "分类",
+            value: category,
+            options: [
+              ["", "全部分类"],
+              ...categoriesData
+                .filter((c) => c.kind === kind)
+                .map(
+                  (c) =>
+                    [
+                      String(c.id),
+                      c.name + (c.active ? "" : "（停用）"),
+                    ] as const,
+                ),
+            ],
+          },
+        }}
+        count={listData?.total}
+        onApply={(next) => {
+          setQuery(next.q.trim());
+          setStatus(next.status);
+          if ("effect" in next) setEffect(String(next.effect));
+          setVisibility(next.visibility);
+          setCategory(next.category);
+          setPage(1);
+        }}
+      />
       {categories.isError && (
         <p role="status">
           分类暂无法读取。
@@ -603,6 +603,7 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
                           aria-label={"查看详情：" + item.title}
                           onClick={() => {
                             setSelected(item.id);
+                            setNotice("");
                             setMode("detail");
                           }}
                         >

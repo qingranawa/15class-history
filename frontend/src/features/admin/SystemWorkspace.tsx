@@ -1,3 +1,4 @@
+import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useRef, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -8,7 +9,7 @@ import {
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import { permissionLabel } from "@/session/staff-roles";
-import { auditActionLabel } from "./audit-labels";
+import { auditActionLabel, auditActionOptions } from "./audit-labels";
 import "./access-workspace.css";
 import "./admin-directory-table.css";
 import {
@@ -20,7 +21,10 @@ import {
   writeError,
 } from "@/features/editorial/lifecycle";
 
-import { Input, Select } from "@/components/ui/controls";
+import { FormField, Input, Select } from "@/components/ui/controls";
+import { Dialog } from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/states";
+import "./system-workspace.css";
 
 import { Button } from "@/components/ui/button";
 
@@ -73,6 +77,14 @@ const logs = z.array(
     created_at: z.string().nullish(),
   }),
 );
+const logPage = z.object({
+  items: logs,
+  page: z.number().int().positive(),
+  pageSize: z.number().int().positive(),
+  total: count,
+  hasMore: z.boolean(),
+});
+type AuditRow = z.infer<typeof logs>[number];
 const config = z.object({
   users: count,
   records: count,
@@ -156,8 +168,16 @@ function useAction() {
   return { run, reload, notice, busy, stale };
 }
 function UserWorkspace() {
-  const { identity, read, write, epoch, clearDirty, confirmDiscard } =
-    useEditor();
+  const {
+    identity,
+    read,
+    write,
+    epoch,
+    clearDirty,
+    confirmDiscard,
+    beginFormSave,
+    commitFormSave,
+  } = useEditor();
   const client = useQueryClient();
   const list = useEditorQuery(["system-users"], "/api/users", users);
   const rows = queryData(list);
@@ -166,6 +186,25 @@ function UserWorkspace() {
     null,
   );
   const [showAdd, setShowAdd] = useState(false);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [boundFilter, setBoundFilter] = useState("");
+  const [levelFilter, setLevelFilter] = useState("");
+  const [roleChoice, setRoleChoice] = useState<(typeof roles)[number]>("user");
+  const visible = rows?.filter(
+    (row) =>
+      row.id === edit?.id ||
+      ((!search.trim() ||
+        row.username
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase())) &&
+        (!roleFilter || row.role === roleFilter) &&
+        (!boundFilter || row.bound === (boundFilter === "bound")) &&
+        (!levelFilter ||
+          (isHighestCommitteeRole(row.role)
+            ? "committee"
+            : String(row.access_level)) === levelFilter)),
+  );
   const director = isHighestCommitteeRole(identity.role);
   const creationRoles = director ? roles : roles.slice(0, 4);
   const editingRoles = director
@@ -184,7 +223,7 @@ function UserWorkspace() {
   }
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (action.busy || action.stale) return;
+    if (action.busy || action.stale || list.isError) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const username = String(data.get("username") ?? "").trim();
@@ -236,41 +275,101 @@ function UserWorkspace() {
   }
   return (
     <section className="editorial-panel">
-      <h2>用户管理</h2>
-      <p>账号角色和内容访问等级分别管理。</p>
+      <header className="admin-workspace-heading">
+        <h2>用户管理</h2>
+        <p>
+          账号角色决定编纂工作职责；内容访问等级单独管理。班级身份不随角色变更而自动绑定。
+        </p>
+      </header>
+      {rows && (
+        <p>
+          共 {rows.length} 个账号 · 已绑定{" "}
+          {rows.filter((row) => row.bound).length} · 委员{" "}
+          {rows.filter((row) => row.role !== "user").length}
+        </p>
+      )}
+      <SearchToolbar
+        title="账号"
+        fields={{
+          search: {
+            label: "搜索账号",
+            value: search,
+            placeholder: "按用户名搜索",
+          },
+          role: {
+            label: "筛选职务角色",
+            value: roleFilter,
+            options: [
+              ["", "全部职务"],
+              ...roles.map((role) => [role, labels[role]] as const),
+            ],
+          },
+          level: {
+            label: "筛选职员访问等级",
+            value: levelFilter,
+            options: [
+              ["", "全部访问等级"],
+              ["committee", "委员会最高权限"],
+              ...[0, 1, 2, 3, 4, 5].map(
+                (value) => [String(value), `Lv.${value}`] as const,
+              ),
+            ],
+          },
+          bound: {
+            label: "筛选班级绑定",
+            value: boundFilter,
+            options: [
+              ["", "全部身份状态"],
+              ["bound", "已绑定"],
+              ["unbound", "未绑定"],
+            ],
+          },
+        }}
+        count={visible?.length}
+        onApply={(next) => {
+          setSearch(next.search);
+          setRoleFilter(next.role);
+          setLevelFilter(next.level);
+          setBoundFilter(next.bound);
+        }}
+        actions={
+          <>
+            <Button
+              variant="default"
+              size="sm"
+              type="button"
+              disabled={action.busy}
+              onClick={() => {
+                if (!confirmDiscard()) return;
+                setEdit(null);
+                setShowAdd(!showAdd);
+              }}
+            >
+              {showAdd ? "取消创建" : "创建委员账号"}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={action.busy}
+              onClick={() => {
+                if (!confirmDiscard(true)) return;
+                void action.reload(async () => {
+                  const result = await list.refetch();
+                  if (!result.isSuccess) return false;
+                  clearDirty();
+                  setEdit(null);
+                  setShowAdd(false);
+                  return true;
+                });
+              }}
+            >
+              刷新用户
+            </Button>
+          </>
+        }
+      />
       {action.notice()}
-      <div className="editorial-actions">
-        <Button
-          variant="unstyled"
-          type="button"
-          disabled={action.busy}
-          onClick={() => {
-            if (!confirmDiscard()) return;
-            setEdit(null);
-            setShowAdd(!showAdd);
-          }}
-        >
-          {showAdd ? "取消创建" : "创建委员账号"}
-        </Button>
-        <Button
-          variant="unstyled"
-          type="button"
-          disabled={action.busy}
-          onClick={() => {
-            if (!confirmDiscard(true)) return;
-            void action.reload(async () => {
-              const result = await list.refetch();
-              if (!result.isSuccess) return false;
-              clearDirty();
-              setEdit(null);
-              setShowAdd(false);
-              return true;
-            });
-          }}
-        >
-          刷新用户
-        </Button>
-      </div>
       {showAdd && (
         <form className="editorial-form" method="post" onSubmit={create}>
           <label>
@@ -306,9 +405,9 @@ function UserWorkspace() {
             </Select>
           </label>
           <Button
-            variant="unstyled"
+            variant="default"
             type="submit"
-            disabled={action.busy || action.stale}
+            disabled={action.busy || action.stale || list.isError}
           >
             创建账号
           </Button>
@@ -323,20 +422,30 @@ function UserWorkspace() {
           aria-label="职员管理表格"
           tabIndex={0}
         >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">账号</th>
-                <th scope="col">职务角色</th>
-                <th scope="col">访问等级</th>
-                <th scope="col">创建时间</th>
-                <th scope="col">操作</th>
+          <table className="system-adaptive-table" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col" role="columnheader">
+                  账号
+                </th>
+                <th scope="col" role="columnheader">
+                  职务角色
+                </th>
+                <th scope="col" role="columnheader">
+                  访问等级
+                </th>
+                <th scope="col" role="columnheader">
+                  创建时间
+                </th>
+                <th scope="col" role="columnheader">
+                  操作
+                </th>
               </tr>
             </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td>
+            <tbody role="rowgroup">
+              {visible?.map((row) => (
+                <tr key={row.id} role="row">
+                  <td role="cell" data-label="账号">
                     {row.username}
                     {row.bound && (
                       <small className="admin-directory-table__muted admin-directory-table__secondary">
@@ -344,26 +453,31 @@ function UserWorkspace() {
                       </small>
                     )}
                   </td>
-                  <td>{labels[row.role]}</td>
-                  <td>{permissionLabel(row.role, row.access_level)}</td>
-                  <td>
+                  <td role="cell" data-label="职务角色">
+                    {labels[row.role]}
+                  </td>
+                  <td role="cell" data-label="访问等级">
+                    {permissionLabel(row.role, row.access_level)}
+                  </td>
+                  <td role="cell" data-label="创建时间">
                     {row.created_at ? (
                       <time dateTime={row.created_at}>{row.created_at}</time>
                     ) : (
                       "—"
                     )}
                   </td>
-                  <td>
+                  <td role="cell" data-label="操作">
                     {canManage(row) && (
                       <div className="admin-directory-table__actions">
                         <Button
                           variant="outline"
                           size="sm"
                           type="button"
-                          disabled={action.busy || action.stale}
+                          disabled={action.busy || action.stale || list.isError}
                           onClick={() => {
                             if (!confirmDiscard()) return;
                             setShowAdd(false);
+                            setRoleChoice(row.role);
                             setEdit({ id: row.id, revision: row.revision });
                           }}
                         >
@@ -374,19 +488,32 @@ function UserWorkspace() {
                             variant="outline"
                             size="sm"
                             type="button"
-                            disabled={action.busy || action.stale}
+                            disabled={
+                              action.busy || action.stale || list.isError
+                            }
                             onClick={() => {
-                              if (window.confirm("确认停用这个账号？"))
-                                void action.run(
-                                  () =>
-                                    write(
-                                      "/api/users/" + row.id,
-                                      "DELETE",
-                                      undefined,
-                                      row.revision,
-                                    ),
-                                  "账号已停用。",
+                              if (
+                                !confirmDiscard() ||
+                                !window.confirm(
+                                  "确认停用这个账号？账号将不能继续登录；既有史事及审计记录不随之删除。",
+                                )
+                              )
+                                return;
+                              void action.run(async () => {
+                                await write(
+                                  "/api/users/" + row.id,
+                                  "DELETE",
+                                  undefined,
+                                  row.revision,
+                                  true,
                                 );
+                                const fresh = await list.refetch();
+                                if (
+                                  !fresh.isSuccess ||
+                                  fresh.data.some((item) => item.id === row.id)
+                                )
+                                  throw new Error("停用结果尚未核实");
+                              }, "账号已停用。");
                             }}
                           >
                             停用
@@ -400,23 +527,36 @@ function UserWorkspace() {
                         method="post"
                         onSubmit={(event) => {
                           event.preventDefault();
+                          if (list.isError) return;
+                          const element = event.currentTarget;
                           const role = userRole.safeParse(
-                            new FormData(event.currentTarget).get("role"),
+                            new FormData(element).get("role"),
                           );
                           if (
                             !role.success ||
                             !editingRoles.includes(role.data)
                           )
                             return;
+                          const submitted = beginFormSave(element);
                           void action.run(async () => {
                             await write(
                               "/api/users/" + row.id + "/role",
                               "PUT",
                               { role: role.data },
                               edit.revision,
+                              true,
                             );
-                            clearDirty();
-                            setEdit(null);
+                            const fresh = await list.refetch();
+                            const actual = fresh.isSuccess
+                              ? fresh.data.find((item) => item.id === row.id)
+                              : undefined;
+                            if (
+                              !actual ||
+                              actual.role !== role.data ||
+                              actual.revision <= edit.revision
+                            )
+                              throw new Error("角色更新结果尚未核实");
+                            if (commitFormSave(submitted)) setEdit(null);
                           }, "角色已更新。");
                         }}
                       >
@@ -424,7 +564,13 @@ function UserWorkspace() {
                           新角色
                           <Select
                             name="role"
-                            defaultValue={row.role}
+                            value={roleChoice}
+                            onChange={(event) => {
+                              const result = userRole.safeParse(
+                                event.currentTarget.value,
+                              );
+                              if (result.success) setRoleChoice(result.data);
+                            }}
                             disabled={action.busy}
                           >
                             {editingRoles.map((role) => (
@@ -434,11 +580,15 @@ function UserWorkspace() {
                             ))}
                           </Select>
                         </label>
+                        <p>
+                          原职务：{labels[row.role]} → 新职务：
+                          {labels[roleChoice]}。内容等级与班级身份保持独立。
+                        </p>
                         <Button
                           variant="outline"
                           size="sm"
                           type="submit"
-                          disabled={action.busy || action.stale}
+                          disabled={action.busy || action.stale || list.isError}
                         >
                           保存角色
                         </Button>
@@ -461,9 +611,11 @@ function UserWorkspace() {
                   </td>
                 </tr>
               ))}
-              {!rows.length && (
-                <tr>
-                  <td colSpan={5}>暂无账号。</td>
+              {!visible?.length && (
+                <tr role="row">
+                  <td role="cell" colSpan={5}>
+                    没有匹配的账号。
+                  </td>
                 </tr>
               )}
             </tbody>
@@ -475,41 +627,201 @@ function UserWorkspace() {
 }
 
 function LogsWorkspace() {
-  const query = useEditorQuery(["logs"], "/api/logs?limit=200", logs);
+  const [page, setPage] = useState(1);
+  const [keyword, setKeyword] = useState("");
+  const [action, setAction] = useState("");
+  const [selected, setSelected] = useState<AuditRow | null>(null);
+  const params = new URLSearchParams({ page: String(page), pageSize: "50" });
+  if (keyword.trim()) params.set("q", keyword.trim());
+  if (action) params.set("action", action);
+  const query = useEditorQuery(
+    ["logs", page, keyword, action],
+    "/api/logs?" + params,
+    logPage,
+  );
   const list = queryData(query);
+  const pageCount = Math.max(1, Math.ceil((list?.total ?? 0) / 50));
+  const detail = list?.items.find((row) => row.id === selected?.id);
   return (
-    <section className="editorial-panel">
-      <h2>操作日志</h2>
-      <Button
-        variant="unstyled"
-        type="button"
-        onClick={() => {
-          void query.refetch();
+    <section className="editorial-panel system-log-workspace">
+      <header className="admin-workspace-heading">
+        <h2>操作日志</h2>
+        <p>按账号、操作或对象类型查找审计记录。详情仅在授权会话中显示。</p>
+      </header>
+      <SearchToolbar
+        title="操作日志"
+        fields={{
+          keyword: {
+            label: "关键词",
+            value: keyword,
+            placeholder: "账号、操作代码或对象类型",
+            maxLength: 100,
+          },
+          action: {
+            label: "操作类型",
+            value: action,
+            options: [["", "全部操作"], ...auditActionOptions],
+          },
         }}
-      >
-        刷新日志
-      </Button>
+        count={list?.total}
+        onApply={(values) => {
+          setPage(1);
+          setKeyword(values.keyword);
+          setAction(values.action);
+          setSelected(null);
+        }}
+        actions={
+          <Button
+            size="sm"
+            variant="outline"
+            type="button"
+            disabled={query.isFetching}
+            onClick={() => {
+              setSelected(null);
+              void query.refetch();
+            }}
+          >
+            刷新日志
+          </Button>
+        }
+      />
       {!list ? (
         <EditorQueryState query={query} label="日志" />
       ) : (
-        <ul className="editorial-list">
-          {list.map((row) => (
-            <li key={row.id} className="editorial-card">
-              <h3>{auditActionLabel(row.action)}</h3>
-              <p>
-                {row.username || "系统"} · {row.created_at || "未记录时间"}
-              </p>
-              {row.target_type && (
-                <p>
-                  {row.target_type}
-                  {row.target_id ? " #" + row.target_id : ""}
-                </p>
-              )}
-              {row.details && <p className="editorial-prose">{row.details}</p>}
-            </li>
-          ))}
-          {!list.length && <li>暂无操作日志。</li>}
-        </ul>
+        <>
+          {list.items.length ? (
+            <div
+              className="access-workspace__scroll admin-directory-table"
+              role="region"
+              aria-label="操作日志表格"
+              tabIndex={0}
+            >
+              <table
+                className="system-adaptive-table system-adaptive-table--logs"
+                role="table"
+                aria-label="操作日志"
+              >
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col" role="columnheader">
+                      时间
+                    </th>
+                    <th scope="col" role="columnheader">
+                      操作
+                    </th>
+                    <th scope="col" role="columnheader">
+                      账号
+                    </th>
+                    <th scope="col" role="columnheader">
+                      对象
+                    </th>
+                    <th scope="col" role="columnheader">
+                      详情
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {list.items.map((row) => (
+                    <tr role="row" key={row.id}>
+                      <td role="cell" data-label="时间">
+                        {row.created_at || "未记录时间"}
+                      </td>
+                      <td role="cell" data-label="操作">
+                        {auditActionLabel(row.action)}
+                      </td>
+                      <td role="cell" data-label="账号">
+                        {row.username || "系统"}
+                      </td>
+                      <td role="cell" data-label="对象">
+                        {row.target_type || "—"}
+                        {row.target_id ? " #" + row.target_id : ""}
+                      </td>
+                      <td role="cell" data-label="详情">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          type="button"
+                          onClick={() => setSelected(row)}
+                        >
+                          查看日志详情
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState
+              title="暂无匹配的操作日志"
+              description={
+                keyword || action
+                  ? "可以调整搜索条件后重试。"
+                  : "新的操作记录将在这里显示。"
+              }
+            />
+          )}
+          <nav className="system-log-pagination" aria-label="日志分页">
+            <span role="status">
+              第 {list.page}/{pageCount} 页
+            </span>
+            <div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={page <= 1 || query.isFetching}
+                type="button"
+                onClick={() => {
+                  setSelected(null);
+                  setPage((value) => value - 1);
+                }}
+              >
+                上一页
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!list.hasMore || query.isFetching}
+                type="button"
+                onClick={() => {
+                  setSelected(null);
+                  setPage((value) => value + 1);
+                }}
+              >
+                下一页
+              </Button>
+            </div>
+          </nav>
+        </>
+      )}
+      {detail && (
+        <Dialog
+          title="操作日志详情"
+          open
+          onOpenChange={(open) => {
+            if (!open) setSelected(null);
+          }}
+        >
+          <dl className="system-log-details">
+            <dt>操作</dt>
+            <dd>
+              {auditActionLabel(detail.action)}（{detail.action}）
+            </dd>
+            <dt>时间</dt>
+            <dd>{detail.created_at || "未记录时间"}</dd>
+            <dt>账号</dt>
+            <dd>{detail.username || "系统"}</dd>
+            <dt>对象</dt>
+            <dd>
+              {detail.target_type || "—"}
+              {detail.target_id ? " #" + detail.target_id : ""}
+            </dd>
+            <dt>审计详情</dt>
+            <dd className="editorial-prose">
+              {detail.details || "无详细记录"}
+            </dd>
+          </dl>
+        </Dialog>
       )}
     </section>
   );
@@ -517,98 +829,181 @@ function LogsWorkspace() {
 
 function ConfigWorkspace() {
   const query = useEditorQuery(["system-config"], "/api/config", config);
-  const { write, clearDirty, confirmDiscard } = useEditor();
+  const editor = useEditor();
   const queryClient = useQueryClient();
   const data = queryData(query);
-  const [reloadVersion, setReloadVersion] = useState(0);
+  const [selected, setSelected] = useState<
+    (typeof LEGACY_GRADES)[number] | null
+  >(null);
+  const [confirmation, setConfirmation] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const action = useAction();
+  const choice = selected ?? data?.defaultGrade;
+  const changed = !!data && choice !== data.defaultGrade;
+  function save() {
+    if (!data || !choice || !changed || action.busy || action.stale) return;
+    setConfirmation(false);
+    const expected = choice,
+      revision = data.configRevision;
+    const token = editor.beginFormSave(form.current ?? undefined);
+    void action.run(async () => {
+      await editor.write(
+        "/api/config",
+        "PUT",
+        { defaultGrade: expected },
+        revision,
+        true,
+      );
+      const actual = await editor.read("/api/config", config);
+      if (actual.defaultGrade !== expected || actual.configRevision <= revision)
+        throw new Error("默认学期保存尚未核对。");
+      if (!editor.commitFormSave(token))
+        throw new Error("已核对提交值，后续修改尚未保存。");
+      editor.clearManualDirty();
+      setSelected(null);
+      editor.refreshQueries();
+      void queryClient.invalidateQueries({
+        queryKey: ["archive-public-config"],
+      });
+    }, "首页默认学期已更新并核对。");
+  }
   return (
-    <section className="editorial-panel">
-      <h2>系统配置</h2>
+    <section className="access-workspace system-workspace">
+      <header className="access-workspace__heading admin-workspace-heading">
+        <div>
+          <h1>系统配置</h1>
+          <p>查看当前系统状态与公开首页配置。</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={action.busy}
+          onClick={() => {
+            if (!editor.confirmDiscard(true)) return;
+            void action.reload(async () => {
+              const result = await query.refetch();
+              if (!result.isSuccess) return false;
+              editor.clearManualDirty();
+              setSelected(null);
+              return true;
+            });
+          }}
+        >
+          重新读取配置
+        </Button>
+      </header>
       {action.notice()}
       {!data ? (
         <EditorQueryState query={query} label="系统配置" />
       ) : (
         <>
-          <dl className="editorial-controls">
-            <div>
-              <dt>注册用户</dt>
-              <dd>{data.users}</dd>
-            </div>
-            <div>
-              <dt>可访问史事</dt>
-              <dd>{data.records}</dd>
-            </div>
-            <div>
-              <dt>素材总数</dt>
-              <dd>{data.materials}</dd>
-            </div>
-          </dl>
-          <h3>可用角色</h3>
-          <p>{data.roles.map((role) => labels[role]).join("、")}</p>
-          <form
-            className="editorial-form"
-            key={data.configRevision + ":" + reloadVersion}
-            method="post"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const value = z
-                .enum(LEGACY_GRADES)
-                .safeParse(new FormData(event.currentTarget).get("grade"));
-              if (!value.success) return;
-              void action.run(async () => {
-                await write(
-                  "/api/config",
-                  "PUT",
-                  { defaultGrade: value.data },
-                  data.configRevision,
-                );
-                clearDirty();
-                void queryClient.invalidateQueries({
-                  queryKey: ["archive-public-config"],
-                });
-              }, "首页默认学期已更新。");
-            }}
-          >
-            <label>
-              首页默认学期
-              <Select
-                name="grade"
-                defaultValue={data.defaultGrade}
-                disabled={action.busy}
-              >
-                {LEGACY_GRADES.map((grade) => (
-                  <option key={grade}>{grade}</option>
-                ))}
-              </Select>
-            </label>
-            <Button
-              variant="unstyled"
-              type="submit"
-              disabled={action.busy || action.stale}
-            >
-              保存默认学期
-            </Button>
-            <Button
-              variant="unstyled"
-              type="button"
-              disabled={action.busy}
-              onClick={() => {
-                if (!confirmDiscard(true)) return;
-                void action.reload(async () => {
-                  const result = await query.refetch();
-                  if (!result.isSuccess) return false;
-                  clearDirty();
-                  setReloadVersion((version) => version + 1);
-                  return true;
-                });
+          <section className="system-section">
+            <h2>系统概况</h2>
+            <dl className="editorial-controls">
+              <div>
+                <dt>注册用户</dt>
+                <dd>{data.users}</dd>
+              </div>
+              <div>
+                <dt>可访问史事</dt>
+                <dd>{data.records}</dd>
+              </div>
+              <div>
+                <dt>素材总数</dt>
+                <dd>{data.materials}</dd>
+              </div>
+            </dl>
+            <h3>角色体系（只读）</h3>
+            <p>{data.roles.map((role) => labels[role]).join("、")}</p>
+          </section>
+          <section className="system-section">
+            <h2>首页展示</h2>
+            <p>
+              当前首页默认学期：<strong>{data.defaultGrade}</strong> · 配置修订{" "}
+              {data.configRevision}
+            </p>
+            <form
+              ref={form}
+              className="editorial-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (changed && !action.busy && !action.stale)
+                  setConfirmation(true);
               }}
             >
-              重新读取配置
-            </Button>
-          </form>
+              <FormField label="首页默认学期">
+                <Select
+                  name="grade"
+                  value={choice ?? data.defaultGrade}
+                  disabled={action.busy || action.stale}
+                  onChange={(event) => {
+                    const value = z
+                      .enum(LEGACY_GRADES)
+                      .safeParse(event.currentTarget.value);
+                    if (!value.success) return;
+                    setSelected(value.data);
+                    if (value.data === data.defaultGrade)
+                      editor.clearManualDirty();
+                    else editor.markManualDirty();
+                  }}
+                >
+                  {LEGACY_GRADES.map((grade) => (
+                    <option key={grade}>{grade}</option>
+                  ))}
+                </Select>
+              </FormField>
+              <p>仅影响首页默认展示学期，不修改现有史事或其他访问权限。</p>
+              <div className="editorial-actions">
+                <Button
+                  type="submit"
+                  disabled={!changed || action.busy || action.stale}
+                >
+                  {action.busy ? "保存并核对中…" : "保存默认学期"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!changed || action.busy}
+                  onClick={() => {
+                    setSelected(null);
+                    editor.clearManualDirty();
+                  }}
+                >
+                  恢复当前配置
+                </Button>
+              </div>
+            </form>
+          </section>
         </>
       )}
+      <Dialog
+        title="确认修改首页默认学期"
+        open={confirmation}
+        onOpenChange={(open) => {
+          if (!open) setConfirmation(false);
+        }}
+      >
+        {data && (
+          <>
+            <p>
+              当前：{data.defaultGrade}；拟调整为：<strong>{choice}</strong>
+              。这将改变访客打开首页时默认展示的学期。
+            </p>
+            <div className="editorial-actions">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setConfirmation(false)}
+              >
+                取消
+              </Button>
+              <Button type="button" onClick={save}>
+                确认修改
+              </Button>
+            </div>
+          </>
+        )}
+      </Dialog>
     </section>
   );
 }

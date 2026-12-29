@@ -310,7 +310,9 @@ test("ExecutiveDeputyChair is shown as committee highest permission at class lev
   );
   await page.keyboard.press("Escape");
   await page.goto("/admin.html?tab=config");
-  await expect(page.getByLabel("首页默认学期")).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "首页默认学期" }),
+  ).toBeVisible();
 });
 
 test("Account controls and shell navigation fit 320px and 390px viewports", async ({

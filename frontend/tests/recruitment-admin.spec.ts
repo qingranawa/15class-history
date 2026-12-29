@@ -166,7 +166,7 @@ test("主任招募列表分页、详情、状态审核与邮件重试独立执�
   await expect(page.getByText("当前筛选没有申请。")).toBeVisible();
   await page.getByRole("button", { name: "上一页" }).click();
   await page.getByRole("button", { name: "查看与审核" }).click();
-  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  const dialog = page.getByRole("region", { name: "招募申请详情" });
   await expect(dialog.getByText("synthetic@example.invalid")).toBeVisible();
   await expect(dialog.getByText(/邮件投递结果 · 已投递/)).toBeVisible();
   await selectSharedOption(
@@ -371,7 +371,7 @@ test("recruitment workflow uses only server-allowed actions, active handlers, fe
   });
   await page.goto("/admin?tab=recruitment");
   await page.getByRole("button", { name: "查看与审核" }).click();
-  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  const dialog = page.getByRole("region", { name: "招募申请详情" });
   const select = dialog.getByRole("combobox", { name: "办理动作" });
   await select.click();
   await expect(page.getByRole("option", { name: "审核通过" })).toHaveCount(0);
@@ -455,6 +455,30 @@ test("workbench uses actual aggregate counts and links to requested pending filt
   await expect(
     page.getByRole("region", { name: "招募申请列表" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "招募申请搜索与筛选" }).click();
+  const applicationSearch = page.getByRole("searchbox", {
+    name: "搜索申请编号",
+    exact: true,
+  });
+  await expect(applicationSearch).toBeFocused();
+  await applicationSearch.fill("AB");
+  const searched = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname ===
+        "/api/recruitment/admin/applications" &&
+      new URL(request.url()).searchParams.get("search") === "AB",
+  );
+  await page.getByRole("button", { name: "应用搜索" }).click();
+  await searched;
+  await expect(
+    page.getByRole("button", { name: "移除条件：搜索申请编号" }),
+  ).toContainText("AB");
+  await page.getByRole("button", { name: "招募申请搜索与筛选" }).click();
+  await expect(applicationSearch).toHaveValue("AB");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: "搜索与筛选 · 招募申请" }),
+  ).toHaveCount(0);
   expect(stats).toBeGreaterThan(0);
 });
 
@@ -493,7 +517,7 @@ test("recruitment preserves written feedback when actual readback fails", async 
   });
   await page.goto("/admin?tab=recruitment");
   await page.getByRole("button", { name: "查看与审核" }).click();
-  const dialog = page.getByRole("dialog", { name: "招募申请详情" });
+  const dialog = page.getByRole("region", { name: "招募申请详情" });
   await selectSharedOption(
     dialog.getByRole("combobox", { name: "办理动作" }),
     "request_supplement",
@@ -517,3 +541,76 @@ test("recruitment preserves written feedback when actual readback fails", async 
     .click();
   await expect(dialog).toBeVisible();
 });
+
+for (const [width, theme] of [
+  [390, "dark"],
+  [1440, "light"],
+] as const) {
+  test(`招募列表在 ${width}px ${theme} 可直接操作，分页不拆行`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const requests: string[] = [];
+    await setup(page, (route, url) => {
+      if (url.pathname === "/api/recruitment/admin/applications") {
+        requests.push(url.search);
+        const number = Number(url.searchParams.get("page") ?? 1);
+        return route.fulfill({
+          json: {
+            items: number === 1 ? [sample] : [],
+            total: 21,
+            page: number,
+            page_size: 20,
+          },
+        });
+      }
+      if (url.pathname.endsWith("/applications/" + id))
+        return route.fulfill({ json: sample });
+    });
+    await page.goto("/admin?tab=recruitment");
+    const list = page.getByRole("region", { name: "招募申请列表" });
+    const row = list.getByRole("row").filter({ hasText: id });
+    await expect(row.getByRole("cell")).toHaveCount(8, { timeout: 15_000 });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const action = row.getByRole("button", { name: "查看与审核" });
+    const geometry = await list.evaluate((node) => {
+      const region = node.getBoundingClientRect();
+      const button = [...node.querySelectorAll("button")].find(
+        (btn) => btn.textContent?.trim() === "查看与审核",
+      );
+      const bounds = button?.getBoundingClientRect();
+      return {
+        scrollWidth: node.scrollWidth,
+        width: node.clientWidth,
+        left: region.left,
+        right: region.right,
+        buttonX: bounds?.left ?? -1,
+        buttonRight: bounds?.right ?? -1,
+        buttonHeight: bounds?.height ?? 0,
+      };
+    });
+    expect(geometry.buttonX).toBeGreaterThanOrEqual(geometry.left);
+    expect(geometry.buttonRight).toBeLessThanOrEqual(geometry.right + 1);
+    if (width === 390) {
+      expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.width + 1);
+      expect(geometry.buttonHeight).toBeGreaterThanOrEqual(44);
+    }
+    const previous = page.getByRole("button", { name: "上一页" });
+    const next = page.getByRole("button", { name: "下一页" });
+    expect((await previous.boundingBox())?.y).toBe(
+      (await next.boundingBox())?.y,
+    );
+    await next.click();
+    await expect(page.getByText("当前筛选没有申请。")).toBeVisible();
+    await previous.click();
+    await action.click();
+    await expect(
+      page.getByRole("region", { name: "招募申请详情" }),
+    ).toBeVisible();
+    expect(
+      requests.some((query) => new URLSearchParams(query).get("page") === "2"),
+    ).toBe(true);
+  });
+}

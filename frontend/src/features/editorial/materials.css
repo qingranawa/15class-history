@@ -327,3 +327,28 @@ dialog.ui-dialog:has(.material-dialog .editorial-form)
     max-height: none;
   }
 }
+
+.material-workspace__stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.material-record-links {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+  border-block: 1px solid var(--border);
+  padding-block: 1rem;
+}
+.material-record-links ul {
+  display: grid;
+  gap: 0.5rem;
+}
+.material-record-links li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  overflow-wrap: anywhere;
+}

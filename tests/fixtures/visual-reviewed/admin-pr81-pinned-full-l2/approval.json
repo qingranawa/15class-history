@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 3,
+  "sourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+  "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "renderedSourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+  "renderedSourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "runId": 52535601920,
+  "jobId": 162548426585,
+  "artifactId": 18152852393,
+  "officialArtifactDigest": "sha256:f47254ed672973bcc8b1b5cd243a79db09149a9b1fe0ba56345fcb27e2ac2715",
+  "officialArtifactSizeBytes": 33241284,
+  "officialArtifactMetadataSha256": "afb576763b0cd39159b04624df8667fbeacb1c5794c3909e7404b4c367dac827",
+  "reviewAuditSha256": "e18b003c83a9bd8452a47ce49b2efd8cc6e4bdf2012249b20e9445febba68e0a",
+  "comparisonReportSha256": "e18b003c83a9bd8452a47ce49b2efd8cc6e4bdf2012249b20e9445febba68e0a",
+  "review": "项目负责人 2026-12-29 明确批准本轮两后台页面 L2 稳定场景参考校准。总管与独立复核均查看官方 pinned L2 full 运行 52535601920 原始图像：后台 6 张统计、待办和桌面工作台完整；编纂 6 张均处实际新增委员会史编辑器状态，标题字段、保存和取消入口可见；captureFailures 为空。仅本组逐项稳定场景更新，原阈值及其他历史参考不变。",
+  "route": "/admin",
+  "role": "Chairperson",
+  "engine": "chromium",
+  "browserVersion": "160.0.8195.19",
+  "context": {
+    "profile": "pinned-node-trixie-container",
+    "configuredContainerImage": "node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7",
+    "osRelease": {
+      "VERSION_ID": "13",
+      "VERSION_CODENAME": "trixie",
+      "ID": "debian"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1021-aws",
+    "runnerImage": null,
+    "runnerImageVersion": null,
+    "engine": "chromium",
+    "browserVersion": "160.0.8195.19",
+    "sourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+    "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e"
+  },
+  "historicalBaseline": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+  "scenes": {
+    "admin-360x900-light": {
+      "width": 360,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "5c4a6b9138a4f01e6b216792307e4a7d38627b1612b6933c197c0a2e17fd3a6d",
+      "historicalBeforeRgbaSha256": "51ba5b6df04e86b10a9c993e683b46161e32ff4f5d42770c9f7b716d409d8b72",
+      "approvedAfterPngSha256": "7442a176cea57af80fbe72b9ec4ff3a2a75ab558f37d9cb4dd13f5526c5559d1",
+      "approvedAfterRgbaSha256": "c878b3042b6017957282f219e66fe40a45d57345f3e46a56b44c27ec3f4b333e",
+      "comparisonDiffPngSha256": "1f3879cdbdcd952a6e7b183f72df4a30202276f44bcd0930560396994bcc3e3f",
+      "historicalChangedPercent": 8.106481481481481,
+      "previousReferenceChangedPercent": 8.106481481481481
+    },
+    "admin-360x900-dark": {
+      "width": 360,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "59851078daab268d726b669a98971e1fdf5c4b11ed5e039ab7caa6ae6d5a879c",
+      "historicalBeforeRgbaSha256": "12be459fb60a2e0ed2b608e193ff2b1096223cfd9d97be89bdbd3e4e48e22e0d",
+      "approvedAfterPngSha256": "3dfd570657ea2ac9750081deb1a376a76e63cd4b60907b6189bf4c5c00ef4b99",
+      "approvedAfterRgbaSha256": "2307aedf4115f8aa56df3e05d901d63abbc18d2e0a7a9eb4b2590e9d39359a56",
+      "comparisonDiffPngSha256": "b33cd2ecd4b359a98bfe47678c38c197d4d3bbf6c8c9e66672c58cad2ae564f0",
+      "historicalChangedPercent": 8.137037037037038,
+      "previousReferenceChangedPercent": 8.137037037037038
+    },
+    "admin-430x900-light": {
+      "width": 430,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "516add17a91cd77dbd23fbf754aded0788ca896f92957013ad43d58caa2f1949",
+      "historicalBeforeRgbaSha256": "cd018d4ff59e43e49ba86823e71a7748f55577288a6e97b2ca1884bd7495a326",
+      "approvedAfterPngSha256": "7a9acea04cde9d36118fbb00486591a995b75e06b65dc6a208e691e28338af5e",
+      "approvedAfterRgbaSha256": "78b44626509d1403c3a4b1564029c8347cc2e3287139ee65b1770d805ed909c4",
+      "comparisonDiffPngSha256": "20eeb66da9f6869ad1fa24a60119272a79bf88d82556a7711f544981360c8dd1",
+      "historicalChangedPercent": 7.422997416020671,
+      "previousReferenceChangedPercent": 7.422997416020671
+    },
+    "admin-430x900-dark": {
+      "width": 430,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "58f4cc4fded55535dfa55f7955673d69294cac4c124245d7ac3b05ff3cbefdf0",
+      "historicalBeforeRgbaSha256": "ec73719558a890dc2fe6faf52fc72e8e9b2f29a3d60ada77f681ba34060318b1",
+      "approvedAfterPngSha256": "d999f0876ec6800de935074b45b49bb390c60ffc563a6baff982008ead51d79a",
+      "approvedAfterRgbaSha256": "d030207b64dd6aa1248cb714d3f903d94d8962a7293a5c41145156711eae0652",
+      "comparisonDiffPngSha256": "f9955b3553f6a7517415c0bd3506c091fd230197b28e5a98dc830221bfaa8711",
+      "historicalChangedPercent": 7.451679586563308,
+      "previousReferenceChangedPercent": 7.451679586563308
+    },
+    "admin-1024x900-light": {
+      "width": 1024,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "8cd94bf912afcc116b20ace6fb9f74835551e6fee662879ae3561d2c97c65994",
+      "historicalBeforeRgbaSha256": "78cae364e0f08fd16779d829895241a5ef95b175aa4579b3c2333fd3856bf8a7",
+      "approvedAfterPngSha256": "13b706a4a2ef3448cb3173a734067e7907686d5a016add6bacaea08ae35a56ed",
+      "approvedAfterRgbaSha256": "aea09a3b55090829e2b2eaf64d3a2b5f62b06ccc33afe7d665b30e3930cf436a",
+      "comparisonDiffPngSha256": "022a62895231b9507b0daf3b8d5155ce07618c97712c02721f7c31056d34d25f",
+      "historicalChangedPercent": 5.691948784722222,
+      "previousReferenceChangedPercent": 5.691948784722222
+    },
+    "admin-1024x900-dark": {
+      "width": 1024,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "5cb3c66030c1486bfa2fff5562b98588b20cc64ad098b2331936a4c390485b9c",
+      "historicalBeforeRgbaSha256": "85fa6f03257f3de5978800c997d22b3339c213544de071e813340dba5a6ff17f",
+      "approvedAfterPngSha256": "c999d8e56df22c6fe6fe1f165635c06bb3716f0abff9806ef7769d5e8748c48c",
+      "approvedAfterRgbaSha256": "2851f7bc09d31c0232185c50577ab422b74fb11efb4f18b9359cbb7dab6f3995",
+      "comparisonDiffPngSha256": "16b142ad2929910623456f3b57f2880c3631dabafa199962f46757f4f141836b",
+      "historicalChangedPercent": 5.708116319444445,
+      "previousReferenceChangedPercent": 5.708116319444445
+    }
+  }
+}

@@ -109,3 +109,25 @@
   font-family: var(--font-family-sans);
   width: 100%;
 }
+
+.rights-guardian__browse {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.rights-guardian-workbench {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.rights-guardian-workbench__heading {
+  display: grid;
+  gap: 0.5rem;
+}
+.rights-guardian-workbench__heading > button {
+  justify-self: start;
+  min-height: 44px;
+}
+.rights-guardian-workbench__heading p {
+  color: var(--muted-foreground);
+}

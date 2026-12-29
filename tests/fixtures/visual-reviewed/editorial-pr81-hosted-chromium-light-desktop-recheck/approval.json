@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 3,
+  "sourceCommit": "635f0732b74a470c41f2570b41d229f185a35a34",
+  "sourceTree": "d92af1c830ddd1e413a71fcc9870ae78fc84b4d7",
+  "renderedSourceCommit": "4346ade09797777277ea56eba6a147f8983a81e0",
+  "renderedSourceTree": "d92af1c830ddd1e413a71fcc9870ae78fc84b4d7",
+  "runId": 52543582113,
+  "jobId": 162576459085,
+  "artifactId": 18155886252,
+  "officialArtifactDigest": "sha256:f3e0e34825e5160f96895ad97552112ae406a377bc6cd4affb8e8f9591027aca",
+  "officialArtifactSizeBytes": 2380525,
+  "officialArtifactMetadataSha256": "48c892f5c8c32d09fe9fb4decf8e99e2eded3555b43c7a1ae72e6477bf248427",
+  "reviewAuditSha256": "e0edecfaa9958104707ec4495bcef0b7e384153973904d3a4f06fff9fb8c6817",
+  "comparisonReportSha256": "e0edecfaa9958104707ec4495bcef0b7e384153973904d3a4f06fff9fb8c6817",
+  "review": "项目负责人 2026-12-29 明确批准本轮两后台页面 L2 稳定场景参考校准。总管与独立复核共同核对官方运行 52543582113 的唯一超差候选 Chromium 1440×900 浅色编纂：实际「新增委员会史」编辑器、标题框、取消及保存入口完整；差异只在已批准的委员会史搜索、空态及编辑器布局，导航稳定，captureFailures 为空。仅登记该场景，不重复登记其他已通过场景，不改变原2%阈值。",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "chromium",
+  "browserVersion": "160.0.8195.19",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1021-aws",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "chromium",
+    "browserVersion": "160.0.8195.19",
+    "sourceCommit": "4346ade09797777277ea56eba6a147f8983a81e0",
+    "sourceTree": "d92af1c830ddd1e413a71fcc9870ae78fc84b4d7"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-1440x900-light": {
+      "width": 1440,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "6e5b3de23a0bc671a6e8591ceeacc97b85ffcd9af0fd120edebe1dad4fdf8e81",
+      "historicalBeforeRgbaSha256": "b09e6d136d9e353782e6f0e4560a89d3644c77f1770984f9d37ba3e23df504e5",
+      "approvedAfterPngSha256": "04e726c2f0d56ba162637cbd52e82c119cf771ca6a70a6922d043825165afb88",
+      "approvedAfterRgbaSha256": "504b38314cfab16548087bb6b195a44c14178f7ba39727a56a9a9a825b18e2d6",
+      "comparisonDiffPngSha256": "5a55838e7ccfac13992f651ba9ed07d6c0c3c1671ae1bf4fff5da8346f445f76",
+      "historicalChangedPercent": 1.9337962962962962,
+      "previousReferenceChangedPercent": 2.1349537037037036,
+      "previousReference": {
+        "registration": "editorial-e9-chromium-light-desktop",
+        "sourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+        "approvedAfterPngSha256": "776cd658d8700c826179715e3e6c8453e4d7b7c108f661cdbf8e1eb753fe46f3",
+        "approvedAfterRgbaSha256": "6f6a34d11e26ed540ffa08f0a305b9c629eb10904c7092ff0c0800fdbd5d4886",
+        "capturedPngSha256": "776cd658d8700c826179715e3e6c8453e4d7b7c108f661cdbf8e1eb753fe46f3"
+      }
+    }
+  }
+}

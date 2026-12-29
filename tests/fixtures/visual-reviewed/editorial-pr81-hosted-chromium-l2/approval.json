@@ -1,0 +1,250 @@
+{
+  "schemaVersion": 3,
+  "sourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+  "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "renderedSourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+  "renderedSourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+  "runId": 52535601920,
+  "jobId": 162548426922,
+  "artifactId": 18151567622,
+  "officialArtifactDigest": "sha256:fbd7233595ff5940e336b974d98c49016903dae7612b2e785bed3e9dcc07e41c",
+  "officialArtifactSizeBytes": 6037186,
+  "officialArtifactMetadataSha256": "f507bef74623c18e30a0ccb9a8afb2230125f6cb54b0a4d976d71ce5871ca476",
+  "reviewAuditSha256": "7f3eab22893047282073c6a02f6df2531562d35e1fc3315879aaa45844aaba99",
+  "comparisonReportSha256": "7f3eab22893047282073c6a02f6df2531562d35e1fc3315879aaa45844aaba99",
+  "review": "总管逐图核查官方 CI 52535601920 原始合成场景；项目负责人 2026-12-29 明确批准本轮两后台页面 L2 稳定场景参考校准。仅本组逐项登记的已复核稳定场景，保持原阈值和其余参考；Firefox 390×900 深色编纂异常图不纳入。",
+  "route": "/editorial?embedded=1",
+  "role": "Chairperson",
+  "engine": "chromium",
+  "browserVersion": "160.0.8195.19",
+  "context": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1024-azure",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "chromium",
+    "browserVersion": "160.0.8195.19",
+    "sourceCommit": "323b11073385e80054eb033de06ad8d4d516aaba",
+    "sourceTree": "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e"
+  },
+  "historicalBaseline": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "scenes": {
+    "editorial-320x900-light": {
+      "width": 320,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "05ff7e54e229214bbf4277fa0fa7644fee569b2b62568008d486c4abaf6f92e8",
+      "historicalBeforeRgbaSha256": "d5208fd95dc9e30cd26758f951142b6df8c282660b12a8080d42bc9674529553",
+      "approvedAfterPngSha256": "07001bb807095edfe8e147b505c57cfe2f908642a81d2e6a6caa2017b84f4735",
+      "approvedAfterRgbaSha256": "59a08843988845d3b2b525e6ecd24c5746fdad3892c17621f91f218c256be0c2",
+      "comparisonDiffPngSha256": "6f4f104466a29f74d37ca07dc2a4affd4bc5ef7e9aafd4e7c4420dfa5f648ba1",
+      "historicalChangedPercent": 4.913888888888889,
+      "previousReferenceChangedPercent": 6.238888888888889,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix-diagnostic",
+        "sourceCommit": "1ae6e07cca4c2455bd89370a8cdf42d34fb94fe1",
+        "approvedAfterPngSha256": "6930f6e902c2434c3739ad9b95b11a1a3d50efe4472e592c1f99917d4d3dc8d2",
+        "approvedAfterRgbaSha256": "9482a40074de497d7b88afcfa3b7089c3d77fd8abb1a45fab28517ec1fad1890",
+        "capturedPngSha256": "6930f6e902c2434c3739ad9b95b11a1a3d50efe4472e592c1f99917d4d3dc8d2"
+      }
+    },
+    "editorial-320x900-dark": {
+      "width": 320,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "ca2b1f153d204ab97b588ba9b7f95f42efece6026048d832b18a4f1e414a8a45",
+      "historicalBeforeRgbaSha256": "fb1dd061c4e76bec5bdef5cd569a69408c096e1ed9d6f0fefe8bec7cd3a0fe15",
+      "approvedAfterPngSha256": "f9123e98635d7e5ead93c04a5ae4bcd35123cbc66a6ac07175c6606c54b36b09",
+      "approvedAfterRgbaSha256": "2f715f912400e0881f71d3cdf6c7a45c63ecbc97e24d2d628444a4fa04a2a439",
+      "comparisonDiffPngSha256": "9ad47488be16b8b2a4d24535146aa41c3d72c84d895275acf0c9392214b0e40b",
+      "historicalChangedPercent": 5.027430555555556,
+      "previousReferenceChangedPercent": 6.331597222222222,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix-diagnostic",
+        "sourceCommit": "1ae6e07cca4c2455bd89370a8cdf42d34fb94fe1",
+        "approvedAfterPngSha256": "23028fca26192fa180a6633cee3c5bab822d7c22b0906ba480418068697abb40",
+        "approvedAfterRgbaSha256": "7eb6e42007793419d0f4e7d87c18020ed8c65aa869677bdf488628fd42ad162c",
+        "capturedPngSha256": "23028fca26192fa180a6633cee3c5bab822d7c22b0906ba480418068697abb40"
+      }
+    },
+    "editorial-375x900-light": {
+      "width": 375,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "71b01c7c556d5b92b7389f028701fad87e85412c07c95118ea61e18f7f19dae2",
+      "historicalBeforeRgbaSha256": "94e51b20b83015176c9135c5358093fd5dcee4d60f5a9510dc6692a31bffbc0f",
+      "approvedAfterPngSha256": "a45d75caa9122e771685260331552c4d4b3ef0c127ca002acd6c75ef29e17abd",
+      "approvedAfterRgbaSha256": "2be886b3a471e817bea9bc9073c7c20e4b8c8656adc906b01d59db6dacc1a6bf",
+      "comparisonDiffPngSha256": "2080ddc13a967bedc6940fc79111f36974a251741a7214ade922b0824a7c97a6",
+      "historicalChangedPercent": 4.381333333333334,
+      "previousReferenceChangedPercent": 5.512888888888889,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "3ac729b9387f62476262e8d37b700b316bc1d72eafc38d5c1d77bb7a1d710386",
+        "approvedAfterRgbaSha256": "7e3d933c64f7ce81c94403aa87da9ad2ff625b241e9960025bb2d6aee250cdbc",
+        "capturedPngSha256": "3ac729b9387f62476262e8d37b700b316bc1d72eafc38d5c1d77bb7a1d710386"
+      }
+    },
+    "editorial-375x900-dark": {
+      "width": 375,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "c2d5ab4cd2cf1a3f4f20a0ec5ba526e4214014d02428faba3d094c9f6cb07073",
+      "historicalBeforeRgbaSha256": "632065eae4804ae0a213f8f07bff379ae864e7c22dc1876e30518876263e99fc",
+      "approvedAfterPngSha256": "eec4c7a3ef56c5acc1da3ccdf09bdaf96bf0817546817485986a8ca64b377436",
+      "approvedAfterRgbaSha256": "4ef2e1128be066f5a7e98b818496ea8d21452a7746868d5ffe45570407468ec7",
+      "comparisonDiffPngSha256": "8a5e8bceb7c3d77f239ffca14aea04682fbb472285f3d2498ae16331faa36e78",
+      "historicalChangedPercent": 4.488,
+      "previousReferenceChangedPercent": 5.601481481481482,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "23a8e2657714e5b3ca25fb10551f5873cbf0ef01c2e3d54f681573f9c4c0d154",
+        "approvedAfterRgbaSha256": "7fb0cb96583e944ab316ff901607828c335fef60da001309bd65706c856df12f",
+        "capturedPngSha256": "23a8e2657714e5b3ca25fb10551f5873cbf0ef01c2e3d54f681573f9c4c0d154"
+      }
+    },
+    "editorial-390x900-light": {
+      "width": 390,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "a1d6f516508ff16f478c46abb79fd6e64829b8f1d198a93c8956277c3835b529",
+      "historicalBeforeRgbaSha256": "2304a9691256fbc88ee6a05c7969a17b9df0aed02b7d509f81278a8c2f6c375d",
+      "approvedAfterPngSha256": "8a7ee173029f0fa094c5634a316552b59955a624f0e1153d0f5df1de75a5207b",
+      "approvedAfterRgbaSha256": "99f32749125138b8c99d0853a7d68ac27b4a74ad6530394f441d605420ccce3c",
+      "comparisonDiffPngSha256": "2f15d1f78f9cba3071e2cdf1fb0e7ab446ad6fe0e5986b51a5448e6d131ca61c",
+      "historicalChangedPercent": 4.262393162393162,
+      "previousReferenceChangedPercent": 5.479202279202279,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix-diagnostic",
+        "sourceCommit": "1ae6e07cca4c2455bd89370a8cdf42d34fb94fe1",
+        "approvedAfterPngSha256": "550a73de28c07ffc288a38187e3c3d2fdbbc0a59758acafd8cb929c7605c3828",
+        "approvedAfterRgbaSha256": "02767f1005f87c10e76133b79c8f6bbac345aace1667a515cc744e6dc9366d07",
+        "capturedPngSha256": "550a73de28c07ffc288a38187e3c3d2fdbbc0a59758acafd8cb929c7605c3828"
+      }
+    },
+    "editorial-390x900-dark": {
+      "width": 390,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "5f68cb6a128049a3e838b0e549a7bdd5b446375b48ef4fcf486d0ca71d83fea8",
+      "historicalBeforeRgbaSha256": "ae4e92a013c90b067e9681a34d534d3454af52cdfc2abd3269e208fadff8bd16",
+      "approvedAfterPngSha256": "6598e08dd474c11f71ef6bd4a56944dbb165a88a2bd0e5141805a72e549f9362",
+      "approvedAfterRgbaSha256": "d8c7bb6d6b8d81d2327de9bfcfd773586418fee677ad3f570e2d0150f86f2f32",
+      "comparisonDiffPngSha256": "950fb16a627e7ea0fb4e7ca8fe7878052c2e7f718f6281eafbdb613cbb4b24b2",
+      "historicalChangedPercent": 4.360398860398861,
+      "previousReferenceChangedPercent": 5.5584045584045585,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix-diagnostic",
+        "sourceCommit": "1ae6e07cca4c2455bd89370a8cdf42d34fb94fe1",
+        "approvedAfterPngSha256": "c9e439654c006d1c411c5854d22cdf1998f31e3109a9442fc28c11f566eea7f3",
+        "approvedAfterRgbaSha256": "17d0518ae3e0796190d2078f27d7f5bb374b0c4b4580f6596ddb59589ca70a76",
+        "capturedPngSha256": "c9e439654c006d1c411c5854d22cdf1998f31e3109a9442fc28c11f566eea7f3"
+      }
+    },
+    "editorial-430x900-light": {
+      "width": 430,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "1da43e6229b461ffd810d6289e2acd7e53d38ad3a9591db436f85e4e84b661cb",
+      "historicalBeforeRgbaSha256": "aa2e9a0b488963ffe66f6d76cb5c2a3da43414937aa0939fe13e4e32a93085a6",
+      "approvedAfterPngSha256": "239bd7d0a29f9bcf85757caf17dde9cccc915b206c5e1b0f351eb43b51d15405",
+      "approvedAfterRgbaSha256": "3cbbdb8185c67ba374c71fc8595c6b36d48211b4cdb7a4c1bd743af360a5a725",
+      "comparisonDiffPngSha256": "0a87c3673e14e5408407a471300feed13b3908c53d32a292dd35699e40240cda",
+      "historicalChangedPercent": 4.137467700258398,
+      "previousReferenceChangedPercent": 5.724031007751938,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "2c6dc78e6c36276163aa011a31a18b4c4e6d51d7ef44fd357a1ddfd012aa205b",
+        "approvedAfterRgbaSha256": "64267d0d575ee996e335dcac163bf8abc03c1a45a988166da31578d6b7e0060f",
+        "capturedPngSha256": "2c6dc78e6c36276163aa011a31a18b4c4e6d51d7ef44fd357a1ddfd012aa205b"
+      }
+    },
+    "editorial-430x900-dark": {
+      "width": 430,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "2ee031e09992e0c49330b434f6c2d1ccdff1cda253e7d2d72319d1dc21512e84",
+      "historicalBeforeRgbaSha256": "41cce6b926ce7d6f3be5063fcd8e938293a96310854cf6ed9649410d73d7d457",
+      "approvedAfterPngSha256": "02819c8683141c7809924e8f47ebfbaa20168067256524c9bb88cb644cebf204",
+      "approvedAfterRgbaSha256": "537bd6aeea4adc7f2beaf670bd4c155f3900ed903e47068adbe7994b49094d21",
+      "comparisonDiffPngSha256": "72353bef5d8a34170464394407f84cfe3688a709d6ccc8f5abbb8745b31af0e5",
+      "historicalChangedPercent": 4.238501291989664,
+      "previousReferenceChangedPercent": 5.8245478036175715,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix",
+        "sourceCommit": "25a3a101a9781b0f24cd066f09f8e1c9b04d7d1f",
+        "approvedAfterPngSha256": "bac25c8fea2410574cc402b9f8b620a6f18d82cd054af4cf1b418911d84cd96c",
+        "approvedAfterRgbaSha256": "2b9a7ad8a32a0f3fe45d49db5fbca31c7ef0a406f095a25839bb8f39f1884ca8",
+        "capturedPngSha256": "bac25c8fea2410574cc402b9f8b620a6f18d82cd054af4cf1b418911d84cd96c"
+      }
+    },
+    "editorial-768x900-light": {
+      "width": 768,
+      "height": 900,
+      "theme": "light",
+      "historicalBeforePngSha256": "19b6a91ffe5addb755932322bc988ad9f180ff92bf2a9848ac9629ddeb1060f7",
+      "historicalBeforeRgbaSha256": "f63df5fc6ffac5a1fbbd6c4f6d52bec155fffb3d1cebe8392feedb015f94fde3",
+      "approvedAfterPngSha256": "a364861699d17c4c0e30c8d9c96f57750ab5ebb96add1aa34ccdaf6b0cb04a92",
+      "approvedAfterRgbaSha256": "10b4d278680eb3b9f99b5980e65eaa5f3b975887ddc5d29003da64d270de68df",
+      "comparisonDiffPngSha256": "43768b28f9db0fff9ba94a67ffa6317c5b0a758cd77a0f80e9554c9eb8c159e2",
+      "historicalChangedPercent": 2.8817997685185186,
+      "previousReferenceChangedPercent": 3.764612268518518,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix-diagnostic",
+        "sourceCommit": "1ae6e07cca4c2455bd89370a8cdf42d34fb94fe1",
+        "approvedAfterPngSha256": "ac45c4da2a5e774f4a8c8a4f67eaba9286298914fd95c6187b209e6be58babb2",
+        "approvedAfterRgbaSha256": "28d13274b9a609e4c712926dcdb19c0ac345e7eebfc1e18becdb7df772647e5c",
+        "capturedPngSha256": "ac45c4da2a5e774f4a8c8a4f67eaba9286298914fd95c6187b209e6be58babb2"
+      }
+    },
+    "editorial-768x900-dark": {
+      "width": 768,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "9f1e076ead7699658a3d56eae5520a4fa40ecc90328d3c5448029e0ee711835d",
+      "historicalBeforeRgbaSha256": "4d3dc119657de498d6caa4f8b906de18e11fc97e0809f2dae0c3919b17d963ea",
+      "approvedAfterPngSha256": "a8528696ec1a36ea817024b8e9614000ed9c4205090da185d47bb8a7cbec6514",
+      "approvedAfterRgbaSha256": "fd54b61cff65b9d61d3561ed7d491dcc81b2b9b864a79e9aea4ec1c89f3137f2",
+      "comparisonDiffPngSha256": "51b14473f6722e229b7341312007edbbfbdd874c4836da21e6d43785ec5e1602",
+      "historicalChangedPercent": 2.937355324074074,
+      "previousReferenceChangedPercent": 3.8234953703703702,
+      "previousReference": {
+        "registration": "editorial-pr49-matrix-diagnostic",
+        "sourceCommit": "1ae6e07cca4c2455bd89370a8cdf42d34fb94fe1",
+        "approvedAfterPngSha256": "4f01697589c4e9f9e5f9a3d84d0ed4bac7c7d57d9bd3dca5f0c771c30eee12f5",
+        "approvedAfterRgbaSha256": "19e4f42704f2f497a62067d17dfd015e24f1c180a7f50ea197ed0eb74b458df3",
+        "capturedPngSha256": "4f01697589c4e9f9e5f9a3d84d0ed4bac7c7d57d9bd3dca5f0c771c30eee12f5"
+      }
+    },
+    "editorial-1440x900-dark": {
+      "width": 1440,
+      "height": 900,
+      "theme": "dark",
+      "historicalBeforePngSha256": "b33ea4393aa39bca44007c3bb94a65b15f293e297ec9363b72139ce6efd0f667",
+      "historicalBeforeRgbaSha256": "d8fdbc1bc14302d59853de93ca3acc7348f019c9093f5f17175e54fae37d25ed",
+      "approvedAfterPngSha256": "eadedae7860ff35dafe6e915599b939a44b64251094b878346363dc38896ee26",
+      "approvedAfterRgbaSha256": "548e5517bd1beed48d32fb5e69c1f510cf867b88289fa31dad29eafbccb31aa3",
+      "comparisonDiffPngSha256": "2d02c64b62e72753e479726dc61ab5c7ecf6e909ef138c3c03198f00dadb92c6",
+      "historicalChangedPercent": 1.9680555555555554,
+      "previousReferenceChangedPercent": 2.2915895061728397,
+      "previousReference": {
+        "registration": "editorial-pr66-chromium-dark-desktop",
+        "sourceCommit": "dd18452e4a845779f0f0e4f8dd06f4b15b4d728f",
+        "approvedAfterPngSha256": "725abe605d144d4c75603bc70990133767d92da42745194d61ec9d7b315e0136",
+        "approvedAfterRgbaSha256": "2f41c4fae6d007d7c7ed730738b8bece737ff579f023dc035647c65dfd5f7911",
+        "capturedPngSha256": "725abe605d144d4c75603bc70990133767d92da42745194d61ec9d7b315e0136"
+      }
+    }
+  }
+}

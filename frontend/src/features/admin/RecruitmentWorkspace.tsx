@@ -1,10 +1,17 @@
-import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
+import { SearchToolbar } from "@/components/ui/search-toolbar";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { z } from "zod/mini";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
-import { Dialog } from "@/components/ui/dialog";
 import {
   EditorQueryState,
   queryData,
@@ -482,45 +489,53 @@ function ReviewForm({
   }
   return (
     <>
-      <dl className="recruitment-admin__detail">
-        <dt>申请编号</dt>
-        <dd>{current.application_id}</dd>
-        <dt>申请人</dt>
-        <dd>{current.name}</dd>
-        <dt>联系邮箱</dt>
-        <dd>{current.email}</dd>
-        <dt>微信号</dt>
-        <dd>{current.wechat || "未填写"}</dd>
-        <dt>意向岗位</dt>
-        <dd>{roleLabels[current.role_id] ?? "未知岗位"}</dd>
-        <dt>当前状态</dt>
-        <dd>{applicationLabels[current.workflow_status ?? current.status]}</dd>
-        <dt>审核人员</dt>
-        <dd>
-          {current.assigned_to
-            ? current.assigned_username || `账号 #${current.assigned_to}`
-            : "未分派"}
-        </dd>
-        <dt>申请时间</dt>
-        <dd>{current.created_at}</dd>
-        <dt>申请理由</dt>
-        <dd className="editorial-prose">{current.reason}</dd>
-        <dt>个人经历与特长</dt>
-        <dd className="editorial-prose">{current.experience || "未填写"}</dd>
-        <dt>岗位理解</dt>
-        <dd className="editorial-prose">
-          {current.role_understanding || "未填写"}
-        </dd>
-        <dt>相关材料说明</dt>
-        <dd className="editorial-prose">{current.materials || "未填写"}</dd>
-        <dt>其他说明</dt>
-        <dd className="editorial-prose">{current.notes || "未填写"}</dd>
-        <dt>邮件投递</dt>
-        <dd>
-          {mailLabel(current.mail_status, current.mail_detail)} · 尝试{" "}
-          {current.mail_attempts} 次
-        </dd>
-      </dl>
+      <section
+        className="recruitment-admin__workbench-section"
+        aria-labelledby="recruitment-applicant-info"
+      >
+        <h3 id="recruitment-applicant-info">申请资料</h3>
+        <dl className="recruitment-admin__detail">
+          <dt>申请编号</dt>
+          <dd>{current.application_id}</dd>
+          <dt>申请人</dt>
+          <dd>{current.name}</dd>
+          <dt>联系邮箱</dt>
+          <dd>{current.email}</dd>
+          <dt>微信号</dt>
+          <dd>{current.wechat || "未填写"}</dd>
+          <dt>意向岗位</dt>
+          <dd>{roleLabels[current.role_id] ?? "未知岗位"}</dd>
+          <dt>当前状态</dt>
+          <dd>
+            {applicationLabels[current.workflow_status ?? current.status]}
+          </dd>
+          <dt>审核人员</dt>
+          <dd>
+            {current.assigned_to
+              ? current.assigned_username || `账号 #${current.assigned_to}`
+              : "未分派"}
+          </dd>
+          <dt>申请时间</dt>
+          <dd>{current.created_at}</dd>
+          <dt>申请理由</dt>
+          <dd className="editorial-prose">{current.reason}</dd>
+          <dt>个人经历与特长</dt>
+          <dd className="editorial-prose">{current.experience || "未填写"}</dd>
+          <dt>岗位理解</dt>
+          <dd className="editorial-prose">
+            {current.role_understanding || "未填写"}
+          </dd>
+          <dt>相关材料说明</dt>
+          <dd className="editorial-prose">{current.materials || "未填写"}</dd>
+          <dt>其他说明</dt>
+          <dd className="editorial-prose">{current.notes || "未填写"}</dd>
+          <dt>邮件投递</dt>
+          <dd>
+            {mailLabel(current.mail_status, current.mail_detail)} · 尝试{" "}
+            {current.mail_attempts} 次
+          </dd>
+        </dl>
+      </section>
       <div className="recruitment-admin__actions">
         <Button
           type="button"
@@ -694,60 +709,82 @@ function ReviewForm({
           </Button>
         </div>
       </form>
-      <h3>申请人可查看的正式交流</h3>
-      {current.messages?.length ? (
-        <ol className="recruitment-admin__history">
-          {current.messages.map((entry) => (
-            <li key={entry.id}>
-              {entry.at} · {actions[entry.kind] ?? "交流记录"}
-              <p className="editorial-prose">{entry.text}</p>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p>暂无正式交流。</p>
-      )}
-      <h3>既有审核结果及内部备注</h3>
-      <p className="editorial-prose">{current.review_note || "暂无既有结果"}</p>
-      <p className="editorial-prose">
-        {current.internal_note || "暂无内部备注"}
-      </p>
-      <h3>办理时间线</h3>
-      {current.timeline?.length ? (
-        <ol className="recruitment-admin__history">
-          {current.timeline.map((entry, index) => (
-            <li key={index}>
-              {entry.at} · {actions[entry.action] ?? "状态更新"}
-              {entry.status ? ` · ${applicationLabels[entry.status]}` : ""}
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p>暂无办理时间线。</p>
-      )}
-      <h3>完整审核操作记录</h3>
-      {current.history.length === 0 ? (
-        <p>暂无审核操作。</p>
-      ) : (
-        <ol className="recruitment-admin__history">
-          {current.history.map((event, index) => (
-            <li key={index}>
-              {event.at} · {actions[event.action] ?? "状态更新"}
-              {event.status
-                ? " · " +
-                  (Object.hasOwn(applicationLabels, event.status)
-                    ? applicationLabels[
-                        event.status as keyof typeof applicationLabels
-                      ]
-                    : ["mail_result", "mail_retry"].includes(event.action)
-                      ? mailLabel("", event.status)
-                      : "历史状态待核实")
-                : ""}
-              {event.actor_id != null ? " · 操作账号 #" + event.actor_id : ""}
-            </li>
-          ))}
-        </ol>
-      )}
+      <section
+        className="recruitment-admin__workbench-section"
+        aria-labelledby="recruitment-exchange"
+      >
+        <h3 id="recruitment-exchange">申请人可查看的正式交流</h3>
+        {current.messages?.length ? (
+          <ol className="recruitment-admin__history">
+            {current.messages.map((entry) => (
+              <li key={entry.id}>
+                {entry.at} · {actions[entry.kind] ?? "交流记录"}
+                <p className="editorial-prose">{entry.text}</p>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p>暂无正式交流。</p>
+        )}
+      </section>
+      <section
+        className="recruitment-admin__workbench-section"
+        aria-labelledby="recruitment-internal"
+      >
+        <h3 id="recruitment-internal">既有审核结果及内部备注</h3>
+        <p className="editorial-prose">
+          {current.review_note || "暂无既有结果"}
+        </p>
+        <p className="editorial-prose">
+          {current.internal_note || "暂无内部备注"}
+        </p>
+      </section>
+      <section
+        className="recruitment-admin__workbench-section"
+        aria-labelledby="recruitment-timeline"
+      >
+        <h3 id="recruitment-timeline">办理时间线</h3>
+        {current.timeline?.length ? (
+          <ol className="recruitment-admin__history">
+            {current.timeline.map((entry, index) => (
+              <li key={index}>
+                {entry.at} · {actions[entry.action] ?? "状态更新"}
+                {entry.status ? ` · ${applicationLabels[entry.status]}` : ""}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p>暂无办理时间线。</p>
+        )}
+      </section>
+      <section
+        className="recruitment-admin__workbench-section"
+        aria-labelledby="recruitment-history"
+      >
+        <h3 id="recruitment-history">完整审核操作记录</h3>
+        {current.history.length === 0 ? (
+          <p>暂无审核操作。</p>
+        ) : (
+          <ol className="recruitment-admin__history">
+            {current.history.map((event, index) => (
+              <li key={index}>
+                {event.at} · {actions[event.action] ?? "状态更新"}
+                {event.status
+                  ? " · " +
+                    (Object.hasOwn(applicationLabels, event.status)
+                      ? applicationLabels[
+                          event.status as keyof typeof applicationLabels
+                        ]
+                      : ["mail_result", "mail_retry"].includes(event.action)
+                        ? mailLabel("", event.status)
+                        : "历史状态待核实")
+                  : ""}
+                {event.actor_id != null ? " · 操作账号 #" + event.actor_id : ""}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
     </>
   );
 }
@@ -768,23 +805,32 @@ function ApplicationDetail({ id, close }: { id: string; close: () => void }) {
   });
   const previous = queryData(query);
   const current = previous?.application_id === id ? previous : undefined;
-  const closeDialog = () => {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), [id]);
+  const closeDetail = () => {
     if (confirmDiscard()) close();
   };
   return (
-    <Dialog
-      open
-      title="招募申请详情"
-      description="仅授权主任级账户可阅；请勿复制或传播申请人个人信息。"
-      onOpenChange={(open) => {
-        if (!open) closeDialog();
-      }}
+    <section
+      className="editorial-panel recruitment-admin__workbench"
+      aria-labelledby="recruitment-detail-heading"
     >
+      <header className="recruitment-admin__workbench-header">
+        <div>
+          <h2 id="recruitment-detail-heading" ref={heading} tabIndex={-1}>
+            招募申请详情
+          </h2>
+          <p>仅授权主任级账户可阅；请勿复制或传播申请人个人信息。</p>
+        </div>
+        <Button type="button" variant="outline" onClick={closeDetail}>
+          返回申请列表
+        </Button>
+      </header>
       <div className="recruitment-admin__dialog">
         {current ? (
           <ReviewForm
             current={current}
-            close={closeDialog}
+            close={closeDetail}
             reload={async () => {
               const result = await query.refetch();
               return result.isSuccess ? result.data : undefined;
@@ -794,7 +840,7 @@ function ApplicationDetail({ id, close }: { id: string; close: () => void }) {
           <EditorQueryState query={query} label="申请详情" />
         )}
       </div>
-    </Dialog>
+    </section>
   );
 }
 
@@ -805,11 +851,15 @@ function Applications() {
     requested && Object.hasOwn(applicationLabels, requested) ? requested : "",
   );
   const [role, setRole] = useState("");
-  const [search, setSearch] = useState("");
   const [applied, setApplied] = useState("");
   const [sort, setSort] = useState("newest");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
+  const returnId = useRef<string | null>(null);
+  const returnTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!selected && returnId.current) returnTrigger.current?.focus();
+  }, [selected]);
   const params = new URLSearchParams({
     page: String(page),
     page_size: "20",
@@ -837,93 +887,74 @@ function Applications() {
   });
   const data = query.isSuccess ? query.data : undefined;
   const last = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
+  if (selected)
+    return <ApplicationDetail id={selected} close={() => setSelected(null)} />;
   return (
     <section className="editorial-panel access-workspace">
       <h2>申请管理</h2>
       <p>查看招募申请和邮件投递情况，审核操作均保留记录。</p>
-      <form
-        className="access-workspace__filters"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setApplied(search.trim());
+      <SearchToolbar
+        title="招募申请"
+        fields={{
+          search: {
+            label: "搜索申请编号",
+            value: applied,
+            maxLength: 40,
+            pattern: "[A-Fa-f0-9Pp\\-]*",
+          },
+          status: {
+            label: "筛选申请状态",
+            value: status,
+            options: [["", "全部状态"], ...Object.entries(applicationLabels)],
+          },
+          role: {
+            label: "筛选意向岗位",
+            value: role,
+            options: [["", "全部岗位"], ...Object.entries(roleLabels)],
+          },
+          sort: {
+            label: "申请排序",
+            value: sort,
+            defaultValue: "newest",
+            options: [
+              ["newest", "最新优先"],
+              ["oldest", "最早优先"],
+            ],
+          },
+        }}
+        count={data?.total}
+        onApply={(next) => {
+          setApplied(next.search.trim());
+          setStatus(next.status);
+          setRole(next.role);
+          setSort(next.sort);
           setPage(1);
         }}
-      >
-        <Input
-          aria-label="搜索申请编号"
-          placeholder="搜索申请编号"
-          value={search}
-          maxLength={40}
-          pattern={"[A-Fa-f0-9Pp\\-]*"}
-          autoComplete="off"
-          onChange={(e) => setSearch(e.currentTarget.value)}
-        />
-        <Button type="submit" variant="outline">
-          搜索
-        </Button>
-        <Select
-          aria-label="筛选申请状态"
-          value={status}
-          onChange={({ currentTarget }) => {
-            setStatus(currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="">全部状态</option>
-          {Object.entries(applicationLabels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="筛选意向岗位"
-          value={role}
-          onChange={({ currentTarget }) => {
-            setRole(currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="">全部岗位</option>
-          {Object.entries(roleLabels).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="申请排序"
-          value={sort}
-          onChange={({ currentTarget }) => {
-            setSort(currentTarget.value);
-            setPage(1);
-          }}
-        >
-          <option value="newest">最新优先</option>
-          <option value="oldest">最早优先</option>
-        </Select>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void query.refetch()}
-        >
-          刷新
-        </Button>
-      </form>
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void query.refetch()}
+          >
+            刷新
+          </Button>
+        }
+      />
       {!data ? (
         <EditorQueryState query={query} label="申请列表" />
       ) : (
         <>
           {query.isError && <p role="alert">最新读取失败，请刷新核对。</p>}
           <div
-            className="access-workspace__scroll admin-directory-table"
+            className="access-workspace__scroll admin-directory-table recruitment-admin__table"
             role="region"
             aria-label="招募申请列表"
             tabIndex={0}
           >
-            <table>
-              <thead>
-                <tr>
+            <table role="table">
+              <thead role="rowgroup">
+                <tr role="row">
                   {[
                     "申请编号",
                     "申请人",
@@ -934,37 +965,98 @@ function Applications() {
                     "申请时间",
                     "操作",
                   ].map((label) => (
-                    <th scope="col" key={label}>
+                    <th role="columnheader" scope="col" key={label}>
                       {label}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {data.items.map((entry) => (
-                  <tr key={entry.application_id}>
-                    <td className="admin-directory-table__numeric">
+                  <tr role="row" key={entry.application_id}>
+                    <td
+                      role="cell"
+                      className="admin-directory-table__numeric recruitment-admin__application-id"
+                    >
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请编号
+                      </span>
                       {entry.application_id}
                     </td>
-                    <td>{entry.name}</td>
-                    <td>{roleLabels[entry.role_id] ?? "未知岗位"}</td>
-                    <td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请人
+                      </span>
+                      {entry.name}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        意向岗位
+                      </span>
+                      {roleLabels[entry.role_id] ?? "未知岗位"}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请状态
+                      </span>
                       {applicationLabels[entry.workflow_status ?? entry.status]}
                     </td>
-                    <td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        审核人员
+                      </span>
                       {entry.assigned_to
                         ? entry.assigned_username ||
                           `账号 #${entry.assigned_to}`
                         : "未分派"}
                     </td>
-                    <td>{mailLabel(entry.mail_status, entry.mail_detail)}</td>
-                    <td>{entry.created_at}</td>
-                    <td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        邮件投递
+                      </span>
+                      {mailLabel(entry.mail_status, entry.mail_detail)}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请时间
+                      </span>
+                      {entry.created_at}
+                    </td>
+                    <td role="cell" className="recruitment-admin__row-actions">
                       <Button
                         variant="outline"
                         size="sm"
                         type="button"
-                        onClick={() => setSelected(entry.application_id)}
+                        ref={
+                          returnId.current === entry.application_id
+                            ? returnTrigger
+                            : undefined
+                        }
+                        onClick={() => {
+                          returnId.current = entry.application_id;
+                          setSelected(entry.application_id);
+                        }}
                       >
                         查看与审核
                       </Button>
@@ -977,7 +1069,10 @@ function Applications() {
               <p className="access-workspace__empty">当前筛选没有申请。</p>
             )}
           </div>
-          <nav className="recruitment-admin__actions" aria-label="申请列表分页">
+          <nav
+            className="recruitment-admin__pagination"
+            aria-label="申请列表分页"
+          >
             <span role="status">
               共 {data.total} 份申请 · 第 {data.page}/{last} 页
             </span>
@@ -1008,9 +1103,6 @@ function Applications() {
             )}
           </nav>
         </>
-      )}
-      {selected && (
-        <ApplicationDetail id={selected} close={() => setSelected(null)} />
       )}
     </section>
   );
@@ -1414,14 +1506,14 @@ export function RecruitmentWorkspace() {
   };
   return (
     <div className="recruitment-admin">
-      <header className="admin-dashboard">
+      <header className="admin-workspace-heading">
         <h1>招募管理</h1>
         <p>申请审核与招募配置。受理不等于成员任命。</p>
       </header>
       <div className="editorial-tabs" aria-label="招募管理分区">
         <Button
           type="button"
-          variant="outline"
+          variant={tab === "applications" ? "default" : "outline"}
           aria-pressed={tab === "applications"}
           onClick={() => choose("applications")}
         >
@@ -1429,7 +1521,7 @@ export function RecruitmentWorkspace() {
         </Button>
         <Button
           type="button"
-          variant="outline"
+          variant={tab === "configuration" ? "default" : "outline"}
           aria-pressed={tab === "configuration"}
           onClick={() => choose("configuration")}
         >
@@ -1437,7 +1529,7 @@ export function RecruitmentWorkspace() {
         </Button>
         <Button
           type="button"
-          variant="outline"
+          variant={tab === "guardian" ? "default" : "outline"}
           aria-pressed={tab === "guardian"}
           onClick={() => choose("guardian")}
         >

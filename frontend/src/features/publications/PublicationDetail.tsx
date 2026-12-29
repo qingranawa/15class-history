@@ -675,6 +675,44 @@ export function PublicationDetail({
           )}
         </div>
       </div>
+      <section className="publication-form-section publication-action-panel">
+        <h3>当前可办理事项</h3>
+        <p>
+          当前：{statuses[row.status]} · 修订 {row.revision}
+          。请先查阅正文和历史，再办理审核、发布或效力操作。
+        </p>
+        <a className="text-link" href="#publication-preview">
+          查看正文预览
+        </a>
+        {row.status === "published" && (
+          <Button asChild variant="outline">
+            <Link to={publicPath(row.kind, row.id)}>查看发布页</Link>
+          </Button>
+        )}
+        {actions.length ? (
+          <div className="publication-actions">
+            {actions.map((a) => (
+              <Button
+                key={a}
+                type="button"
+                variant={
+                  ["submit", "approve", "publish"].includes(a)
+                    ? "default"
+                    : ["withdraw", "repeal", "suspend"].includes(a)
+                      ? "destructive"
+                      : "outline"
+                }
+                onClick={() => setAction(a)}
+              >
+                {actionLabels[a]}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <p>当前状态或账户没有可执行的流程操作。</p>
+        )}
+        {notice && <p role="status">{notice}</p>}
+      </section>
       <dl className="publication-meta">
         <div>
           <dt>文号</dt>
@@ -745,34 +783,9 @@ export function PublicationDetail({
           <p>{row.summary}</p>
         </section>
       )}
-      <section className="publication-paper">
+      <section className="publication-paper" id="publication-preview">
         <h3>正文预览</h3>
         <PublicationBody value={row.body} />
-      </section>
-      <section className="publication-form-section">
-        <h3>流程操作</h3>
-        {row.status === "published" && (
-          <Button asChild variant="outline">
-            <Link to={publicPath(row.kind, row.id)}>查看发布页</Link>
-          </Button>
-        )}
-        {actions.length ? (
-          <div className="publication-actions">
-            {actions.map((a) => (
-              <Button
-                key={a}
-                type="button"
-                variant={a === "submit" ? "default" : "outline"}
-                onClick={() => setAction(a)}
-              >
-                {actionLabels[a]}
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <p>当前状态或账户没有可执行的流程操作。</p>
-        )}
-        {notice && <p role="status">{notice}</p>}
       </section>
       <section className="publication-form-section">
         <h3>关联材料</h3>

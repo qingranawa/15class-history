@@ -239,7 +239,7 @@ function RecordForm({
             type="button"
             variant="outline"
             disabled={save.busy}
-            aria-label={record ? "关闭对话框" : "返回稿件列表"}
+            aria-label={record ? "退出编辑" : "返回稿件列表"}
             onClick={() => {
               if (confirmDiscard()) cancel();
             }}

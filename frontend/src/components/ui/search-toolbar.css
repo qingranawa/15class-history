@@ -1,0 +1,88 @@
+.workspace-search {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-block: 0.5rem;
+}
+.workspace-search__toolbar,
+.workspace-search__chips,
+.workspace-search__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  min-width: 0;
+}
+.workspace-search__actions {
+  margin-inline-start: auto;
+}
+.workspace-search__count {
+  color: var(--muted-foreground);
+  font-size: 0.825rem;
+  font-variant-numeric: tabular-nums;
+}
+.workspace-search__badge {
+  min-width: 1.25em;
+  text-align: center;
+  font-size: 0.8em;
+}
+.workspace-search__chip {
+  max-width: 100%;
+  min-width: 0;
+}
+.workspace-search__chip span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.workspace-search__form {
+  display: grid;
+  gap: 1rem;
+}
+.workspace-search__fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.workspace-search__field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.workspace-search__field:has(input[type="search"]) {
+  grid-column: 1/-1;
+}
+.workspace-search__footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
+}
+.workspace-search__footer > :first-child {
+  margin-inline-end: auto;
+}
+@media (max-width: 40rem) {
+  .workspace-search__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* These high-frequency status shortcuts retain their original actions and
+   counts but use one scrollable row rather than stacking across the viewport. */
+div.workspace-quick-filters,
+nav.workspace-quick-filters {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-width: 0;
+  scrollbar-width: thin;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  padding-block: 0.125rem;
+}
+.workspace-quick-filters > * {
+  flex: 0 0 auto;
+}

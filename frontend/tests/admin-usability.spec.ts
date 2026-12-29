@@ -82,6 +82,89 @@ test("人物编辑取消保留未保存输入，成功保存后不误报草稿",
   expect(prompts).toHaveLength(1);
   expect(writes).toBe(1);
 });
+for (const [width, theme] of [
+  [1440, "light"],
+  [390, "dark"],
+  [320, "light"],
+] as const) {
+  test(`人物档案表格及次级删除确认 ${width}px ${theme}`, async ({
+    page,
+  }, testInfo) => {
+    let writes = 0;
+    await setup(page, (route, url, request) => {
+      if (url.pathname === "/api/characters")
+        return route.fulfill({
+          json: [
+            {
+              ...person,
+              nicknames: ["合成别号"],
+              gender: "女",
+              first_age: "13",
+              traits: "合成特征",
+            },
+          ],
+        });
+      if (
+        url.pathname === "/api/characters/31" &&
+        request.method() === "DELETE"
+      ) {
+        writes++;
+        return route.fulfill({ json: { id: 31 } });
+      }
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: theme });
+    await page.goto("/admin?tab=characters");
+    const table = page.getByRole("table", { name: "人物档案" });
+    const row = table.getByRole("row").filter({ hasText: person.name });
+    await expect(table).toBeVisible();
+    await expect(row.getByRole("rowheader")).toContainText(person.name);
+    await expect(row.getByRole("button", { name: "删除" })).toHaveCount(0);
+    const view = row.getByRole("button", { name: "查看" });
+    const edit = row.getByRole("button", { name: "编辑" });
+    const more = row.getByLabel("更多操作：合成人物甲");
+    for (const control of [view, edit, more]) {
+      const box = await control.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      if (width <= 390) {
+        expect(box!.width).toBeGreaterThanOrEqual(44);
+        expect(box!.height).toBeGreaterThanOrEqual(44);
+      }
+    }
+    await view.click();
+    const detail = page.getByRole("dialog", { name: "查看人物" });
+    await expect(detail.getByText(/初龄：13/)).toBeVisible();
+    await expect(detail.getByText(/合成特征/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
+    await expect(view).toBeFocused();
+    await more.focus();
+    await page.keyboard.press("Enter");
+    const remove = row.getByRole("button", { name: "删除" });
+    await expect(remove).toBeVisible();
+    await remove.focus();
+    await page.keyboard.press("Escape");
+    await expect(remove).toHaveCount(0);
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await remove.click();
+    const confirmation = page.getByRole("dialog", { name: "删除人物" });
+    await expect(confirmation.getByText(/确认删除“合成人物甲”/)).toBeVisible();
+    await confirmation.getByRole("button", { name: "取消" }).click();
+    await expect(confirmation).toHaveCount(0);
+    expect(writes).toBe(0);
+    await page.keyboard.press("Escape");
+    await expect(remove).toHaveCount(0);
+    expect(
+      await table.evaluate((node) => node.scrollWidth <= node.clientWidth + 1),
+    ).toBe(true);
+    await page.screenshot({
+      path: testInfo.outputPath("character-directory.png"),
+    });
+  });
+}
 test("人物修订冲突后的失败刷新保留草稿及写入锁", async ({ page }) => {
   let failRead = false,
     writes = 0,

@@ -1846,6 +1846,69 @@ for (const [name, load] of roots) {
       );
       assert.equal(screen.record_id, null);
       assert.ok(!JSON.stringify(screen).includes("SYNTHETIC PRIVATE"));
+      assert.equal(screen.admin_access, "screen");
+      assert.equal(screen.assigned_handler, undefined);
+      const subjectLookup = (user, username) =>
+        call("POST", "/api/rights/admin/subject-options", user, {
+          case_id: id,
+          ...(username === undefined ? {} : { username }),
+        });
+      for (const target of [1, 4, 5, 6])
+        assert.equal((await subjectLookup(target, "synthetic-1")).status, 404);
+      assert.equal((await subjectLookup(2, "synthetic-1")).status, 403);
+      assert.equal((await subjectLookup(plugin, "synthetic-1")).status, 403);
+      const exact = await subjectLookup(3, "synthetic-handler-six");
+      assert.equal(exact.status, 200, await exact.clone().text());
+      const options = await exact.json();
+      assert.deepEqual(
+        options.required_ids.sort((a, b) => a - b),
+        [1, 4, 5],
+      );
+      assert.deepEqual(options.matches, [
+        {
+          id: 6,
+          username: "synthetic-handler-six",
+          role: "SupervisorGeneral",
+          active: true,
+        },
+      ]);
+      assert.deepEqual(Object.keys(options.required[0]).sort(), [
+        "active",
+        "id",
+        "role",
+        "username",
+      ]);
+      assert.ok(!JSON.stringify(options).includes("TEST-IDENTITY-ALPHA"));
+      assert.ok(!JSON.stringify(options).includes("SYNTHETIC PRIVATE"));
+      assert.equal(
+        (await (await subjectLookup(3, "synthetic-handler")).json()).matches
+          .length,
+        0,
+        "no prefix enumeration",
+      );
+      assert.equal(
+        (await (await subjectLookup(3, "synthetic-3")).json()).matches.length,
+        0,
+        "no self selection",
+      );
+      assert.equal(
+        (
+          await call("POST", "/api/rights/admin/subject-options", 3, {
+            case_id: id,
+            username: "synthetic-1",
+            ids: [1],
+          })
+        ).status,
+        400,
+      );
+      d.database.exec("UPDATE users SET is_active=0 WHERE id=5");
+      const history = await (await subjectLookup(3)).json();
+      assert.equal(
+        history.required.find((u) => u.id === 5).active,
+        false,
+        "historic recusal identities remain available",
+      );
+      d.database.exec("UPDATE users SET is_active=1 WHERE id=5");
       await action(
         id,
         3,
@@ -1862,6 +1925,12 @@ for (const [name, load] of roots) {
         decision_reference: "synthetic independent recusal review",
       });
       assert.ok(resolution.description.includes("PRIVATE ALLEGATION"));
+      assert.equal(resolution.admin_access, "full");
+      assert.equal(
+        (await subjectLookup(3, "synthetic-1")).status,
+        404,
+        "resolved cases no longer expose selector",
+      );
       for (const target of [1, 4, 5]) {
         assert.equal(
           (await call("GET", `/api/rights/admin/cases/${id}`, target)).status,

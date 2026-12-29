@@ -4672,3 +4672,68 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name} audit log pagination and scoped search preserve authorization and never search private details`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import("../worker/src/utils.js");
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens: {
+        1: await signJWT({ userId: 1 }, JWT_SECRET),
+        5: await signJWT({ userId: 5 }, JWT_SECRET),
+      },
+    };
+    const call = (query, user = 1) =>
+      appCall(implementation, env, "GET", "/logs?" + query, user);
+    try {
+      const insert = adapter.database.prepare(
+        "INSERT INTO audit_logs(user_id,action,target_type,target_id,details,created_at) VALUES(?,?,?,?,?,'2026-01-01')",
+      );
+      for (let i = 0; i < 205; i++)
+        insert.run(
+          1,
+          "update_record",
+          "record",
+          i + 1,
+          "private-synthetic-details",
+        );
+      insert.run(5, "approve_record", "record", 999, "unrelated");
+      const query =
+        "page=3&pageSize=100&q=synthetic-chair&action=update_record";
+      const response = await call(query);
+      assert.equal(response.status, 200);
+      const page = await response.json();
+      assert.equal(page.total, 205);
+      assert.equal(page.items.length, 5);
+      assert.equal(page.hasMore, false);
+      assert.ok(
+        page.items.every(
+          (r) =>
+            r.username === "synthetic-chair" && r.action === "update_record",
+        ),
+      );
+      assert.equal((await call(query, 5)).status, 403);
+      assert.equal(
+        (
+          await (
+            await call("page=1&pageSize=10&q=private-synthetic-details")
+          ).json()
+        ).total,
+        0,
+      );
+      assert.equal(
+        (await (await call("page=1&pageSize=10&q=%25")).json()).total,
+        0,
+      );
+      assert.equal((await call("page=1&q=a&q=b")).status, 400);
+      assert.equal((await call("page=1&action=%21")).status, 400);
+      assert.ok(Array.isArray(await (await call("limit=10")).json()));
+    } finally {
+      adapter.close();
+    }
+  });
+}

@@ -1,0 +1,73 @@
+/* Original editing is the main workspace, not a second top-layer window. */
+.record-original-workbench {
+  min-width: 0;
+}
+.record-original-workbench:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.record-original-workbench .record-editor__fields {
+  min-width: 0;
+}
+@media (max-width: 768px) {
+  .admin-layout:has(.record-original-workbench) {
+    inset-block-start: var(--editor-visual-top, 0px);
+    inset-block-end: auto;
+    height: min(100dvh, var(--editor-visual-height, 100dvh));
+  }
+  .record-original-workbench
+    .editorial-form.record-editor
+    > .record-editor__fields {
+    padding: 1rem 0.5rem max(1.5rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Narrow original editing has one scrolling field area below the persistent
+   actions. A sticky overlay lets WebKit consider an editor control visible
+   even when the actions obscure it (notably with the software keyboard). */
+@media (max-width: 768px) {
+  .admin-main:has(.record-original-workbench) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .admin-main > .editorial-panel:has(> .record-original-workbench) {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-block-end: 0;
+  }
+  .admin-main .record-original-workbench {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .admin-main .record-original-workbench > .editorial-form.record-editor {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .admin-main
+    .record-original-workbench
+    .record-editor
+    > .record-editor__toolbar {
+    position: static;
+    flex: 0 0 auto;
+  }
+  .admin-main
+    .record-original-workbench
+    .record-editor
+    > .record-editor__status {
+    flex: 0 0 auto;
+  }
+  .admin-main
+    .record-original-workbench
+    .editorial-form.record-editor
+    > .record-editor__fields {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+}

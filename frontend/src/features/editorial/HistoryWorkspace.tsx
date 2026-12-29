@@ -1,4 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { SearchToolbar } from "@/components/ui/search-toolbar";
+import { useState } from "react";
+import { EmptyState } from "@/components/ui/states";
 import { EditorialComposerToolbar } from "./EditorialComposerToolbar";
 import { EditorialManagementCard } from "./EditorialManagementCard";
 import { RecordText } from "@/features/records/RecordText";
@@ -17,12 +19,7 @@ import {
 import { historyItems, timeline } from "./section-editor-data";
 import { formValue, SafeForm } from "./SectionForms";
 
-import {
-  FormField,
-  NumberInput,
-  Select,
-  Textarea,
-} from "@/components/ui/controls";
+import { Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
 
 type Guard = { dirty: () => void; saved: () => void; discard: () => boolean };
 const sourceLabels = { record: "史事", committee_history: "委员会史" };
@@ -78,6 +75,9 @@ export function TimelineWorkspace({
     id: number;
   }>({ type: "record", id: 0 });
   const editPanel = useEditPanelFocus<HTMLHeadingElement>();
+  const [editing, setEditing] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [sourceKeyword, setSourceKeyword] = useState("");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -93,80 +93,98 @@ export function TimelineWorkspace({
   const options = (selection.type === "record" ? records : histories).filter(
     (item) => item.access_level <= effectiveContentAccessLevel(identity),
   );
+  const matches = entries.filter(
+    (row) =>
+      row.access_level <= effectiveContentAccessLevel(identity) &&
+      [
+        row.title,
+        row.summary,
+        row.event_date,
+        sourceLabels[row.source_type],
+      ].some((value) =>
+        String(value ?? "")
+          .toLocaleLowerCase()
+          .includes(keyword.trim().toLocaleLowerCase()),
+      ),
+  );
   const current = all.find(
     (row) =>
       row.source_type === selection.type && row.source_id === selection.id,
   );
-  function applyFilter(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!discard()) return;
-    const form = new FormData(event.currentTarget);
-    update({
-      year: formValue(form, "year"),
-      semester: formValue(form, "semester"),
-      source: formValue(form, "source"),
-    });
-  }
   return (
     <>
-      <section className="editorial-panel">
-        <h2>大事年表</h2>
-        <form
-          key={suffix}
-          className="editorial-controls"
-          onSubmit={applyFilter}
-        >
-          <FormField label="年份">
-            <NumberInput
-              name="year"
-              min={1900}
-              max={9999}
-              defaultValue={year}
-            />
-          </FormField>
-          <FormField label="学期">
-            <Select name="semester" defaultValue={semester}>
-              <option value="">全部</option>
-              {LEGACY_GRADES.map((grade) => (
-                <option value={grade} key={grade}>
-                  {grade}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          <FormField label="来源">
-            <Select name="source" defaultValue={source}>
-              <option value="">全部</option>
-              <option value="record">史事</option>
-              <option value="committee_history">委员会史</option>
-            </Select>
-          </FormField>
-          <Button type="submit" variant="outline">
-            筛选
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              if (discard()) update({ year: "", semester: "", source: "" });
+      {!editing && (
+        <section className="editorial-panel">
+          <header className="admin-workspace-heading">
+            <h2>大事年表</h2>
+          </header>
+          <SearchToolbar
+            title="年表"
+            fields={{
+              keyword: { label: "搜索年表", value: keyword },
+              year: { label: "年份", value: year, min: 1900, max: 9999 },
+              semester: {
+                label: "学期",
+                value: semester,
+                options: [
+                  ["", "全部"],
+                  ...LEGACY_GRADES.map((v) => [v, v] as const),
+                ],
+              },
+              source: {
+                label: "来源",
+                value: source,
+                options: [
+                  ["", "全部"],
+                  ["record", "史事"],
+                  ["committee_history", "委员会史"],
+                ],
+              },
             }}
-          >
-            清除
-          </Button>
-        </form>
-        {source !== "record" &&
-          semester &&
-          !["七上", "七下", "八上"].includes(semester) && (
-            <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>
-          )}
-        {message && <p role="status">{message}</p>}
-        <ul className="editorial-list">
-          {entries
-            .filter(
-              (row) =>
-                row.access_level <= effectiveContentAccessLevel(identity),
-            )
-            .map((row) => (
+            count={matches.length}
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  if (!discard()) return;
+                  setSelection({ type: "record", id: 0 });
+                  setEditing(true);
+                  editPanel.reveal();
+                }}
+              >
+                添加年表条目
+              </Button>
+            }
+            onApply={(next) => {
+              if (
+                (next.year !== year ||
+                  next.semester !== semester ||
+                  next.source !== source) &&
+                !discard()
+              )
+                return false;
+              setKeyword(next.keyword);
+              setExpanded(null);
+              if (
+                next.year !== year ||
+                next.semester !== semester ||
+                next.source !== source
+              )
+                update({
+                  year: next.year,
+                  semester: next.semester,
+                  source: next.source,
+                });
+            }}
+          />
+          {source !== "record" &&
+            semester &&
+            !["七上", "七下", "八上"].includes(semester) && (
+              <p>该学期日期尚未确认，委员会史暂不参与筛选。</p>
+            )}
+          {message && <p role="status">{message}</p>}
+          <ul className="editorial-list">
+            {matches.map((row) => (
               <EditorialManagementCard
                 titleHeading
                 key={row.id}
@@ -196,6 +214,7 @@ export function TimelineWorkspace({
                             type: row.source_type,
                             id: row.source_id,
                           });
+                          setEditing(true);
                           editPanel.reveal();
                         }
                       }}
@@ -256,112 +275,163 @@ export function TimelineWorkspace({
                 )}
               </EditorialManagementCard>
             ))}
-        </ul>
-        {!entries.length && <p>暂无年表条目。</p>}
-      </section>
-      <section className="editorial-panel">
-        <h2 ref={editPanel.ref} tabIndex={-1}>
-          添加 / 更新年表来源
-        </h2>
-        <div className="editorial-controls">
-          <label>
-            来源类型
-            <Select
-              value={selection.type}
-              onChange={(event) => {
-                if (discard())
-                  setSelection({
-                    type:
-                      event.currentTarget.value === "record"
-                        ? "record"
-                        : "committee_history",
-                    id: 0,
-                  });
-              }}
-            >
-              <option value="record">史事</option>
-              <option value="committee_history">委员会史</option>
-            </Select>
-          </label>
-          <label>
-            来源
-            <Select
-              value={selection.id}
-              onChange={(event) => {
-                if (discard())
-                  setSelection({
-                    ...selection,
-                    id: Number(event.currentTarget.value),
-                  });
-              }}
-            >
-              <option value={0}>请选择</option>
-              {options.map((item) => (
-                <option value={item.id} key={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </Select>
-          </label>
-        </div>
-        {!!selection.id && options.some((item) => item.id === selection.id) && (
-          <SafeForm
-            key={`${selection.type}:${selection.id}:${current?.revision ?? 0}`}
-            dirty={dirty}
-            after={saved}
-            renderToolbar={(actions) => (
-              <EditorialComposerToolbar title="年表条目" {...actions} />
-            )}
-            cancel={() => {
-              if (discard()) setSelection({ type: "record", id: 0 });
-            }}
-            save={async (data) => {
-              await write(
-                "/api/timeline",
-                "POST",
-                {
-                  sourceType: selection.type,
-                  sourceId: selection.id,
-                  summary: formValue(data, "summary"),
-                  importance: Number(formValue(data, "importance")),
-                  displayOrder: Number(formValue(data, "displayOrder")),
-                },
-                current?.revision ?? 0,
-              );
-            }}
-          >
-            <label>
-              摘要
-              <Textarea name="summary" defaultValue={current?.summary ?? ""} />
-            </label>
-            <label>
-              重要程度（0–5）
-              <NumberInput
-                name="importance"
-                min={0}
-                max={5}
-                defaultValue={current?.importance ?? 0}
-              />
-            </label>
-            <label>
-              排序
-              <NumberInput
-                name="displayOrder"
-                defaultValue={current?.display_order ?? 0}
-              />
-            </label>
+          </ul>
+          {!matches.length && (
+            <EmptyState
+              title={entries.length ? "没有匹配年表条目。" : "暂无年表条目。"}
+              {...((keyword || suffix) && {
+                description: "可调整搜索词或筛选条件。",
+              })}
+            />
+          )}
+        </section>
+      )}
+      {editing && (
+        <section className="editorial-panel">
+          <h2 ref={editPanel.ref} tabIndex={-1}>
+            添加 / 更新年表来源
+          </h2>
+          {!selection.id && (
             <Button
               type="button"
               variant="outline"
               onClick={() => {
-                if (discard()) void (suffix ? allQuery : listQuery).refetch();
+                if (discard()) setEditing(false);
               }}
             >
-              重新读取修订
+              取消
             </Button>
-          </SafeForm>
-        )}
-      </section>
+          )}
+          <div className="editorial-controls">
+            <label>
+              搜索来源
+              <Input
+                type="search"
+                value={sourceKeyword}
+                onChange={(event) =>
+                  setSourceKeyword(event.currentTarget.value)
+                }
+              />
+            </label>
+            <label>
+              来源类型
+              <Select
+                value={selection.type}
+                onChange={(event) => {
+                  if (discard())
+                    setSelection({
+                      type:
+                        event.currentTarget.value === "record"
+                          ? "record"
+                          : "committee_history",
+                      id: 0,
+                    });
+                }}
+              >
+                <option value="record">史事</option>
+                <option value="committee_history">委员会史</option>
+              </Select>
+            </label>
+            <label>
+              来源
+              <Select
+                value={selection.id}
+                onChange={(event) => {
+                  if (discard())
+                    setSelection({
+                      ...selection,
+                      id: Number(event.currentTarget.value),
+                    });
+                }}
+              >
+                <option value={0}>请选择</option>
+                {options
+                  .filter(
+                    (item) =>
+                      selection.id === item.id ||
+                      item.title
+                        .toLocaleLowerCase()
+                        .includes(sourceKeyword.trim().toLocaleLowerCase()),
+                  )
+                  .map((item) => (
+                    <option value={item.id} key={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+          </div>
+          {!!selection.id &&
+            options.some((item) => item.id === selection.id) && (
+              <SafeForm
+                key={`${selection.type}:${selection.id}:${current?.revision ?? 0}`}
+                dirty={dirty}
+                after={() => {
+                  saved();
+                  setEditing(false);
+                  setSelection({ type: "record", id: 0 });
+                }}
+                renderToolbar={(actions) => (
+                  <EditorialComposerToolbar title="年表条目" {...actions} />
+                )}
+                cancel={() => {
+                  if (discard()) {
+                    setSelection({ type: "record", id: 0 });
+                    setEditing(false);
+                  }
+                }}
+                save={async (data) => {
+                  await write(
+                    "/api/timeline",
+                    "POST",
+                    {
+                      sourceType: selection.type,
+                      sourceId: selection.id,
+                      summary: formValue(data, "summary"),
+                      importance: Number(formValue(data, "importance")),
+                      displayOrder: Number(formValue(data, "displayOrder")),
+                    },
+                    current?.revision ?? 0,
+                  );
+                }}
+              >
+                <label>
+                  摘要
+                  <Textarea
+                    name="summary"
+                    defaultValue={current?.summary ?? ""}
+                  />
+                </label>
+                <label>
+                  重要程度（0–5）
+                  <NumberInput
+                    name="importance"
+                    min={0}
+                    max={5}
+                    defaultValue={current?.importance ?? 0}
+                  />
+                </label>
+                <label>
+                  排序
+                  <NumberInput
+                    name="displayOrder"
+                    defaultValue={current?.display_order ?? 0}
+                  />
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    if (discard())
+                      void (suffix ? allQuery : listQuery).refetch();
+                  }}
+                >
+                  重新读取修订
+                </Button>
+              </SafeForm>
+            )}
+        </section>
+      )}
     </>
   );
 }
