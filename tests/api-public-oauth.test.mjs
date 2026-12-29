@@ -419,6 +419,36 @@ for (const kind of ["worker", "pages"]) {
             [5, 9],
           );
       }
+      for (const [section, path] of [
+        ["announcements", "/announcements"],
+        ["documents", "/announcements/documents"],
+        ["publication_notices", "/account"],
+        ["announcement_management", "/admin?tab=announcements"],
+        ["document_management", "/admin?tab=documents"],
+      ]) {
+        const response = await (
+          await mcp(tokens.access_token, "tools/call", {
+            name: "open_history_section",
+            arguments: { section },
+          })
+        ).json();
+        assert.deepEqual(
+          Object.keys(response.result.structuredContent).sort(),
+          ["note", "url"],
+        );
+        assert.ok(response.result.structuredContent.url.endsWith(path));
+      }
+      for (const name of [
+        "create_publication",
+        "approve_publication",
+        "publish_publication",
+        "read_publication_attachment",
+      ]) {
+        const response = await (
+          await mcp(tokens.access_token, "tools/call", { name, arguments: {} })
+        ).json();
+        assert.equal(response.error.code, -32602);
+      }
       const injection = await (
         await mcp(tokens.access_token, "tools/call", {
           name: "open_history_section",

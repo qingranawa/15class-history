@@ -21,6 +21,8 @@ async function attachPublicRoutes(page: Page) {
     const url = new URL(route.request().url());
     const respond = (json: unknown, status = 200) => route.fulfill({ status, json });
     switch (url.pathname) {
+      case "/api/announcements/important":
+        return respond({ items: [] });
       case "/api/config/public": return respond({ defaultGrade: "八上" });
       case "/api/commemorations/today": return respond([]);
       case "/api/characters": return respond([{ id: 72, name: "松鼠", nicknames: [] }]);

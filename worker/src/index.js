@@ -22,6 +22,10 @@ import { handleUsersRoute } from "./routes/users.js";
 import { handleRosterRoute, handleUpdateAccessLevel } from "./routes/roster.js";
 import { handlePublicMcp, isPublicMcpPath } from "./routes/mcp-public-oauth.js";
 import { handleMcpDevice } from "./routes/mcp-device.js";
+import {
+  handlePublications,
+  runScheduledPublications,
+} from "./routes/publications.js";
 import { handleRights } from "./routes/rights.js";
 import { handlePluginCredentials, handleRevokeSession } from "./routes/plugin-credentials.js";
 
@@ -32,6 +36,8 @@ export default {
   async scheduled(_controller, env, ctx) {
     if (env.RECRUITMENT_RETENTION_APPROVED === "true")
       ctx.waitUntil(purgeExpiredRecruitment(env));
+    if (env.PUBLICATIONS_SCHEDULER_ENABLED === "true")
+      ctx.waitUntil(runScheduledPublications(env));
   },
   // Optional trusted Email Sending event subscription; this handler has no HTTP route.
   async queue(batch, env) {
@@ -71,7 +77,13 @@ export default {
     // API 路由
     let response;
     try {
-      if (path === "/api/rights" || path.startsWith("/api/rights/")) {
+      if (
+        /^\/api\/(?:announcements|committee-documents|publications)(?:\/|$)/.test(
+          path,
+        )
+      ) {
+        response = await handlePublications(request, env, path);
+      } else if (path === "/api/rights" || path.startsWith("/api/rights/")) {
         response = await handleRights(request, env, path);
       } else if (
         path === "/api/recruitment" ||

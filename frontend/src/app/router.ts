@@ -78,6 +78,16 @@ export const router = createBrowserRouter([
         caseSensitive: true as const,
         Component: InformationRoute,
       })),
+      ...[
+        "announcements",
+        "announcements/:id",
+        "announcements/documents",
+        "announcements/documents/:id",
+      ].map((path) => ({
+        path,
+        caseSensitive: true as const,
+        Component: InformationRoute,
+      })),
       {
         path: "records",
         caseSensitive: true,

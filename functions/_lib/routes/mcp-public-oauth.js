@@ -940,6 +940,11 @@ const sections = {
   staff: "/admin?tab=users",
   records: "/admin?tab=records",
   committee: "/admin?tab=committee",
+  announcements: "/announcements",
+  documents: "/announcements/documents",
+  publication_notices: "/account",
+  announcement_management: "/admin?tab=announcements",
+  document_management: "/admin?tab=documents",
   access: "/admin?tab=access",
   drafts: "/admin?tab=drafts",
   materials: "/admin?tab=materials",
@@ -1126,6 +1131,9 @@ async function mcp(request, env, c) {
         editorial: c.issuer + "/editorial?own=1",
         authorization: c.issuer + "/account",
         connection_guide: c.issuer + "/mcp-connect",
+        announcements: c.issuer + "/announcements",
+        documents: c.issuer + "/announcements/documents",
+        publication_notices: c.issuer + "/account",
         instructions:
           "先登录班史网站，再在站内按现有权限查阅、投稿或编纂；具体史料与个人资料不返回给公开插件。",
       };

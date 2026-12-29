@@ -19,6 +19,7 @@ export function visualResponse(path) {
   const url = new URL(path, 'http://localhost');
   if (url.pathname === '/api/records') return records.filter((row) => row.type === url.searchParams.get('type'));
   if (url.pathname === '/api/characters') return people;
+  if (url.pathname === "/api/announcements/important") return { items: [] };
   if (url.pathname === '/api/config/public') return { defaultGrade: '八上' };
   if (url.pathname === '/api/timeline') return [{ id: 1, source_type: 'record', source_id: 1, event_date: '2026-09-04', summary: '新学期开始', display_order: 0, access_level: 0 }];
   if (['/api/topics', '/api/biographies', '/api/committee-history', '/api/commemorations/today'].includes(url.pathname)) return [];

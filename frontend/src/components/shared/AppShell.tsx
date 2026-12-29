@@ -28,6 +28,7 @@ type AppShellProps = {
 };
 
 const primaryLinks = [
+  { path: "/announcements", label: "公告" },
   { path: "/submit", label: "提交草稿" },
   { path: "/principle", label: "编纂宪章" },
   { path: "/guide", label: "指南" },
@@ -237,7 +238,9 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 </Link>
               </li>
               {primaryLinks.map((item) => {
-                const active = pathname === item.path;
+                const active =
+                  pathname === item.path ||
+                  pathname.startsWith(item.path + "/");
                 return (
                   <li key={item.path}>
                     <Link

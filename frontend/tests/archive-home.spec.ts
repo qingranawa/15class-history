@@ -49,6 +49,8 @@ function routeArchive(page: Page, options: {
         return respond([]);
       case "/api/mcp/public/grants":
         return respond({ enabled: true, grants: [] });
+      case "/api/announcements/important":
+        return respond({ items: [] });
       case "/api/config/public": return respond({ defaultGrade: options.term ?? "八上" });
       case "/api/commemorations/today": return respond([]);
       case "/api/characters": return respond([{ id: 72, name: "松鼠", nicknames: ["小松"] }]);

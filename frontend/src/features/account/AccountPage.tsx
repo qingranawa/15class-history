@@ -36,6 +36,7 @@ import { accountError } from "./account-errors";
 import { PublicOAuthManagement } from "./PublicOAuthPage";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
+import { PublicationNotices } from "@/features/publications/PublicationNotices";
 
 import { Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -1097,6 +1098,7 @@ export function AccountPage() {
                 </Button>
               )}
             </Panel>
+            <PublicationNotices />
             <McpConnectionPanel key={mcpLink} code={mcpLink} />
             <PublicOAuthManagement />
             <ClassIdentityPanel />

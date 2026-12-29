@@ -336,6 +336,7 @@ test("legacy header keeps its navigation groups and responsive row layout", asyn
   });
   await expect(globalNavigation.getByRole("link")).toHaveText([
     "首页",
+    "公告",
     "提交草稿",
     "编纂宪章",
     "指南",
@@ -394,6 +395,26 @@ test("legacy header keeps its navigation groups and responsive row layout", asyn
       const menu = page.getByRole("button", { name: "打开导航菜单" });
       await menu.click();
       await expect(globalNavigation).toBeVisible();
+      const rows = await globalNavigation
+        .getByRole("link")
+        .evaluateAll((links) =>
+          links.map((link) => {
+            const { x, y, width, height } = link.getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        );
+      expect(rows).toHaveLength(5);
+      for (const [index, row] of rows.entries()) {
+        expect(row.height).toBeGreaterThanOrEqual(44);
+        expect(
+          Math.abs(row.x + row.width / 2 - breakpoint.width / 2),
+        ).toBeLessThanOrEqual(1);
+        expect(Math.abs(row.height - rows[0].height)).toBeLessThanOrEqual(1);
+        if (index > 0)
+          expect(
+            Math.abs(row.y - (rows[index - 1].y + rows[index - 1].height)),
+          ).toBeLessThanOrEqual(1);
+      }
       await expect(
         page.getByRole("button", { name: "关闭导航菜单" }),
       ).toHaveAttribute("aria-expanded", "true");

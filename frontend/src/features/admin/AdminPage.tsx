@@ -89,6 +89,12 @@ const RightsAdminPage = lazy(() =>
   })),
 );
 
+const PublicationWorkspace = lazy(() =>
+  import("@/features/publications/PublicationWorkspace").then(
+    ({ PublicationWorkspace }) => ({ default: PublicationWorkspace }),
+  ),
+);
+
 const titles = new Map([
   ["MaterialCollector", "执书委员"],
   ["DraftWriter", "执笔委员"],
@@ -369,6 +375,11 @@ function AdminWorkspace() {
               initialStatus={
                 typeof search.status === "string" ? search.status : ""
               }
+            />
+          ) : active === "announcements" || active === "documents" ? (
+            <PublicationWorkspace
+              key={active}
+              kind={active === "announcements" ? "announcement" : "document"}
             />
           ) : active === "system" ? (
             <>

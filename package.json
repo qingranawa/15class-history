@@ -7,7 +7,7 @@
     "check:html": "html-validate frontend/index.html frontend/tests/fixtures/select-interactions.html",
     "test:unit": "node --test tests/api-auth.test.mjs tests/static-links.test.mjs tests/quality-infrastructure.test.mjs tests/feature-parity.test.mjs tests/deployment-smoke.test.mjs tests/react-bundle-budget.test.mjs && npm --prefix frontend run test:unit",
     "check:public-artifact": "node --test tests/public-artifact.test.mjs tests/public-build.test.mjs",
-    "test:integration": "node --test tests/migration-rehearsal.test.mjs tests/roster-management-migration.test.mjs tests/api-auth.test.mjs tests/api-backend-integration.test.mjs tests/api-plugin-auth.test.mjs tests/api-public-oauth.test.mjs tests/api-recruitment.test.mjs tests/public-mcp-client-registry.test.mjs tests/api-character-update.test.mjs tests/admin-record-edit.test.mjs tests/api-rights.test.mjs",
+    "test:integration": "node --test tests/migration-rehearsal.test.mjs tests/roster-management-migration.test.mjs tests/api-auth.test.mjs tests/api-backend-integration.test.mjs tests/api-plugin-auth.test.mjs tests/api-public-oauth.test.mjs tests/api-recruitment.test.mjs tests/public-mcp-client-registry.test.mjs tests/api-character-update.test.mjs tests/admin-record-edit.test.mjs tests/api-rights.test.mjs tests/api-publications.test.mjs",
     "format:check": "node scripts/ci/format-check.mjs",
     "check:type": "node scripts/ci/typecheck.mjs",
     "check:architecture": "node scripts/ci/architecture-check.mjs",

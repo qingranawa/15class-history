@@ -14,25 +14,25 @@
 
 ## 班史 2.0 路由覆盖
 
-| 业务 | API 路由 | 写入权限与边界 |
-| --- | --- | --- |
-| 史事查询 | `GET /records[/:id]` | API 按角色、访问等级、作者、状态过滤；未登录仅可读公开已发布内容 |
-| 史事访问等级 | `PUT /records/:id`，请求体仅含 `accessLevel`（0–6） | 独立插件工具 `list_record_access_levels` 仅返回管理所需字段，`set_record_access_level` 使用当前 revision、幂等键和明确的史事管理请求头。API 重验 SupervisorGeneral 及以上角色，保留审核状态并写入审计和同步阅读版本。用户等级仍为 0–5。 |
-| 史事主记录 | `POST /records`、`PUT/DELETE /records/:id` | 创建/编辑/删除分别要求对应 `records:*` scope；继续由 API 校验角色、作者和等级 |
-| 投稿审核发布 | `POST /records/:id/submit-review`、`POST /records/:id/review` | 作者提交本人稿；Reviewer 及以上审核；通过同时发布原文版本，退回保留稿件供修改 |
-| 原文与阅读版本 | `GET/POST /records/:id/versions`、`GET/PUT/DELETE /record-versions/:id`、`PUT /records/:id/default-version` | 新增/管理版本由管理角色 API 校验；子版本等级不得低于母史事；原文不得删除或独立更新；默认指针只指向当前可读的已发布版本 |
-| 史事关系 | `GET/POST /records/:id/relations`、`DELETE /relations/:id` | 两端史事都须存在且对操作者可见；撤销关系带关系 revision |
-| 人物 | `GET/POST /characters`、`PUT/DELETE /characters/:id` | 创建/编辑由 DraftWriter 及以上；删除由 SupervisorGeneral 及以上且 Lv.5；有关联的人物拒绝删除 |
-| 素材 | `GET/POST /materials`、`PUT/DELETE /materials/:id`、`PUT /materials/:id/decision` | 投稿需登录；修改按本人/管理角色；删除按本人/管理员和角色；采纳决定需 MaterialCollector 及以上 |
-| 委员会史 | `GET/POST /committee-history[/:id]`、`PUT /committee-history/:id` | 管理角色、访问等级与关联史事由 API 校验；状态支持 `draft/published/withdrawn`；无硬删除路由 |
-| 人物列传 | `GET /biographies`、`GET/POST /biographies/me`、`GET /biographies/:id/revisions`、`PUT /biographies/:id` | 创建本人列传须完成班级身份认证；本人编辑与委员会管理编辑分开校验；状态支持 `published/hidden/withdrawn`；无硬删除路由 |
-| 专题史 | `GET/POST /topics`、`PUT /topics/:id` | 管理角色、等级、发布状态及专题内史事关联由 API 校验；状态支持 `draft/published/withdrawn`；无硬删除路由 |
-| 大事年表 | `GET/POST /timeline`、`DELETE /timeline/:id` | 来源只允许史事或委员会史；移除仅设置 `removed_at`，保留来源；新建/更新/移除都有 revision |
-| 纪念日 | `GET /commemorations`、`GET /commemorations/today`、`POST /commemorations`、`POST/PUT /commemorations/:id` | API 校验管理角色、日期、访问等级及史事/专题关联；停用用 `enabled=false`；没有按 ID 的 GET 或删除路由 |
-| 用户、角色、等级、停用 | `GET /users`、`POST /auth/register`、`PUT /users/:id/role`、`PUT /users/:id/access-level`、`DELETE /users/:id` | 用户管理层级、Lv.1 班级身份、同级限制和软停用由 API 校验；用户名列表剔除名册敏感字段 |
-| 班级身份名册 | `GET /roster/meta`、私有管理 `GET /roster`、`POST /roster`、`POST /roster/:examNo/revoke|character` | SupervisorGeneral 及以上；MCP 不返回名册列表或激活凭据，只提供绑定 Site 的私有表单 |
-| 当前身份、密码 | `GET /auth/me`、`PUT /auth/password` | 本人身份和密码由 API 校验；密码经私有表单输入，不进入模型参数或 MCP 操作记录 |
-| 审计、系统配置 | `GET /logs`、`GET/PUT /config` | 审计和配置按现有管理角色校验；配置 revision 来自 `update_config` 审计记录 |
+| 业务                   | API 路由                                                                                                       | 写入权限与边界                                                                                                                                                                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 史事查询               | `GET /records[/:id]`                                                                                           | API 按角色、访问等级、作者、状态过滤；未登录仅可读公开已发布内容                                                                                                                                                                        |
+| 史事访问等级           | `PUT /records/:id`，请求体仅含 `accessLevel`（0–6）                                                            | 独立插件工具 `list_record_access_levels` 仅返回管理所需字段，`set_record_access_level` 使用当前 revision、幂等键和明确的史事管理请求头。API 重验 SupervisorGeneral 及以上角色，保留审核状态并写入审计和同步阅读版本。用户等级仍为 0–5。 |
+| 史事主记录             | `POST /records`、`PUT/DELETE /records/:id`                                                                     | 创建/编辑/删除分别要求对应 `records:*` scope；继续由 API 校验角色、作者和等级                                                                                                                                                           |
+| 投稿审核发布           | `POST /records/:id/submit-review`、`POST /records/:id/review`                                                  | 作者提交本人稿；Reviewer 及以上审核；通过同时发布原文版本，退回保留稿件供修改                                                                                                                                                           |
+| 原文与阅读版本         | `GET/POST /records/:id/versions`、`GET/PUT/DELETE /record-versions/:id`、`PUT /records/:id/default-version`    | 新增/管理版本由管理角色 API 校验；子版本等级不得低于母史事；原文不得删除或独立更新；默认指针只指向当前可读的已发布版本                                                                                                                  |
+| 史事关系               | `GET/POST /records/:id/relations`、`DELETE /relations/:id`                                                     | 两端史事都须存在且对操作者可见；撤销关系带关系 revision                                                                                                                                                                                 |
+| 人物                   | `GET/POST /characters`、`PUT/DELETE /characters/:id`                                                           | 创建/编辑由 DraftWriter 及以上；删除由 SupervisorGeneral 及以上且 Lv.5；有关联的人物拒绝删除                                                                                                                                            |
+| 素材                   | `GET/POST /materials`、`PUT/DELETE /materials/:id`、`PUT /materials/:id/decision`                              | 投稿需登录；修改按本人/管理角色；删除按本人/管理员和角色；采纳决定需 MaterialCollector 及以上                                                                                                                                           |
+| 委员会史               | `GET/POST /committee-history[/:id]`、`PUT /committee-history/:id`                                              | 管理角色、访问等级与关联史事由 API 校验；状态支持 `draft/published/withdrawn`；无硬删除路由                                                                                                                                             |
+| 人物列传               | `GET /biographies`、`GET/POST /biographies/me`、`GET /biographies/:id/revisions`、`PUT /biographies/:id`       | 创建本人列传须完成班级身份认证；本人编辑与委员会管理编辑分开校验；状态支持 `published/hidden/withdrawn`；无硬删除路由                                                                                                                   |
+| 专题史                 | `GET/POST /topics`、`PUT /topics/:id`                                                                          | 管理角色、等级、发布状态及专题内史事关联由 API 校验；状态支持 `draft/published/withdrawn`；无硬删除路由                                                                                                                                 |
+| 大事年表               | `GET/POST /timeline`、`DELETE /timeline/:id`                                                                   | 来源只允许史事或委员会史；移除仅设置 `removed_at`，保留来源；新建/更新/移除都有 revision                                                                                                                                                |
+| 纪念日                 | `GET /commemorations`、`GET /commemorations/today`、`POST /commemorations`、`POST/PUT /commemorations/:id`     | API 校验管理角色、日期、访问等级及史事/专题关联；停用用 `enabled=false`；没有按 ID 的 GET 或删除路由                                                                                                                                    |
+| 用户、角色、等级、停用 | `GET /users`、`POST /auth/register`、`PUT /users/:id/role`、`PUT /users/:id/access-level`、`DELETE /users/:id` | 用户管理层级、Lv.1 班级身份、同级限制和软停用由 API 校验；用户名列表剔除名册敏感字段                                                                                                                                                    |
+| 班级身份名册           | `GET /roster/meta`、私有管理 `GET /roster`、`POST /roster`、`POST /roster/:examNo/revoke                       | character`                                                                                                                                                                                                                              | SupervisorGeneral 及以上；MCP 不返回名册列表或激活凭据，只提供绑定 Site 的私有表单 |
+| 当前身份、密码         | `GET /auth/me`、`PUT /auth/password`                                                                           | 本人身份和密码由 API 校验；密码经私有表单输入，不进入模型参数或 MCP 操作记录                                                                                                                                                            |
+| 审计、系统配置         | `GET /logs`、`GET/PUT /config`                                                                                 | 审计和配置按现有管理角色校验；配置 revision 来自 `update_config` 审计记录                                                                                                                                                               |
 
 未发现 `/api/comments` 路由，因此不开放评论读写工具；分享图、下载及其他仅在浏览器执行的能力也不冒充 API 功能。史事本身没有撤回审核或发布撤回 API，MCP 不将硬删除伪装成撤回。栏目和子版本按其现行状态字段执行撤回。
 
@@ -63,3 +63,11 @@
 ## 验收要求
 
 Worker 与 Pages Functions 需在相同隔离 D1 上验证路由、可见 ID、状态、版本字段及错误分类一致；测试包括角色与 Lv.0–5、账号停用、凭据过期/撤销/错误 scope、不同操作者隔离、读写冲突、同键回放、原文同步、默认版本指针、关联清理、隐藏/撤回过滤、分页和隐私脱敏。线上部署和真实 ChatGPT MCP 调用另行验收，不以本地测试替代。
+
+## 委员会公告、文件与通知
+
+公告和文件拥有独立草稿、审议、正式发布、定时、效力与附件流程。站内授权管理入口为
+`/admin?tab=announcements`、`/admin?tab=documents`；账号通知入口为 `/account`。
+现有公开 MCP 的 `open_history_section` 增加固定网址入口，不请求公告、文件或通知明细，不判定任何正式审批权限，不更改工具数量、scope 或凭据。
+公告与文件管理 API 仅接受其规定的站内会话及服务端授权；不将草稿、审议、正式发布、效力变更、受限通知或附件注册为公开或私有 MCP 写入工具。
+即使管理入口可被发现，访问也须由站内会话与服务端权限逐次验证。现有身份、安全 scope 和审计机制保持不变。

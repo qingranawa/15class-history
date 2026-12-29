@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Users,
   UserCog,
+  Megaphone,
+  FileText,
   type LucideIcon,
 } from "lucide-react";
 
@@ -35,6 +37,8 @@ type NavigationId =
   | "recruitment"
   | "tickets"
   | "reports"
+  | "announcements"
+  | "documents"
   | "system";
 type NavigationItem = {
   id: NavigationId;
@@ -107,6 +111,23 @@ export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
         label: "纪念日",
         icon: CalendarHeart,
         role: "DraftWriter",
+      },
+    ],
+  },
+  {
+    label: "公告与文件",
+    items: [
+      {
+        id: "announcements",
+        label: "公告管理",
+        icon: Megaphone,
+        role: "directors",
+      },
+      {
+        id: "documents",
+        label: "委员会文件",
+        icon: FileText,
+        role: "directors",
       },
     ],
   },

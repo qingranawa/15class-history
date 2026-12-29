@@ -44,6 +44,10 @@ const VolumeHeader = lazy(() =>
   })),
 );
 
+const ImportantPublications = lazy(
+  () => import("@/features/publications/ImportantPublications"),
+);
+
 const DeferredVolumeFooter = lazy(() => import("./DeferredVolumeFooter"));
 // A cold bookmark has no interactive catalogue behind its reader. Once the
 // homepage's book is mounted, keep the same catalogue through reader visits.
@@ -238,6 +242,11 @@ export default function ArchiveHome() {
           }
         >
           <VolumeHeader grade={volumeGrade} ref={setMountedVolumeHeader} />
+        </Suspense>
+      )}
+      {bookVisible && (
+        <Suspense fallback={null}>
+          <ImportantPublications />
         </Suspense>
       )}
       {signedIn ? (

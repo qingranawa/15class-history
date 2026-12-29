@@ -12,11 +12,17 @@ const RightsRoute = lazy(() =>
   import("./rights").then(({ RightsRoute }) => ({ default: RightsRoute })),
 );
 
+const Publications = lazy(
+  () => import("@/features/publications/PublicationPage"),
+);
+
 const GuidePage = lazy(() => import("@/features/information/GuidePage"));
 
 export function InformationRoute() {
   const page = useLocation().pathname.replace(/\/+$/, "").slice(1);
   if (page === "rights" || page.startsWith("rights/")) return <RightsRoute />;
+  if (page === "announcements" || page.startsWith("announcements/"))
+    return <Publications />;
   if (page === "guide") return <GuidePage />;
   if (page !== "contribute" && page !== "joinus") return <NotFoundPage />;
   return <InformationPage page={page} />;
