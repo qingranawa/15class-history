@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { z } from "zod";
+import { z } from "zod/mini";
 import { Button } from "@/components/ui/button";
 import { PersonCardContent } from "@/components/shared/PersonCardContent";
 import "@/features/records/people.css";
@@ -29,11 +29,11 @@ const characters = z.array(
   z.object({
     id: integerId,
     revision,
-    name: z.string().min(1),
+    name: z.string().check(z.minLength(1)),
     nicknames: z.array(z.string()),
     gender: shortText,
-    firstAge: z.union([z.string(), z.number()]).nullish(),
-    first_age: z.union([z.string(), z.number()]).nullish(),
+    firstAge: z.nullish(z.union([z.string(), z.number()])),
+    first_age: z.nullish(z.union([z.string(), z.number()])),
     traits: shortText,
     description: shortText,
     desc: shortText,
