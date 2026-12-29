@@ -30,7 +30,7 @@ export function InformationLayout({
     <section
       className={
         isRecruitment
-          ? "archive-information-layout archive-information-layout--recruitment"
+          ? "archive-information-layout archive-information-layout--recruitment editorial-page-grid"
           : isEditorial
             ? "archive-information-layout archive-information archive-information--editorial"
             : "archive-information-layout archive-information"

@@ -13,7 +13,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
+import { EditorialHero } from "@/features/information/EditorialHero";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useSession } from "@/session/session-context";
 import {
@@ -329,17 +329,16 @@ function RightsPage() {
     }
   }
   return (
-    <div className="rights-page" ref={container}>
-      <HomeReturnLink />
-      <header className="rights-hero">
-        <div className="rights-hero-content">
-          <p className="rights-kicker">RIGHTS &amp; PROTECTION</p>
-          <h1>权利保障</h1>
-          <p className="rights-hero-motto">尊重事实，保障权利。</p>
-          <p className="rights-lead">
-            每一位入史者的合法权益，都应当在历史记录与编纂过程中得到尊重和保障。
-          </p>
-          <div className="rights-actions">
+    <div className="rights-page editorial-page-grid" ref={container}>
+      <EditorialHero
+        variant="rights"
+        kicker="RIGHTS & PROTECTION"
+        title="权利保障"
+        subtitle="尊重事实，保障权利。"
+        lead="每一位入史者的合法权益，都应当在历史记录与编纂过程中得到尊重和保障。"
+        mark="权"
+        actions={
+          <>
             <Button
               className="rights-primary"
               size="lg"
@@ -354,12 +353,9 @@ function RightsPage() {
             >
               查询申请进度
             </Button>
-          </div>
-        </div>
-        <span className="rights-hero-mark" aria-hidden="true">
-          权
-        </span>
-      </header>
+          </>
+        }
+      />
       {noticeError && (
         <div className="rights-inline-note" role="status">
           办理配置暂时无法读取，申请入口保持关闭。{" "}

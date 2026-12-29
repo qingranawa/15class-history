@@ -468,3 +468,71 @@ test("rights credentials cannot enter navigation or tracking URL paths", async (
   expect(caseRequests).toEqual([]);
   expect(page.url()).not.toContain(receipt);
 });
+
+for (const viewport of [
+  { width: 1440, height: 900, colorScheme: "dark" },
+  { width: 390, height: 844, colorScheme: "light" },
+] as const) {
+  test(`rights frontispiece matches recruitment and fills the viewport (${viewport.width})`, async ({
+    page,
+  }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize(viewport);
+    await page.emulateMedia({ colorScheme: viewport.colorScheme });
+    await page.route("**/api/**", (route) =>
+      route.fulfill({ status: 200, json: { ...configuration, open: false } }),
+    );
+    const geometry = async () =>
+      page.locator(".editorial-hero").evaluate((hero) => {
+        const bound = (selector: string) =>
+          hero.querySelector(selector)!.getBoundingClientRect();
+        const style = (selector: string) =>
+          getComputedStyle(hero.querySelector(selector)!);
+        const area = hero.getBoundingClientRect();
+        return {
+          left: area.left,
+          right: area.right,
+          bottom: area.bottom,
+          title: style("h1").fontSize,
+          mark: parseFloat(style(".editorial-hero__mark").fontSize),
+          markX: bound(".editorial-hero__mark").left,
+          contentX: bound(".editorial-hero__content").left,
+          backBottom: bound(".editorial-hero__back").bottom,
+          contentTop: bound(".editorial-hero__content").top,
+          heading: hero.querySelector("h1")?.textContent,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        };
+      });
+    await page.goto("/joinus", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".join-hero")).toBeVisible();
+    const join = await geometry();
+    await page.goto("/rights", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".rights-hero")).toBeVisible();
+    const rights = await geometry();
+    expect(rights.left).toBeCloseTo(join.left, 0);
+    expect(rights.right).toBeCloseTo(join.right, 0);
+    expect(rights.title).toBe(join.title);
+    expect(rights.mark).toBe(join.mark);
+    expect(rights.mark).toBeGreaterThanOrEqual(
+      viewport.width > 850 ? 400 : 180,
+    );
+    expect(rights.markX).toBeGreaterThan(rights.contentX);
+    expect(rights.backBottom).toBeLessThanOrEqual(rights.contentTop + 1);
+    expect(rights.bottom).toBeGreaterThanOrEqual(viewport.height - 2);
+    expect(rights.overflow).toBe(false);
+    await expect(page.locator(".rights-hero-mark")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    await page.getByRole("button", { name: "行使我的权利" }).click();
+    await expect(page.getByRole("tab", { name: "办理申请" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page.getByRole("button", { name: "查询申请进度" }).click();
+    await expect(page.getByRole("tab", { name: "我的申请" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+}
