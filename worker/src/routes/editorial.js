@@ -542,7 +542,7 @@ export async function executeIdempotentMutation(request, env, user, execute) {
   if (Number(insert.meta?.changes || 0) !== 1) {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const saved = await env.DB.prepare(
-        `SELECT request_hash, owner_token, state, response_status, response_body
+        `SELECT request_hash, owner_token, state, response_status, response_body, created_at
         FROM editorial_mutations WHERE actor_user_id=? AND idempotency_key=?`,
       )
         .bind(user.id, key)
@@ -551,28 +551,85 @@ export async function executeIdempotentMutation(request, env, user, execute) {
         return errorResponse("无法确认操作状态，请重新读取后核对", 409);
       if (saved.request_hash !== requestHash)
         return errorResponse("Idempotency-Key 已用于不同请求", 409);
-      if (saved.state === "completed")
+      if (saved.state === "completed") {
+        // A compact receipt proves the request completed, not that its original
+        // response is available. Never replay a summary as a successful payload.
+        let compact = false;
+        try {
+          compact =
+            JSON.parse(saved.response_body)?.__idempotencyReceipt ===
+            "response-not-retained";
+        } catch {
+          /* normal raw response */
+        }
+        if (compact)
+          return errorResponse(
+            "操作已完成，但原响应未保留；请重新读取目标内容核对，不要重复提交",
+            409,
+          );
         return mutationResponse(
           saved.response_body,
           saved.response_status,
           true,
         );
+      }
+      const createdAt = Date.parse(
+        String(saved.created_at || "").replace(" ", "T") + "Z",
+      );
+      const stale =
+        saved.state === "failed" ||
+        (saved.state === "processing" &&
+          Number.isFinite(createdAt) &&
+          Date.now() - createdAt > 120000);
+      if (stale) {
+        // The callback and its receipt are not a single transaction. A timeout
+        // or 5xx cannot prove the callback made no business changes. Retain the
+        // owner's claim so an in-flight call can still complete; fail closed
+        // until a fresh read establishes the outcome.
+        return errorResponse(
+          "操作结果尚待核对；请重新读取目标内容，确认未成功前不要再次提交",
+          409,
+        );
+      }
       if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 20));
     }
     return errorResponse("相同操作仍在处理中；请核对状态后再试", 409);
   }
 
-  const response = await execute();
-  if (response.status >= 500) return response;
+  const markFailed = () =>
+    env.DB.prepare(
+      `UPDATE editorial_mutations SET state='failed', completed_at=datetime('now')
+       WHERE actor_user_id=? AND idempotency_key=? AND owner_token=? AND state='processing'`,
+    )
+      .bind(user.id, key, ownerToken)
+      .run();
+
+  let response;
+  try {
+    response = await execute();
+  } catch (error) {
+    await markFailed();
+    throw error;
+  }
+  if (response.status >= 500) {
+    await markFailed();
+    return response;
+  }
   const responseBody = await response.clone().text();
-  if (responseBody.length > 65536)
-    return errorResponse("响应过大，操作状态待核对", 500);
+  const storedBody =
+    responseBody.length > 65536
+      ? JSON.stringify({
+          __idempotencyReceipt: "response-not-retained",
+          status: response.status,
+          bytes: responseBody.length,
+        })
+      : responseBody;
   const completed = await env.DB.prepare(
     `UPDATE editorial_mutations SET state='completed', response_status=?,
     response_body=?, completed_at=datetime('now') WHERE actor_user_id=? AND idempotency_key=?
       AND owner_token=? AND state='processing'`,
   )
-    .bind(response.status, responseBody, user.id, key, ownerToken)
+    .bind(response.status, storedBody, user.id, key, ownerToken)
     .run();
   if (Number(completed.meta?.changes || 0) !== 1)
     return errorResponse("操作状态待核对，请重新读取目标内容", 409);

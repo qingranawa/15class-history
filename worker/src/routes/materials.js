@@ -54,8 +54,8 @@ export async function handleListMaterials(request, env) {
     FROM materials m LEFT JOIN users u ON m.submitter_id = u.id WHERE 1=1`;
   const binds = [];
 
-  // 普通用户只看自己的，执书委员及以上看全部
-  if (mineOnly || auth.user.role === "user") {
+  // 执书委员及以上可看全部投稿；其余登录用户只看自己的。
+  if (mineOnly || requireRole(auth.user, "MaterialCollector")) {
     sql += " AND m.submitter_id = ?";
     binds.push(auth.user.id);
   }
@@ -156,6 +156,8 @@ export async function handleUpdateMaterial(request, env, matId) {
     return errorResponse("附件须为有效且无凭据的 HTTP 或 HTTPS 链接", 400);
   if (!["submitted", "organized", "in_use", "archived"].includes(status))
     return errorResponse("素材状态无效", 400);
+  if (status !== existing.status && !isEditor)
+    return errorResponse("只有执书委员及以上可以调整素材整理状态", 403);
 
   const updated = await env.DB.batch([
     env.DB.prepare(

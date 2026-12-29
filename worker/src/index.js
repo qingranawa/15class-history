@@ -1,5 +1,11 @@
 // ===================== 15class-history Worker 入口 =====================
-import { handleCORS, errorResponse, jsonResponse } from "./utils.js";
+import {
+  handleCORS,
+  errorResponse,
+  jsonResponse,
+  applyCorsHeaders,
+  resolveCorsOrigin,
+} from "./utils.js";
 import {
   handleLogin,
   handleRegister,
@@ -81,7 +87,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
-    const origin = env.CORS_ORIGIN || "*";
+    const origin = resolveCorsOrigin(request, env);
 
     if (isPublicMcpPath(path)) return handlePublicMcp(request, env, path);
 
@@ -181,15 +187,7 @@ export default {
 
     // 附加 CORS 头
     const headers = new Headers(response.headers);
-    headers.set("Access-Control-Allow-Origin", origin);
-    headers.set(
-      "Access-Control-Allow-Methods",
-      "GET, POST, PUT, DELETE, OPTIONS",
-    );
-    headers.set(
-      "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, If-Match, Idempotency-Key",
-    );
+    applyCorsHeaders(headers, origin);
 
     return new Response(response.body, {
       status: response.status,

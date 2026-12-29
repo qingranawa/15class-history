@@ -90,7 +90,7 @@ export async function handleUpdateUserRole(request, env, userId) {
   }
 
   // Leaders may assign any committee role; other supervisors stay below their tier.
-  if (!canManageUser(auth.user, { role: body.role })) {
+  if (!canManageUser(auth.user, { id: target.id, role: body.role })) {
     return errorResponse("不能设置高于或等于自己的角色", 403);
   }
   if (Object.keys(body).some((key) => key !== "role"))

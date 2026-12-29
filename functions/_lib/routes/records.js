@@ -25,6 +25,7 @@ function recordMutationResponse(message, status) {
 function isRecordMutation(method, path) {
   return (
     (method === "POST" && path === "/api/records") ||
+    (method === "PUT" && path === "/api/records/access-level") ||
     ((method === "PUT" || method === "DELETE") &&
       /^\/api\/records\/\d+$/.test(path)) ||
     (method === "POST" &&
@@ -68,6 +69,13 @@ async function authorizeRecordMutation(request, env, path) {
         }
       }
     }
+    return { user };
+  }
+
+  if (path === "/api/records/access-level" && method === "PUT") {
+    const roleError = requireRole(user, "SupervisorGeneral");
+    if (roleError)
+      return { response: errorResponse(roleError.error, roleError.status) };
     return { user };
   }
 
@@ -429,6 +437,11 @@ export async function handleCreateRecord(request, env) {
   if (!["draft", "pending_review"].includes(status)) {
     return errorResponse("状态值无效", 400);
   }
+
+  const createdRevision = expectedRevision(request, true);
+  if (createdRevision.response) return createdRevision.response;
+  if (createdRevision.value !== 0)
+    return errorResponse('创建史事必须携带 If-Match: "0"', 400);
 
   const results = await env.DB.batch([
     env.DB.prepare(
@@ -939,6 +952,8 @@ export async function handleReview(request, env, recordId) {
   if (accessError) return errorResponse(accessError.error, accessError.status);
   if (record.status !== "pending_review")
     return errorResponse("该稿件不在待审核状态", 400);
+  if (record.author_id === auth.user.id)
+    return errorResponse("不能审核自己提交的稿件", 403);
 
   const expected = recordExpectedRevision(
     request,
@@ -1143,11 +1158,11 @@ export async function handleRecordsRoute(request, env, path) {
     return dispatchRecordsRoute(request, env, path);
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
-  const requiresProtocol =
-    auth.credentialType === "plugin" ||
-    request.headers.has("Idempotency-Key") ||
-    request.headers.has("If-Match");
-  if (!requiresProtocol) return dispatchRecordsRoute(request, env, path);
+  if (
+    !request.headers.get("Idempotency-Key") ||
+    !request.headers.get("If-Match")
+  )
+    return errorResponse("写操作必须携带 If-Match 与 Idempotency-Key", 428);
   const authorization = await authorizeRecordMutation(request, env, path);
   if (authorization.response) return authorization.response;
   return executeIdempotentMutation(request, env, authorization.user, () =>
