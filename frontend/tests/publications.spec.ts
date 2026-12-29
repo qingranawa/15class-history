@@ -273,13 +273,19 @@ test("home important notice does not open a modal; five navigation rows and rout
       if (width === 390) {
         await page.getByRole("button", { name: "打开导航菜单" }).click();
         const nav = page.getByRole("navigation", { name: "班史辅助导航" });
-        await expect(nav.getByRole("link")).toHaveText([
-          "首页",
-          "公告",
-          "提交草稿",
-          "编纂宪章",
-          "指南",
-        ]);
+        const links = nav.getByRole("link");
+        const expectedLinks = [
+          ["首页", "/"],
+          ["公告", "/announcements"],
+          ["提交草稿", "/submit"],
+          ["编纂宪章", "/principle"],
+          ["指南", "/guide"],
+        ];
+        await expect(links).toHaveCount(expectedLinks.length);
+        for (const [index, [name, href]] of expectedLinks.entries()) {
+          await expect(links.nth(index)).toHaveAccessibleName(name);
+          await expect(links.nth(index)).toHaveAttribute("href", href);
+        }
         await expect(
           nav.getByRole("link", { name: "公告", exact: true }),
         ).toHaveAttribute("aria-current", "page");

@@ -227,10 +227,12 @@ export function AppShell({ pathname, children }: AppShellProps) {
             aria-label="班史辅助导航"
             data-open={mobileMenuOpen}
           >
-            <div className="site-navigation__index-label" aria-hidden="true">
-              <span>{volumeIdentity.verticalTitle} · 卷目</span>
-              <span lang="en">INDEX</span>
-            </div>
+            {mobileMenuOpen && (
+              <div className="site-navigation__index-label" aria-hidden="true">
+                <span>{volumeIdentity.verticalTitle} · 卷目</span>
+                <span lang="en">INDEX</span>
+              </div>
+            )}
             <ul className="site-navigation__list">
               {primaryLinks.map((item) => {
                 const active =
@@ -262,13 +264,15 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 );
               })}
             </ul>
-            <div
-              className="site-navigation__index-signature"
-              aria-hidden="true"
-            >
-              <span>{volumeIdentity.committee}</span>
-              <span lang="en">CLASS XV · HISTORICAL ARCHIVES</span>
-            </div>
+            {mobileMenuOpen && (
+              <div
+                className="site-navigation__index-signature"
+                aria-hidden="true"
+              >
+                <span>{volumeIdentity.committee}</span>
+                <span lang="en">CLASS XV · HISTORICAL ARCHIVES</span>
+              </div>
+            )}
           </nav>
 
           <div
