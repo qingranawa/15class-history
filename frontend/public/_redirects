@@ -24,7 +24,3 @@
 /history/guide.html / 200
 /joinus.html / 200
 /history/joinus.html / 200
-
-# Independent rights service deep links preserve the query and client route.
-/rights / 200
-/rights/* / 200
