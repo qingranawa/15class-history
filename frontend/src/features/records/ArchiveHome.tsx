@@ -37,6 +37,7 @@ import {
   withoutRecordReader,
 } from "./model";
 import "./archive-home.css";
+import "./archive-catalog.css";
 
 import { Button } from "@/components/ui/button";
 import { Shuffle } from "lucide-react";
@@ -75,6 +76,11 @@ const ScopedBanner = lazyQuerySurface(() =>
 const ArchiveFilters = lazy(() =>
   import("./ArchiveFilters").then((module) => ({
     default: module.ArchiveFilters,
+  })),
+);
+const ArchiveTerms = lazy(() =>
+  import("./ArchiveFilters").then((module) => ({
+    default: module.ArchiveTerms,
   })),
 );
 const RecordOrdering = lazy(() =>
@@ -287,6 +293,17 @@ export default function ArchiveHome() {
         />
       )}
       <section className="archive-catalog" aria-label="卷目">
+        <header className="archive-catalog__heading">
+          <p lang="en">CONTENTS</p>
+          <h2>卷目</h2>
+        </header>
+        <Suspense
+          fallback={
+            <div className="archive-filter-loading" aria-hidden="true" />
+          }
+        >
+          <ArchiveFilters state={state} />
+        </Suspense>
         <div className="archive-actions">
           <ArchiveSearchEntry
             key={`${snapshot.epoch}:${snapshot.identity?.id ?? "guest"}`}
@@ -300,24 +317,35 @@ export default function ArchiveHome() {
             visible={state.view !== "characters" && !chapter}
           />
         </div>
-        <Suspense
-          fallback={
-            <div className="archive-filter-loading" aria-hidden="true" />
-          }
-        >
-          <ArchiveFilters state={state} />
-        </Suspense>
-        {(hasSorting || state.view === "latest") && !needsGrade && (
-          <Suspense
-            fallback={
-              <div className="archive-ordering-loading" aria-hidden="true" />
-            }
-          >
-            <RecordOrdering
-              state={state}
-              layoutOnly={state.view === "latest"}
-            />
-          </Suspense>
+        {(state.view === "grade" ||
+          state.view === "zhengshi" ||
+          ((hasSorting || state.view === "latest") && !needsGrade)) && (
+          <div className="archive-catalog__controls">
+            {(state.view === "grade" || state.view === "zhengshi") && (
+              <Suspense
+                fallback={
+                  <div className="archive-terms-loading" aria-hidden="true" />
+                }
+              >
+                <ArchiveTerms state={state} />
+              </Suspense>
+            )}
+            {(hasSorting || state.view === "latest") && !needsGrade && (
+              <Suspense
+                fallback={
+                  <div
+                    className="archive-ordering-loading"
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <RecordOrdering
+                  state={state}
+                  layoutOnly={state.view === "latest"}
+                />
+              </Suspense>
+            )}
+          </div>
         )}
       </section>
       <section

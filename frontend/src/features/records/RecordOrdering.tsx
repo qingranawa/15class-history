@@ -40,7 +40,9 @@ export function RecordOrdering({
       <div className="archive-sort__criteria">
         {!layoutOnly && (
           <>
-            <label htmlFor="archive-record-sort">排序</label>
+            <label className="sr-only" htmlFor="archive-record-sort">
+              排序
+            </label>
             <Suspense
               fallback={<span className="archive-order-control-loading" />}
             >

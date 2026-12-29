@@ -21,11 +21,11 @@ export function OrderToggles({
           aria-label={
             descending ? "当前降序，切换为升序" : "当前升序，切换为降序"
           }
+          title={descending ? "当前降序，切换为升序" : "当前升序，切换为降序"}
           pressed={descending}
           onPressedChange={onDirectionChange}
         >
           <ArrowUp aria-hidden="true" />
-          <span>{descending ? "降序" : "升序"}</span>
         </Toggle>
       )}
       <div
