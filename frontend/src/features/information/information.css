@@ -1,5 +1,10 @@
 .archive-information-layout { margin-inline: auto; }
 .archive-information-layout--recruitment { max-width: 72rem; }
+@media (width > 68rem) {
+  .archive-information-layout--recruitment {
+    max-width: min(100% - .5rem, var(--public-information-grid-width));
+  }
+}
 .information-surface { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
 .archive-information { max-width: 52rem; margin: clamp(1rem, 5vw, 3rem) auto; }
 .archive-information__content { padding: clamp(1.125rem, 5vw, 3.25rem); color: var(--card-foreground); overflow-wrap: anywhere; }
@@ -17,8 +22,7 @@
 .archive-information .info-contact-card__name { font-weight: 700; color: var(--primary); }
 .archive-information .info-contact-card p { margin: 0; }
 
-/* Only the contribution page uses this layout.
- * The existing guide retains its reviewed layout and styles. */
+/* Shared editorial layout for the guide, contribution and MCP pages. */
 .archive-information--editorial {
   max-width: 64rem;
   margin-block: 0;
@@ -191,4 +195,10 @@
     display: block;
     font-size: .875rem;
   }
+}
+
+.archive-information-layout > .information-home-link {
+  margin-block-end: 1rem;
+  color: var(--foreground);
+  text-decoration: none;
 }

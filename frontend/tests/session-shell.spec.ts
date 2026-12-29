@@ -848,7 +848,7 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
 });
 
 for (const authenticated of [false, true]) {
-  test(`mobile navigation evenly fills four centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
+  test(`mobile navigation groups four compact centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
     page,
   }) => {
     await page.route(
@@ -908,6 +908,7 @@ for (const authenticated of [false, true]) {
             color: style.color,
             background: style.backgroundColor,
             font: Number.parseFloat(style.fontSize),
+            letterSpacing: style.letterSpacing,
           };
         };
         const style = getComputedStyle(nav);
@@ -927,17 +928,24 @@ for (const authenticated of [false, true]) {
       expect(geometry.docWidth).toBeLessThanOrEqual(viewport.width);
       expect(geometry.transition).toContain("opacity");
       expect(geometry.duration).toBeGreaterThan(0);
-      const expectedHeight = (geometry.bottom - geometry.top) / 4;
+      const rowHeight = geometry.links[0].height;
+      const groupCenter = geometry.links[0].y + (rowHeight * 4) / 2;
+      expect(rowHeight).toBeGreaterThanOrEqual(44);
+      expect(rowHeight).toBeLessThanOrEqual(96);
+      expect(
+        Math.abs(groupCenter - (geometry.top + geometry.bottom) / 2),
+      ).toBeLessThanOrEqual(1);
       for (const [index, link] of geometry.links.entries()) {
         expect(
           Math.abs(link.x + link.width / 2 - geometry.viewportWidth / 2),
         ).toBeLessThanOrEqual(1);
         expect(link.width).toBeGreaterThan(viewport.width / 2);
-        expect(Math.abs(link.height - expectedHeight)).toBeLessThanOrEqual(1);
+        expect(Math.abs(link.height - rowHeight)).toBeLessThanOrEqual(1);
         expect(
-          Math.abs(link.y - (geometry.top + index * expectedHeight)),
+          Math.abs(link.y - (geometry.links[0].y + index * rowHeight)),
         ).toBeLessThanOrEqual(1);
         expect(link.font).toBeGreaterThanOrEqual(28);
+        expect(["normal", "0px"]).toContain(link.letterSpacing);
         expect(link.background).toBe("rgba(0, 0, 0, 0)");
         expect(link.color).toBe(geometry.links[0].color);
       }
@@ -958,5 +966,19 @@ for (const authenticated of [false, true]) {
       ).toBe(true);
       await page.keyboard.press("Escape");
     }
+    // A short viewport can scroll the group without hiding the first or last item.
+    await page.setViewportSize({ width: 667, height: 240 });
+    await page.goto(authenticated ? "/submit" : "/guide");
+    await page.getByRole("button", { name: "打开导航菜单" }).click();
+    const navigation = page.getByRole("navigation", { name: "班史辅助导航" });
+    const links = navigation.getByRole("link");
+    expect(
+      await navigation.evaluate((nav) => nav.scrollHeight > nav.clientHeight),
+    ).toBe(true);
+    await links.first().scrollIntoViewIfNeeded();
+    await expect(links.first()).toBeInViewport({ ratio: 0.8 });
+    await links.last().scrollIntoViewIfNeeded();
+    await expect(links.last()).toBeInViewport({ ratio: 0.8 });
+    await page.keyboard.press("Escape");
   });
 }

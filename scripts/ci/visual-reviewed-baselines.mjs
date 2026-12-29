@@ -3,20 +3,21 @@ import assert from "node:assert/strict";
 // Preserve the reviewed migration baseline for every unrelated page.
 // The explicit revisions are the separately authorized content refresh,
 // administration redesign, account connection-management review, and the
-// reviewed home volume-cover design.
+// reviewed home volume-cover design and independent information-page updates.
 export const historicalBaseline = "1e683f8115e61322626e9aa77bf2064f31d35244";
 export const reviewedBaselines = Object.freeze({
   home: "635c2a2c86a750fa5e5cc06fbb8016ed4ebb9405",
-  guide: "6181f79afe3ccad99f083fb847a2a193cf1379e6",
-  contribute: "5c087e1c56d73bb0d24d61fbcfb774ded86c8af9",
-  joinus: "97d7c50e97c46036632564293216616e25ab78b7",
+  guide: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+  contribute: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+  joinus: "d19644e3203fd1432b240d40983abbd717fd8fb5",
   login: historicalBaseline,
   account: "41cbb1589c696dd23735042551c1eae48bbe6c19",
   // Reviewed compact public footer: 320px light/dark changes are footer-only.
   submit: "dddfc4ea64ee95be2055626dcf286ff6fc2ba5d5",
   admin: "87613ad3a3560213bf2ab974abf8c421f254baa6",
   editorial: historicalBaseline,
-  principle: historicalBaseline,
+  // Reviewed return-home entry and responsive PDF toolbar; document unchanged.
+  principle: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
 });
 
 export function visualPages(raw = "all") {

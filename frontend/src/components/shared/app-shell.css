@@ -30,11 +30,17 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  max-width: 80rem;
+  width: min(100% - 2.5rem, var(--public-information-grid-width));
   min-height: 64px;
   margin-inline: auto;
-  padding-inline: max(1.25rem, calc((100% - 76rem) / 2));
   column-gap: 1.25rem;
+}
+
+/* Keep the account area's fractional grid edges within the fluid desktop shell. */
+@media (68rem < width <= 68.5rem) {
+  .site-header__inner {
+    padding-inline-end: 1px;
+  }
 }
 
 .site-brand {
@@ -153,6 +159,7 @@
     position: relative;
     z-index: 2;
     min-height: calc(58px + env(safe-area-inset-top, 0px));
+    width: 100%;
     padding: env(safe-area-inset-top, 0px)
       max(1rem, env(safe-area-inset-right, 0px)) 0
       max(1rem, env(safe-area-inset-left, 0px));
@@ -227,13 +234,14 @@
   .site-navigation__list {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: minmax(44px, 1fr);
+    grid-auto-rows: minmax(5rem, auto);
     justify-content: stretch;
     justify-items: stretch;
     align-items: stretch;
     gap: 0;
     width: 100%;
-    height: 100%;
+    /* Auto margins center a compact group, but collapse safely when it overflows. */
+    margin-block: auto;
   }
 
   .site-navigation__list > li {
@@ -253,6 +261,7 @@
     color: var(--foreground);
     font-size: clamp(2rem, 6vw, 3rem);
     font-weight: 600;
+    letter-spacing: 0;
     text-align: center;
     white-space: normal;
   }

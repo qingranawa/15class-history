@@ -1,0 +1,26 @@
+{
+  "main": "182bb04aee3139f0f3491188b138ffef7b9c91bd",
+  "candidate": "dd18452e4a845779f0f0e4f8dd06f4b15b4d728f",
+  "capture": "Exact unmodified repository capture fixture function, diagnostic only; not official CI",
+  "browser": "160.0.8195.19",
+  "comparisons": [
+    {
+      "theme": "light",
+      "changed": 136,
+      "percent": 0.010493827160493827,
+      "rawChangedHeader": 613,
+      "rawChangedBody": 0,
+      "minY": 23,
+      "maxY": 41
+    },
+    {
+      "theme": "dark",
+      "changed": 143,
+      "percent": 0.01103395061728395,
+      "rawChangedHeader": 615,
+      "rawChangedBody": 0,
+      "minY": 23,
+      "maxY": 41
+    }
+  ]
+}

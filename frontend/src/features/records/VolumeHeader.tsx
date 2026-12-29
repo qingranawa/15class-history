@@ -18,8 +18,13 @@ export function VolumeHeader({
     >
       <p className="volume-header__class">{book.className}</p>
       <p className="volume-header__seal">{book.seal}</p>
-      <h1>
-        <span className="volume-header__number">{book.title.slice(0, 2)}</span>
+      <h1 aria-label={book.title}>
+        <span className="volume-header__number-box">
+          <span className="volume-header__number-strut" aria-hidden="true" />
+          <span className="volume-header__number">
+            {book.title.slice(0, 2)}
+          </span>
+        </span>
         {book.title.slice(2)}
       </h1>
       <p className="volume-header__english" lang="en">

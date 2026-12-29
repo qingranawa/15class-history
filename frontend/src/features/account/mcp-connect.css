@@ -166,3 +166,9 @@
     overflow-wrap: normal;
   }
 }
+
+.mcp-connect a.mcp-connect__guide {
+  margin-top: 1rem;
+  text-decoration: none;
+  color: var(--foreground);
+}

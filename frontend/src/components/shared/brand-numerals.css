@@ -1,0 +1,33 @@
+/* Official Google Fonts Noto Serif SC 600 digit subset (SIL OFL 1.1).
+   Source: https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600&text=0123456789
+   The existing /licenses/OFL-NotoSerifSC.txt covers this file. */
+@font-face {
+  font-family: "Brand Numerals";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/noto-serif-sc-numerals.woff2?no-inline") format("woff2");
+  unicode-range: U+30-39;
+}
+
+:root {
+  --font-brand-numerals: "Brand Numerals", "Noto Serif SC", Georgia, serif;
+}
+
+.site-brand__mark,
+.site-brand__number {
+  font-family: var(--font-brand-numerals);
+  font-weight: 600;
+  font-variant-numeric: lining-nums proportional-nums;
+}
+
+.site-brand__mark {
+  letter-spacing: -0.02em;
+}
+
+.site-brand__number {
+  /* Preserve the existing brand label's proportional two-digit advance. */
+  display: inline-block;
+  min-inline-size: 1.05em;
+  text-align: center;
+}

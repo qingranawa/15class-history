@@ -4,7 +4,7 @@
 
 ## 接入方式
 
-生产地址：`https://history.qingran.vip/api/mcp/public`。公开安装与自助登记入口：`https://history.qingran.vip/mcp-connect`。
+生产地址：`https://history.qingran.vip/api/mcp/public`。公开安装与自助登记入口：`https://history.qingran.vip/mcp-connect`；面向首次使用者的详细接入说明：`https://history.qingran.vip/guide#agent-mcp`。
 
 - Protected Resource Metadata：`/.well-known/oauth-protected-resource/api/mcp/public`。
 - Authorization Server Metadata：`/.well-known/oauth-authorization-server`。

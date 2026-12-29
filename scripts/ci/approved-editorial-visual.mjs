@@ -27,12 +27,17 @@ const registrations = [
     audit: "editorial-pr49-l2-review-audit.json.raw",
   },
   {
+    name: "editorial-pr66-chromium-dark-desktop",
+    keys: ["editorial-1440x900-dark"],
+    audit: "editorial-pr66-chromium-dark-desktop-review-audit.json.raw",
+  },
+  {
     name: "editorial-pr49-full",
     widths: [360, 430, 1024],
     audit: "editorial-pr49-l2-review-audit.json.raw",
   },
 ];
-const approvals = registrations.map(({ name, widths, audit }) => {
+const approvals = registrations.map(({ name, widths, keys, audit }) => {
   const directory = new URL(
     "../../tests/fixtures/visual-reviewed/" + name + "/",
     import.meta.url,
@@ -42,13 +47,14 @@ const approvals = registrations.map(({ name, widths, audit }) => {
   );
   assert.deepEqual(
     Object.keys(record.scenes).sort(),
-    widths
-      .flatMap((width) =>
+    (
+      keys ??
+      widths.flatMap((width) =>
         ["dark", "light"].map(
           (theme) => "editorial-" + width + "x900-" + theme,
         ),
       )
-      .sort(),
+    ).sort(),
     "unexpected reviewed scene registration",
   );
   return { directory, record, audit };

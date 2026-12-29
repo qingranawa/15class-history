@@ -86,9 +86,32 @@
   line-height: 1.14;
   letter-spacing: 0.01em;
 }
-.volume-header__number {
+.volume-header__number-box {
+  display: inline-block;
+  vertical-align: baseline;
+}
+/* Keep the established title baseline and line box in every browser;
+   the empty strut supplies only the previous typeface's line metrics. */
+.volume-header__number-strut {
   font-family: "Times New Roman", Georgia, serif;
+  font-size: inherit;
   font-weight: 400;
+  line-height: inherit;
+  letter-spacing: 0;
+  user-select: none;
+}
+.volume-header__number-strut::before {
+  content: "\200b";
+}
+.volume-header__number {
+  display: inline-block;
+  position: relative;
+  inset-block-start: 0.025em;
+  vertical-align: baseline;
+  font-family: var(--font-brand-numerals);
+  font-weight: inherit;
+  font-size: 1.2em;
+  line-height: 0.8;
 }
 .volume-header__english {
   margin-top: clamp(0.875rem, 2.1vw, 1.375rem);

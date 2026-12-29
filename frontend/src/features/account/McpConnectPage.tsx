@@ -134,6 +134,11 @@ export function PublicMcpInfoPage() {
             以标准远程 MCP
             连接你的智能体，在班史网站授权后，查阅公开编纂规范、投稿指南与业务入口。
           </p>
+          <Button asChild variant="outline" className="mcp-connect__guide">
+            <Link to="/guide#agent-mcp">
+              阅读详细接入指南 <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </Button>
         </header>
         <InformationSurface
           as="section"
