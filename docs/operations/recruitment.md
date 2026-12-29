@@ -95,3 +95,20 @@ Cloudflare 官方 [2026-11-24 Free Plan 说明](https://developers.cloudflare.co
 | RECRUITMENT_GUARDIAN_POLICY_SHA256         | 目的为 recruitment、基础政策摘要、升序核验员ID、核验制度引用、有效期的紧凑 JSON SHA-256，独立核验 |
 
 Guardian政策 JSON 的规范键次序：purpose、recruitment_policy_hash、verifier_ids、verification_policy_reference、confirmation_channel_expires_seconds。核验票不可移用到权利保障或其他项目；重新批准的政策、处理说明或有效核验角色不匹配时，既有但未消费的票拒绝受理。
+
+## 招募申请中心与工作流增量
+
+独立迁移 `worker/migration-recruitment-workflow.sql` 在既有招募表旁增加申请本人绑定、工作流、加密消息、幂等记录。旧应用状态及历史表原样保留；`workflow_status` 使用 `pending/reviewing/supplement/contact/accepted/rejected/withdrawn`，其中待补料在旧接口映射为 `reviewing`。四种经项目负责人批准的岗位首次默认可申请，迁移仅一次性更新已有合法四岗位配置的status，保留原描述、政策摘要、整体受理开关和后续管理员暂停或关闭。
+
+新线上表单的额外信息处理单独要求 `RECRUITMENT_WORKFLOW_APPROVED=true` 和 `RECRUITMENT_WORKFLOW_POLICY_SHA256` 等于当前获准的 `RECRUITMENT_POLICY_SHA256`，同时沿用实际隐私告知、留存、邮件、监护配置与政策核验。尚未配置不得采集新字段。原申请编号与随机撤回凭据保持有效；新申请的姓名、联系方式、原因、经历、岗位理解和文本材料存储为独立 AES-GCM 封装，关联应用ID作为认证上下文；新审核/补料消息及备注加密。加密从现存至少32字节的招募密钥域隔离派生，不在代码记录秘密；不得未经可恢复轮换方案改变原密钥。历史明文原件不在本次迁移中读取或重写。撤回（含既有监护人撤回）同步清除扩展加密字段和消息；既有发送邮件仍遵循获准的副本管理规则，新补料和岗位理解不通过邮件传输。补料是有限文本（最多4000字），不接受任意外部附件、身份证等材料；未满14岁追加材料须另有真实监护授权，未配置相应新授权时拒绝追加采集，原有查阅与撤回渠道不受影响。
+
+站内和访客接口：
+
+- `GET /api/recruitment/my/applications`：站内JWT的本人历史分页。
+- `GET /api/recruitment/my/applications/:id`：本人独立详情、状态历史、反馈。
+- `POST /api/recruitment/my/claim`：站内身份持原完整申请编号与撤回凭据，经精确核验一次性绑定；不支持转移到另一账号。
+- `POST /api/recruitment/track`：访客完整编号与原凭据在JSON体内核验，绝不放URL；失败等价响应，匿名全局及IP限速。
+- `POST /api/recruitment/my/applications/:id/supplement`、`POST /api/recruitment/track/supplement`：当前待补料状态、有效授权和CAS幂等核验后受理追加文本。
+- `POST /api/recruitment/my/applications/:id/withdraw`：本人登录撤回。原 `POST /api/recruitment/withdraw` 保留访客撤回功能。关闭招募或岗位不会阻断既有历史查询或撤回；到期依独立批准留存策略处理。
+
+仅现行有效主任/常务副主任可通过站内 `PUT /api/recruitment/admin/applications/:id/workflow` 完成受理、分派、请求补料、交流、通过、未获、反馈、恢复审核和撤回；分派对象须为当前实际获准角色。新接口以服务器 `allowed_actions` 为准，写操作使用 `If-Match` 与UUID幂等键，旧版MCP状态接口仅允许非终局首次受理，不开放个人材料、决定、备注或新工作流写入。通过只是招募决定，不会改变人员权限或自动任命。所有生产配置由有权负责人核实后设置。本次验证仅使用合成账号及内存隔离数据库，不发送真实邮件或申请。

@@ -16,6 +16,10 @@ const Publications = lazy(
   () => import("@/features/publications/PublicationPage"),
 );
 
+const RecruitmentCenter = lazy(
+  () => import("@/features/information/RecruitmentCenter"),
+);
+
 const GuidePage = lazy(() => import("@/features/information/GuidePage"));
 
 export function InformationRoute() {
@@ -23,6 +27,8 @@ export function InformationRoute() {
   if (page === "rights" || page.startsWith("rights/")) return <RightsRoute />;
   if (page === "announcements" || page.startsWith("announcements/"))
     return <Publications />;
+  if (page === "joinus/apply" || page.startsWith("joinus/apply/"))
+    return <RecruitmentCenter />;
   if (page === "guide") return <GuidePage />;
   if (page !== "contribute" && page !== "joinus") return <NotFoundPage />;
   return <InformationPage page={page} />;

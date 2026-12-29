@@ -73,7 +73,14 @@ export const router = createBrowserRouter([
       { path: "principle", caseSensitive: true, Component: PrincipleRoute },
       { path: "submit", caseSensitive: true, Component: SubmitRoute },
       { path: "editorial", caseSensitive: true, Component: EditorialRoute },
-      ...["guide", "contribute", "joinus", "rights/*"].map((path) => ({
+      ...[
+        "guide",
+        "contribute",
+        "joinus",
+        "joinus/apply",
+        "joinus/apply/:id",
+        "rights/*",
+      ].map((path) => ({
         path,
         caseSensitive: true as const,
         Component: InformationRoute,

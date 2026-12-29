@@ -32,7 +32,7 @@ covers_branch: main
 - [标准远程 Agent MCP 接入及授权](../api/public-agent-mcp.md) — 独立公开接口、自助客户端登记、站内授权、75 项原私有工具映射及发布验证。用户可从 `/guide#agent-mcp` 阅读详细接入指南。
 
 - 公共页脚为组织标识、编纂事务（`/principle`、`/contribute`、`/joinus`）与服务支持（`/guide`、`/rights`、`/mcp-connect`）三栏，底部为版权及 GitHub 入口。首页保留史籍封底；专用宪章阅读器、登录与管理台原有布局不变。
-- [招募受理与邮件服务交接](../operations/recruitment.md) — `/joinus` 的岗位详情、咨询及申请与 `/admin?tab=recruitment` 的审核、配置、监护核验。未经独立批准的政策、邮件和联系方式配置不开放。
+- [招募受理与邮件服务交接](../operations/recruitment.md) — `/joinus` 的岗位详情和咨询、`/joinus/apply` 独立申请及本人进度与 `/admin?tab=recruitment` 的审核、配置、监护核验。未经独立批准的政策、邮件和联系方式配置不开放。
 - [权利保障与监督受理接口](../api/rights-contract.md) — `/rights` 权利告知与导航、`/rights/ticket` 专用事务工单、`/rights/records` 本人史事授权查询、`/rights/query` 凭证查询及 `/rights/report` 独立监督举报；`/account?tab=tickets` 本人工单，`/admin?tab=tickets` 审议办理和监护核验，`/admin?tab=reports` 独立监督举报。正式政策、实际授权、回避、保密与通知配置须分别满足。
 
 - [公告与委员会文件发布接口](../api/publications.md) — 公告、正式文件分别存储和审发；路由 `/announcements`、`/announcements/documents` 与独立后台；可见范围同时约束列表、正文、版本、附件和通知。真实发文授权及定时调度配置独立核验。

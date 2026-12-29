@@ -1,0 +1,663 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { IsolatedD1 } from "./helpers/d1-adapter.mjs";
+import { signJWT } from "../worker/src/utils.js";
+const schema = readFileSync(
+  new URL("../worker/schema.sql", import.meta.url),
+  "utf8",
+);
+for (const [name, load] of [
+  ["Worker", () => import("../worker/src/index.js")],
+  ["Pages", () => import("../functions/api/[[path]].js")],
+])
+  test(
+    name + " recruitment history is owner-bound and never public",
+    async () => {
+      const db = new IsolatedD1(),
+        app = await load(),
+        env = {
+          DB: db,
+          JWT_SECRET: "synthetic-session-key",
+          RECRUITMENT_SECRET: "synthetic-recruitment-encryption-test-entropy",
+        };
+      try {
+        db.database.exec(schema);
+        db.database
+          .prepare(
+            "INSERT INTO users(id,username,password_hash,role) VALUES (1,'fixture','synthetic','user')",
+          )
+          .run();
+        const token = await signJWT(
+          { userId: 1, exp: Math.floor(Date.now() / 1000) + 3600 },
+          env.JWT_SECRET,
+        );
+        const r = new Request(
+          "https://synthetic.invalid/api/recruitment/my/applications",
+          { headers: { Authorization: "Bearer " + token } },
+        );
+        const response =
+          name === "Worker"
+            ? await app.default.fetch(r, env, {})
+            : await app.onRequest({
+                request: r,
+                env,
+                params: { path: ["recruitment", "my", "applications"] },
+              });
+        assert.equal(response.status, 200);
+        assert.deepEqual((await response.json()).items, []);
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+import { createHash } from "node:crypto";
+const hash = (v) => createHash("sha256").update(v).digest("hex");
+const migration = readFileSync(
+  new URL("../worker/migration-recruitment-workflow.sql", import.meta.url),
+  "utf8",
+);
+test("workflow migration preserves legacy rows, opens four roles only once, matches fresh schema", () => {
+  const old = new IsolatedD1(),
+    fresh = new IsolatedD1();
+  try {
+    old.database.exec(schema.replace(migration, ""));
+    fresh.database.exec(schema);
+    const roles = JSON.parse(
+      fresh.database
+        .prepare("SELECT roles_json FROM recruitment_config WHERE id=1")
+        .get().roles_json,
+    ).map((r) => ({
+      ...r,
+      status: "pending",
+      description: "synthetic " + r.id,
+    }));
+    old.database
+      .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+      .run(JSON.stringify(roles));
+    old.database.exec(migration);
+    const row = old.database
+      .prepare("SELECT * FROM recruitment_config WHERE id=1")
+      .get();
+    assert.equal(row.requested_open, 0);
+    assert.deepEqual(
+      JSON.parse(row.roles_json),
+      roles.map((r) => ({ ...r, status: "recruiting" })),
+    );
+    const closed = JSON.parse(row.roles_json);
+    closed[0].status = "closed";
+    old.database
+      .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+      .run(JSON.stringify(closed));
+    old.database.exec(migration);
+    assert.deepEqual(
+      JSON.parse(
+        old.database
+          .prepare("SELECT roles_json FROM recruitment_config WHERE id=1")
+          .get().roles_json,
+      ),
+      closed,
+    );
+    const objects = (d) =>
+      d.database
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .all();
+    assert.deepEqual(objects(old), objects(fresh));
+    assert.equal(
+      old.database.prepare("PRAGMA foreign_key_check").all().length,
+      0,
+    );
+  } finally {
+    old.close();
+    fresh.close();
+  }
+});
+test("NULL and empty role config seed the canonical four roles, malformed config aborts its marker", async () => {
+  const primary = new IsolatedD1(),
+    runtime = new IsolatedD1();
+  try {
+    runtime.database.exec(schema.replace(migration, ""));
+    const worker = (await import("../worker/src/index.js")).default;
+    const api = await worker.fetch(
+      new Request("https://synthetic.invalid/api/recruitment"),
+      { DB: runtime },
+      {},
+    );
+    const canonical = (await api.json()).roles;
+    assert.equal(canonical.length, 4);
+    primary.database.exec(schema);
+    const seeded = primary.database
+      .prepare(
+        "SELECT roles_json,requested_open FROM recruitment_config WHERE id=1",
+      )
+      .get();
+    assert.deepEqual(JSON.parse(seeded.roles_json), canonical);
+    assert.equal(seeded.requested_open, 0);
+    for (const value of [null, "", "  ", "[]", " [ ] "]) {
+      const db = new IsolatedD1();
+      try {
+        db.database.exec(schema.replace(migration, ""));
+        db.database
+          .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+          .run(value);
+        db.database.exec(migration);
+        const row = db.database
+          .prepare(
+            "SELECT roles_json,requested_open FROM recruitment_config WHERE id=1",
+          )
+          .get();
+        assert.deepEqual(JSON.parse(row.roles_json), canonical);
+        assert.equal(row.requested_open, 0);
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM recruitment_workflow_migration_state",
+            )
+            .get().n,
+          1,
+        );
+        db.database.exec(migration);
+        assert.deepEqual(
+          JSON.parse(
+            db.database
+              .prepare("SELECT roles_json FROM recruitment_config WHERE id=1")
+              .get().roles_json,
+          ),
+          canonical,
+        );
+      } finally {
+        db.close();
+      }
+    }
+    const reversed = canonical
+      .map((r) => ({
+        ...r,
+        status: "closed",
+        description: "保留原定义 " + r.id,
+      }))
+      .reverse();
+    const order = new IsolatedD1();
+    try {
+      order.database.exec(schema.replace(migration, ""));
+      order.database
+        .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+        .run(JSON.stringify(reversed));
+      order.database.exec(migration);
+      assert.deepEqual(
+        JSON.parse(
+          order.database
+            .prepare("SELECT roles_json FROM recruitment_config WHERE id=1")
+            .get().roles_json,
+        ),
+        reversed.map((r) => ({ ...r, status: "recruiting" })),
+      );
+    } finally {
+      order.close();
+    }
+    for (const value of [
+      "{",
+      "{}",
+      "[null]",
+      JSON.stringify([...canonical, canonical[0]]),
+      JSON.stringify([canonical[0], canonical[0], canonical[2], canonical[3]]),
+      JSON.stringify(
+        canonical.map((r, i) => (i === 0 ? { ...r, name: "未经批准" } : r)),
+      ),
+      JSON.stringify(
+        canonical.map((r, i) => (i === 0 ? { ...r, duties: "bad" } : r)),
+      ),
+    ]) {
+      const db = new IsolatedD1();
+      try {
+        db.database.exec(schema.replace(migration, ""));
+        db.database
+          .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+          .run(value);
+        const old = db.database
+          .prepare(
+            "SELECT roles_json,revision,requested_open FROM recruitment_config WHERE id=1",
+          )
+          .get();
+        assert.throws(
+          () => db.database.exec(migration),
+          /invalid existing recruitment roles configuration/,
+        );
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM recruitment_workflow_migration_state",
+            )
+            .get().n,
+          0,
+        );
+        assert.deepEqual(
+          db.database
+            .prepare(
+              "SELECT roles_json,revision,requested_open FROM recruitment_config WHERE id=1",
+            )
+            .get(),
+          old,
+        );
+      } finally {
+        db.close();
+      }
+    }
+  } finally {
+    primary.close();
+    runtime.close();
+  }
+});
+for (const [name, load] of [
+  ["Worker", () => import("../worker/src/index.js")],
+  ["Pages", () => import("../functions/api/[[path]].js")],
+])
+  test(
+    name +
+      " real submission encryption, owner and guest proof, feedback, CAS, and withdrawal",
+    async () => {
+      const db = new IsolatedD1(),
+        app = await load(),
+        originalFetch = globalThis.fetch;
+      const env = {
+        DB: db,
+        JWT_SECRET: "synthetic-session-key",
+        RECRUITMENT_SECRET: "synthetic-recruitment-encryption-test-entropy",
+        RECRUITMENT_ENABLED: "true",
+        RECRUITMENT_WORKFLOW_APPROVED: "true",
+        RECRUITMENT_MAIL_TOKEN: "synthetic-token",
+        RECRUITMENT_MAIL_ACCOUNT_ID: "0".repeat(32),
+        RECRUITMENT_MAIL_FROM: "sender@example.invalid",
+        RECRUITMENT_APPROVED_RECIPIENT: "recruitment@example.invalid",
+        RECRUITMENT_RETENTION_DAYS: "30",
+        RECRUITMENT_RETENTION_APPROVED: "true",
+        RECRUITMENT_PRIVACY_NOTICE_VERSION: "synthetic-v2",
+        RECRUITMENT_PRIVACY_NOTICE_SHA256: hash("合成信息处理说明"),
+      };
+      globalThis.fetch = async (url, options) => {
+        assert.match(String(url), /^https:\/\/api\.cloudflare\.com\//);
+        const b = JSON.parse(options.body);
+        assert.equal(b.to, "recruitment@example.invalid");
+        return Response.json({
+          success: true,
+          result: {
+            message_id: "<fixture@example.invalid>",
+            delivered: [b.to],
+          },
+        });
+      };
+      try {
+        db.database.exec(schema);
+        for (const [id, role] of [
+          [1, "Chairperson"],
+          [2, "ExecutiveDeputyChair"],
+          [3, "user"],
+          [4, "user"],
+        ])
+          db.database
+            .prepare(
+              "INSERT INTO users(id,username,password_hash,role) VALUES (?,?,?,?)",
+            )
+            .run(id, "synthetic-" + id, "synthetic", role);
+        const tokens = {};
+        for (const id of [1, 2, 3, 4])
+          tokens[id] = await signJWT(
+            { userId: id, exp: atSeconds() + 3600 },
+            env.JWT_SECRET,
+          );
+        async function call(
+          path,
+          method = "GET",
+          body,
+          actor,
+          revision,
+          key = crypto.randomUUID(),
+        ) {
+          const request = new Request(
+            "https://synthetic.invalid/api/recruitment" + path,
+            {
+              method,
+              headers: {
+                ...(body ? { "Content-Type": "application/json" } : {}),
+                ...(actor ? { Authorization: "Bearer " + tokens[actor] } : {}),
+                ...(revision != null
+                  ? { "If-Match": '"' + revision + '"' }
+                  : {}),
+                "Idempotency-Key": key,
+                "CF-Connecting-IP": "192.0.2.10",
+              },
+              ...(body ? { body: JSON.stringify(body) } : {}),
+            },
+          );
+          const res =
+            name === "Worker"
+              ? await app.default.fetch(request, env, {})
+              : await app.onRequest({
+                  request,
+                  env,
+                  params: {
+                    path: [
+                      "recruitment",
+                      ...path.split("?")[0].split("/").filter(Boolean),
+                    ],
+                  },
+                });
+          return { status: res.status, data: await res.json() };
+        }
+        const roles = (await call("")).data.roles;
+        db.database
+          .prepare(
+            "UPDATE recruitment_config SET requested_open=1,roles_json=?,recruitment_email=?,privacy_notice=?,notice_version=? WHERE id=1",
+          )
+          .run(
+            JSON.stringify(roles),
+            "recruitment@example.invalid",
+            "合成信息处理说明",
+            "synthetic-v2",
+          );
+        env.RECRUITMENT_POLICY_SHA256 = hash(
+          JSON.stringify({
+            notice_version: "synthetic-v2",
+            privacy_notice_sha256: hash("合成信息处理说明"),
+            retention_days: 30,
+            recruitment_email: "recruitment@example.invalid",
+            mail_account_id: env.RECRUITMENT_MAIL_ACCOUNT_ID,
+            mail_from: env.RECRUITMENT_MAIL_FROM,
+            roles: roles.map(({ status, ...r }) => r),
+          }),
+        );
+        env.RECRUITMENT_WORKFLOW_POLICY_SHA256 = env.RECRUITMENT_POLICY_SHA256;
+        assert.equal((await call("")).data.open, true);
+        const payload = {
+          name: "合成申请人",
+          email: "owner@example.invalid",
+          wechat: "synthetic-contact",
+          role_id: "writer",
+          reason: "合成申请理由",
+          experience: "合成经历",
+          notes: "合成备注",
+          role_understanding: "合成岗位理解",
+          materials: "合成材料",
+          consent: true,
+          notice_version: "synthetic-v2",
+          age_14_or_over: true,
+        };
+        env.RECRUITMENT_WORKFLOW_POLICY_SHA256 = "0".repeat(64);
+        assert.equal(
+          (await call("/applications", "POST", payload, 3)).status,
+          503,
+        );
+        env.RECRUITMENT_WORKFLOW_POLICY_SHA256 = env.RECRUITMENT_POLICY_SHA256;
+        assert.equal(
+          (
+            await call(
+              "/applications",
+              "POST",
+              { ...payload, role_understanding: "" },
+              3,
+            )
+          ).status,
+          400,
+        );
+        const submit = await call("/applications", "POST", payload, 3);
+        assert.equal(submit.status, 201, JSON.stringify(submit.data));
+        const id = submit.data.application_id,
+          proof = submit.data.withdrawal_token,
+          my = "/my/applications/" + id,
+          admin = "/admin/applications/" + id;
+        const stored = db.database
+          .prepare(
+            "SELECT name,email,reason FROM recruitment_applications WHERE application_id=?",
+          )
+          .get(id);
+        assert.deepEqual({ ...stored }, { name: "", email: "", reason: "" });
+        const privateRow = db.database
+          .prepare(
+            "SELECT private_cipher,owner_id FROM recruitment_application_workflow WHERE application_id=?",
+          )
+          .get(id);
+        assert.equal(privateRow.owner_id, 3);
+        assert.ok(privateRow.private_cipher.startsWith("rc1."));
+        assert.ok(
+          !privateRow.private_cipher.includes(payload.role_understanding),
+        );
+        assert.equal(
+          (await call("/my/applications", "GET", null, 3)).data.total,
+          1,
+        );
+        assert.equal((await call(my, "GET", null, 4)).status, 404);
+        assert.equal((await call(my)).status, 401);
+        assert.equal(
+          (await call(my, "GET", null, 3)).data.role_understanding,
+          payload.role_understanding,
+        );
+        assert.equal(
+          (
+            await call("/track", "POST", {
+              application_id: id,
+              withdrawal_token: "0".repeat(64),
+            })
+          ).status,
+          404,
+        );
+        assert.equal(
+          (
+            await call("/track", "POST", {
+              application_id: id,
+              withdrawal_token: proof,
+            })
+          ).data.materials,
+          payload.materials,
+        );
+        assert.equal(
+          (
+            await call(
+              "/my/claim",
+              "POST",
+              { application_id: id, withdrawal_token: proof },
+              4,
+            )
+          ).status,
+          404,
+        );
+        assert.equal(
+          (
+            await call(
+              admin + "/workflow",
+              "PUT",
+              { action: "accept_intake" },
+              2,
+              1,
+            )
+          ).data.workflow_status,
+          "reviewing",
+        );
+        assert.equal(
+          (
+            await call(
+              admin + "/workflow",
+              "PUT",
+              { action: "assign", assigned_to: 4 },
+              1,
+              2,
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(
+              admin + "/workflow",
+              "PUT",
+              { action: "assign", assigned_to: 2 },
+              1,
+              2,
+            )
+          ).data.assigned_to,
+          2,
+        );
+        const req = await call(
+          admin + "/workflow",
+          "PUT",
+          { action: "request_supplement", message: "合成补料要求" },
+          2,
+          3,
+        );
+        assert.equal(req.status, 200);
+        assert.equal(req.data.workflow_status, "supplement");
+        assert.equal(
+          (await call("/admin/applications?status=supplement", "GET", null, 1))
+            .data.total,
+          1,
+        );
+        assert.equal(
+          (await call("/admin/statistics", "GET", null, 1)).data.counts
+            .supplement,
+          1,
+        );
+        assert.equal(
+          (await call(admin + "/review", "PUT", { status: "accepted" }, 1, 4))
+            .status,
+          409,
+        );
+        assert.ok(
+          !JSON.stringify((await call(my, "GET", null, 3)).data).includes(
+            "internal_note",
+          ),
+        );
+        const key = crypto.randomUUID(),
+          supplement = await call(
+            my + "/supplement",
+            "POST",
+            { text: "合成补充材料" },
+            3,
+            4,
+            key,
+          );
+        assert.equal(supplement.status, 200, JSON.stringify(supplement.data));
+        assert.equal(supplement.data.workflow_status, "reviewing");
+        assert.equal(
+          (
+            await call(
+              my + "/supplement",
+              "POST",
+              { text: "合成补充材料" },
+              3,
+              4,
+              key,
+            )
+          ).status,
+          200,
+        );
+        assert.equal(
+          (
+            await call(
+              my + "/supplement",
+              "POST",
+              { text: "不同内容" },
+              3,
+              4,
+              key,
+            )
+          ).status,
+          409,
+        );
+        assert.ok(
+          !JSON.stringify(
+            db.database
+              .prepare("SELECT * FROM recruitment_workflow_messages")
+              .all(),
+          ).includes("合成补充材料"),
+        );
+        const accepted = await call(
+          admin + "/workflow",
+          "PUT",
+          { action: "approve", message: "合成通过决定" },
+          2,
+          5,
+        );
+        assert.equal(accepted.status, 200);
+        assert.equal(accepted.data.workflow_status, "accepted");
+        assert.equal(
+          db.database.prepare("SELECT role FROM users WHERE id=3").get().role,
+          "user",
+        );
+        const guest = await call("/applications", "POST", {
+          ...payload,
+          email: "guest@example.invalid",
+          name: "合成访客",
+        });
+        assert.equal(guest.status, 201);
+        const guestId = guest.data.application_id;
+        assert.equal(
+          (
+            await call(
+              "/my/claim",
+              "POST",
+              {
+                application_id: guestId,
+                withdrawal_token: guest.data.withdrawal_token,
+              },
+              4,
+            )
+          ).status,
+          200,
+        );
+        assert.equal(
+          (await call("/my/applications", "GET", null, 4)).data.total,
+          1,
+        );
+        db.database
+          .prepare("UPDATE recruitment_config SET requested_open=0 WHERE id=1")
+          .run();
+        env.RECRUITMENT_ENABLED = "false";
+        assert.equal((await call(my, "GET", null, 3)).status, 200);
+        assert.equal(
+          (await call(my + "/withdraw", "POST", {}, 3, 6)).status,
+          200,
+        );
+        const withdrawn = await call(my, "GET", null, 3);
+        assert.equal(withdrawn.data.status, "withdrawn");
+        assert.equal(withdrawn.data.name, "");
+        assert.deepEqual(withdrawn.data.messages, []);
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT private_cipher FROM recruitment_application_workflow WHERE application_id=?",
+            )
+            .get(id).private_cipher,
+          null,
+        );
+        assert.equal(
+          (
+            await call("/track", "POST", {
+              application_id: guestId,
+              withdrawal_token: guest.data.withdrawal_token,
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          (
+            await call("/withdraw", "POST", {
+              application_id: guestId,
+              withdrawal_token: guest.data.withdrawal_token,
+            })
+          ).status,
+          200,
+        );
+        assert.equal(
+          db.database.prepare("PRAGMA foreign_key_check").all().length,
+          0,
+        );
+      } finally {
+        globalThis.fetch = originalFetch;
+        db.close();
+      }
+    },
+  );
+function atSeconds() {
+  return Math.floor(Date.now() / 1000);
+}

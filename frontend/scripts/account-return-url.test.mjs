@@ -91,3 +91,20 @@ test("alternate production origin directs the user to canonical account without 
   ])
     assert.equal(publicOAuthCanonicalManagement(host), null);
 });
+
+test("recruitment center login returns remain same-origin and never retain detail credentials", () => {
+  const id = "APP-12345678-1234-4234-8234-123456789012";
+  assert.equal(
+    accountReturnPath("/joinus/apply?position=collector", current),
+    "/joinus/apply?position=collector",
+  );
+  assert.equal(
+    accountReturnPath("/joinus/apply?view=mine", current),
+    "/joinus/apply?view=mine",
+  );
+  assert.equal(
+    accountReturnPath("/joinus/apply/" + id + "?token=secret#private", current),
+    "/joinus/apply/" + id,
+  );
+  assert.equal(accountReturnPath("/joinus/apply/unknown", current), "/");
+});

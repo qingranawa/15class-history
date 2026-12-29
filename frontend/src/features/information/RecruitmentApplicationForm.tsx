@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Copy } from "lucide-react";
+import { z } from "zod/mini";
+import { useSession } from "@/session/session-context";
 import { ApiError } from "@/api/client";
 import {
   RecruitmentGuardianConsent,
@@ -12,6 +14,8 @@ import {
   submitRecruitment,
   withdrawRecruitment,
   statusLabels,
+  applicationStatusLabels,
+  applicationRoleLabel,
   type ApplicationRole,
   type RecruitmentApplication,
   type RecruitmentConfig,
@@ -56,6 +60,8 @@ type Draft = {
   wechat: string;
   reason: string;
   experience: string;
+  role_understanding: string;
+  materials: string;
   notes: string;
 };
 
@@ -65,6 +71,8 @@ const emptyDraft: Draft = {
   wechat: "",
   reason: "",
   experience: "",
+  role_understanding: "",
+  materials: "",
   notes: "",
 };
 
@@ -74,6 +82,8 @@ const limits = {
   wechat: 80,
   reason: 2000,
   experience: 2000,
+  role_understanding: 2000,
+  materials: 4000,
   notes: 1000,
 };
 
@@ -83,6 +93,8 @@ const fieldLabels = {
   wechat: "微信号",
   reason: "申请理由",
   experience: "个人经历与特长",
+  role_understanding: "岗位理解",
+  materials: "必要材料说明（仅文本）",
   notes: "其他说明",
 };
 
@@ -112,7 +124,9 @@ function Field({
   error?: string | undefined;
   disabled: boolean;
 }) {
-  const required = ["name", "email", "reason"].includes(name);
+  const required = ["name", "email", "reason", "role_understanding"].includes(
+    name,
+  );
   const fieldId = `recruitment-${name}`;
   const props = {
     id: fieldId,
@@ -125,12 +139,18 @@ function Field({
   };
   return (
     <div
-      className={`join-field${["reason", "experience", "notes"].includes(name) ? " join-field--wide" : ""}`}
+      className={`join-field${["reason", "experience", "notes", "role_understanding", "materials"].includes(name) ? " join-field--wide" : ""}`}
     >
       <label htmlFor={fieldId}>
         {fieldLabels[name]} <span>{required ? "必填" : "选填"}</span>
       </label>
-      {["reason", "experience", "notes"].includes(name) ? (
+      {[
+        "reason",
+        "experience",
+        "notes",
+        "role_understanding",
+        "materials",
+      ].includes(name) ? (
         <Textarea
           {...props}
           rows={name === "reason" ? 5 : 3}
@@ -176,6 +196,7 @@ export function RecruitmentApplicationForm({
   onRoleChange: (role: ApplicationRole) => void;
   onRefresh: () => void;
 }) {
+  const { snapshot, request } = useSession();
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [mode, setMode] = useState<"choose" | "direct" | "guardian">("choose");
   const [guardianGrant, setGuardianGrant] =
@@ -226,8 +247,44 @@ export function RecruitmentApplicationForm({
     }
   }, [guardianRevocation, guardianGrant, receiptGuardianId]);
 
+  // Only an authenticated, roster-verified direct applicant may retrieve their own
+  // name for prefill; the returned exam number is not parsed, stored or displayed.
+  useEffect(() => {
+    if (
+      mode !== "direct" ||
+      !config?.open ||
+      config.workflow_enabled !== true ||
+      !snapshot.identity?.rosterVerified ||
+      !request
+    )
+      return;
+    const controller = new AbortController();
+    void request(
+      "/api/auth/roster/identity",
+      z.object({
+        rosterIdentity: z.nullable(z.object({ legalName: z.string() })),
+      }),
+      { signal: controller.signal },
+    )
+      .then((value) => {
+        if (controller.signal.aborted || !value.rosterIdentity) return;
+        const name = value.rosterIdentity.legalName;
+        setDraft((current) => (current.name ? current : { ...current, name }));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [
+    mode,
+    snapshot.epoch,
+    snapshot.identity?.rosterVerified,
+    request,
+    config?.open,
+    config?.workflow_enabled,
+  ]);
+
   const open =
     !!config?.open &&
+    config.workflow_enabled === true &&
     !!config.notice_version.trim() &&
     !!config.privacy_notice.trim() &&
     roles.some((role) => role.status === "recruiting");
@@ -304,7 +361,10 @@ export function RecruitmentApplicationForm({
     ) as Draft;
     const fields: typeof errors = {};
     for (const name of Object.keys(clean) as (keyof Draft)[]) {
-      if (["name", "email", "reason"].includes(name) && !clean[name])
+      if (
+        ["name", "email", "reason", "role_understanding"].includes(name) &&
+        !clean[name]
+      )
         fields[name] = `请填写${fieldLabels[name]}`;
       else if ([...clean[name]].length > limits[name])
         fields[name] = `请勿超过 ${limits[name]} 字符`;
@@ -334,6 +394,8 @@ export function RecruitmentApplicationForm({
       reason: clean.reason,
       ...(clean.wechat ? { wechat: clean.wechat } : {}),
       ...(clean.experience ? { experience: clean.experience } : {}),
+      role_understanding: clean.role_understanding,
+      ...(clean.materials ? { materials: clean.materials } : {}),
       ...(clean.notes ? { notes: clean.notes } : {}),
       notice_version: config.notice_version,
       consent: true,
@@ -360,6 +422,7 @@ export function RecruitmentApplicationForm({
         application,
         lastAttempt.current.key,
         controller.signal,
+        snapshot.status === "authenticated" && request ? request : undefined,
       );
       if (controller.signal.aborted) return;
       setReceipt(result);
@@ -406,7 +469,31 @@ export function RecruitmentApplicationForm({
         </p>
         {receipt.status !== "withdrawn" && (
           <>
-            <p>审核状态：待审核。{mailLabels[receipt.mail_status]}。</p>
+            {receipt.role_id && (
+              <p>申请岗位：{applicationRoleLabel(receipt.role_id)}</p>
+            )}
+            {receipt.created_at && <p>申请时间：{receipt.created_at}</p>}
+            <p>
+              审核状态：
+              {
+                applicationStatusLabels[
+                  receipt.workflow_status ?? receipt.status
+                ]
+              }
+              。{mailLabels[receipt.mail_status]}。
+            </p>
+            {snapshot.status === "authenticated" && (
+              <Button asChild variant="outline">
+                <Link
+                  to={
+                    "/joinus/apply/" +
+                    encodeURIComponent(receipt.application_id)
+                  }
+                >
+                  查看申请详情
+                </Link>
+              </Button>
+            )}
             <p>
               受理不代表正式任命，也不会自动授予成员权限。请自行保存申请编号及撤回凭据，切勿转发给他人。
             </p>
@@ -442,7 +529,7 @@ export function RecruitmentApplicationForm({
           刷新招募状态
         </Button>
         <Button asChild variant="unstyled" className="join-inline">
-          <a href="#join-contacts">查看咨询方式</a>
+          <Link to="/joinus#join-contacts">查看咨询方式</Link>
         </Button>
       </div>
     );
@@ -484,7 +571,7 @@ export function RecruitmentApplicationForm({
           variant="outline"
           className="join-button join-button--outline"
         >
-          <a href="#join-contacts">查看咨询方式</a>
+          <Link to="/joinus#join-contacts">查看咨询方式</Link>
         </Button>
       </div>
     );
@@ -562,18 +649,26 @@ export function RecruitmentApplicationForm({
             <p className="join-form-error">{errors.role_id}</p>
           )}
         </div>
-        {(["email", "wechat", "reason", "experience", "notes"] as const).map(
-          (name) => (
-            <Field
-              key={name}
-              name={name}
-              value={draft[name]}
-              onChange={(value) => changeField(name, value)}
-              error={errors[name]}
-              disabled={pending}
-            />
-          ),
-        )}
+        {(
+          [
+            "email",
+            "wechat",
+            "reason",
+            "experience",
+            "role_understanding",
+            "materials",
+            "notes",
+          ] as const
+        ).map((name) => (
+          <Field
+            key={name}
+            name={name}
+            value={draft[name]}
+            onChange={(value) => changeField(name, value)}
+            error={errors[name]}
+            disabled={pending}
+          />
+        ))}
       </div>
       <div className="join-privacy">
         <h3>申请信息处理说明</h3>

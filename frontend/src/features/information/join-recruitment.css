@@ -477,3 +477,79 @@
     flex-direction: column;
   }
 }
+
+/* Functional recruitment center uses the same paper, header and form tokens as /submit. */
+.recruitment-center .submission-page {
+  gap: 1.4rem;
+}
+.recruitment-center__navigation,
+.recruitment-center__history,
+.recruitment-center__detail {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.recruitment-center__navigation {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-bottom: 1px solid var(--join-rule);
+  padding-bottom: 1rem;
+}
+.editorial-submission .submission-page .recruitment-center__navigation a {
+  text-decoration: none;
+}
+.editorial-submission .submission-page .recruitment-center__navigation a[aria-current="page"] {
+  background: var(--join-button);
+  color: var(--join-button-text);
+}
+.recruitment-center__list,
+.recruitment-center__messages {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--join-rule);
+}
+.recruitment-center__list > li,
+.recruitment-center__messages > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding-block: 0.85rem;
+  border-bottom: 1px solid var(--join-rule);
+}
+.recruitment-center__messages > li {
+  display: grid;
+}
+.recruitment-center__list > li > div {
+  min-width: 0;
+}
+.recruitment-center__list time,
+.recruitment-center__messages time {
+  color: var(--join-muted);
+  font-size: 0.85rem;
+}
+.recruitment-center__detail {
+  padding-block: 1rem;
+}
+.recruitment-center__metadata {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.6rem 1rem;
+  margin: 0;
+  border-block: 1px solid var(--join-rule);
+  padding-block: 1rem;
+}
+.recruitment-center__metadata dd {
+  margin: 0;
+}
+.recruitment-center__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.recruitment-center__submitted-field {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.4rem;
+}

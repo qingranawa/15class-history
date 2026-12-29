@@ -10,6 +10,21 @@ import {
   validGuardianToken,
 } from "./recruitment-guardian.js";
 
+import {
+  encryptRecruitment,
+  hydrateRecruitment,
+  workflowSelection,
+  workflowFields,
+  workflowSummary,
+  workflowDetail,
+  workflowState,
+  workflowRoute,
+  workflowEnabled,
+  siteUser,
+  siteGuard,
+  protectReviewNote,
+} from "./recruitment-workflow.js";
+
 const ROLE_IDS = ["collector", "writer", "reviewer", "publicity"];
 const ROLE_NAMES = ["执书委员", "执笔委员", "审定委员", "宣传委员"];
 const ROLE_STATUS = ["recruiting", "paused", "closed", "pending"];
@@ -60,7 +75,7 @@ const defaultRoles = [
   collaboration:
     "具体职责及任免依现行制度与委员会决定（宪章第二十二至二十五条）。",
   workload: null,
-  status: "pending",
+  status: "recruiting",
 }));
 const defaultContacts = CONTACT_IDS.map((id, i) => ({
   id,
@@ -382,7 +397,15 @@ async function exposeConfig(env, cfg, mode) {
     : { ready: false };
   const common = {
     open,
-    roles: mode === "public" && !approved ? defaultRoles : cfg.roles,
+    roles:
+      mode === "public" && !approved
+        ? defaultRoles.map((role) => ({
+            ...role,
+            status:
+              cfg.roles.find((r) => r.id === role.id)?.status ?? role.status,
+          }))
+        : cfg.roles,
+    workflow_enabled: workflowEnabled(env) && approved,
     privacy_notice:
       mode === "public" && !approved ? defaultNotice : cfg.privacy_notice,
     notice_version: mode === "public" && !approved ? "" : cfg.notice_version,
@@ -451,6 +474,8 @@ function validateApplication(body) {
     "age_14_or_over",
     "guardian_grant_id",
     "guardian_consent_token",
+    "role_understanding",
+    "materials",
   ];
   if (!exactKeys(body, keys))
     return { errors: { application: "申请字段无效" } };
@@ -463,6 +488,8 @@ function validateApplication(body) {
     ["reason", 2000, true],
     ["experience", 2000, false],
     ["notes", 1000, false],
+    ["role_understanding", 2000, false],
+    ["materials", 4000, false],
     ["notice_version", 80, true],
   ]) {
     const value = text(body[key] ?? (required ? null : ""), max, required);
@@ -498,9 +525,16 @@ function validateApplication(body) {
     errors.age_14_or_over =
       "未满14岁须先由经实际核验的监护人完成独立确认；不得直接提交个人信息";
   }
+  if (body.role_understanding === undefined) delete data.role_understanding;
+  if (body.materials === undefined) delete data.materials;
   return Object.keys(errors).length ? { errors } : { data };
 }
 async function receipt(env, row, key, status = 200) {
+  const complete = await env.DB.prepare(
+    "SELECT a.role_id,a.created_at,a.status,w.workflow_status FROM recruitment_applications a LEFT JOIN recruitment_application_workflow w ON w.application_id=a.application_id WHERE a.application_id=?",
+  )
+    .bind(row.application_id)
+    .first();
   const withdrawal_token = await digest(
     env.RECRUITMENT_SECRET,
     "withdrawal",
@@ -514,7 +548,13 @@ async function receipt(env, row, key, status = 200) {
   return jsonResponse(
     {
       application_id: row.application_id,
-      status: row.status,
+      status: complete?.status ?? row.status,
+      workflow_status:
+        complete?.workflow_status ?? complete?.status ?? row.status,
+      role_id: complete?.role_id,
+      created_at: complete?.created_at
+        ? new Date(complete.created_at * 1000).toISOString()
+        : undefined,
       mail_status: mailStatus(mail?.state),
       withdrawal_token,
     },
@@ -553,6 +593,9 @@ async function submit(request, env, sendMail) {
   if (!safeSecret(env) || env.RECRUITMENT_ENABLED !== "true")
     return error("在线申请尚未开放", 503, "closed");
   const db = env.DB;
+  const owner = await siteUser(request, env);
+  if (owner.error) return owner.error;
+  const ownerGuard = siteGuard(owner);
   if (!validKey(request))
     return error("需要有效的 Idempotency-Key", 428, "idempotency_required");
   const key = request.headers.get("Idempotency-Key").toLowerCase();
@@ -580,6 +623,12 @@ async function submit(request, env, sendMail) {
   const { errors, data } = validateApplication(body);
   if (errors)
     return error("请检查申请字段", 400, "validation", { field_errors: errors });
+  if ((data.role_understanding || data.materials) && !workflowEnabled(env))
+    return error("扩展招募信息处理授权尚未配置", 503, "workflow_closed");
+  if (workflowEnabled(env) && !data.role_understanding)
+    return error("请填写岗位理解", 400, "validation", {
+      field_errors: { role_understanding: "请填写岗位理解" },
+    });
   const hash = await digest(
     env.RECRUITMENT_SECRET,
     "application",
@@ -588,12 +637,13 @@ async function submit(request, env, sendMail) {
   const idem = await digest(env.RECRUITMENT_SECRET, "submission-key", key);
   const existing = await db
     .prepare(
-      "SELECT application_id,status,request_hash FROM recruitment_applications WHERE idempotency_hash=? AND expires_at>?",
+      "SELECT a.application_id,a.status,a.request_hash,w.owner_id FROM recruitment_applications a LEFT JOIN recruitment_application_workflow w ON w.application_id=a.application_id WHERE a.idempotency_hash=? AND a.expires_at>?",
     )
     .bind(idem, now())
     .first();
   if (existing)
-    return existing.request_hash === hash
+    return existing.request_hash === hash &&
+      (existing.owner_id ?? null) === (owner.user?.id ?? null)
       ? receipt(env, existing, key)
       : error("该提交凭据已用于不同申请", 409, "idempotency_conflict");
   const cfg = await config(db);
@@ -645,13 +695,25 @@ async function submit(request, env, sendMail) {
   );
   const withdrawalHash = await sha(withdrawToken);
   const expiresAt = at + retentionDays(env) * 86400;
+  const privateCipher = await encryptRecruitment(env, id + ":application", {
+    name: data.name,
+    email: data.email,
+    wechat: data.wechat,
+    reason: data.reason,
+    experience: data.experience,
+    notes: data.notes,
+    role_understanding: data.role_understanding || "",
+    materials: data.materials || "",
+  });
   const sql =
     "INSERT OR IGNORE INTO recruitment_applications (application_id,idempotency_hash,request_hash,withdrawal_hash,name,role_id,email,wechat,reason,experience,notes,notice_version,notice_hash,age_attested,guardian_grant_id,created_at,updated_at,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM recruitment_config WHERE id=1 AND revision=? AND requested_open=1) AND NOT EXISTS (SELECT 1 FROM recruitment_applications WHERE request_hash=? AND created_at>? AND expires_at>?)" +
     (guardianGuard
       ? " AND EXISTS(SELECT 1 FROM recruitment_guardian_grants WHERE " +
         guardianGuard.sql +
         ")"
-      : "");
+      : "") +
+    " AND " +
+    ownerGuard.sql;
   const [insert] = await db.batch([
     db
       .prepare(sql)
@@ -660,13 +722,13 @@ async function submit(request, env, sendMail) {
         idem,
         hash,
         withdrawalHash,
-        data.name,
+        "",
         data.role_id,
-        data.email,
-        data.wechat,
-        data.reason,
-        data.experience,
-        data.notes,
+        "",
+        "",
+        "",
+        "",
+        "",
         data.notice_version,
         await sha(cfg.privacy_notice),
         data.age_14_or_over ? 1 : 0,
@@ -679,7 +741,13 @@ async function submit(request, env, sendMail) {
         at - 86400,
         at,
         ...(guardianGuard?.args || []),
+        ...ownerGuard.args,
       ),
+    db
+      .prepare(
+        "INSERT INTO recruitment_application_workflow(application_id,owner_id,workflow_status,private_cipher,updated_at) SELECT application_id,?,'pending',?,? FROM recruitment_applications WHERE application_id=?",
+      )
+      .bind(owner.user?.id ?? null, privateCipher, at, id),
     db
       .prepare(
         "INSERT INTO recruitment_mail_outbox(application_id,recipient,updated_at) SELECT application_id,?,? FROM recruitment_applications WHERE application_id=?",
@@ -694,11 +762,15 @@ async function submit(request, env, sendMail) {
   if (Number(insert.meta?.changes || 0) !== 1) {
     const concurrent = await db
       .prepare(
-        "SELECT application_id,status,request_hash FROM recruitment_applications WHERE idempotency_hash=? AND expires_at>?",
+        "SELECT a.application_id,a.status,a.request_hash,w.owner_id FROM recruitment_applications a LEFT JOIN recruitment_application_workflow w ON w.application_id=a.application_id WHERE a.idempotency_hash=? AND a.expires_at>?",
       )
       .bind(idem, at)
       .first();
-    if (concurrent?.request_hash === hash) return receipt(env, concurrent, key);
+    if (
+      concurrent?.request_hash === hash &&
+      (concurrent.owner_id ?? null) === (owner.user?.id ?? null)
+    )
+      return receipt(env, concurrent, key);
     return error(
       "申请可能已受理或招募配置已变更，请核对后再试",
       409,
@@ -921,7 +993,11 @@ async function sendOutbox(env, id, sendMail = sendCloudflare, retry = null) {
   if (Number(claim.meta?.changes || 0) !== 1) return false;
   const row = await db
     .prepare(
-      "SELECT a.*,m.recipient FROM recruitment_applications a JOIN recruitment_mail_outbox m ON m.application_id=a.application_id WHERE a.application_id=? AND a.status<>'withdrawn' AND a.expires_at>? AND m.attempt_token=? AND m.state='sending'",
+      "SELECT a.*,m.recipient" +
+        workflowFields +
+        " FROM recruitment_applications a JOIN recruitment_mail_outbox m ON m.application_id=a.application_id" +
+        workflowSelection +
+        " WHERE a.application_id=? AND a.status<>'withdrawn' AND a.expires_at>? AND m.attempt_token=? AND m.state='sending'",
     )
     .bind(id, now(), token)
     .first();
@@ -935,7 +1011,11 @@ async function sendOutbox(env, id, sendMail = sendCloudflare, retry = null) {
       row.recipient === latest.recruitment_email
     ) {
       try {
-        result = await sendMail(env, row.recipient, notification(row));
+        result = await sendMail(
+          env,
+          row.recipient,
+          notification(await hydrateRecruitment(env, row)),
+        );
       } catch {
         result = { state: "unknown" };
       }
@@ -971,8 +1051,11 @@ async function sendOutbox(env, id, sendMail = sendCloudflare, retry = null) {
 }
 
 const selection =
-  "SELECT a.*, m.state AS mail_detail,m.attempts AS mail_attempts FROM recruitment_applications a JOIN recruitment_mail_outbox m ON m.application_id=a.application_id";
-function summary(row, plugin) {
+  "SELECT a.*, m.state AS mail_detail,m.attempts AS mail_attempts" +
+  workflowFields +
+  " FROM recruitment_applications a JOIN recruitment_mail_outbox m ON m.application_id=a.application_id" +
+  workflowSelection;
+function summary(row, plugin, env) {
   const common = {
     application_id: row.application_id,
     role_id: row.role_id,
@@ -982,17 +1065,29 @@ function summary(row, plugin) {
     created_at: new Date(row.created_at * 1000).toISOString(),
     updated_at: new Date(row.updated_at * 1000).toISOString(),
     revision: Number(row.revision),
+    workflow_status: workflowState(row),
+    expires_at: new Date(row.expires_at * 1000).toISOString(),
   };
-  return plugin ? common : { ...common, name: row.name, email: row.email };
+  return plugin
+    ? common
+    : {
+        ...common,
+        name: row.name,
+        email: row.email,
+        ...workflowSummary(row, true, env),
+      };
 }
-async function detail(db, id, plugin) {
-  const row = await db
+async function detail(env, id, plugin) {
+  const db = env.DB;
+  let row = await db
     .prepare(selection + " WHERE a.application_id=? AND a.expires_at>?")
     .bind(id, now())
     .first();
   if (!row) return errorResponse("申请不存在或已超过保存期限", 404);
+  const originalRow = row;
+  if (!plugin) row = await hydrateRecruitment(env, row);
   const common = {
-    ...summary(row, plugin),
+    ...summary(row, plugin, env),
     mail_attempts: Number(row.mail_attempts),
   };
   if (plugin) return jsonResponse(common);
@@ -1010,13 +1105,15 @@ async function detail(db, id, plugin) {
     notes: row.notes,
     review_note: row.review_note,
     internal_note: row.internal_note,
+    ...(await workflowDetail(env, originalRow, true)),
     history: history.results.map((item) => ({
       ...item,
       at: new Date(item.at * 1000).toISOString(),
     })),
   });
 }
-async function listApplications(db, request, plugin) {
+async function listApplications(env, request, plugin) {
+  const db = env.DB;
   const query = new URL(request.url).searchParams;
   const page = Number(query.get("page") || 1),
     size = Number(query.get("page_size") || 20);
@@ -1034,7 +1131,7 @@ async function listApplications(db, request, plugin) {
     search = query.get("search"),
     sort = query.get("sort") || "newest";
   if (
-    (status && !APP_STATUS.includes(status)) ||
+    (status && ![...APP_STATUS, "supplement"].includes(status)) ||
     (role && ![...ROLE_IDS, "undecided"].includes(role)) ||
     !["newest", "oldest"].includes(sort) ||
     (search && !/^(?:A|AP|APP-?|(?:APP-)?[a-f0-9-]{1,36})$/i.test(search))
@@ -1043,7 +1140,7 @@ async function listApplications(db, request, plugin) {
   const clauses = ["a.expires_at>?"],
     binds = [now()];
   if (status) {
-    clauses.push("a.status=?");
+    clauses.push("COALESCE(w.workflow_status,a.status)=?");
     binds.push(status);
   }
   if (role) {
@@ -1057,7 +1154,11 @@ async function listApplications(db, request, plugin) {
   const where = " WHERE " + clauses.join(" AND ");
   const direction = sort === "newest" ? "DESC" : "ASC";
   const count = await db
-    .prepare("SELECT COUNT(*) AS total FROM recruitment_applications a" + where)
+    .prepare(
+      "SELECT COUNT(*) AS total FROM recruitment_applications a" +
+        workflowSelection +
+        where,
+    )
     .bind(...binds)
     .first();
   const rows = await db
@@ -1073,7 +1174,11 @@ async function listApplications(db, request, plugin) {
     .bind(...binds, size, (page - 1) * size)
     .all();
   return jsonResponse({
-    items: rows.results.map((row) => summary(row, plugin)),
+    items: await Promise.all(
+      rows.results.map(async (row) =>
+        summary(plugin ? row : await hydrateRecruitment(env, row), plugin, env),
+      ),
+    ),
     total: Number(count?.total || 0),
     page,
     page_size: size,
@@ -1167,7 +1272,7 @@ async function review(request, env, user, id, plugin) {
       plugin ? ["status"] : ["status", "review_note", "internal_note"],
     ) ||
     !APP_STATUS.includes(body.status) ||
-    (plugin && body.status === "withdrawn")
+    (plugin && body.status !== "reviewing")
   )
     return errorResponse("审核字段无效", 400);
   const reviewNote =
@@ -1183,14 +1288,30 @@ async function review(request, env, user, id, plugin) {
     at = now(),
     m = await mutation(env, request, user, body, "review:" + id);
   if (m.response) return m.response;
-  if (m.replay) return detail(db, id, plugin);
+  if (m.replay) return detail(env, id, plugin);
   const current = await db
     .prepare(
-      "SELECT status,revision FROM recruitment_applications WHERE application_id=? AND expires_at>?",
+      "SELECT a.status,a.revision,w.workflow_status FROM recruitment_applications a" +
+        workflowSelection +
+        " WHERE a.application_id=? AND a.expires_at>?",
     )
     .bind(id, at)
     .first();
   if (!current) return errorResponse("申请不存在", 404);
+  if (
+    !plugin &&
+    workflowEnabled(env) &&
+    ["contact", "accepted", "rejected"].includes(body.status) &&
+    body.status !== current.status
+  )
+    return errorResponse("请使用招募工作流办理交流及正式结果", 409);
+  if (plugin && current.status !== "pending")
+    return errorResponse("插件仅允许非终局首次受理", 403);
+  if (
+    current.workflow_status === "supplement" &&
+    ["accepted", "rejected"].includes(body.status)
+  )
+    return errorResponse("待补料申请须先通过站内处理", 409);
   if (current.status === "withdrawn")
     return errorResponse("已撤回申请不能恢复或修改", 409);
   if (current.revision !== revision(request))
@@ -1207,7 +1328,12 @@ async function review(request, env, user, id, plugin) {
   const assign = erase
     ? ",name='',email='',wechat='',reason='',experience='',notes='',review_note='',internal_note='',erased_at=?"
     : ",review_note=COALESCE(?,review_note),internal_note=COALESCE(?,internal_note)";
-  const vals = erase ? [at] : [reviewNote, internalNote];
+  const vals = erase
+    ? [at]
+    : [
+        await protectReviewNote(env, id, "review_note", reviewNote),
+        await protectReviewNote(env, id, "internal_note", internalNote),
+      ];
   const batch = [
     db
       .prepare(
@@ -1246,7 +1372,7 @@ async function review(request, env, user, id, plugin) {
   const [changed] = await db.batch(batch);
   if (!Number(changed.meta?.changes || 0))
     return errorResponse("权限、修订号或操作状态已变更，请重新读取", 409);
-  return detail(db, id, plugin);
+  return detail(env, id, plugin);
 }
 async function updateConfig(request, env, user, plugin) {
   const body = await readBody(request),
@@ -1395,7 +1521,7 @@ async function admin(request, env, path, sendMail) {
   if (tail === "/config" && method === "PUT")
     return updateConfig(request, env, auth.user, plugin);
   if (tail === "/applications" && method === "GET")
-    return listApplications(db, request, plugin);
+    return listApplications(env, request, plugin);
   if (tail === "/purge-expired" && method === "POST" && !plugin)
     return jsonResponse({ removed: await purgeExpiredRecruitment(env) });
   const match = tail.match(
@@ -1403,13 +1529,13 @@ async function admin(request, env, path, sendMail) {
   );
   if (!match || !validId(match[1])) return errorResponse("路由不存在", 404);
   const id = match[1];
-  if (!match[2] && method === "GET") return detail(db, id, plugin);
+  if (!match[2] && method === "GET") return detail(env, id, plugin);
   if (match[2] === "review" && method === "PUT")
     return review(request, env, auth.user, id, plugin);
   if (match[2] === "retry-mail" && method === "POST" && !plugin) {
     const m = await mutation(env, request, auth.user, {}, "mail:" + id, true);
     if (m.response) return m.response;
-    if (m.replay) return detail(db, id, false);
+    if (m.replay) return detail(env, id, false);
     const deliveryConfig = await config(db);
     if (
       !mailConfigReady(env, deliveryConfig) ||
@@ -1435,7 +1561,7 @@ async function admin(request, env, path, sendMail) {
       );
     if (!(await sendOutbox(env, id, sendMail, m)))
       return errorResponse("通知状态或权限已变更，请重新读取", 409);
-    return detail(db, id, false);
+    return detail(env, id, false);
   }
   return errorResponse("路由不存在或权限不足", plugin ? 403 : 404);
 }
@@ -1450,6 +1576,14 @@ export async function handleRecruitmentRoute(
   // provider credentials may reach the generic API logger or client.
   try {
     if (!allowedOrigin(request, env)) return errorResponse("请求来源无效", 403);
+    if (
+      /^\/api\/recruitment\/(?:my|track)(?:\/|$)/.test(path) ||
+      /^\/api\/recruitment\/admin\/(?:handlers|statistics)$/.test(path) ||
+      /^\/api\/recruitment\/admin\/applications\/[^/]+\/workflow$/.test(path)
+    )
+      return await workflowRoute(request, env, path, countLimit, async () =>
+        recruitmentPolicyApproved(env, await config(env.DB)),
+      );
     if (path === "/api/recruitment" && request.method === "GET")
       return jsonResponse(
         await exposeConfig(env, await config(env.DB), "public"),

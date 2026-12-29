@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppQueryProvider } from "@/api/query-provider";
 import { Link, useLocation, useNavigate } from "react-router";
@@ -6,12 +6,7 @@ import { ArrowRight, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditorialHero } from "./EditorialHero";
 import { Dialog } from "@/components/ui/dialog";
-import { RecruitmentGuardianWithdrawal } from "./RecruitmentGuardianConsent";
-import {
-  CopyRecruitmentText,
-  RecruitmentApplicationForm,
-  RecruitmentWithdrawal,
-} from "./RecruitmentApplicationForm";
+import { CopyRecruitmentText } from "./RecruitmentApplicationForm";
 import {
   initialRoles,
   isApplicationRole,
@@ -19,7 +14,6 @@ import {
   statusLabels,
   type ApplicationRole,
   type RecruitmentRole,
-  type RevokedRecruitmentGuardian,
 } from "./recruitment-data";
 import { InformationSurface } from "./InformationLayout";
 import "./join-recruitment.css";
@@ -90,32 +84,23 @@ function JoinRecruitmentContent() {
     (fallback) =>
       config?.roles.find((role) => role.id === fallback.id) ?? fallback,
   );
-  const param = new URLSearchParams(location.search).get("role");
-  const selectedRole = isApplicationRole(param) ? param : "undecided";
   const [detail, setDetail] = useState<RecruitmentRole["id"] | null>(null);
   const current = roles.find((role) => role.id === detail);
-  const [guardianRevocation, setGuardianRevocation] =
-    useState<RevokedRecruitmentGuardian | null>(null);
-  const application = useRef<HTMLHeadingElement>(null);
 
-  function chooseRole(role: ApplicationRole, scroll = false) {
-    const search = new URLSearchParams(location.search);
-    search.set("role", role);
+  useEffect(() => {
+    if (location.hash !== "#join-application") return;
+    const params = new URLSearchParams(location.search);
+    const position = params.get("position") ?? params.get("role");
     navigate(
-      {
-        pathname: location.pathname,
-        search: search.toString(),
-        hash: scroll ? "#join-application" : location.hash,
-      },
-      { replace: !scroll, preventScrollReset: true },
+      "/joinus/apply" +
+        (isApplicationRole(position) ? "?position=" + position : ""),
+      { replace: true },
     );
-    if (scroll) {
-      setDetail(null);
-      requestAnimationFrame(() => {
-        application.current?.focus({ preventScroll: true });
-        application.current?.scrollIntoView({ block: "start" });
-      });
-    }
+  }, [location.hash, location.search, navigate]);
+
+  function chooseRole(role: ApplicationRole) {
+    setDetail(null);
+    navigate("/joinus/apply?position=" + role);
   }
 
   return (
@@ -146,7 +131,7 @@ function JoinRecruitmentContent() {
               size="lg"
               className="join-button join-button--outline"
             >
-              <a href="#join-application">提交加入申请</a>
+              <Link to="/joinus/apply">提交加入申请</Link>
             </Button>
           </>
         }
@@ -175,8 +160,13 @@ function JoinRecruitmentContent() {
         <p className="join-kicker">01 / OPEN POSITIONS</p>
         <h2 id="join-positions">寻找志同道合的你</h2>
         <p className="join-section__intro">
-          以下是宪章及现行系统中的编纂岗位，具体职责和开放情况请向负责人确认。
+          以下是宪章及现行系统中的编纂岗位。岗位可申请不等于在线受理已经开放，办理需满足当前招募及安全配置。
         </p>
+        {config && (!config.open || config.workflow_enabled !== true) && (
+          <p className="join-section__intro">
+            在线受理当前未开放，仍可前往申请中心了解办理条件或查看已有申请。
+          </p>
+        )}
         <ol className="join-positions">
           {roles.map(({ id, name, description, status }, index) => (
             <li key={id}>
@@ -185,7 +175,11 @@ function JoinRecruitmentContent() {
               </span>
               <div className="join-position__title">
                 <h3>{name}</h3>
-                <span>{statusLabels[status]}</span>
+                {config && status !== "pending" && (
+                  <span>
+                    {status === "recruiting" ? "可申请" : statusLabels[status]}
+                  </span>
+                )}
               </div>
               <p>{description}</p>
               <Button
@@ -201,10 +195,10 @@ function JoinRecruitmentContent() {
                 type="button"
                 variant="outline"
                 className="join-position__apply"
-                disabled={!config?.open || status !== "recruiting"}
-                onClick={() => chooseRole(id, true)}
+                disabled={!config || status !== "recruiting"}
+                onClick={() => chooseRole(id)}
               >
-                申请此岗位 <span className="sr-only">{name}</span>
+                申请岗位 <span className="sr-only">{name}</span>
               </Button>
             </li>
           ))}
@@ -279,33 +273,18 @@ function JoinRecruitmentContent() {
         aria-labelledby="join-application"
       >
         <p className="join-kicker">05 / APPLICATION</p>
-        <h2 id="join-application" ref={application} tabIndex={-1}>
-          提交加入申请
-        </h2>
+        <h2 id="join-application">申请中心</h2>
         <p className="join-section__intro">
-          请填写必要的申请信息，委员会按现行制度受理及审核。申请受理不代表正式任命。
+          在线提交申请、查看受理结果及后续反馈；申请受理不代表正式任命。
         </p>
-        {query.isError && (
-          <p role="alert" className="join-section__intro">
-            未能取得最新招募状态，在线申请保持关闭。
-          </p>
-        )}
-        <RecruitmentApplicationForm
-          config={config}
-          roles={roles}
-          selectedRole={selectedRole}
-          guardianRevocation={guardianRevocation}
-          onRoleChange={chooseRole}
-          onRefresh={() => {
-            void query.refetch();
-          }}
-        />
-        {config?.withdrawal_supported && (
-          <>
-            <RecruitmentWithdrawal />
-            <RecruitmentGuardianWithdrawal onRevoked={setGuardianRevocation} />
-          </>
-        )}
+        <div className="join-actions">
+          <Button asChild>
+            <Link to="/joinus/apply">前往申请中心</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to="/joinus/apply?view=mine">我的申请</Link>
+          </Button>
+        </div>
       </section>
 
       <section
@@ -354,7 +333,13 @@ function JoinRecruitmentContent() {
           description={current.description}
         >
           <div className="join-role-detail">
-            <p className="join-role-status">{statusLabels[current.status]}</p>
+            {config && current.status !== "pending" && (
+              <p className="join-role-status">
+                {current.status === "recruiting"
+                  ? "可申请"
+                  : statusLabels[current.status]}
+              </p>
+            )}
             <h3>岗位职责与工作内容</h3>
             <ul>
               {current.duties.map((duty) => (
@@ -383,10 +368,10 @@ function JoinRecruitmentContent() {
               <Button
                 className="join-button"
                 type="button"
-                disabled={!config?.open || current.status !== "recruiting"}
-                onClick={() => chooseRole(current.id, true)}
+                disabled={!config || current.status !== "recruiting"}
+                onClick={() => chooseRole(current.id)}
               >
-                申请此岗位
+                申请岗位
               </Button>
               <Button
                 asChild
@@ -410,9 +395,9 @@ function JoinRecruitmentContent() {
         <h2 id="join-closing">下一篇章，由我们共同书写。</h2>
         <p>十五班的历史，也有你的笔迹。</p>
         <Button asChild size="lg" className="join-button">
-          <a href="#join-application">
+          <Link to="/joinus/apply">
             加入编纂委员会 <ArrowRight size={16} aria-hidden="true" />
-          </a>
+          </Link>
         </Button>
       </InformationSurface>
     </>
