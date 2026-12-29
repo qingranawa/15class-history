@@ -247,6 +247,18 @@ async function capture(
       await page
         .getByRole("main", { name: "管理工作区" })
         .waitFor({ state: "visible" });
+    if (name === "editorial") {
+      const create = page.getByRole("button", {
+        name: "新增条目",
+        exact: true,
+      });
+      if (await create.isVisible()) await create.click();
+      await page.evaluate(() => {
+        const main = document.querySelector(".admin-main");
+        if (main) main.scrollTop = 0;
+        else window.scrollTo(0, 0);
+      });
+    }
     if (name === "principle")
       await page
         .locator('[data-document-state="ready"]')

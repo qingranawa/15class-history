@@ -140,7 +140,7 @@ for (const fixture of fixtures) {
         await expect(
           page.getByRole("textbox", { name: "标题", exact: true }),
         ).toBeVisible();
-        await expect(page.locator("li.editorial-card")).toHaveCount(0);
+        await expect(page.locator("li.editorial-card")).toHaveCount(25);
         await page.getByRole("button", { name: "取消", exact: true }).click();
         await expect(page.locator("li.editorial-card")).toHaveCount(25);
       }

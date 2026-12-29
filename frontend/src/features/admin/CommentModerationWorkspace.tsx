@@ -196,6 +196,7 @@ export function CommentModerationWorkspace() {
   const [recordFilter, setRecordFilter] = useState<number | null>(null);
   const [filterError, setFilterError] = useState("");
   const [selected, setSelected] = useState<Review | null>(null);
+  const [verifiedMessage, setVerifiedMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const returnId = useRef<string | null>(null);
@@ -228,6 +229,7 @@ export function CommentModerationWorkspace() {
   function closeDetail() {
     if (!confirmDiscard()) return;
     setSelected(null);
+    setVerifiedMessage("");
     void list.refetch();
   }
   if (selected) {
@@ -288,16 +290,27 @@ export function CommentModerationWorkspace() {
                 key={selected.id}
                 item={selected}
                 reload={async () => (await list.refetch()).isSuccess}
-                onVerified={(item) =>
+                onVerified={(item) => {
+                  setVerifiedMessage(
+                    item.status === "approved" ? "审核通过。" : "已拒绝。",
+                  );
                   setSelected((current) =>
-                    current?.id === item.id ? { ...current, ...item } : current,
-                  )
-                }
+                    current?.id === item.id
+                      ? {
+                          ...current,
+                          ...item,
+                          can_moderate:
+                            item.status === "pending" && current.can_moderate,
+                        }
+                      : current,
+                  );
+                }}
                 close={closeDetail}
               />
             ) : (
               <p>当前评论只读。服务器未授权本项审核操作。</p>
             )}
+            {verifiedMessage && <p role="status">{verifiedMessage}</p>}
           </>
         )}
       </section>
@@ -470,6 +483,7 @@ export function CommentModerationWorkspace() {
                           }
                           onClick={() => {
                             if (confirmDiscard()) {
+                              setVerifiedMessage("");
                               returnId.current = item.id;
                               setSelected(item);
                             }

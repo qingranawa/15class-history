@@ -397,7 +397,7 @@ export function EditorialSection({
   }
   return (
     <>
-      {!item && !creating && (
+      {!item && (
         <section className="editorial-panel">
           <div className="editorial-actions">
             <h2>{heading}</h2>
@@ -512,20 +512,24 @@ export function EditorialSection({
               )}
             </section>
           )}
-          <label>
-            搜索{heading}
-            <Input
-              type="search"
-              value={searchText}
-              onChange={(event) => {
-                setSearchText(event.currentTarget.value);
-                setExpanded(null);
-              }}
-            />
-          </label>
-          <p aria-live="polite">
-            显示 {matches.length} / {visibleRows.length} 条
-          </p>
+          {visibleRows.length > 0 && (
+            <>
+              <label>
+                搜索{heading}
+                <Input
+                  type="search"
+                  value={searchText}
+                  onChange={(event) => {
+                    setSearchText(event.currentTarget.value);
+                    setExpanded(null);
+                  }}
+                />
+              </label>
+              <p aria-live="polite">
+                显示 {matches.length} / {visibleRows.length} 条
+              </p>
+            </>
+          )}
           <ul className="editorial-list">
             {matches.map((row) => {
               const preview = String(

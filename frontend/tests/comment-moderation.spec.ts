@@ -116,6 +116,11 @@ test("comment moderation requires actual policy, independent review and revision
   page.once("dialog", (dialog) => dialog.accept());
   await approve.click();
   await expect(page.getByText("审核通过。")).toBeVisible();
+  await expect(
+    page.getByText("当前评论只读。服务器未授权本项审核操作。"),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "通过并公开" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "拒绝评论" })).toHaveCount(0);
   expect(writes).toBe(2);
   expect(keys[0]).toBe(keys[1]);
 });

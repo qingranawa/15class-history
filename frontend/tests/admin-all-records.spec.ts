@@ -549,6 +549,7 @@ test("management list previews only readable content and opens review actions di
     main.getByText("没有可读取的原文。未开放原文编辑或审核操作。"),
   ).toBeVisible();
   await expect(main.getByRole("button", { name: "通过并发布" })).toHaveCount(0);
+  await main.getByRole("button", { name: "返回史事列表" }).click();
   await main.getByRole("button", { name: "合成预览稿件", exact: true }).click();
   await expect(main.getByText("审核员可读合成原文").first()).toBeVisible();
   const approve = main.getByRole("button", { name: "通过并发布" });

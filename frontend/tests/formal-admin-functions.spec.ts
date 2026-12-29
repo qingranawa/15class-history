@@ -685,6 +685,10 @@ test("名册支持真实Excel模板与工作簿、CSV重复逐行校验，不写
   expect(download.suggestedFilename()).toBe("roster-template.xlsx");
   const template = await readFile((await download.path())!);
   expect(template.subarray(0, 4).toString("hex")).toBe("504b0304");
+  expect(template.includes(Buffer.from('numFmtId="49"'))).toBe(true);
+  expect(template.includes(Buffer.from('min="1" max="1" style="1"'))).toBe(
+    true,
+  );
   await file.setInputFiles({
     name: "template.xlsx",
     mimeType:
