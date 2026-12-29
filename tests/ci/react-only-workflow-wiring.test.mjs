@@ -1561,8 +1561,8 @@ test("PR81 hosted L2 selects exactly sixty stable approved scenes and retains ex
     supersededRegistrations,
   } = await import("../../scripts/ci/approved-editorial-visual.mjs");
   const { PNG } = await import("pngjs");
-  const selected = approvals.filter(({ name }) =>
-    name.includes("pr81-hosted-"),
+  const selected = approvals.filter(
+    ({ name }) => name.includes("pr81-hosted-") && name.endsWith("-l2"),
   );
   assert.deepEqual(
     selected.map(({ record }) => Object.keys(record.scenes).length),
@@ -1650,7 +1650,8 @@ test("PR81 hosted L2 selects exactly sixty stable approved scenes and retains ex
       record.engine === firefox.record.engine &&
       record.browserVersion === firefox.record.browserVersion &&
       matchesRenderContext(firefox.record.context, record.context) &&
-      allSources.has(record.sourceCommit),
+      allSources.has(record.sourceCommit) &&
+      record.sourceCommit !== "d7b1f8f52d37bf78a8b3e1cde44e46e025075006",
   );
   const superseded = supersededRegistrations(matching, excludedKey);
   assert.deepEqual(
@@ -1659,4 +1660,79 @@ test("PR81 hosted L2 selects exactly sixty stable approved scenes and retains ex
       .map(({ record }) => record.sourceCommit),
     [firefox.record.sourceCommit],
   );
+});
+
+test("PR81 Firefox 390 dark recapture supersedes only the independently verified stable scene", async () => {
+  const { approvals, approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const { record, directory } = approvals.find(
+    ({ name }) => name === "editorial-pr81-hosted-firefox-recapture",
+  );
+  const key = "editorial-390x900-dark";
+  assert.deepEqual(Object.keys(record.scenes), [key]);
+  const scene = record.scenes[key];
+  const before = PNG.sync.read(
+    readFileSync(new URL(key + "-before.png", directory)),
+  );
+  const allSources = new Set(
+    approvals.map(({ record }) => record.sourceCommit),
+  );
+  const args = {
+    key,
+    width: scene.width,
+    height: scene.height,
+    theme: scene.theme,
+    route: record.route,
+    role: record.role,
+    engine: record.engine,
+    browserVersion: record.browserVersion,
+    baselineCommit: record.historicalBaseline,
+    before,
+    context: record.context,
+    approvedSourceCommits: allSources,
+  };
+  assert.equal(record.sourceCommit, "d7b1f8f52d37bf78a8b3e1cde44e46e025075006");
+  assert.equal(record.sourceTree, "837644bd350e11cccb5bdaa1def293f0af29893b");
+  assert.equal(scene.previousReference.registration, "editorial-pr49-firefox");
+  assert.equal(approvedSceneReference(args).sourceCommit, record.sourceCommit);
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      approvedSourceCommits: new Set(
+        [...allSources].filter((commit) => commit !== record.sourceCommit),
+      ),
+    }).sourceCommit,
+    scene.previousReference.sourceCommit,
+  );
+  assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+  assert.equal(
+    approvedSceneReference({ ...args, browserVersion: "different" }),
+    null,
+  );
+  assert.equal(
+    approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+    null,
+  );
+  assert.throws(
+    () =>
+      approvedSceneReference({
+        ...args,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+    /predecessor not eligible/,
+  );
+  for (const other of [
+    "admin-390x900-dark",
+    "editorial-390x900-light",
+    "editorial-375x900-dark",
+  ])
+    assert.equal(
+      approvedSceneReference({
+        ...args,
+        key: other,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+      null,
+    );
 });

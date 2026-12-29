@@ -7,6 +7,11 @@ import pixelmatch from "pixelmatch";
 
 const registrations = [
   {
+    name: "editorial-pr81-hosted-firefox-recapture",
+    keys: ["editorial-390x900-dark"],
+    audit: "editorial-pr81-hosted-firefox-recapture/comparison-report.json.raw",
+  },
+  {
     name: "admin-pr81-hosted-chromium-l2",
     keys: [
       "admin-320x900-light",

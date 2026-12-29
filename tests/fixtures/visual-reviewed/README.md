@@ -1,25 +1,26 @@
 # 视觉参考登记：后台工作台与委员会史编辑器
 
-当前静态参考登记保留以下 116 条历史与现行审核记录；按浏览器及渲染环境分别注册，同场景仅精确生效的单一参考。
+当前静态参考登记保留以下 117 条历史与现行审核记录；按浏览器及渲染环境分别注册，同场景仅精确生效的单一参考。
 
-| 参考组                               | 浏览器与渲染环境            | 视口宽度（均高 900，浅深各一）     | 数量 |
-| ------------------------------------ | --------------------------- | ---------------------------------- | ---: |
-| editorial-pr49                       | 锁定 trixie 容器 / Chromium | 320、390、768                      |    6 |
-| editorial-pr49-full                  | 锁定 trixie 容器 / Chromium | 360、430、1024                     |    6 |
-| editorial-pr49-matrix                | Ubuntu Hosted / Chromium    | 375、430                           |    4 |
-| editorial-pr49-matrix-diagnostic     | Ubuntu Hosted / Chromium    | 320、390、768                      |    6 |
-| editorial-pr49-firefox               | Ubuntu Hosted / Firefox     | 320、375、390、430、768            |   10 |
-| editorial-pr49-webkit                | Ubuntu Hosted / WebKit      | 320、375、390、430、768            |   10 |
-| editorial-pr66-chromium-dark-desktop | Ubuntu Hosted / Chromium    | 1440 仅深色                        |    1 |
-| editorial-e9-chromium-light-desktop  | Ubuntu Hosted / Chromium    | 1440 仅浅色                        |    1 |
-| admin-pr81-pinned-mobile-tablet      | 锁定 trixie 容器 / Chromium | 320、390、768                      |    6 |
-| editorial-pr81-pinned-mobile-tablet  | 锁定 trixie 容器 / Chromium | 320、390、768                      |    6 |
-| admin-pr81-hosted-chromium-l2        | Ubuntu Hosted / Chromium    | 320、375、390、430、768            |   10 |
-| editorial-pr81-hosted-chromium-l2    | Ubuntu Hosted / Chromium    | 320、375、390、430、768；1440 仅深 |   11 |
-| admin-pr81-hosted-firefox-l2         | Ubuntu Hosted / Firefox     | 320、375、390、430、768            |   10 |
-| editorial-pr81-hosted-firefox-l2     | Ubuntu Hosted / Firefox     | 320、375、430、768；390 仅浅       |    9 |
-| admin-pr81-hosted-webkit-l2          | Ubuntu Hosted / WebKit      | 320、375、390、430、768            |   10 |
-| editorial-pr81-hosted-webkit-l2      | Ubuntu Hosted / WebKit      | 320、375、390、430、768            |   10 |
+| 参考组                                  | 浏览器与渲染环境            | 视口宽度（均高 900，浅深各一）     | 数量 |
+| --------------------------------------- | --------------------------- | ---------------------------------- | ---: |
+| editorial-pr49                          | 锁定 trixie 容器 / Chromium | 320、390、768                      |    6 |
+| editorial-pr49-full                     | 锁定 trixie 容器 / Chromium | 360、430、1024                     |    6 |
+| editorial-pr49-matrix                   | Ubuntu Hosted / Chromium    | 375、430                           |    4 |
+| editorial-pr49-matrix-diagnostic        | Ubuntu Hosted / Chromium    | 320、390、768                      |    6 |
+| editorial-pr49-firefox                  | Ubuntu Hosted / Firefox     | 320、375、390、430、768            |   10 |
+| editorial-pr49-webkit                   | Ubuntu Hosted / WebKit      | 320、375、390、430、768            |   10 |
+| editorial-pr66-chromium-dark-desktop    | Ubuntu Hosted / Chromium    | 1440 仅深色                        |    1 |
+| editorial-e9-chromium-light-desktop     | Ubuntu Hosted / Chromium    | 1440 仅浅色                        |    1 |
+| admin-pr81-pinned-mobile-tablet         | 锁定 trixie 容器 / Chromium | 320、390、768                      |    6 |
+| editorial-pr81-pinned-mobile-tablet     | 锁定 trixie 容器 / Chromium | 320、390、768                      |    6 |
+| admin-pr81-hosted-chromium-l2           | Ubuntu Hosted / Chromium    | 320、375、390、430、768            |   10 |
+| editorial-pr81-hosted-chromium-l2       | Ubuntu Hosted / Chromium    | 320、375、390、430、768；1440 仅深 |   11 |
+| admin-pr81-hosted-firefox-l2            | Ubuntu Hosted / Firefox     | 320、375、390、430、768            |   10 |
+| editorial-pr81-hosted-firefox-l2        | Ubuntu Hosted / Firefox     | 320、375、430、768；390 仅浅       |    9 |
+| admin-pr81-hosted-webkit-l2             | Ubuntu Hosted / WebKit      | 320、375、390、430、768            |   10 |
+| editorial-pr81-hosted-webkit-l2         | Ubuntu Hosted / WebKit      | 320、375、390、430、768            |   10 |
+| editorial-pr81-hosted-firefox-recapture | Ubuntu Hosted / Firefox     | 390 仅深，独立稳定再采             |    1 |
 
 PR #81 经项目负责人于 2026-12-29 21:53（UTC+8）明确批准两个 pinned-mobile-tablet 参考组的12个合成场景。官方运行 52529081661 的原始图像与比较记录保留。仅在精确相同的渲染环境、新批准源严格后代且场景匹配时，editorial-pr81-pinned-mobile-tablet 替代 editorial-pr49 对应六个场景；其他旧参考全部保留。后台新增参考限对应六场景，不改变路线级基线。
 
@@ -27,6 +28,8 @@ PR #81 经项目负责人于 2026-12-29 21:53（UTC+8）明确批准两个 pinne
 
 独立审核记录的 .json.raw 是原始审议字节，保存 SHA 对应的原件而非重新格式化副本。测试目录不作为生产构建输入。
 
-PR #81 的本轮 L2 参考获项目负责人 2026-12-29 明确批准，限实际稳定场景的两个后台页面。上述60个新增登记来自原始官方运行 52535601920（Chromium job 162548426922、artifact 18151567622；Firefox job 162548426818、artifact 18152356634；WebKit job 162548426871、artifact 18153351046），官方原 ZIP 大小、SHA-256 与 API 原始元数据逐一校验，CI merge checkout tree 与永久签名源 8b233a7 的 Git tree 一致。WebKit 20个候选经实际图像核查，编纂均已进入编辑器，captureFailures 为空；Firefox 390×900 深色编纂因捕获未进入编辑状态，明确未登记，原参考继续有效。Chromium 1440×900 深色历史差异约 1.968%，对明确已批准前代图约 2.292%；该单场景精确替代旧组 editorial-pr66-chromium-dark-desktop 对应参考，不修改阈值。
+PR #81 的本轮 L2 参考获项目负责人 2026-12-29 明确批准，限实际稳定场景的两个后台页面。上述60个新增登记来自原始官方运行 52535601920（Chromium job 162548426922、artifact 18151567622；Firefox job 162548426818、artifact 18152356634；WebKit job 162548426871、artifact 18153351046），官方原 ZIP 大小、SHA-256 与 API 原始元数据逐一校验，CI merge checkout tree 与永久签名源 8b233a7 的 Git tree 一致。WebKit 20个候选经实际图像核查，编纂均已进入编辑器，captureFailures 为空；Firefox 390×900 深色编纂原运行因捕获未进入编辑状态，未登记原错误图；后续独立稳定再采见下。Chromium 1440×900 深色历史差异约 1.968%，对明确已批准前代图约 2.292%；该单场景精确替代旧组 editorial-pr66-chromium-dark-desktop 对应参考，不修改阈值。
 
 schemaVersion 3 每个场景独立绑定既有明确前代（若有），严格校验旧登记名称、源提交、字节/像素哈希、路由/角色/引擎/浏览器/运行环境/视口/主题和历史基准。按原 CI 报告重新计算历史差异与有效前代差异，并核对前图、后图、差异图和实际 CI 前代图哈希；新参考必须对有效参考差异大于原 2%，源提交必须是前代严格后代。所有历史记录原字节保留。校准工具仅生成外部草稿；没有明确批准的场景不可登记。
+
+Firefox 深色 390×900 编纂的单场景再采经总管独立核对，正式官方运行 52541037273（job 162558606246、artifact 18152797224），API 摘要及原 ZIP 字节验证通过，实际渲染及永久签名源均为 d7b1f8f52d37bf78a8b3e1cde44e46e025075006（tree 837644bd350e11cccb5bdaa1def293f0af29893b）。编辑器标题、保存及取消入口完整，captureFailures 为空。历史差异 3.974358974358974%，有效旧参考差异 5.076923076923077%；精确替代 editorial-pr49-firefox 对应单场景。该诊断中的 admin 390 深色不重复登记，未采信任何缺失编辑器截图。
