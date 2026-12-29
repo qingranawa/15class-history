@@ -12,16 +12,17 @@ export function OrderToggles({
   onDirectionChange?: (() => void) | undefined;
   onLayoutChange: (layout: "grid" | "list") => void;
 }) {
+  const directionLabel = descending
+    ? "当前降序，切换为升序"
+    : "当前升序，切换为降序";
   return (
     <>
       {descending !== undefined && onDirectionChange && (
         <Toggle
           type="button"
           className="archive-sort__direction"
-          aria-label={
-            descending ? "当前降序，切换为升序" : "当前升序，切换为降序"
-          }
-          title={descending ? "当前降序，切换为升序" : "当前升序，切换为降序"}
+          aria-label={directionLabel}
+          title={directionLabel}
           pressed={descending}
           onPressedChange={onDirectionChange}
         >

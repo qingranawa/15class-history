@@ -217,7 +217,8 @@ export default function ArchiveHome() {
     publicCommemoration,
   ).result;
   const chapter = chapterView(state.view);
-  const hasSorting = !!state.type && state.view !== "latest";
+  const hasTerms = state.view === "grade" || state.view === "zhengshi";
+  const showOrdering = !!state.type && !needsGrade;
 
   useEffect(() => {
     document.title = "15班史记 · 数字班史与档案";
@@ -317,20 +318,16 @@ export default function ArchiveHome() {
             visible={state.view !== "characters" && !chapter}
           />
         </div>
-        {(state.view === "grade" ||
-          state.view === "zhengshi" ||
-          ((hasSorting || state.view === "latest") && !needsGrade)) && (
+        {(hasTerms || showOrdering) && (
           <div className="archive-catalog__controls">
-            {(state.view === "grade" || state.view === "zhengshi") && (
+            {hasTerms && (
               <Suspense
-                fallback={
-                  <div className="archive-terms-loading" aria-hidden="true" />
-                }
+                fallback={<div className="archive-term" aria-hidden="true" />}
               >
                 <ArchiveTerms state={state} />
               </Suspense>
             )}
-            {(hasSorting || state.view === "latest") && !needsGrade && (
+            {showOrdering && (
               <Suspense
                 fallback={
                   <div

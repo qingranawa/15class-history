@@ -11,7 +11,7 @@ import {
   type LegacySearch,
   type LegacyView,
 } from "@/app/legacy-routing";
-import { withoutRecordReader, type getArchiveView } from "./model";
+import { getArchiveView, withoutRecordReader } from "./model";
 
 const groups = [
   [
@@ -88,26 +88,26 @@ export function ArchiveTerms({
   return (
     <div className="archive-term" role="group" aria-label="选择学期">
       <span className="archive-filter-heading">学期</span>
-      <Link
-        to={href((previous) => changeView(previous, "zhengshi"))}
-        preventScrollReset
-        aria-current={state.view === "zhengshi" ? "page" : undefined}
-      >
-        全部
-      </Link>
-      {LEGACY_GRADES.map((grade) => (
+      {[null, ...LEGACY_GRADES].map((grade) => (
         <Link
-          key={grade}
-          to={href((previous) => ({
-            ...changeView(previous, "grade"),
-            grade,
-          }))}
+          key={grade ?? "all"}
+          to={href((previous) =>
+            grade
+              ? { ...changeView(previous, "grade"), grade }
+              : changeView(previous, "zhengshi"),
+          )}
           preventScrollReset
           aria-current={
-            state.view === "grade" && state.grade === grade ? "page" : undefined
+            (
+              grade
+                ? state.view === "grade" && state.grade === grade
+                : state.view === "zhengshi"
+            )
+              ? "page"
+              : undefined
           }
         >
-          {grade}
+          {grade ?? "全部"}
         </Link>
       ))}
     </div>
@@ -146,20 +146,7 @@ export function ArchiveFilters({
   const targetLabel =
     draftView === "grade"
       ? `${draftGrade}正史`
-      : (
-          {
-            zhengshi: "全部正史",
-            waishi: "外史",
-            xishi: "戏史",
-            latest: "最新史事",
-            characters: "相关人物",
-            biographies: "列传",
-            committee: "委员会史",
-            timeline: "大事年表",
-            topics: "专题史",
-            stats: "统计",
-          } satisfies Record<Exclude<LegacyView, "grade">, string>
-        )[draftView];
+      : getArchiveView({ view: draftView }, draftGrade).label;
 
   return (
     <div className="archive-filter-bar">
