@@ -1553,7 +1553,7 @@ test("schema3 comparison recomputes original and previous pixels; detects raw re
   }
 });
 
-test("PR81 hosted L2 selects exactly forty stable approved scenes and retains excluded references", async () => {
+test("PR81 hosted L2 selects exactly sixty stable approved scenes and retains excluded references", async () => {
   const {
     approvals,
     approvedSceneReference,
@@ -1566,7 +1566,7 @@ test("PR81 hosted L2 selects exactly forty stable approved scenes and retains ex
   );
   assert.deepEqual(
     selected.map(({ record }) => Object.keys(record.scenes).length),
-    [10, 11, 10, 9],
+    [10, 11, 10, 9, 10, 10],
   );
   const source = "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8";
   const allSources = new Set(
@@ -1638,7 +1638,7 @@ test("PR81 hosted L2 selects exactly forty stable approved scenes and retains ex
       count++;
     }
   }
-  assert.equal(count, 40);
+  assert.equal(count, 60);
   const firefox = approvals.find(
     ({ name }) => name === "editorial-pr49-firefox",
   );

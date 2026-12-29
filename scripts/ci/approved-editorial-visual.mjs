@@ -71,6 +71,38 @@ const registrations = [
     audit: "editorial-pr81-hosted-firefox-l2/comparison-report.json.raw",
   },
   {
+    name: "admin-pr81-hosted-webkit-l2",
+    keys: [
+      "admin-320x900-light",
+      "admin-320x900-dark",
+      "admin-375x900-light",
+      "admin-375x900-dark",
+      "admin-390x900-light",
+      "admin-390x900-dark",
+      "admin-430x900-light",
+      "admin-430x900-dark",
+      "admin-768x900-light",
+      "admin-768x900-dark",
+    ],
+    audit: "admin-pr81-hosted-webkit-l2/comparison-report.json.raw",
+  },
+  {
+    name: "editorial-pr81-hosted-webkit-l2",
+    keys: [
+      "editorial-320x900-light",
+      "editorial-320x900-dark",
+      "editorial-375x900-light",
+      "editorial-375x900-dark",
+      "editorial-390x900-light",
+      "editorial-390x900-dark",
+      "editorial-430x900-light",
+      "editorial-430x900-dark",
+      "editorial-768x900-light",
+      "editorial-768x900-dark",
+    ],
+    audit: "editorial-pr81-hosted-webkit-l2/comparison-report.json.raw",
+  },
+  {
     name: "admin-pr81-pinned-mobile-tablet",
     keys: [320, 390, 768].flatMap((width) =>
       ["light", "dark"].map((theme) => `admin-${width}x900-${theme}`),
