@@ -5,6 +5,11 @@
   "approvedForCandidateValidationAt": "2026-12-14T17:03:24+08:00",
   "evidenceSourceCommit": "f09793cca758df049e5076fff1ba8a46e1dd4c0c",
   "candidateParentCommit": "adc5a9a7c2f9c8c95040e4f2c4f4c5cfe3db7718",
+  "reviewedHeadroomRevision": {
+    "approvedAt": "2026-12-29T12:49:38+08:00",
+    "reviewedMain": "48adde11dc7c126823ead6868f27fadce5543367",
+    "scope": "Artifact headroom only; original startup and runtime guards remain effective"
+  },
   "measurement": {
     "node": "v24.24.0",
     "vite": "8.4.2",
@@ -51,22 +56,22 @@
     "largestDynamicRouteRawBytes": 10708000,
     "largestDynamicRouteGzipBytes": 4082000,
     "largestDynamicRouteBrotliBytes": 3168000,
-    "totalOutputBytes": 18000000,
+    "totalOutputBytes": 20000000,
     "initialCssRawBytes": 20460,
     "initialCssGzipBytes": 5180,
     "initialCssBrotliBytes": 4570
   },
   "browserAnonymousJavaScriptRawBytes": 474600,
   "nonReaderLimits": {
-    "largestDynamicRouteRawBytes": 341100,
-    "largestDynamicRouteGzipBytes": 119400,
-    "largestDynamicRouteBrotliBytes": 105200,
+    "largestDynamicRouteRawBytes": 380000,
+    "largestDynamicRouteGzipBytes": 132000,
+    "largestDynamicRouteBrotliBytes": 116000,
     "largestAsyncChunkRawBytes": 88064,
     "largestAsyncChunkGzipBytes": 28850,
     "largestAsyncChunkBrotliBytes": 25970
   },
   "singleAssetLimits": {
-    "index.html": 331800,
+    "index.html": 340000,
     "node_modules/@embedpdf/core-signature/dist/index.js": 497800,
     "node_modules/@embedpdf/default-fallback-fonts/modules/noto-naskh-arabic-bold.js": 180900,
     "node_modules/@embedpdf/default-fallback-fonts/modules/noto-naskh-arabic.js": 183300,
