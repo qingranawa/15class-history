@@ -108,6 +108,30 @@ const registrations = [
     audit: "editorial-pr81-hosted-webkit-l2/comparison-report.json.raw",
   },
   {
+    name: "admin-pr81-pinned-full-l2",
+    keys: [
+      "admin-360x900-light",
+      "admin-360x900-dark",
+      "admin-430x900-light",
+      "admin-430x900-dark",
+      "admin-1024x900-light",
+      "admin-1024x900-dark",
+    ],
+    audit: "admin-pr81-pinned-full-l2/comparison-report.json.raw",
+  },
+  {
+    name: "editorial-pr81-pinned-full-l2",
+    keys: [
+      "editorial-360x900-light",
+      "editorial-360x900-dark",
+      "editorial-430x900-light",
+      "editorial-430x900-dark",
+      "editorial-1024x900-light",
+      "editorial-1024x900-dark",
+    ],
+    audit: "editorial-pr81-pinned-full-l2/comparison-report.json.raw",
+  },
+  {
     name: "admin-pr81-pinned-mobile-tablet",
     keys: [320, 390, 768].flatMap((width) =>
       ["light", "dark"].map((theme) => `admin-${width}x900-${theme}`),

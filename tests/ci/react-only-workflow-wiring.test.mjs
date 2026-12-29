@@ -1736,3 +1736,106 @@ test("PR81 Firefox 390 dark recapture supersedes only the independently verified
       null,
     );
 });
+
+test("PR81 pinned full L2 selects twelve exact stable scenes without replacing mobile-tablet approvals", async () => {
+  const { approvals, approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const groups = approvals.filter(({ name }) =>
+    name.endsWith("-pr81-pinned-full-l2"),
+  );
+  assert.equal(groups.length, 2);
+  const allSources = new Set(
+    approvals.map(({ record }) => record.sourceCommit),
+  );
+  let count = 0;
+  for (const { record, directory } of groups) {
+    const kind = record.route === "/admin" ? "admin" : "editorial";
+    assert.deepEqual(
+      Object.keys(record.scenes).sort(),
+      [360, 430, 1024]
+        .flatMap((width) =>
+          ["light", "dark"].map(
+            (theme) => kind + "-" + width + "x900-" + theme,
+          ),
+        )
+        .sort(),
+    );
+    for (const [key, scene] of Object.entries(record.scenes)) {
+      const before = PNG.sync.read(
+        readFileSync(new URL(key + "-before.png", directory)),
+      );
+      const args = {
+        key,
+        width: scene.width,
+        height: scene.height,
+        theme: scene.theme,
+        route: record.route,
+        role: record.role,
+        engine: record.engine,
+        browserVersion: record.browserVersion,
+        baselineCommit: record.historicalBaseline,
+        before,
+        context: record.context,
+        approvedSourceCommits: allSources,
+      };
+      assert.equal(
+        record.sourceCommit,
+        "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      );
+      assert.equal(
+        record.sourceTree,
+        "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+      );
+      assert.equal(
+        approvedSceneReference(args).sourceCommit,
+        record.sourceCommit,
+      );
+      assert.equal(
+        approvedSceneReference(args).approvedAfterPngSha256,
+        scene.approvedAfterPngSha256,
+      );
+      assert.equal(
+        scene.previousReference?.registration ?? null,
+        kind === "editorial" ? "editorial-pr49-full" : null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          approvedSourceCommits: new Set(
+            [...allSources].filter((commit) => commit !== record.sourceCommit),
+          ),
+        })?.sourceCommit ?? null,
+        scene.previousReference?.sourceCommit ?? null,
+      );
+      assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+      assert.equal(
+        approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({ ...args, browserVersion: "wrong" }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          key: kind + "-390x900-dark",
+          approvedSourceCommits: new Set([record.sourceCommit]),
+        }),
+        null,
+      );
+      if (scene.previousReference)
+        assert.throws(
+          () =>
+            approvedSceneReference({
+              ...args,
+              approvedSourceCommits: new Set([record.sourceCommit]),
+            }),
+          /predecessor not eligible/,
+        );
+      count++;
+    }
+  }
+  assert.equal(count, 12);
+});
