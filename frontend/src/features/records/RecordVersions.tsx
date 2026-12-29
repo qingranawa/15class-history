@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ArchiveDetail } from "./record-detail-data";
 import { calendarDateLabel } from "./model";
 import { RecordText } from "./RecordText";
-import { Bookmark } from "lucide-react";
+import { RecordAnnotations } from "./RecordAnnotations";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -63,18 +63,13 @@ export function RecordVersions({ detail, editEntry }: { detail: ArchiveDetail; e
           ) : (
             <p>本版本暂无正文。</p>
           )}
-          {selected.commentary && (
-            <section aria-label="史评" className="archive-commentary">
-              <p>{selected.commentary}</p>
-            </section>
-          )}
         </article>
-        <section className="archive-notes" aria-label="史官注释">
-          <h4>
-            <Bookmark size={16} aria-hidden="true" /> 史官注释
-          </h4>
-          <p>{annotationLines(selected.notes)}</p>
-        </section>
+        <RecordAnnotations
+          commentary={
+            selected.commentary ? <p>{selected.commentary}</p> : undefined
+          }
+          notes={<p>{annotationLines(selected.notes)}</p>}
+        />
       </TabsContent>
     </Tabs>
   );
