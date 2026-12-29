@@ -199,7 +199,8 @@ export class SessionManager {
       if (!this.isCurrent(snapshot)) throw abortError();
       return result;
     } catch (error) {
-      if (this.isCurrent(snapshot) && error instanceof ApiError) {
+      if (!this.isCurrent(snapshot)) throw abortError();
+      if (error instanceof ApiError) {
         this.getPinnedAccessToken();
         if (
           error.status === 401 &&
@@ -358,7 +359,12 @@ export class SessionManager {
   }
 
   replaceCurrentToken(nextToken: string): void {
-    const previous = this.credentials.getAccessToken();
+    if (
+      this.currentSnapshot.status !== "authenticated" ||
+      !this.currentSnapshot.identity
+    )
+      throw new Error("当前会话不可更新");
+    const previous = this.getPinnedAccessToken();
     const replace = this.credentials.isAdminScope?.()
       ? this.credentials.replaceAdminToken
       : this.credentials.replaceSiteToken;
@@ -366,6 +372,9 @@ export class SessionManager {
       throw new Error("浏览器无法保存登录状态");
     }
     this.credentialToken = nextToken;
+    // The previous server credential is now revoked. Abort its in-flight
+    // requests and retire its cache before any old 401 can clear the new token.
+    this.rotateSession(this.currentSnapshot.identity, "authenticated");
   }
 
   async restoreSession(): Promise<SessionSnapshot> {

@@ -229,17 +229,14 @@ export async function handleChangePassword(request, env) {
   }
 
   const passwordHash = await hashPassword(body.newPassword);
-  await env.DB.prepare(
-    "UPDATE users SET password_hash=?, session_epoch=session_epoch+1, updated_at=datetime('now') WHERE id=?",
-  )
-    .bind(passwordHash, auth.user.id)
-    .run();
-
+  // Only the request that still holds the verified prior hash may change
+  // it; return its exact new epoch atomically rather than reading a later one.
   const refreshed = await env.DB.prepare(
-    "SELECT id, username, role, session_epoch FROM users WHERE id=?",
+    "UPDATE users SET password_hash=?, session_epoch=session_epoch+1, updated_at=datetime('now') WHERE id=? AND password_hash=? RETURNING id,username,role,session_epoch",
   )
-    .bind(auth.user.id)
+    .bind(passwordHash, auth.user.id, user.password_hash)
     .first();
+  if (!refreshed) return errorResponse("密码已变更，请重新登录后核对。", 409);
   const token = await signJWT(
     {
       userId: refreshed.id,

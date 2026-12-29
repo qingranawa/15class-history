@@ -146,6 +146,79 @@ for (const root of roots) {
     }
   });
 
+  test(`${root.name} concurrent password changes cannot both succeed from one old credential`, async () => {
+    const adapter = database();
+    const env = { DB: adapter, JWT_SECRET };
+    try {
+      await seedUser(adapter, {
+        id: 1,
+        username: "synthetic-member",
+        password: "old-pass",
+        role: "user",
+      });
+      const login = await call(root, env, "POST", "/api/auth/login", {
+        body: { username: "synthetic-member", password: "old-pass" },
+      });
+      assert.equal(login.status, 200);
+      const { token } = await login.json();
+      // Both requests must read the same prior password before either updates.
+      const barrier = Promise.withResolvers();
+      const original = adapter.prepare.bind(adapter);
+      let arrivals = 0;
+      adapter.prepare = (sql) => {
+        const statement = original(sql);
+        if (sql !== "SELECT password_hash FROM users WHERE id = ?")
+          return statement;
+        return {
+          ...statement,
+          bind(...args) {
+            const bound = statement.bind(...args);
+            return {
+              ...bound,
+              async first() {
+                const before = await bound.first();
+                if (++arrivals === 2) barrier.resolve();
+                await barrier.promise;
+                return before;
+              },
+            };
+          },
+        };
+      };
+      const results = await Promise.all(
+        ["first-new-pass", "other-new-pass"].map((newPassword) =>
+          call(root, env, "PUT", "/api/auth/password", {
+            token,
+            body: { currentPassword: "old-pass", newPassword },
+          }),
+        ),
+      );
+      assert.equal(arrivals, 2);
+      assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+      const accepted = await results.find((r) => r.status === 200).json();
+      assert.equal(
+        (
+          await call(root, env, "GET", "/api/auth/me", {
+            token: accepted.token,
+          })
+        ).status,
+        200,
+      );
+      assert.equal(
+        (await call(root, env, "GET", "/api/auth/me", { token })).status,
+        401,
+      );
+      assert.equal(
+        adapter.database
+          .prepare("SELECT session_epoch FROM users WHERE id=1")
+          .get().session_epoch,
+        1,
+      );
+    } finally {
+      adapter.close();
+    }
+  });
+
   test(`${root.name} prevents ExecutiveDeputyChair from managing or assigning Chairperson`, async () => {
     const { canManageUser } = await root.loadMw();
     assert.equal(
