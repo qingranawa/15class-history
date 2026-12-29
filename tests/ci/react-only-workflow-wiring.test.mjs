@@ -1134,3 +1134,117 @@ test("fixed-container Chromium reused by L2 has the identical owned HOME setup a
     );
   }
 });
+
+test("PR81 only twelve approved responsive scenes replace the exact reference", async () => {
+  const { approvedSceneReference, validateApproval, verifiedApprovedImage } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const { default: pixelmatch } = await import("pixelmatch");
+  for (const kind of ["admin", "editorial"]) {
+    const folder = new URL(
+      "../fixtures/visual-reviewed/" + kind + "-pr81-pinned-mobile-tablet/",
+      import.meta.url,
+    );
+    const record = JSON.parse(readFileSync(new URL("approval.json", folder)));
+    validateApproval(record);
+    assert.deepEqual(
+      Object.keys(record.scenes).sort(),
+      [320, 390, 768]
+        .flatMap((w) =>
+          ["dark", "light"].map((theme) => kind + "-" + w + "x900-" + theme),
+        )
+        .sort(),
+    );
+    for (const [key, scene] of Object.entries(record.scenes)) {
+      const before = PNG.sync.read(
+        readFileSync(new URL(key + "-before.png", folder)),
+      );
+      const after = verifiedApprovedImage(
+        scene,
+        readFileSync(new URL(key + "-after.png", folder)),
+      );
+      const args = {
+        key,
+        width: scene.width,
+        height: scene.height,
+        theme: scene.theme,
+        route: record.route,
+        role: record.role,
+        engine: record.engine,
+        browserVersion: record.browserVersion,
+        baselineCommit: record.historicalBaseline,
+        before,
+        context: record.context,
+        approvedSourceCommits: new Set([
+          record.sourceCommit,
+          "37f63ed0a0b536fb78789c1a740f4710a3528f98",
+        ]),
+      };
+      const selected = approvedSceneReference(args);
+      assert.equal(selected.sourceCommit, record.sourceCommit);
+      assert.equal(
+        pixelmatch(
+          selected.image.data,
+          after.data,
+          null,
+          scene.width,
+          scene.height,
+          { threshold: 0.1 },
+        ),
+        0,
+      );
+      assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+      assert.equal(
+        approvedSceneReference({ ...args, engine: "firefox" }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({ ...args, key: kind + "-1440x900-light" }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+        null,
+      );
+      assert.throws(
+        () => approvedSceneReference({ ...args, route: "/" }),
+        /route mismatch/,
+      );
+      assert.throws(
+        () => approvedSceneReference({ ...args, before: after }),
+        /historical baseline pixel hash mismatch/,
+      );
+      const oldOnly = approvedSceneReference({
+        ...args,
+        approvedSourceCommits: new Set([
+          "37f63ed0a0b536fb78789c1a740f4710a3528f98",
+        ]),
+      });
+      assert.equal(
+        oldOnly?.sourceCommit ?? null,
+        kind === "editorial"
+          ? "37f63ed0a0b536fb78789c1a740f4710a3528f98"
+          : null,
+      );
+      const defect = Buffer.from(after.data);
+      for (let i = 0; i < defect.length; i += 4) {
+        defect[i] = after.data[i] > 127 ? 0 : 255;
+        defect[i + 1] = after.data[i + 1] > 127 ? 0 : 255;
+        defect[i + 2] = after.data[i + 2] > 127 ? 0 : 255;
+      }
+      assert.ok(
+        (pixelmatch(
+          selected.image.data,
+          defect,
+          null,
+          scene.width,
+          scene.height,
+          { threshold: 0.1 },
+        ) *
+          100) /
+          (scene.width * scene.height) >
+          2,
+      );
+    }
+  }
+});

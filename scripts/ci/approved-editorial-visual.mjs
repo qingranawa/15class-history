@@ -5,6 +5,19 @@ import { readFileSync } from "node:fs";
 import { PNG } from "pngjs";
 
 const registrations = [
+  {
+    name: "admin-pr81-pinned-mobile-tablet",
+    keys: [320, 390, 768].flatMap((width) =>
+      ["light", "dark"].map((theme) => `admin-${width}x900-${theme}`),
+    ),
+    audit: "admin-editorial-pr81-ci-review-audit.json.raw",
+  },
+  {
+    name: "editorial-pr81-pinned-mobile-tablet",
+    widths: [320, 390, 768],
+    audit: "admin-editorial-pr81-ci-review-audit.json.raw",
+    supersedes: "editorial-pr49",
+  },
   { name: "editorial-pr49", widths: [320, 390, 768] },
   {
     name: "editorial-pr49-matrix-diagnostic",
@@ -42,32 +55,38 @@ const registrations = [
     audit: "editorial-pr49-l2-review-audit.json.raw",
   },
 ];
-const approvals = registrations.map(({ name, widths, keys, audit }) => {
-  const directory = new URL(
-    "../../tests/fixtures/visual-reviewed/" + name + "/",
-    import.meta.url,
-  );
-  const record = JSON.parse(
-    readFileSync(new URL("approval.json", directory), "utf8"),
-  );
-  assert.deepEqual(
-    Object.keys(record.scenes).sort(),
-    (
-      keys ??
-      widths.flatMap((width) =>
-        ["dark", "light"].map(
-          (theme) => "editorial-" + width + "x900-" + theme,
-        ),
-      )
-    ).sort(),
-    "unexpected reviewed scene registration",
-  );
-  return { directory, record, audit };
-});
+const approvals = registrations.map(
+  ({ name, widths, keys, audit, supersedes }) => {
+    const directory = new URL(
+      "../../tests/fixtures/visual-reviewed/" + name + "/",
+      import.meta.url,
+    );
+    const record = JSON.parse(
+      readFileSync(new URL("approval.json", directory), "utf8"),
+    );
+    assert.deepEqual(
+      Object.keys(record.scenes).sort(),
+      (
+        keys ??
+        widths.flatMap((width) =>
+          ["dark", "light"].map(
+            (theme) => "editorial-" + width + "x900-" + theme,
+          ),
+        )
+      ).sort(),
+      "unexpected reviewed scene registration",
+    );
+    return { name, directory, record, audit, supersedes };
+  },
+);
 const digest = (data) => createHash("sha256").update(data).digest("hex");
 const pinnedImage =
   "node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7";
-const validKey = /^editorial-(\d+)x900-(light|dark)$/;
+const validKey = /^(editorial|admin)-(\d+)x900-(light|dark)$/;
+const historicalByRoute = {
+  "/editorial?embedded=1": "1e683f8115e61322626e9aa77bf2064f31d35244",
+  "/admin": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+};
 const exactHash = /^[0-9a-f]{64}$/;
 
 export function validateApproval(record) {
@@ -95,12 +114,9 @@ export function validateApproval(record) {
   }
   assert.ok(["chromium", "firefox", "webkit"].includes(record.engine));
   assert.ok(record.browserVersion);
-  assert.equal(record.route, "/editorial?embedded=1");
+  assert.ok(Object.hasOwn(historicalByRoute, record.route));
   assert.equal(record.role, "Chairperson");
-  assert.equal(
-    record.historicalBaseline,
-    "1e683f8115e61322626e9aa77bf2064f31d35244",
-  );
+  assert.equal(record.historicalBaseline, historicalByRoute[record.route]);
   const context = record.context;
   assert.equal(context.platform, "linux");
   assert.equal(context.architecture, "x64");
@@ -127,9 +143,10 @@ export function validateApproval(record) {
   for (const [key, scene] of Object.entries(record.scenes)) {
     const match = key.match(validKey);
     assert.ok(match, "unapproved route/scene key");
+    assert.equal(match[1], record.route === "/admin" ? "admin" : "editorial");
     assert.deepEqual(
       [scene.width, scene.height, scene.theme],
-      [Number(match[1]), 900, match[2]],
+      [Number(match[2]), 900, match[3]],
     );
     for (const value of [
       scene.historicalBeforePngSha256,
@@ -147,7 +164,21 @@ export function validateApproval(record) {
   }
 }
 
-for (const { record, audit, directory } of approvals) {
+for (const { record, audit, directory, supersedes } of approvals) {
+  if (supersedes) {
+    const prior = approvals.find(({ name }) => name === supersedes)?.record;
+    assert.ok(prior, "unknown superseded scene registration");
+    assert.deepEqual(
+      Object.keys(record.scenes).sort(),
+      Object.keys(prior.scenes).sort(),
+    );
+    assert.equal(record.route, prior.route);
+    assert.equal(record.role, prior.role);
+    assert.equal(record.engine, prior.engine);
+    assert.equal(record.browserVersion, prior.browserVersion);
+    assert.ok(matchesRenderContext(prior.context, record.context));
+    assert.equal(record.historicalBaseline, prior.historicalBaseline);
+  }
   validateApproval(record);
   if (record.schemaVersion === 2) {
     for (const [key, scene] of Object.entries(record.scenes)) {
@@ -237,7 +268,7 @@ export function approvedSceneReference({
   injecting = false,
 }) {
   if (injecting) return null;
-  const eligible = approvals.filter(
+  const matching = approvals.filter(
     ({ record }) =>
       Object.hasOwn(record.scenes, key) &&
       record.engine === engine &&
@@ -245,6 +276,12 @@ export function approvedSceneReference({
       matchesRenderContext(record.context, context) &&
       approvedSourceCommits.has(record.sourceCommit),
   );
+  // A new approval may supersede only its explicitly registered predecessor,
+  // and only while both exact scene/environment approvals are eligible.
+  const superseded = new Set(
+    matching.map(({ supersedes }) => supersedes).filter(Boolean),
+  );
+  const eligible = matching.filter(({ name }) => !superseded.has(name));
   assert.ok(eligible.length <= 1, "ambiguous approved scene");
   if (!eligible.length) return null;
   const { record: approval, directory } = eligible[0];
