@@ -212,6 +212,7 @@
   white-space: nowrap;
 }
 .join-position__title span {
+  display: inline-block;
   color: var(--join-muted);
   font-size: 0.78rem;
 }
