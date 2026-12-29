@@ -364,7 +364,10 @@ for (const implementation of implementations) {
         content: "SYNTHETIC-ORIGINAL-CONTENT",
         status: "draft",
       },
-      { "Idempotency-Key": "synthetic-plugin-create-001" },
+      {
+        "Idempotency-Key": "synthetic-plugin-create-001",
+        "If-Match": '"0"',
+      },
     );
     assert.equal(created.status, 201);
     const { id } = await created.json();

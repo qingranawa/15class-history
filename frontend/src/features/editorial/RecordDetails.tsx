@@ -545,9 +545,12 @@ export function RecordDetails({
             original &&
             (mode === "review" || mode === "all") &&
             row.status === "pending_review" &&
-            roleAtLeast(identity.role, "Reviewer") && (
+            roleAtLeast(identity.role, "Reviewer") &&
+            (mine ? (
+              <p role="status">本人提交的稿件须由其他获授权的审定人员审核。</p>
+            ) : (
               <ReviewForm row={row} finish={refresh} />
-            )}
+            ))}
           <section aria-label="阅读版本" aria-busy={versionBusy}>
             <h4>阅读版本</h4>
             {versions.map((version) => (

@@ -37,6 +37,13 @@
   min-height: 2rem;
   width: auto;
 }
+@media (pointer: coarse) {
+  .admin-directory-table .admin-directory-table__actions [data-slot="button"],
+  .admin-directory-table .admin-directory-table__form [data-slot="button"] {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
 @media (max-width: 600px) {
   .admin-directory-table {
     /* Preserve table relationships; only the table scrolls horizontally. */

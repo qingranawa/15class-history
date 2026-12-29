@@ -217,7 +217,7 @@ function OwnBiography() {
 }
 
 function PasswordForm({ onSaved }: { onSaved: () => void }) {
-  const { request } = useSession();
+  const { request, replaceCurrentToken } = useSession();
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState<{
@@ -257,12 +257,15 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
         setNotice({ text, error: true });
         return;
       }
-      await request("/api/auth/password", savedPassword, {
+      const saved = await request("/api/auth/password", savedPassword, {
         method: "PUT",
         signal: controller.signal,
         body: JSON.stringify({ currentPassword, newPassword }),
       });
-      if (!controller.signal.aborted) onSaved();
+      if (!controller.signal.aborted) {
+        replaceCurrentToken(saved.token);
+        onSaved();
+      }
     } catch (error) {
       if (!controller.signal.aborted)
         setNotice({ text: accountError(error, "password"), error: true });

@@ -1575,6 +1575,10 @@ export async function handlePublications(request, env, path) {
         return await category(env, request, u, p, parts.slice(2), url);
       if (kind === "summary" && parts.length === 2 && method === "GET")
         return await summary(env, u, p);
+      if (kind === "run-scheduled" && parts.length === 2 && method === "POST") {
+        const published = await runScheduledPublications(env);
+        return json({ published });
+      }
       if (isKind(kind))
         return await admin(env, request, kind, u, p, parts.slice(2), url);
     }

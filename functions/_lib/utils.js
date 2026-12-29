@@ -32,21 +32,44 @@ function base64UrlDecode(str) {
 }
 
 // ===================== CORS =====================
+export const CORS_ALLOW_HEADERS =
+  "Content-Type, Authorization, Idempotency-Key, If-Match, X-Record-Management";
+
+export function resolveCorsOrigin(request, env) {
+  const configured =
+    typeof env?.CORS_ORIGIN === "string" ? env.CORS_ORIGIN.trim() : "";
+  if (configured) return configured;
+  const origin = request?.headers?.get("Origin") || "";
+  // 本地开发未配置 CORS_ORIGIN 时，仅放行本机回环来源。
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
+    return origin;
+  return "";
+}
+
 export function corsHeaders(origin) {
-  return {
-    "Access-Control-Allow-Origin": origin || "*",
+  const headers = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers":
-      "Content-Type, Authorization, Idempotency-Key, If-Match, X-Record-Management",
+    "Access-Control-Allow-Headers": CORS_ALLOW_HEADERS,
     "Access-Control-Max-Age": "86400",
   };
+  if (origin) headers["Access-Control-Allow-Origin"] = origin;
+  return headers;
+}
+
+export function applyCorsHeaders(headers, origin) {
+  headers.set(
+    "Access-Control-Allow-Methods",
+    "GET, POST, PUT, DELETE, OPTIONS",
+  );
+  headers.set("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS);
+  if (origin) headers.set("Access-Control-Allow-Origin", origin);
+  else headers.delete("Access-Control-Allow-Origin");
 }
 
 export function handleCORS(request, env) {
-  const origin = env.CORS_ORIGIN || "*";
   return new Response(null, {
     status: 204,
-    headers: corsHeaders(origin),
+    headers: corsHeaders(resolveCorsOrigin(request, env)),
   });
 }
 
@@ -76,7 +99,9 @@ export async function parseBody(request) {
 
 export function getQueryParams(url) {
   const params = {};
-  url.searchParams.forEach((v, k) => { params[k] = v; });
+  url.searchParams.forEach((v, k) => {
+    params[k] = v;
+  });
   return params;
 }
 
@@ -85,30 +110,48 @@ export async function hashPassword(password) {
   const encoder = new TextEncoder();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const key = await crypto.subtle.importKey(
-    "raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
   );
   const hash = await crypto.subtle.deriveBits(
     { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
-    key, 256
+    key,
+    256,
   );
-  const saltHex = [...salt].map(b => b.toString(16).padStart(2, "0")).join("");
-  const hashHex = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const saltHex = [...salt]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const hashHex = [...new Uint8Array(hash)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
   return `${saltHex}:${hashHex}`;
 }
 
 export async function verifyPassword(password, stored) {
   const [saltHex, storedHash] = stored.split(":");
   if (!saltHex || !storedHash) return false;
-  const salt = new Uint8Array(saltHex.match(/.{2}/g).map(b => parseInt(b, 16)));
+  const salt = new Uint8Array(
+    saltHex.match(/.{2}/g).map((b) => parseInt(b, 16)),
+  );
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
-    "raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"]
+    "raw",
+    encoder.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
   );
   const hash = await crypto.subtle.deriveBits(
     { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
-    key, 256
+    key,
+    256,
   );
-  const hashHex = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("");
+  const hashHex = [...new Uint8Array(hash)]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
   return hashHex === storedHash;
 }
 
@@ -116,15 +159,25 @@ export async function verifyPassword(password, stored) {
 export async function signJWT(payload, secret) {
   const header = { alg: "HS256", typ: "JWT" };
   const encodedHeader = base64UrlEncode(JSON.stringify(header));
-  const encodedPayload = base64UrlEncode(JSON.stringify({
-    ...payload,
-    iat: Math.floor(Date.now() / 1000),
-  }));
+  const issuedAt = Math.floor(Date.now() / 1000);
+  const encodedPayload = base64UrlEncode(
+    JSON.stringify({
+      ...payload,
+      iat: issuedAt,
+      exp: issuedAt + 86400,
+      sessionEpoch: Number.isInteger(payload.sessionEpoch)
+        ? payload.sessionEpoch
+        : 0,
+    }),
+  );
   const data = `${encodedHeader}.${encodedPayload}`;
   const encoder = new TextEncoder();
   const key = await crypto.subtle.importKey(
-    "raw", encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
   );
   const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(data));
   const encodedSig = base64UrlEncodeRaw(new Uint8Array(sig));
@@ -139,16 +192,25 @@ export async function verifyJWT(token, secret) {
     const data = `${encodedHeader}.${encodedPayload}`;
     const encoder = new TextEncoder();
     const key = await crypto.subtle.importKey(
-      "raw", encoder.encode(secret),
-      { name: "HMAC", hash: "SHA-256" }, false, ["verify"]
+      "raw",
+      encoder.encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"],
     );
     const sig = base64UrlDecode(encodedSig);
-    const valid = await crypto.subtle.verify("HMAC", key, sig, encoder.encode(data));
+    const valid = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      sig,
+      encoder.encode(data),
+    );
     if (!valid) return null;
     const payloadBytes = base64UrlDecode(encodedPayload);
     const payload = JSON.parse(new TextDecoder().decode(payloadBytes));
-    // 检查过期（24小时）
-    if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;
+    // 必须带 exp；缺省或过期一律拒绝。
+    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000))
+      return null;
     return payload;
   } catch {
     return null;
@@ -157,14 +219,14 @@ export async function verifyJWT(token, secret) {
 
 // ===================== 角色权限等级 =====================
 export const ROLE_LEVELS = {
-  "user": 0,
-  "MaterialCollector": 1,
-  "DraftWriter": 2,
-  "Reviewer": 3,
-  "SupervisorGeneral": 4,
-  "DeputySupervisor": 4,
-  "Chairperson": 5,
-  "ExecutiveDeputyChair": 5,
+  user: 0,
+  MaterialCollector: 1,
+  DraftWriter: 2,
+  Reviewer: 3,
+  SupervisorGeneral: 4,
+  DeputySupervisor: 4,
+  Chairperson: 5,
+  ExecutiveDeputyChair: 5,
 };
 
 export function hasMinRole(userRole, requiredRole) {

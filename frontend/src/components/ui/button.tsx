@@ -2,32 +2,33 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import type { ComponentProps } from "react";
 
-import { buttonBaseClasses, buttonLargeClasses, buttonPrimaryClasses } from "./button-classes";
-
-const buttonVariants = cva(
+import {
   buttonBaseClasses,
-  {
-    variants: {
-      variant: {
-        default: buttonPrimaryClasses,
-        outline: "border border-border bg-background hover:bg-muted",
-        ghost: "hover:bg-muted",
-        destructive: "bg-destructive text-white hover:bg-destructive/90",
-        unstyled: "",
-      },
-      size: {
-        default: "min-h-11 px-4 py-2 text-sm",
-        sm: "min-h-8 px-3 text-xs",
-        lg: buttonLargeClasses,
-        icon: "size-9",
-      },
+  buttonLargeClasses,
+  buttonPrimaryClasses,
+} from "./button-classes";
+
+const buttonVariants = cva(buttonBaseClasses, {
+  variants: {
+    variant: {
+      default: buttonPrimaryClasses,
+      outline: "border border-border bg-background hover:bg-muted",
+      ghost: "hover:bg-muted",
+      destructive: "bg-destructive text-white hover:bg-destructive/90",
+      unstyled: "",
     },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
+    size: {
+      default: "min-h-11 px-4 py-2 text-sm",
+      sm: "min-h-8 px-3 text-xs pointer-coarse:min-h-11",
+      lg: buttonLargeClasses,
+      icon: "size-9 pointer-coarse:size-11",
     },
   },
-);
+  defaultVariants: {
+    variant: "default",
+    size: "default",
+  },
+});
 
 type ButtonProps = Omit<ComponentProps<"button">, "size"> &
   VariantProps<typeof buttonVariants> & {
