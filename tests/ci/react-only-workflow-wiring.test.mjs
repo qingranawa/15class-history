@@ -1839,3 +1839,88 @@ test("PR81 pinned full L2 selects twelve exact stable scenes without replacing m
   }
   assert.equal(count, 12);
 });
+
+test("PR81 final Chromium 1440 light replaces only the exact old light desktop scene", async () => {
+  const { approvals, approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const { record, directory } = approvals.find(
+    ({ name }) =>
+      name === "editorial-pr81-hosted-chromium-light-desktop-recheck",
+  );
+  const key = "editorial-1440x900-light";
+  assert.deepEqual(Object.keys(record.scenes), [key]);
+  const scene = record.scenes[key];
+  const before = PNG.sync.read(
+    readFileSync(new URL(key + "-before.png", directory)),
+  );
+  const allSources = new Set(
+    approvals.map(({ record }) => record.sourceCommit),
+  );
+  const args = {
+    key,
+    width: scene.width,
+    height: scene.height,
+    theme: scene.theme,
+    route: record.route,
+    role: record.role,
+    engine: record.engine,
+    browserVersion: record.browserVersion,
+    baselineCommit: record.historicalBaseline,
+    before,
+    context: record.context,
+    approvedSourceCommits: allSources,
+  };
+  assert.equal(record.sourceCommit, "635f0732b74a470c41f2570b41d229f185a35a34");
+  assert.equal(record.sourceTree, "d92af1c830ddd1e413a71fcc9870ae78fc84b4d7");
+  assert.equal(
+    scene.previousReference.registration,
+    "editorial-e9-chromium-light-desktop",
+  );
+  assert.ok(scene.historicalChangedPercent < 2);
+  assert.ok(scene.previousReferenceChangedPercent > 2);
+  assert.equal(approvedSceneReference(args).sourceCommit, record.sourceCommit);
+  assert.equal(
+    approvedSceneReference(args).approvedAfterPngSha256,
+    scene.approvedAfterPngSha256,
+  );
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      approvedSourceCommits: new Set(
+        [...allSources].filter((commit) => commit !== record.sourceCommit),
+      ),
+    }).sourceCommit,
+    scene.previousReference.sourceCommit,
+  );
+  assert.throws(
+    () =>
+      approvedSceneReference({
+        ...args,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+    /predecessor not eligible/,
+  );
+  assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+  assert.equal(
+    approvedSceneReference({ ...args, browserVersion: "wrong" }),
+    null,
+  );
+  assert.equal(
+    approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+    null,
+  );
+  for (const other of [
+    "editorial-1440x900-dark",
+    "admin-1440x900-light",
+    "editorial-1024x900-light",
+  ])
+    assert.equal(
+      approvedSceneReference({
+        ...args,
+        key: other,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+      null,
+    );
+});

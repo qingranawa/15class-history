@@ -7,6 +7,12 @@ import pixelmatch from "pixelmatch";
 
 const registrations = [
   {
+    name: "editorial-pr81-hosted-chromium-light-desktop-recheck",
+    keys: ["editorial-1440x900-light"],
+    audit:
+      "editorial-pr81-hosted-chromium-light-desktop-recheck/comparison-report.json.raw",
+  },
+  {
     name: "editorial-pr81-hosted-firefox-recapture",
     keys: ["editorial-390x900-dark"],
     audit: "editorial-pr81-hosted-firefox-recapture/comparison-report.json.raw",
