@@ -64,11 +64,9 @@
   letter-spacing: 0;
 }
 @media (width > 850px) {
-  .editorial-hero__mark {
-    /* Keep the decorative glyph inside the right edge without shrinking it. */
-    inline-size: max-content;
-    min-inline-size: 100%;
-    justify-self: end;
+  .editorial-hero {
+    /* Reserve the glyph's intrinsic width; keep the two columns disjoint. */
+    grid-template-columns: minmax(0, 1.6fr) minmax(max-content, 1fr);
   }
 }
 .editorial-hero__actions {
