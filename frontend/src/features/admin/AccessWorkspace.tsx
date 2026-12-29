@@ -735,18 +735,30 @@ export function AccessWorkspace() {
               调整为 Lv.{level}？
             </p>
             {results && (
-              <div role="status">
+              <div className="access-workspace__result" role="status">
                 <p>
                   成功 {results.filter((item) => !item.error).length} 条，失败{" "}
                   {results.filter((item) => item.error).length} 条。
                 </p>
-                {results
-                  .filter((item) => item.error)
-                  .map((item) => (
-                    <p key={item.id}>
-                      #{item.id} {item.error}
-                    </p>
-                  ))}
+                {results.some((item) => item.error) && (
+                  <ul>
+                    {results
+                      .filter((item) => item.error)
+                      .map((item) => {
+                        const title = targetQueryError
+                          ? undefined
+                          : target.kind === "user"
+                            ? users.find((row) => row.id === item.id)?.username
+                            : records.find((row) => row.id === item.id)?.title;
+                        return (
+                          <li key={item.id}>
+                            #{item.id} {title && title + " · "}
+                            {item.error}
+                          </li>
+                        );
+                      })}
+                  </ul>
+                )}
               </div>
             )}
             {blocked && (

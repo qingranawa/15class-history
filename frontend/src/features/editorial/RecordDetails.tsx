@@ -9,6 +9,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { recordManagementLevel } from "@/session/committee-roles";
 import { roleAtLeast, useEditor } from "./lifecycle";
+import type { DirtySnapshot } from "./dirty-forms";
 import { Pencil } from "lucide-react";
 import { Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
@@ -26,49 +27,80 @@ import {
   type Version,
 } from "./record-workspace-common";
 type EditorTarget = "new-version" | number;
+type VersionMutation = (action: () => Promise<void>) => void;
 function VersionForm({
   row,
   parent,
   finish,
+  busy,
+  runVersionMutation,
 }: {
   row?: Version;
   parent: RecordRow;
   finish: () => Promise<unknown>;
+  busy: boolean;
+  runVersionMutation: VersionMutation;
 }) {
-  const { identity, write, clearDirty } = useEditor();
+  const { identity, write, beginFormSave, commitFormSave } = useEditor();
+  const submitted = useRef<DirtySnapshot | null>(null);
+  const confirmed = useRef(false);
+  const acknowledgement = useRef<DirtySnapshot | null>(null);
   const save = useSave(async () => {
     const result = await finish();
-    clearDirty();
+    if (confirmed.current && submitted.current) {
+      const snapshot = submitted.current;
+      commitFormSave(snapshot);
+      acknowledgement.current = snapshot;
+      submitted.current = null;
+      confirmed.current = false;
+    }
     return result;
   });
+  useLayoutEffect(() => {
+    // Radix's native form controls return to their enabled presentation only
+    // after the parent releases the mutation lock. Acknowledge the same
+    // confirmed form snapshot in that state; newer changes remain dirty.
+    if (!busy && !save.busy && acknowledgement.current) {
+      const snapshot = acknowledgement.current;
+      acknowledgement.current = null;
+      commitFormSave(snapshot);
+    }
+  }, [busy, save.busy, commitFormSave]);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    if (busy || save.blocked) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const name = get(data, "name").trim();
     const sortOrder = Number(get(data, "sortOrder"));
     if (!name || !Number.isSafeInteger(sortOrder)) return;
-    void save.run(() =>
-      write(
-        row
-          ? `/api/record-versions/${row.id}`
-          : `/api/records/${parent.id}/versions`,
-        row ? "PUT" : "POST",
-        {
-          name,
-          sortOrder,
-          body: get(data, "body"),
-          notes: get(data, "notes"),
-          commentary: get(data, "commentary"),
-          accessLevel: Number(get(data, "level")),
-          status: get(data, "status"),
-        },
-        row?.revision,
-      ),
-    );
+    runVersionMutation(() => {
+      submitted.current = beginFormSave(form);
+      confirmed.current = false;
+      return save.run(async () => {
+        await write(
+          row
+            ? `/api/record-versions/${row.id}`
+            : `/api/records/${parent.id}/versions`,
+          row ? "PUT" : "POST",
+          {
+            name,
+            sortOrder,
+            body: get(data, "body"),
+            notes: get(data, "notes"),
+            commentary: get(data, "commentary"),
+            accessLevel: Number(get(data, "level")),
+            status: get(data, "status"),
+          },
+          row?.revision,
+        );
+        confirmed.current = true;
+      });
+    });
   }
   return (
     <form className="editorial-form" onSubmit={submit}>
-      <fieldset disabled={save.blocked}>
+      <fieldset disabled={save.blocked || busy}>
         <label>
           版本名称
           <Input
@@ -128,6 +160,8 @@ function VersionCard({
   finish,
   edit,
   leaveEditor,
+  busy,
+  runVersionMutation,
 }: {
   row: Version;
   parent: RecordRow;
@@ -136,6 +170,8 @@ function VersionCard({
   finish: () => Promise<unknown>;
   edit: () => void;
   leaveEditor: () => boolean;
+  busy: boolean;
+  runVersionMutation: VersionMutation;
 }) {
   const { write } = useEditor();
   const save = useSave(finish);
@@ -151,7 +187,12 @@ function VersionCard({
       {editable && (
         <div className="editorial-actions">
           {!row.is_original && (
-            <Button variant="unstyled" type="button" onClick={edit}>
+            <Button
+              variant="unstyled"
+              type="button"
+              disabled={busy}
+              onClick={edit}
+            >
               编辑阅读版本
             </Button>
           )}
@@ -161,15 +202,17 @@ function VersionCard({
               <Button
                 variant="unstyled"
                 type="button"
-                disabled={save.blocked}
+                disabled={save.blocked || busy}
                 onClick={() => {
                   if (!leaveEditor()) return;
-                  void save.run(() =>
-                    write(
-                      `/api/records/${parent.id}/default-version`,
-                      "PUT",
-                      { versionId: row.id, versionRevision: row.revision },
-                      defaultRevision,
+                  runVersionMutation(() =>
+                    save.run(() =>
+                      write(
+                        `/api/records/${parent.id}/default-version`,
+                        "PUT",
+                        { versionId: row.id, versionRevision: row.revision },
+                        defaultRevision,
+                      ),
                     ),
                   );
                 }}
@@ -181,20 +224,23 @@ function VersionCard({
             <Button
               variant="unstyled"
               type="button"
-              disabled={save.blocked}
+              disabled={save.blocked || busy}
               onClick={() => {
                 if (
+                  !busy &&
                   window.confirm(
                     "确认删除这个阅读版本？若它是默认版本，将恢复原文。",
                   ) &&
                   leaveEditor()
                 ) {
-                  void save.run(() =>
-                    write(
-                      `/api/record-versions/${row.id}`,
-                      "DELETE",
-                      undefined,
-                      row.revision,
+                  runVersionMutation(() =>
+                    save.run(() =>
+                      write(
+                        `/api/record-versions/${row.id}`,
+                        "DELETE",
+                        undefined,
+                        row.revision,
+                      ),
                     ),
                   );
                 }
@@ -304,6 +350,20 @@ export function RecordDetails({
 }) {
   const { identity, write, confirmDiscard } = useEditor();
   const [target, setTarget] = useState<EditorTarget | null>(null);
+  const [versionBusy, setVersionBusy] = useState(false);
+  const versionMutationLock = useRef(false);
+  // Keep pending state at the record panel, not in a revision-keyed form/card:
+  // a successful write can display the new version before the parent readback
+  // and exact dirty-state acknowledgement have both completed.
+  const runVersionMutation: VersionMutation = (action) => {
+    if (versionMutationLock.current) return;
+    versionMutationLock.current = true;
+    setVersionBusy(true);
+    void action().finally(() => {
+      versionMutationLock.current = false;
+      setVersionBusy(false);
+    });
+  };
   const original = versions?.find((version) => version.is_original);
   const defaultRevision =
     versions?.find((version) => version.is_default)?.default_revision ??
@@ -339,6 +399,7 @@ export function RecordDetails({
         )
       : undefined;
   function activate(next: EditorTarget | null) {
+    if (versionMutationLock.current) return false;
     if (next === target) return true;
     if (!confirmDiscard()) return false;
     if (next !== null && document.activeElement instanceof HTMLElement)
@@ -347,7 +408,7 @@ export function RecordDetails({
     return true;
   }
   function leaveForMutation() {
-    if (!confirmDiscard()) return false;
+    if (versionMutationLock.current || !confirmDiscard()) return false;
     setTarget(null);
     return true;
   }
@@ -362,11 +423,21 @@ export function RecordDetails({
         {row.title}
       </h3>
       <div className="editorial-actions">
-        <Button variant="unstyled" type="button" onClick={close}>
+        <Button
+          variant="unstyled"
+          type="button"
+          disabled={versionBusy}
+          onClick={close}
+        >
           返回史事列表
         </Button>
         {editable && original && (
-          <Button variant="outline" type="button" onClick={onEditOriginal}>
+          <Button
+            variant="outline"
+            type="button"
+            disabled={versionBusy}
+            onClick={onEditOriginal}
+          >
             <Pencil size={16} aria-hidden="true" /> 编辑原文
           </Button>
         )}
@@ -409,7 +480,7 @@ export function RecordDetails({
             roleAtLeast(identity.role, "Reviewer") && (
               <ReviewForm row={row} finish={refresh} />
             )}
-          <section aria-label="阅读版本">
+          <section aria-label="阅读版本" aria-busy={versionBusy}>
             <h4>阅读版本</h4>
             {versions.map((version) => (
               <VersionCard
@@ -423,6 +494,8 @@ export function RecordDetails({
                   activate(version.id);
                 }}
                 leaveEditor={leaveForMutation}
+                busy={versionBusy}
+                runVersionMutation={runVersionMutation}
               />
             ))}
             {original && versionEditable && (
@@ -430,6 +503,7 @@ export function RecordDetails({
                 variant="unstyled"
                 type="button"
                 aria-expanded={target === "new-version"}
+                disabled={versionBusy}
                 onClick={() => {
                   activate(target === "new-version" ? null : "new-version");
                 }}
@@ -447,6 +521,7 @@ export function RecordDetails({
               <Button
                 variant="unstyled"
                 type="button"
+                disabled={versionBusy}
                 onClick={() => {
                   activate(null);
                 }}
@@ -454,7 +529,12 @@ export function RecordDetails({
                 关闭当前编辑
               </Button>
               {target === "new-version" && original && versionEditable && (
-                <VersionForm parent={row} finish={finish} />
+                <VersionForm
+                  parent={row}
+                  finish={finish}
+                  busy={versionBusy}
+                  runVersionMutation={runVersionMutation}
+                />
               )}
               {versionTarget && versionEditable && (
                 <VersionForm
@@ -462,6 +542,8 @@ export function RecordDetails({
                   row={versionTarget}
                   parent={row}
                   finish={finish}
+                  busy={versionBusy}
+                  runVersionMutation={runVersionMutation}
                 />
               )}
             </section>
@@ -470,7 +552,7 @@ export function RecordDetails({
             <Button
               variant="unstyled"
               type="button"
-              disabled={save.blocked}
+              disabled={save.blocked || versionBusy}
               onClick={() => {
                 if (
                   window.confirm("确认提交此稿件审核？") &&
@@ -496,7 +578,7 @@ export function RecordDetails({
         <Button
           variant="unstyled"
           type="button"
-          disabled={save.blocked}
+          disabled={save.blocked || versionBusy}
           onClick={() => {
             if (
               window.confirm("确认删除此史事及其阅读版本？此操作不可撤销。") &&

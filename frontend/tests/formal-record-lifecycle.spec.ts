@@ -41,7 +41,11 @@ type Write = {
   key: string | undefined;
   body: unknown;
 };
-async function harness(page: Page, reviewer = false) {
+async function harness(
+  page: Page,
+  reviewer = false,
+  creationReadback?: Promise<void>,
+) {
   await page.addInitScript(
     (value) => localStorage.setItem("admin_token", value),
     token,
@@ -74,6 +78,9 @@ async function harness(page: Page, reviewer = false) {
             rosterVerified: false,
           });
         if (path === "/api/records") {
+          // Make the version query settle before the separate parent readback.
+          // This recreates the real race without changing the revision contract.
+          if (creationReadback && writes.length === 1) await creationReadback;
           const status = url.searchParams.get("status");
           return respond(!status || status === parent.status ? [parent] : []);
         }
@@ -154,7 +161,18 @@ async function harness(page: Page, reviewer = false) {
 test("published alternate versions carry version and default revisions through the complete editing lifecycle", async ({
   page,
 }) => {
-  const writes = await harness(page);
+  let releaseReadback!: () => void;
+  const readback = new Promise<void>((resolve) => {
+    releaseReadback = resolve;
+  });
+  const writes = await harness(page, false, readback);
+  const discardPrompts: string[] = [];
+  page.on("dialog", (dialog) => {
+    if (dialog.message().includes("尚未保存")) {
+      discardPrompts.push(dialog.message());
+      void dialog.dismiss();
+    }
+  });
   await page.goto("/admin.html?tab=records");
   await page.getByRole("button", { name: record.title, exact: true }).click();
   const editor = page.getByRole("region", { name: "当前编辑表单" });
@@ -166,12 +184,28 @@ test("published alternate versions carry version and default revisions through t
     .fill(alternate.body);
   await editor.getByLabel("显示顺序").fill("3");
   await editor.getByRole("button", { name: "添加阅读版本" }).click();
-  await expect(versions.getByText(/^合成版本乙 · 草稿/)).toBeVisible();
-  await versions.getByText(/^合成版本乙 · 草稿/).click();
+  try {
+    await expect(versions.getByText(/^合成版本乙 · 草稿/)).toBeVisible();
+    await versions.getByText(/^合成版本乙 · 草稿/).click();
+    await expect(versions).toHaveAttribute("aria-busy", "true");
+    await expect(
+      versions.getByRole("button", { name: "编辑阅读版本" }),
+    ).toBeDisabled();
+    await expect(
+      versions.getByRole("button", { name: "设为默认阅读版本" }),
+    ).toHaveCount(0);
+  } finally {
+    releaseReadback();
+  }
+  await expect(versions).toHaveAttribute("aria-busy", "false");
+  await expect(editor.getByRole("status")).toHaveText("已保存。");
   await expect(
-    versions.getByRole("button", { name: "设为默认阅读版本" }),
-  ).toHaveCount(0);
+    versions.getByRole("button", { name: "编辑阅读版本" }),
+  ).toBeEnabled();
   await versions.getByRole("button", { name: "编辑阅读版本" }).click();
+  await expect(
+    editor.getByRole("button", { name: "保存阅读版本" }),
+  ).toBeVisible();
   await editor
     .getByRole("textbox", { name: "正文", exact: true })
     .fill("第二次合成异文");
@@ -254,6 +288,7 @@ test("published alternate versions carry version and default revisions through t
     writes.every((write) => /^[-a-f0-9]{36}$/i.test(write.key ?? "")),
   ).toBe(true);
   expect(new Set(writes.map((write) => write.key)).size).toBe(5);
+  expect(discardPrompts).toEqual([]);
 });
 
 test("review-only identities cannot edit another author's versions or see mismatched or higher-level rows", async ({

@@ -2529,7 +2529,8 @@ async function adminRoute(request, env, path, c) {
   if (path === "/api/rights/admin/maintenance" && request.method === "POST") {
     if (requireRole(a.user, "Chairperson") || a.credentialType === "plugin")
       return err("权限不足", 403);
-    await maintenance(env);
+    if (!(await maintenance(env)))
+      return err("保留政策尚未获准，未执行清理", 403);
     return jsonResponse({ done: true });
   }
   const match = path.match(
@@ -2580,17 +2581,34 @@ async function adminRoute(request, env, path, c) {
   return err("路由不存在", 404);
 }
 export async function maintenance(env) {
-  await env.DB.batch([
+  // Scheduled and authorized manual cleanup share the same exact policy pin.
+  // A changed policy cannot silently authorize deletion of historic material.
+  const c = await config(env);
+  if (!c.policy_approved) return false;
+  const cutoff = now();
+  const gate = "EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=?)";
+  const results = await env.DB.batch([
     env.DB.prepare(
-      "DELETE FROM rights_cases WHERE expires_at IS NOT NULL AND expires_at<=?",
-    ).bind(now()),
-    env.DB.prepare("DELETE FROM rights_rate_limits WHERE expires_at<=?").bind(
-      now(),
+      "SELECT revision FROM rights_config WHERE id=1 AND revision=?",
+    ).bind(c.revision),
+    env.DB.prepare(
+      `DELETE FROM rights_cases WHERE status IN ('closed','withdrawn') AND expires_at IS NOT NULL AND expires_at<=? AND CAST(strftime('%s',updated_at) AS INTEGER)+retention_days*86400<=? AND policy_sha256=? AND notice_version=? AND retention_days=? AND ${gate}`,
+    ).bind(
+      cutoff,
+      cutoff,
+      env.RIGHTS_POLICY_SHA256,
+      c.notice_version,
+      c.retention_days,
+      c.revision,
     ),
     env.DB.prepare(
-      "DELETE FROM rights_guardian_consents WHERE case_id IS NULL AND expires_at<=?",
-    ).bind(now()),
+      `DELETE FROM rights_rate_limits WHERE expires_at<=? AND ${gate}`,
+    ).bind(cutoff, c.revision),
+    env.DB.prepare(
+      `DELETE FROM rights_guardian_consents WHERE case_id IS NULL AND expires_at<=? AND policy_sha256=? AND notice_version=? AND ${gate}`,
+    ).bind(cutoff, env.RIGHTS_POLICY_SHA256, c.notice_version, c.revision),
   ]);
+  return results[0].results.length === 1;
 }
 async function ownRecords(request, env, c, a) {
   if (a.credentialType === "plugin") return err("请通过站内本人身份核查", 403);

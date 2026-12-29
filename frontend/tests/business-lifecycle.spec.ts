@@ -369,6 +369,7 @@ test("review conflicts do not resubmit until an explicit refresh; new decision g
 
 test("批量调整等级为每条史事提交修订号并重新读取结果", async ({ page }) => {
   let current = 1;
+  let revision = sample.revision;
   const seen = await fakeApi(page, {
     seed: true,
     custom(req) {
@@ -379,10 +380,11 @@ test("批量调整等级为每条史事提交修订号并重新读取结果", as
         return [200, { ...staff, role: "SupervisorGeneral", accessLevel: 1 }];
       }
       if (req.path === "/api/records" && req.method === "GET")
-        return [200, [{ ...sample, access_level: current }]];
+        return [200, [{ ...sample, access_level: current, revision }]];
       if (req.path === "/api/records/702" && req.method === "PUT") {
         current = 6;
-        return [200, { id: 702, revision: 4 }];
+        revision++;
+        return [200, { id: 702, revision }];
       }
     },
   });
@@ -399,6 +401,10 @@ test("批量调整等级为每条史事提交修订号并重新读取结果", as
   await expect(
     page.getByRole("status").filter({ hasText: "成功 1 条，失败 0 条" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("row").filter({ hasText: sample.title }),
+  ).toContainText("Lv.6");
+  expect(revision).toBe(4);
   const writes = seen.filter(({ method }) => method === "PUT");
   expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({

@@ -232,7 +232,7 @@ const actions: Record<string, string> = {
   decision: "审核决定",
 };
 
-function useSave() {
+function useSave(editor: ReturnType<typeof useEditor>) {
   const {
     runPending,
     write,
@@ -240,7 +240,7 @@ function useSave() {
     commitFormSave,
     hasNewerFormChanges,
     refreshQueries,
-  } = useEditor();
+  } = editor;
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
@@ -334,14 +334,18 @@ function ReviewForm({
   reload: () => Promise<Detail | undefined>;
   close: () => void;
 }) {
-  const { markDirty, clearDirty, confirmDiscard, runPending } = useEditor();
+  const editor = useEditor();
+  const { markDirty, clearDirty, confirmDiscard, runPending, beginFormSave } =
+    editor;
   const formRef = useRef<HTMLFormElement>(null);
   const [initial, setInitial] = useState(current);
   const [action, setAction] = useState<keyof typeof workflowActions | "">("");
   const [message, setMessage] = useState("");
   const [note, setNote] = useState("");
   const [assignee, setAssignee] = useState("");
-  const allowed = (current.allowed_actions ?? []).filter(
+  // Keep the submitted form's option set stable during read-back. The current
+  // revision still locks the form immediately if server permissions change.
+  const allowed = (initial.allowed_actions ?? []).filter(
     (item): item is keyof typeof workflowActions =>
       Object.hasOwn(workflowActions, item),
   );
@@ -361,7 +365,7 @@ function ReviewForm({
     action === "assign" && actionAllowed,
     0,
   );
-  const save = useSave();
+  const save = useSave(editor);
   const [reloading, setReloading] = useState(false);
   const locked =
     save.busy ||
@@ -370,7 +374,7 @@ function ReviewForm({
     initial.revision !== current.revision;
   const path =
     root + "/applications/" + encodeURIComponent(current.application_id);
-  const terminal = (current.workflow_status ?? current.status) === "withdrawn";
+  const terminal = (initial.workflow_status ?? initial.status) === "withdrawn";
   const changed = !!action || !!message || !!note || !!assignee;
   function reset(next: Detail) {
     setInitial(next);
@@ -580,7 +584,10 @@ function ReviewForm({
               value={action}
               disabled={locked || terminal}
               onChange={({ currentTarget }) => {
-                if (!confirmDiscard()) return;
+                // The Radix option notification occurs after its trigger value
+                // changes. Do not mistake choosing the initial action for a
+                // request to discard an existing draft's content.
+                if ((message || note || assignee) && !confirmDiscard()) return;
                 const next = workflowAction.safeParse(currentTarget.value);
                 setAction(
                   next.success && allowed.includes(next.data) ? next.data : "",
@@ -588,6 +595,7 @@ function ReviewForm({
                 setMessage("");
                 setNote("");
                 setAssignee("");
+                if (formRef.current) beginFormSave(formRef.current);
                 clearDirty();
                 markDirty();
               }}
@@ -1015,11 +1023,12 @@ function ConfigForm({
   current: Config;
   reload: () => Promise<Config | undefined>;
 }) {
-  const { markDirty, clearDirty, confirmDiscard, runPending } = useEditor();
+  const editor = useEditor();
+  const { markDirty, clearDirty, confirmDiscard, runPending } = editor;
   const [base, setBase] = useState(current.revision);
   const [draft, setDraft] = useState(current);
   const [reloadGeneration, setReloadGeneration] = useState(0);
-  const save = useSave();
+  const save = useSave(editor);
   const [reloading, setReloading] = useState(false);
   const locked =
     save.busy || save.stale || reloading || base !== current.revision;
