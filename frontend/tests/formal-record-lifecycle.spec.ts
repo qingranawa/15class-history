@@ -326,9 +326,12 @@ test("reviewer compares only authorized reading versions and returns to the list
   const writes = await harness(page, true, undefined, true);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin?tab=review");
-  const neighbor = page.getByRole("button", { name: /合成其他史事/ });
+  const neighbor = page.getByRole("button", {
+    name: "合成其他史事",
+    exact: true,
+  });
   await expect(neighbor).toBeVisible();
-  await page.getByRole("button", { name: /合成史事甲/ }).click();
+  await page.getByRole("button", { name: "合成史事甲", exact: true }).click();
   await expect(neighbor).toHaveCount(0);
   const versions = page.getByRole("region", { name: "阅读版本", exact: true });
   await versions.getByText(/^合成版本乙 · 已发布/).click();

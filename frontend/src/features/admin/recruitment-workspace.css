@@ -84,6 +84,33 @@
   margin-block-end: 0.75rem;
 }
 
+/* A recruitment ID or ISO timestamp must wrap rather than push the
+   primary action outside the visible directory. Scope these overrides to the
+   recruitment table; shared access tables intentionally preserve scrolling. */
+.access-workspace__scroll.recruitment-admin__table table {
+  table-layout: fixed;
+  white-space: normal;
+}
+.access-workspace__scroll.recruitment-admin__table th,
+.access-workspace__scroll.recruitment-admin__table td {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.access-workspace__scroll.recruitment-admin__table th:first-child {
+  width: 23%;
+}
+.access-workspace__scroll.recruitment-admin__table th:last-child {
+  width: 13%;
+}
+.access-workspace__scroll.recruitment-admin__table
+  .recruitment-admin__row-actions
+  button {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+}
+
 /* Retain all columns and their semantics; a mobile row presents its own field
    labels and a visible primary action instead of requiring horizontal scroll. */
 .recruitment-admin__field {
@@ -102,16 +129,16 @@
 }
 
 @media (max-width: 600px) {
-  .recruitment-admin__table {
+  .access-workspace__scroll.recruitment-admin__table {
     max-height: none;
     overflow: visible;
     border: 0;
   }
-  .recruitment-admin__table table {
+  .access-workspace__scroll.recruitment-admin__table table {
     display: grid;
     white-space: normal;
   }
-  .recruitment-admin__table thead {
+  .access-workspace__scroll.recruitment-admin__table thead {
     position: absolute;
     width: 1px;
     height: 1px;
