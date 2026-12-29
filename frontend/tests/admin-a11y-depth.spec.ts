@@ -66,7 +66,7 @@ test("审核驳回理由缺失时焦点、错误关联及无写入均正确", as
   });
   try {
     await page.goto("/admin?tab=review");
-    await page.getByRole("button", { name: "合成待审" }).click();
+    await page.getByRole("button", { name: "合成待审", exact: true }).click();
     const reject = page.getByRole("button", { name: "驳回并退回" });
     await reject.focus();
     await page.keyboard.press("Enter");

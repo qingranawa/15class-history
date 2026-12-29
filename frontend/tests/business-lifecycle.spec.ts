@@ -345,7 +345,7 @@ test("review conflicts do not resubmit until an explicit refresh; new decision g
     },
   });
   await page.goto(origin + "/admin.html?tab=review");
-  await page.getByRole("button", { name: sample.title }).click();
+  await page.getByRole("button", { name: sample.title, exact: true }).click();
   await page.getByLabel("审核意见").fill("合成退回原因");
   const reject = page.getByRole("button", { name: "驳回并退回" });
   await reject.click();
@@ -1643,7 +1643,7 @@ test("an empty rejection does not prevent a later confirmed approval without a c
     },
   });
   await page.goto(origin + "/admin.html?tab=review");
-  await page.getByRole("button", { name: sample.title }).click();
+  await page.getByRole("button", { name: sample.title, exact: true }).click();
   await page.getByRole("button", { name: "驳回并退回" }).click();
   await expect(page.getByRole("alert")).toHaveText("请说明驳回原因。");
   await expect(page.getByLabel("审核意见")).toBeFocused();
