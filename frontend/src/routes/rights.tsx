@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import {
   ArrowRight,
   BookOpen,
@@ -14,7 +14,14 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditorialHero } from "@/features/information/EditorialHero";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, FormField } from "@/components/ui/controls";
+import { NotFoundPage } from "./not-found";
+import { RightsRecords } from "@/features/rights/RightsRecords";
+import {
+  GuardianConfirmation,
+  GuardianRevocation,
+} from "@/features/rights/GuardianConfirmation";
+import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
 import { useSession } from "@/session/session-context";
 import {
   ReceiptPanel,
@@ -25,6 +32,9 @@ import {
   guestRequest,
   issueType,
   issueTypes,
+  supervisionType,
+  ticketHref,
+  caseIdPattern,
   noticeSchema,
   recordId,
   type IssueType,
@@ -78,17 +88,8 @@ const icons = [
   MessageCircle,
   Scale,
 ];
-type Tab = "notice" | "apply" | "mine";
 
-function RightsOverview({
-  onApply,
-  onTrack,
-  notice,
-}: {
-  onApply: (type: IssueType) => void;
-  onTrack: () => void;
-  notice: RightsNotice | null;
-}) {
+function RightsOverview({ notice }: { notice: RightsNotice | null }) {
   return (
     <>
       <section
@@ -113,8 +114,10 @@ function RightsOverview({
               <div className="rights-disclosure-body">
                 <p>{item.body}</p>
                 <p className="rights-muted">{item.source}</p>
-                <Button variant="outline" onClick={() => onApply(item.type)}>
-                  办理相关事项 <ArrowRight size={16} aria-hidden="true" />
+                <Button asChild variant="outline">
+                  <Link to={ticketHref(item.type)}>
+                    提交相关工单 <ArrowRight size={16} aria-hidden="true" />
+                  </Link>
                 </Button>
               </div>
             </details>
@@ -140,17 +143,21 @@ function RightsOverview({
               const Icon = icons[index]!;
               return (
                 <li key={item.id}>
-                  <Button
-                    variant="unstyled"
-                    className="rights-service"
-                    onClick={() => onApply(item.id)}
-                  >
-                    <Icon size={22} aria-hidden="true" />
-                    <span>
-                      <strong>{item.name}</strong>
-                      <span>{item.description}</span>
-                    </span>
-                    <ArrowRight size={18} aria-hidden="true" />
+                  <Button variant="unstyled" className="rights-service" asChild>
+                    <Link
+                      to={
+                        item.id === "record_access"
+                          ? "/rights/records"
+                          : ticketHref(item.id)
+                      }
+                    >
+                      <Icon size={22} aria-hidden="true" />
+                      <span>
+                        <strong>{item.name}</strong>
+                        <span>{item.description}</span>
+                      </span>
+                      <ArrowRight size={18} aria-hidden="true" />
+                    </Link>
                   </Button>
                 </li>
               );
@@ -176,16 +183,18 @@ function RightsOverview({
                   variant="unstyled"
                   className="rights-supervision-card"
                   key={item.id}
-                  onClick={() => onApply(item.id)}
+                  asChild
                 >
-                  <Icon size={20} aria-hidden="true" />
-                  <strong>{item.name}</strong>
-                  <span>{item.description}</span>
-                  <ArrowRight
-                    size={18}
-                    aria-hidden="true"
-                    className="rights-supervision-arrow"
-                  />
+                  <Link to={ticketHref(item.id)}>
+                    <Icon size={20} aria-hidden="true" />
+                    <strong>{item.name}</strong>
+                    <span>{item.description}</span>
+                    <ArrowRight
+                      size={18}
+                      aria-hidden="true"
+                      className="rights-supervision-arrow"
+                    />
+                  </Link>
                 </Button>
               );
             })}
@@ -211,8 +220,8 @@ function RightsOverview({
           申请、举报及投诉材料仅应向具备相应权限的办理人员开放。
         </p>
         <div className="rights-actions">
-          <Button className="rights-primary" onClick={onTrack}>
-            查询申请进度
+          <Button asChild className="rights-primary">
+            <Link to="/rights/query">查询工单</Link>
           </Button>
           <Button asChild variant="outline">
             <Link to="/principle">查看制度依据</Link>
@@ -260,25 +269,14 @@ function RightsOverview({
   );
 }
 
-function RightsPage() {
-  const location = useLocation();
-  const changeLocation = useNavigate();
-  const search = new URLSearchParams(location.search);
-  const { snapshot } = useSession();
+function useRightsNotice() {
   const [notice, setNotice] = useState<RightsNotice | null>(null);
-  const [noticeError, setNoticeError] = useState(false);
+  const [error, setError] = useState(false);
   const [reload, setReload] = useState(0);
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const [appealCase, setAppealCase] = useState<string | undefined>();
-  const focusPanel = useRef(false);
-  const container = useRef<HTMLDivElement>(null);
-  const rawTab = search.get("tab");
-  const tab: Tab = rawTab === "apply" || rawTab === "mine" ? rawTab : "notice";
-  const type = issueType(search.get("type"));
-  const linkedRecord = recordId(search.get("record"));
   useEffect(() => {
     const controller = new AbortController();
-    setNoticeError(false);
+    setNotice(null);
+    setError(false);
     void guestRequest("/api/rights", noticeSchema, {
       signal: controller.signal,
     })
@@ -286,50 +284,38 @@ function RightsPage() {
         if (!controller.signal.aborted) setNotice(result);
       })
       .catch(() => {
-        if (!controller.signal.aborted) {
-          setNotice(null);
-          setNoticeError(true);
-        }
+        if (!controller.signal.aborted) setError(true);
       });
     return () => controller.abort();
   }, [reload]);
-  useEffect(() => {
-    if (!focusPanel.current) return;
-    focusPanel.current = false;
-    const panel = container.current?.querySelector<HTMLElement>(
-      '[role="tabpanel"]:not([hidden])',
-    );
-    panel?.focus({ preventScroll: true });
-    panel?.scrollIntoView({ block: "start" });
-  }, [tab, type]);
+  return { notice, error, retry: () => setReload((value) => value + 1) };
+}
 
-  function navigate(next: Tab, nextType?: IssueType | "", move = false) {
-    const params = new URLSearchParams();
-    if (next !== "notice") params.set("tab", next);
-    const selectedType = nextType === undefined ? type : issueType(nextType);
-    if (selectedType) params.set("type", selectedType);
-    if (linkedRecord !== undefined) params.set("record", String(linkedRecord));
-    if (nextType !== undefined && nextType !== "appeal")
-      setAppealCase(undefined);
-    focusPanel.current = move;
-    void changeLocation(
-      {
-        pathname: location.pathname,
-        search: params.toString(),
-      },
-      { preventScrollReset: true },
-    );
-    if (move && next === tab && (nextType === undefined || nextType === type)) {
-      const panel = container.current?.querySelector<HTMLElement>(
-        '[role="tabpanel"]:not([hidden])',
-      );
-      focusPanel.current = false;
-      panel?.focus({ preventScroll: true });
-      panel?.scrollIntoView({ block: "start" });
-    }
-  }
+function TicketNavigation() {
   return (
-    <div className="rights-page editorial-page-grid" ref={container}>
+    <nav
+      className="rights-actions rights-service-nav"
+      aria-label="权利保障服务"
+    >
+      <Button asChild variant="outline">
+        <Link to="/rights/ticket">提交工单</Link>
+      </Button>
+      <Button asChild variant="outline">
+        <Link to="/rights/query">查询工单</Link>
+      </Button>
+      <Button asChild variant="outline">
+        <Link to="/account?tab=tickets">我的工单</Link>
+      </Button>
+      <Button asChild variant="outline">
+        <Link to="/rights/report">监督与举报</Link>
+      </Button>
+    </nav>
+  );
+}
+
+function RightsPage({ notice }: { notice: RightsNotice | null }) {
+  return (
+    <div className="rights-page editorial-page-grid">
       <EditorialHero
         variant="rights"
         kicker="RIGHTS & PROTECTION"
@@ -339,89 +325,19 @@ function RightsPage() {
         mark="权"
         actions={
           <>
-            <Button
-              className="rights-primary"
-              size="lg"
-              onClick={() => navigate("apply", type || undefined, true)}
-            >
-              行使我的权利 <ArrowRight size={18} aria-hidden="true" />
+            <Button asChild className="rights-primary" size="lg">
+              <Link to="/rights/ticket">
+                提交工单 <ArrowRight size={18} aria-hidden="true" />
+              </Link>
             </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => navigate("mine", undefined, true)}
-            >
-              查询申请进度
+            <Button asChild variant="outline" size="lg">
+              <Link to="/rights/query">查询工单</Link>
             </Button>
           </>
         }
       />
-      {noticeError && (
-        <div className="rights-inline-note" role="status">
-          办理配置暂时无法读取，申请入口保持关闭。{" "}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setReload((value) => value + 1)}
-          >
-            重新读取
-          </Button>
-        </div>
-      )}
-      <Tabs
-        value={tab}
-        ariaLabel="权利保障服务"
-        onValueChange={(value) => navigate(value as Tab)}
-      >
-        <TabsList className="rights-tabs">
-          <TabsTrigger value="notice">权利保障</TabsTrigger>
-          <TabsTrigger value="apply">办理申请</TabsTrigger>
-          <TabsTrigger value="mine">我的申请</TabsTrigger>
-        </TabsList>
-        <TabsContent value="notice">
-          <RightsOverview
-            notice={notice}
-            onApply={(value) => navigate("apply", value, true)}
-            onTrack={() => navigate("mine", undefined, true)}
-          />
-        </TabsContent>
-        <TabsContent value="apply">
-          {receipt ? (
-            <>
-              <ReceiptPanel
-                receipt={receipt}
-                onTrack={() => navigate("mine", undefined, true)}
-              />
-              <Button variant="outline" onClick={() => setReceipt(null)}>
-                办理其他事项
-              </Button>
-            </>
-          ) : (
-            <RightsApplication
-              key={snapshot.epoch}
-              type={type}
-              onType={(value) => navigate("apply", value)}
-              linkedRecord={linkedRecord}
-              appealCase={appealCase}
-              notice={notice}
-              onReceipt={setReceipt}
-            />
-          )}
-        </TabsContent>
-        <TabsContent value="mine">
-          <RightsTracking
-            key={snapshot.epoch}
-            active={tab === "mine"}
-            receipt={receipt}
-            notice={notice}
-            onAppeal={(caseId) => {
-              setReceipt(null);
-              setAppealCase(caseId);
-              navigate("apply", "appeal", true);
-            }}
-          />
-        </TabsContent>
-      </Tabs>
+      <TicketNavigation />
+      <RightsOverview notice={notice} />
       <div className="rights-closing">
         <h2>保障权利，维护史实。</h2>
         <p>壹拾伍班班史编纂委员会</p>
@@ -430,15 +346,282 @@ function RightsPage() {
   );
 }
 
+function ServiceShell({
+  title,
+  kicker,
+  lead,
+  children,
+}: {
+  title: string;
+  kicker: string;
+  lead: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rights-page rights-service-page editorial-page-grid">
+      <HomeReturnLink />
+      <Link className="rights-text-link" to="/rights">
+        返回权利保障
+      </Link>
+      <header className="rights-service-header">
+        <p className="rights-kicker">{kicker}</p>
+        <h1>{title}</h1>
+        <p className="rights-lead">{lead}</p>
+      </header>
+      {children}
+      <TicketNavigation />
+    </div>
+  );
+}
+
+function TicketPage({
+  type,
+  record,
+  notice,
+  report,
+  appealCase,
+}: {
+  type: IssueType | "";
+  record?: number | undefined;
+  notice: RightsNotice | null;
+  report: boolean;
+  appealCase?: string | undefined;
+}) {
+  const navigate = useNavigate();
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const choices = issueTypes.filter(
+    (item) => supervisionType(item.id) === report,
+  );
+  const selected = report && !type ? "record_report" : type;
+  function select(value: IssueType | "") {
+    setReceipt(null);
+    void navigate(
+      value
+        ? ticketHref(value, record)
+        : report
+          ? "/rights/report"
+          : "/rights/ticket",
+      { replace: true, preventScrollReset: true },
+    );
+  }
+  return (
+    <ServiceShell
+      title={report ? "监督与举报" : "提交工单"}
+      kicker={report ? "SUPERVISION & REPORTING" : "SUBMIT A TICKET"}
+      lead={
+        report
+          ? "对涉嫌违反宪章、侵害权利及不当行为提出举报、投诉或申诉。举报资料按正式制度保密，相关对象不得自行办理。"
+          : "选择需要办理的具体事务，了解其适用范围并提交必要资料。受理不代表已经办结；相关权益依编纂宪章保障。"
+      }
+    >
+      {receipt ? (
+        <>
+          <ReceiptPanel
+            receipt={receipt}
+            type={selected}
+            onTrack={() => {
+              void navigate("/rights/query");
+            }}
+          />
+          <Button variant="outline" onClick={() => setReceipt(null)}>
+            办理其他工单
+          </Button>
+        </>
+      ) : (
+        <>
+          <div className="rights-form rights-kind-select">
+            <FormField label={report ? "监督事项类型" : "工单类型"}>
+              <Select
+                value={selected}
+                onChange={(event) =>
+                  select(issueType(event.currentTarget.value))
+                }
+              >
+                {!report && <option value="">请选择工单类型</option>}
+                {choices.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            {!report && selected === "record_access" && (
+              <Link to="/rights/records">先查询涉及本人的史事</Link>
+            )}
+          </div>
+          <RightsApplication
+            type={selected}
+            linkedRecord={record}
+            appealCase={appealCase}
+            notice={notice}
+            report={report}
+            onReceipt={setReceipt}
+          />
+        </>
+      )}
+    </ServiceShell>
+  );
+}
+
+function RightsRouter() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { snapshot } = useSession();
+  const path = location.pathname.replace(/\/+$/, "");
+  const params = new URLSearchParams(location.search);
+  const type = issueType(params.get("type"));
+  const record = recordId(params.get("record"));
+  const { notice, error, retry } = useRightsNotice();
+  const state = location.state as { appealCase?: unknown } | null;
+  const appealCase =
+    typeof state?.appealCase === "string" &&
+    caseIdPattern.test(state.appealCase)
+      ? state.appealCase
+      : undefined;
+  const tab = params.get("tab");
+  const title = path.endsWith("/ticket")
+    ? "提交工单"
+    : path.endsWith("/query")
+      ? "工单查询"
+      : path.endsWith("/records")
+        ? "查询涉及本人的史事"
+        : path.endsWith("/report")
+          ? "监督与举报"
+          : "权利保障";
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${title} · 15班史记`;
+    return () => {
+      document.title = previous;
+    };
+  }, [title]);
+  if (path === "/rights" && tab === "apply")
+    return <Navigate replace to={ticketHref(type, record)} />;
+  if (path === "/rights" && tab === "mine")
+    return snapshot.status === "restoring" ? (
+      <p role="status">正在确认账户身份…</p>
+    ) : (
+      <Navigate
+        replace
+        to={snapshot.identity ? "/account?tab=tickets" : "/rights/query"}
+      />
+    );
+  if (path === "/rights" && tab !== null)
+    return <Navigate replace to="/rights" />;
+  if (path === "/rights") return <RightsPage notice={notice} />;
+  if (path === "/rights/ticket" && supervisionType(type))
+    return <Navigate replace to={ticketHref(type, record)} />;
+  if (path === "/rights/report" && type && !supervisionType(type))
+    return <Navigate replace to={ticketHref(type, record)} />;
+  if (path === "/rights/ticket" || path === "/rights/report") {
+    const clean = type
+      ? ticketHref(type, record)
+      : path === "/rights/report"
+        ? record
+          ? ticketHref("record_report", record)
+          : path
+        : ticketHref("", record);
+    if (clean !== path + location.search || location.hash)
+      return (
+        <Navigate
+          replace
+          to={clean}
+          state={appealCase ? { appealCase } : null}
+        />
+      );
+  }
+  if (
+    [
+      "/rights/query",
+      "/rights/records",
+      "/rights/guardian",
+      "/rights/guardian/confirm",
+      "/rights/guardian/revoke",
+    ].includes(path) &&
+    (location.search || location.hash)
+  )
+    return <Navigate replace to={path} />;
+  // Explicit old guardian entry remains available without collecting an applicant's identity.
+  if (
+    [
+      "/rights/guardian",
+      "/rights/guardian/confirm",
+      "/rights/guardian/revoke",
+    ].includes(path)
+  )
+    return (
+      <ServiceShell
+        title="监护同意办理"
+        kicker="GUARDIAN CONSENT"
+        lead="仅供经实际核验的监护人确认或撤销同意。"
+      >
+        <div className="rights-form">
+          {notice?.guardian_consent_enabled && notice.open ? (
+            <GuardianConfirmation notice={notice} />
+          ) : (
+            <p role="status">
+              监护确认线上核验尚未获准启用；已有同意仍可依原凭证撤回。
+            </p>
+          )}
+          <GuardianRevocation />
+        </div>
+      </ServiceShell>
+    );
+  if (path === "/rights/ticket" || path === "/rights/report")
+    return (
+      <>
+        {error && (
+          <p className="rights-inline-note" role="status">
+            暂时无法取得办理配置。
+            <Button variant="outline" onClick={retry}>
+              重新读取
+            </Button>
+          </p>
+        )}
+        <TicketPage
+          key={`${path}:${type}:${record ?? ""}:${appealCase ?? ""}`}
+          type={type}
+          record={record}
+          notice={notice}
+          report={path.endsWith("/report")}
+          appealCase={appealCase}
+        />
+      </>
+    );
+  if (path === "/rights/query")
+    return (
+      <ServiceShell
+        title="工单查询"
+        kicker="TICKET TRACKING"
+        lead="工单编号不是身份凭据。请使用提交时的安全查询凭证，或由本人账户核验。"
+      >
+        <RightsTracking
+          mode="query"
+          active
+          receipt={null}
+          notice={notice}
+          onAppeal={(caseId) => {
+            void navigate(ticketHref("appeal"), {
+              state: { appealCase: caseId },
+            });
+          }}
+        />
+      </ServiceShell>
+    );
+  if (path === "/rights/records")
+    return (
+      <ServiceShell
+        title="查询涉及本人的史事"
+        kicker="PERSONAL RECORD ACCESS"
+        lead="通过本人身份核验查询现有可查阅记录，也可申请委员会详细人工核查。"
+      >
+        <RightsRecords notice={notice} />
+      </ServiceShell>
+    );
+  return <NotFoundPage />;
+}
+
 export function RightsRoute() {
   const { snapshot } = useSession();
-  useEffect(() => {
-    const previousTitle = document.title;
-    document.title = "权利保障 · 15班史记";
-    return () => {
-      document.title = previousTitle;
-    };
-  }, []);
-  // Private receipt details and locally typed sensitive data cannot survive a session change.
-  return <RightsPage key={snapshot.epoch} />;
+  return <RightsRouter key={snapshot.epoch} />;
 }

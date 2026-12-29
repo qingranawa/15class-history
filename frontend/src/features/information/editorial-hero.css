@@ -63,6 +63,12 @@
   text-align: center;
   letter-spacing: 0;
 }
+@media (width > 850px) {
+  .editorial-hero {
+    /* Reserve the glyph's intrinsic width; keep the two columns disjoint. */
+    grid-template-columns: minmax(0, 1.6fr) minmax(max-content, 1fr);
+  }
+}
 .editorial-hero__actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,17 +1,12 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Checkbox,
-  FormField,
-  Input,
-  Select,
-  Textarea,
-} from "@/components/ui/controls";
+import { Checkbox, FormField, Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
 import {
   GuardianConfirmation,
   GuardianRevocation,
 } from "./GuardianConfirmation";
+import { TicketFields, ReportFields } from "./RightsFields";
 import { useSession } from "@/session/session-context";
 import {
   displayTime,
@@ -20,7 +15,8 @@ import {
   guardianVerificationSchema,
   isReceiptToken,
   issueName,
-  issueType,
+  recordId,
+  reportCategories,
   issueTypes,
   newReceiptToken,
   post,
@@ -85,9 +81,11 @@ export function AttachmentInput({
 
 export function ReceiptPanel({
   receipt,
+  type,
   onTrack,
 }: {
   receipt: Receipt;
+  type: IssueType | "";
   onTrack: () => void;
 }) {
   const [copy, setCopy] = useState("");
@@ -97,12 +95,14 @@ export function ReceiptPanel({
       role="status"
       aria-labelledby="rights-receipt-heading"
     >
-      <h2 id="rights-receipt-heading">事项已登记</h2>
+      <h2 id="rights-receipt-heading">工单已登记</h2>
       <p>
-        事项编号：<strong>{receipt.case_id}</strong>
+        工单编号：<strong>{receipt.case_id}</strong>
       </p>
       <p>
-        当前状态：{statusLabel(receipt.status)} ·{" "}
+        事项类型：{issueName(receipt.type ?? type)}
+        <br />
+        当前状态：{statusLabel(receipt.display_status || receipt.status)} ·{" "}
         {displayTime(receipt.created_at)}
       </p>
       <p>
@@ -130,7 +130,7 @@ export function ReceiptPanel({
           复制编号及凭证
         </Button>
         <Button className="rights-primary" onClick={onTrack}>
-          查询本事项
+          查询本工单
         </Button>
       </div>
       <p aria-live="polite">{copy}</p>
@@ -140,14 +140,14 @@ export function ReceiptPanel({
 
 export function RightsApplication({
   type,
-  onType,
+  report,
   linkedRecord,
   appealCase,
   notice,
   onReceipt,
 }: {
   type: IssueType | "";
-  onType: (type: IssueType | "") => void;
+  report: boolean;
   linkedRecord?: number | undefined;
   appealCase?: string | undefined;
   notice: RightsNotice | null;
@@ -155,6 +155,10 @@ export function RightsApplication({
 }) {
   const { snapshot, request } = useSession();
   const [details, setDetails] = useState<Record<string, string>>({});
+  const [record, setRecord] = useState(
+    linkedRecord ? String(linkedRecord) : "",
+  );
+  const [anonymous, setAnonymous] = useState(false);
   const [related, setRelated] = useState("");
   const [description, setDescription] = useState("");
   const [action, setAction] = useState("");
@@ -176,12 +180,9 @@ export function RightsApplication({
   const attempt = useRef<{ key: string; token: string } | null>(null);
   const sending = useRef(false);
   const selected = issueTypes.find((item) => item.id === type);
-  const anonymousReport =
-    selected?.category === "supervision" &&
-    (type === "record_report" || type === "staff_report") &&
-    !notice?.anonymous_submission_enabled &&
-    !snapshot.identity &&
-    !contact.trim();
+  const isReport = type === "record_report" || type === "staff_report";
+  const anonymousReport = isReport && anonymous;
+  const needsContact = isReport && !anonymous && !snapshot.identity;
   const allowed = Boolean(
     notice?.open &&
     notice.privacy_notice.trim() &&
@@ -301,10 +302,24 @@ export function RightsApplication({
       !ageReady
     )
       return;
-    if (anonymousReport) {
-      setError(
-        "匿名举报尚未开放。可提供用于必要身份核实及反馈的联系方式，无需注册账户。",
-      );
+    if (anonymousReport && !notice.anonymous_submission_enabled) {
+      setError("匿名举报尚未获准开放。请选择其他适用的办理方式。");
+      return;
+    }
+    if (needsContact && !contact.trim()) {
+      setError("请提供实名举报的必要核验联系方式，或在获准时选择匿名举报。");
+      return;
+    }
+    if (
+      isReport &&
+      !reportCategories.some(([key]) => key === details.report_category)
+    ) {
+      setError("请选择举报分类。");
+      return;
+    }
+    const resolvedRecord = record.trim() ? recordId(record.trim()) : undefined;
+    if (record.trim() && resolvedRecord === undefined) {
+      setError("请填写有效的史事编号，或留空并提供线索。");
       return;
     }
     const fileError = validateFiles(files, notice.attachments);
@@ -337,21 +352,27 @@ export function RightsApplication({
           .filter(([, value]) => value),
       );
       if (
-        !linkedRecord &&
-        ![related, description, action, ...Object.values(fields)].some(
-          (value) => typeof value === "string" && value.trim(),
-        )
+        !resolvedRecord &&
+        ![
+          related,
+          description,
+          action,
+          ...Object.entries(fields)
+            .filter(([key]) => key !== "report_category")
+            .map(([, value]) => value),
+        ].some((value) => typeof value === "string" && value.trim())
       ) {
         setError("请提供可识别的事项或史事；无需提交证据或说明删除理由。");
         return;
       }
       const body = {
         type,
-        ...(linkedRecord ? { record_id: linkedRecord } : {}),
+        ...(resolvedRecord ? { record_id: resolvedRecord } : {}),
         related_matter: related.trim(),
         description: description.trim(),
         requested_action: action.trim(),
-        contact: contact.trim(),
+        contact: anonymousReport ? "" : contact.trim(),
+        ...(isReport ? { anonymous: anonymousReport } : {}),
         fields,
         attachments: await encodeFiles(files),
         consent: true,
@@ -363,9 +384,18 @@ export function RightsApplication({
         receipt_token: transaction.token,
       };
       const received = await (
-        snapshot.identity && request ? request : guestRequest
-      )("/api/rights/cases", receiptSchema, post(body, transaction.key));
-      if (received.receipt_token !== transaction.token)
+        snapshot.identity && request && !anonymousReport
+          ? request
+          : guestRequest
+      )(
+        isReport ? "/api/rights/reports" : "/api/rights/cases",
+        receiptSchema,
+        post(body, transaction.key),
+      );
+      if (
+        received.receipt_token !== transaction.token ||
+        (received.type && received.type !== type)
+      )
         throw new Error("receipt mismatch");
       attempt.current = null;
       setDescription("");
@@ -391,10 +421,10 @@ export function RightsApplication({
         void submit(event);
       }}
     >
-      <h2>办理申请</h2>
+      <h2>{report ? "监督事项办理" : "工单办理"}</h2>
       {!notice?.open && (
         <p role="status" className="rights-inline-note">
-          在线办理尚未开放。此入口保留权利告知，当前不会接收或保存申请资料。
+          线上受理所需的正式配置尚未满足，当前不会接收或保存申请资料。
         </p>
       )}
       {notice?.open && !notice.privacy_notice.trim() && (
@@ -404,30 +434,6 @@ export function RightsApplication({
         <GuardianConfirmation key={notice.notice_version} notice={notice} />
       )}
       <GuardianRevocation />
-      <FormField label="事项类型">
-        <Select
-          value={type}
-          onChange={(event) => {
-            onType(issueType(event.currentTarget.value));
-            setDetails({});
-            setVerified(null);
-            if (age === "guardian") {
-              clearDraft();
-              setCommitment("");
-              setGuardianToken("");
-            }
-          }}
-          required
-          disabled={busy || guardianBusy}
-        >
-          <option value="">选择事项类型</option>
-          {issueTypes.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-            </option>
-          ))}
-        </Select>
-      </FormField>
       {selected && (
         <p className="rights-inline-note">
           {issueName(type)}：{selected.description}
@@ -539,66 +545,100 @@ export function RightsApplication({
       )}
       {notice?.open && allowed && ageReady && (
         <fieldset disabled={busy} className="rights-fields">
-          <FormField label="关联史事、人员或相关事项（选填）">
-            <Input
-              value={related}
-              onChange={(event) => setRelated(event.target.value)}
-              maxLength={500}
-              placeholder="填写标题、链接或相关事项"
+          {report ? (
+            <ReportFields
+              {...{
+                type,
+                fields: details,
+                setField: (key, value) =>
+                  setDetails((previous) => ({ ...previous, [key]: value })),
+                record,
+                setRecord,
+                related,
+                setRelated,
+                description,
+                setDescription,
+                action,
+                setAction,
+                appealCase,
+              }}
             />
-          </FormField>
-          {selected?.fields.map(([key, label]) => (
-            <FormField label={`${label}（选填）`} key={key}>
-              <Textarea
-                value={
-                  key === "original_case_id"
-                    ? (details[key] ?? appealCase ?? "")
-                    : (details[key] ?? "")
-                }
-                maxLength={2000}
-                onChange={(event) =>
-                  setDetails({ ...details, [key]: event.target.value })
-                }
-              />
-            </FormField>
-          ))}
-          <FormField label="具体情况及事实说明（选填）">
-            <Textarea
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              maxLength={4000}
-              placeholder="说明具体事实及相关情况"
+          ) : (
+            <TicketFields
+              {...{
+                type,
+                fields: details,
+                setField: (key, value) =>
+                  setDetails((previous) => ({ ...previous, [key]: value })),
+                record,
+                setRecord,
+                related,
+                setRelated,
+                description,
+                setDescription,
+                action,
+                setAction,
+                appealCase,
+              }}
             />
-          </FormField>
-          <FormField label="处理诉求（选填）">
-            <Textarea
-              value={action}
-              onChange={(event) => setAction(event.target.value)}
-              maxLength={2000}
-              placeholder="希望委员会如何处理？"
-            />
-          </FormField>
+          )}
           <AttachmentInput
             files={files}
             notice={notice}
             disabled={busy}
             onChange={setFiles}
           />
-          <FormField
-            label={
-              anonymousReport
-                ? "联系方式（本举报情形需用于身份核实）"
-                : "联系方式（选填）"
-            }
-            hint="用于必要身份核实或接收办理反馈；也可凭安全查询凭证查看结果。"
-          >
-            <Input
-              value={contact}
-              onChange={(event) => setContact(event.target.value)}
-              autoComplete="off"
-              maxLength={300}
-            />
-          </FormField>
+          {isReport && (
+            <div className="rights-fields">
+              <p>
+                举报身份方式：
+                {notice.anonymous_submission_enabled
+                  ? "可选择经批准的匿名方式；匿名不绑定账户，不收集联系方式。"
+                  : "匿名举报制度配置尚未获准，当前仅提供实名核验方式。"}
+              </p>
+              <div
+                className="rights-actions"
+                role="group"
+                aria-label="举报身份方式"
+              >
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-pressed={!anonymous}
+                  onClick={() => setAnonymous(false)}
+                >
+                  实名举报
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-pressed={anonymous}
+                  disabled={!notice.anonymous_submission_enabled}
+                  onClick={() => {
+                    setAnonymous(true);
+                    setContact("");
+                  }}
+                >
+                  匿名举报
+                </Button>
+              </div>
+            </div>
+          )}
+          {!anonymousReport && (
+            <FormField
+              label={
+                needsContact ? "联系方式（用于实名核验）" : "联系方式（选填）"
+              }
+              hint="用于必要身份核实或接收办理反馈；也可凭安全查询凭证查看结果。"
+            >
+              <Input
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                autoComplete="off"
+                maxLength={300}
+              />
+            </FormField>
+          )}
           <label className="rights-consent">
             <Checkbox
               checked={activeConsent}
@@ -624,7 +664,7 @@ export function RightsApplication({
           busy || guardianBusy || !allowed || !activeConsent || !ageReady
         }
       >
-        {busy ? "正在登记…" : "提交事项"}
+        {busy ? "正在登记…" : report ? "提交监督工单" : "提交工单"}
       </Button>
     </form>
   );

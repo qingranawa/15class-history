@@ -23,6 +23,7 @@ import {
 } from "@/session/committee-roles";
 import { Button } from "@/components/ui/button";
 import { DashboardPageSkeleton } from "@/components/ui/page-skeletons";
+import { listSchema } from "./rights-admin-data";
 import { auditActionLabel } from "./audit-labels";
 import "./dashboard.css";
 import type { LucideIcon } from "lucide-react";
@@ -196,6 +197,21 @@ export function Dashboard() {
     ["dashboard-materials"],
     "/api/materials",
     materialsSchema,
+  );
+  const canHandleTickets = roleAtLeast(identity.role, "SupervisorGeneral");
+  const pendingTickets = useEditorQuery(
+    ["dashboard-ticket-count"],
+    "/api/rights/admin/cases?category=non_report&status=pending&page=1&page_size=1",
+    listSchema,
+    canHandleTickets,
+    0,
+  );
+  const activeReports = useEditorQuery(
+    ["dashboard-report-count"],
+    "/api/rights/admin/cases?category=report&page=1&page_size=1",
+    listSchema,
+    canHandleTickets,
+    0,
   );
   const canReadLogs = isHighestCommitteeRole(identity.role);
   const logs = useEditorQuery(
@@ -375,6 +391,27 @@ export function Dashboard() {
                 }
               </Link>
             </p>
+          )}
+          {canHandleTickets && (
+            <>
+              <p>
+                <Link to="/admin?tab=tickets&status=pending">
+                  待受理工单
+                  {pendingTickets.isSuccess
+                    ? ` · ${pendingTickets.data.total}`
+                    : " · 数量待核实"}
+                </Link>
+              </p>
+              <p>
+                <Link to="/admin?tab=reports">
+                  待处理举报
+                  {activeReports.isSuccess &&
+                  activeReports.data.statistics.active !== undefined
+                    ? ` · ${activeReports.data.statistics.active}`
+                    : " · 数量待核实"}
+                </Link>
+              </p>
+            </>
           )}
           <h3>快捷操作</h3>
           <div className="dashboard-actions">

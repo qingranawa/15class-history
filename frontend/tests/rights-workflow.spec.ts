@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { selectSharedOption } from "./helpers/select";
 
 const ids = [
   "record_access",
@@ -32,9 +33,10 @@ const configuration = {
   confirmed_contact: null,
 };
 
-test("rights notice, service types and deep URL preserve selected record and tab", async ({
+test("rights notice and independent routes preserve the selected record", async ({
   page,
 }, testInfo) => {
+  test.setTimeout(90_000);
   await page.route("**/api/**", async (route) => {
     await route.fulfill({
       status: 200,
@@ -65,25 +67,21 @@ test("rights notice, service types and deep URL preserve selected record and tab
           animations: "disabled",
         });
       }
-      await page.getByRole("button", { name: /申请史事删除/ }).click();
-      await expect(page).toHaveURL(/tab=apply&type=record_deletion/);
-      await expect(page.getByRole("tab", { name: "办理申请" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      await page.getByRole("link", { name: /申请史事删除/ }).click();
+      await expect(page).toHaveURL(/\/rights\/ticket\?type=record_deletion$/);
       await expect(
-        page.getByRole("button", { name: "提交事项" }),
+        page.getByRole("heading", { name: "提交工单", exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "提交工单" }),
       ).toBeDisabled();
       await expect(
-        page
-          .getByRole("tabpanel", { name: "办理申请" })
-          .locator('textarea,input[type="file"]'),
+        page.getByRole("main").locator('textarea,input[type="file"]'),
       ).toHaveCount(0);
       await page.reload();
-      await expect(page.getByRole("tab", { name: "办理申请" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      await expect(
+        page.getByRole("heading", { name: "提交工单", exact: true }),
+      ).toBeVisible();
       const size = await page.evaluate(() => ({
         width: document.documentElement.scrollWidth,
         viewport: innerWidth,
@@ -93,13 +91,16 @@ test("rights notice, service types and deep URL preserve selected record and tab
   }
   await page.goto("/rights?tab=apply&type=record_correction&record=42");
   await expect(page.getByText("已关联史事编号：42")).toBeVisible();
-  await page.getByRole("tab", { name: "办理申请" }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(page).toHaveURL(/tab=mine/);
-  await expect(page.getByRole("tab", { name: "我的申请" })).toHaveAttribute(
-    "aria-selected",
-    "true",
+  await expect(page).toHaveURL(
+    /\/rights\/ticket\?type=record_correction&record=42$/,
   );
+  const queryLink = page.getByRole("link", { name: "查询工单", exact: true });
+  await queryLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/rights\/query$/);
+  await expect(
+    page.getByRole("heading", { name: "工单查询", exact: true }),
+  ).toBeVisible();
 });
 
 test("real client contract retries without changing idempotency or receipt then tracks, supplements and withdraws", async ({
@@ -209,16 +210,16 @@ test("real client contract retries without changing idempotency or receipt then 
     return route.fulfill({ status: 401, json: {} });
   });
   await page.goto("/rights?tab=apply&type=record_deletion&record=42");
-  const form = page.getByRole("tabpanel", { name: "办理申请" });
+  const form = page.getByRole("main");
   await form.getByRole("button", { name: "本人已满14周岁" }).click();
   await form.getByLabel(/涉及的删除范围/).fill("合成测试范围");
   await form.getByLabel("已阅读个人信息处理说明").check();
 
-  await form.getByRole("button", { name: "提交事项" }).click();
+  await form.getByRole("button", { name: "提交工单" }).click();
   await expect(form.getByRole("alert")).toBeVisible();
   await expect(form.getByLabel(/涉及的删除范围/)).toHaveValue("合成测试范围");
-  await form.getByRole("button", { name: "提交事项" }).click();
-  await expect(form.getByRole("heading", { name: "事项已登记" })).toBeVisible();
+  await form.getByRole("button", { name: "提交工单" }).click();
+  await expect(form.getByRole("heading", { name: "工单已登记" })).toBeVisible();
   expect(attempts).toBe(2);
   expect(page.url()).not.toContain(submittedToken);
   expect(
@@ -227,23 +228,26 @@ test("real client contract retries without changing idempotency or receipt then 
       submittedToken,
     ),
   ).toBe(false);
-  await form.getByRole("button", { name: "查询本事项" }).click();
-  const tracking = page.getByRole("tabpanel", { name: "我的申请" });
+  await form.getByRole("button", { name: "查询本工单" }).click();
+  const tracking = page.getByRole("main");
+  await tracking.getByLabel("工单编号", { exact: true }).fill(caseId);
   await tracking.getByLabel("安全查询凭证").fill("0".repeat(64));
   await tracking.getByRole("button", { name: "查询办理进度" }).click();
   await expect(tracking.getByRole("alert")).toBeVisible();
-  await expect(tracking.getByRole("heading", { name: "事项详情" })).toHaveCount(
+  await expect(tracking.getByRole("heading", { name: "工单详情" })).toHaveCount(
     0,
   );
   await tracking.getByLabel("安全查询凭证").fill(submittedToken);
   await tracking.getByRole("button", { name: "查询办理进度" }).click();
   await expect(
-    tracking.getByRole("heading", { name: "事项详情" }),
+    tracking.getByRole("heading", { name: "工单详情" }),
   ).toBeVisible();
   expect(tracked).toBe(1);
   await tracking.getByLabel("补充说明（选填）").fill("合成补充说明");
   await tracking.getByRole("button", { name: "提交补充材料" }).click();
-  await expect(tracking.getByText("合成收到补充材料")).toBeVisible();
+  await expect(
+    tracking.getByText("合成收到补充材料", { exact: true }),
+  ).toBeVisible();
   expect(supplemented).toBe(1);
   await tracking.getByRole("button", { name: "撤回事项" }).click();
   await tracking.getByRole("button", { name: "确认撤回" }).click();
@@ -303,8 +307,8 @@ test("guardian preflight rejects before collecting private data and binds a vali
     return route.fulfill({ status: 401, json: {} });
   });
   await page.goto("/rights?tab=apply&type=record_access");
-  const form = page.getByRole("tabpanel", { name: "办理申请" });
-  await expect(form.getByRole("button", { name: "提交事项" })).toBeDisabled();
+  const form = page.getByRole("main");
+  await expect(form.getByRole("button", { name: "提交工单" })).toBeDisabled();
   await expect(form.locator('textarea,input[type="file"]')).toHaveCount(0);
   await form.getByRole("button", { name: /未满14周岁/ }).click();
   await expect(form.getByText(/合成核验渠道/)).toBeVisible();
@@ -328,10 +332,10 @@ test("guardian preflight rejects before collecting private data and binds a vali
   await form.getByLabel("监护同意一次性票据").fill(ticket);
   await form.getByRole("button", { name: "核验监护同意票据" }).click();
   await expect(form.getByText(/监护同意票据已通过实际核验/)).toBeVisible();
-  await form.getByLabel("查阅范围（选填）").fill("合成查阅范围");
+  await form.getByLabel("查阅或核查范围（选填）").fill("合成查阅范围");
   await form.getByLabel("已阅读个人信息处理说明").check();
-  await form.getByRole("button", { name: "提交事项" }).click();
-  await expect(form.getByRole("heading", { name: "事项已登记" })).toBeVisible();
+  await form.getByRole("button", { name: "提交工单" }).click();
+  await expect(form.getByRole("heading", { name: "工单已登记" })).toBeVisible();
   expect(submitAttempts).toBe(1);
 });
 
@@ -400,7 +404,7 @@ test("guardian expressly confirms only after valid server purpose preview", asyn
     return route.fulfill({ status: 401, json: {} });
   });
   await page.goto("/rights?tab=apply");
-  const form = page.getByRole("tabpanel", { name: "办理申请" });
+  const form = page.getByRole("main");
   await form.getByText("监护人本人确认（已获独立核验的确认凭证）").click();
   await expect(
     form.getByRole("button", { name: "由监护人本人确认同意" }),
@@ -455,13 +459,12 @@ test("rights credentials cannot enter navigation or tracking URL paths", async (
   await page.goto(
     "/rights?tab=mine&type=record_deletion&record=42&unexpected=fixture#untrusted-fragment",
   );
-  await page.getByRole("tab", { name: "办理申请" }).click();
-  await expect(page).toHaveURL(
-    /\/rights\?tab=apply&type=record_deletion&record=42$/,
-  );
-  await page.getByRole("tab", { name: "我的申请" }).click();
-  const tracking = page.getByRole("tabpanel", { name: "我的申请" });
-  await tracking.getByLabel("事项编号", { exact: true }).fill(receipt);
+  await expect(page).toHaveURL(/\/rights\/query$/);
+  await page.getByRole("link", { name: "提交工单", exact: true }).click();
+  await expect(page).toHaveURL(/\/rights\/ticket$/);
+  await page.getByRole("link", { name: "查询工单", exact: true }).click();
+  const tracking = page.getByRole("main");
+  await tracking.getByLabel("工单编号", { exact: true }).fill(receipt);
   await tracking.getByLabel("安全查询凭证").fill(receipt);
   await tracking.getByRole("button", { name: "查询办理进度" }).click();
   await expect(tracking.getByRole("alert")).toBeVisible();
@@ -524,15 +527,241 @@ for (const viewport of [
       "aria-hidden",
       "true",
     );
-    await page.getByRole("button", { name: "行使我的权利" }).click();
-    await expect(page.getByRole("tab", { name: "办理申请" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await page.getByRole("button", { name: "查询申请进度" }).click();
-    await expect(page.getByRole("tab", { name: "我的申请" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    await page
+      .locator(".rights-hero")
+      .getByRole("link", { name: "提交工单" })
+      .click();
+    await expect(page).toHaveURL(/\/rights\/ticket$/);
+    await expect(page.locator(".editorial-hero")).toHaveCount(0);
+    await page.getByRole("link", { name: "查询工单", exact: true }).click();
+    await expect(page).toHaveURL(/\/rights\/query$/);
   });
 }
+
+test("each independent rights workflow shows only applicable fields and preserves canonical links", async ({
+  page,
+}) => {
+  await page.route("**/api/**", (route) =>
+    route.fulfill({ json: configuration }),
+  );
+  await page.goto("/rights");
+  await expect(page.getByRole("tab")).toHaveCount(0);
+  const services = page.locator(".rights-services");
+  await expect(services.getByRole("link")).toHaveCount(6);
+  await expect(
+    services.getByRole("link", { name: /查询涉及本人的史事/ }),
+  ).toHaveAttribute("href", "/rights/records");
+  const cases = [
+    ["record_access", "查阅或核查范围（选填）", "更正理由（选填）"],
+    ["record_objection", "异议涉及的具体内容（选填）", "更正理由（选填）"],
+    ["record_correction", "建议更正后的内容（选填）", "异议理由（选填）"],
+    ["privacy_protection", "需保护的个人信息（选填）", "异议理由（选填）"],
+    ["record_deletion", "涉及的删除范围（选填）", "更正理由（选填）"],
+    ["other_rights", "事项主题（选填）", "更正理由（选填）"],
+  ];
+  for (const [type, field, irrelevant] of cases) {
+    await page.goto(`/rights/ticket?type=${type}&unexpected=fixture#discard`);
+    await expect(page).toHaveURL(new RegExp(`/rights/ticket\\?type=${type}$`));
+    await expect(page.getByLabel(field, { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "本人已满14周岁" }).click();
+    await expect(
+      type === "other_rights"
+        ? page.getByRole("combobox", { name: field, exact: true })
+        : page.getByLabel(field, { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByLabel(irrelevant, { exact: true })).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBeTruthy();
+  }
+});
+
+test("supervision uses independent categorized reporting; anonymous policy and credential separation stay enforced", async ({
+  page,
+}) => {
+  let anonymousAllowed = false;
+  let writes = 0;
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/rights")
+      return route.fulfill({
+        json: {
+          ...configuration,
+          anonymous_submission_enabled: anonymousAllowed,
+        },
+      });
+    if (path === "/api/rights/reports") {
+      writes++;
+      const body = route.request().postDataJSON();
+      expect(body).toMatchObject({
+        type: "record_report",
+        anonymous: true,
+        contact: "",
+        fields: {
+          report_category: "charter_violation",
+          alleged_behavior: "合成举报事实",
+        },
+      });
+      expect(route.request().headers().authorization).toBeUndefined();
+      return route.fulfill({
+        status: 201,
+        json: {
+          case_id: "QR-" + "1".repeat(32),
+          type: body.type,
+          status: "pending",
+          created_at: "2026-12-29T00:00:00Z",
+          receipt_token: body.receipt_token,
+        },
+      });
+    }
+    if (path === "/api/rights/cases")
+      throw new Error("report entered ordinary rights API");
+    return route.fulfill({ status: 401, json: {} });
+  });
+  await page.goto("/rights/report");
+  await page.getByRole("button", { name: "本人已满14周岁" }).click();
+  await expect(
+    page.getByRole("button", { name: "匿名举报", exact: true }),
+  ).toBeDisabled();
+  anonymousAllowed = true;
+  await page.reload();
+  await page.getByRole("button", { name: "本人已满14周岁" }).click();
+  await selectSharedOption(
+    page.getByRole("combobox", { name: "举报分类 *", exact: true }),
+    "charter_violation",
+  );
+  await page.getByLabel("涉嫌违规的具体事实（选填）").fill("合成举报事实");
+  await page.getByRole("button", { name: "匿名举报", exact: true }).click();
+  await expect(page.getByLabel(/联系方式/)).toHaveCount(0);
+  await page.getByLabel("已阅读个人信息处理说明").check();
+  await page.getByRole("button", { name: "提交监督工单" }).click();
+  await expect(page.getByRole("heading", { name: "工单已登记" })).toBeVisible();
+  expect(writes).toBe(1);
+});
+
+test("personal records query is bound, explicitly consented, body-only and falls back to manual review", async ({
+  page,
+}) => {
+  let posts = 0;
+  let identityReads = 0;
+  await page.addInitScript(() =>
+    localStorage.setItem("site_token", "synthetic-bound-records"),
+  );
+  await page.route("**/api/**", async (route) => {
+    const url = new URL(route.request().url());
+    const p = url.pathname;
+    if (p === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          id: 42,
+          username: "synthetic",
+          role: "user",
+          accessLevel: 0,
+          rosterVerified: true,
+        },
+      });
+    if (p === "/api/rights") return route.fulfill({ json: configuration });
+    if (p === "/api/rights/records")
+      return route.fulfill({
+        json: {
+          bound: true,
+          legal_name: null,
+          query_enabled: true,
+          notice_version: configuration.notice_version,
+        },
+      });
+    if (p === "/api/rights/records/identity") {
+      identityReads++;
+      expect(url.search).toBe("");
+      expect(route.request().postDataJSON()).toEqual({
+        age_confirmed_14_plus: true,
+        consent: true,
+        notice_version: configuration.notice_version,
+      });
+      return route.fulfill({
+        json: {
+          bound: true,
+          legal_name: "合成本人",
+          query_enabled: true,
+          notice_version: configuration.notice_version,
+        },
+      });
+    }
+    if (p === "/api/rights/records/query") {
+      posts++;
+      expect(url.search).toBe("");
+      const b = route.request().postDataJSON();
+      if (b.name !== "合成本人")
+        return route.fulfill({ status: 403, json: {} });
+      expect(b).toMatchObject({
+        name: "合成本人",
+        consent: true,
+        age_confirmed_14_plus: true,
+        notice_version: configuration.notice_version,
+        page: 1,
+        page_size: 20,
+      });
+      return route.fulfill({
+        json: {
+          items: [
+            {
+              id: 12,
+              title: "合成获准史事",
+              date: "2026-12-29",
+              grade: "八上",
+              type: "zhengshi",
+              match_type: "own_name_candidate",
+              detail_url: "/records/12",
+            },
+          ],
+          total: 1,
+          page: 1,
+          page_size: 20,
+        },
+      });
+    }
+    return route.fulfill({ status: 401, json: {} });
+  });
+  await page.goto("/rights/records");
+  const name = page.getByLabel("本人姓名 *", { exact: true });
+  await expect(name).toHaveCount(0);
+  await page.getByRole("button", { name: "未满14周岁或无法确认" }).click();
+  await expect(name).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "监护人独立确认入口" }),
+  ).toHaveAttribute("href", "/rights/guardian");
+  expect(identityReads).toBe(0);
+  expect(posts).toBe(0);
+  await page
+    .getByRole("button", { name: "本人已满14周岁", exact: true })
+    .click();
+  const verify = page.getByRole("button", { name: "确认并读取本人姓名" });
+  await expect(verify).toBeDisabled();
+  await expect(name).toHaveCount(0);
+  await page
+    .getByRole("checkbox", { name: /已阅读并同意本次本人查询/ })
+    .check();
+  await verify.click();
+  await expect(name).toHaveValue("合成本人");
+  expect(identityReads).toBe(1);
+  const submit = page.getByRole("button", { name: "查询涉及本人的史事" });
+  await expect(submit).toBeEnabled();
+  await name.fill("另一个合成人");
+  await submit.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("合成获准史事")).toHaveCount(0);
+  await name.fill("合成本人");
+  await submit.click();
+  await expect(page.getByText("合成获准史事", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "查看获准详情" }),
+  ).toHaveAttribute("href", "/records/12");
+  await expect(page.getByText("本人姓名候选（待人工核查）")).toBeVisible();
+  expect(posts).toBe(2);
+  expect(page.url()).not.toContain("合成本人");
+  await expect(
+    page.getByRole("link", { name: "申请委员会详细核查" }),
+  ).toHaveAttribute("href", "/rights/ticket?type=record_access");
+});

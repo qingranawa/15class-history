@@ -43,10 +43,13 @@ test("public footer groups real routes and rights has an independent, pending en
   await expect(
     page.getByRole("heading", { name: "权利保障", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "行使我的权利" }).click();
-  await expect(page.getByText(/在线办理尚未开放/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "提交事项" })).toBeDisabled();
-  await page.getByRole("tab", { name: "权利保障", exact: true }).click();
+  await page
+    .locator(".rights-hero")
+    .getByRole("link", { name: "提交工单" })
+    .click();
+  await expect(page.getByText(/线上受理所需的正式配置尚未满足/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "提交工单" })).toBeDisabled();
+  await page.getByRole("link", { name: "返回权利保障" }).click();
   await expect(
     page.getByRole("main").getByRole("link", { name: "查阅完整编纂宪章" }),
   ).toHaveAttribute("href", "/principle");

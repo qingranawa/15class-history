@@ -456,6 +456,12 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
   await expect(page.getByText("日期未录", { exact: true })).toBeVisible();
   const preview = cards.first().locator(".archive-preview");
   await expect(preview).toHaveClass(/is-overflowing/);
+  await expect(preview).toHaveText(/…$/u);
+  expect(
+    await preview.evaluate(
+      (element) => element.scrollHeight <= element.clientHeight + 1,
+    ),
+  ).toBe(true);
   const singlePreviewHeight = await preview.evaluate(
     (element) =>
       Number.parseFloat(getComputedStyle(element).maxHeight) /
@@ -492,6 +498,13 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
         Number.parseFloat(getComputedStyle(element).fontSize),
     );
   expect(gridPreviewHeight).toBeCloseTo(24, 1);
+  await expect(masonry.locator(".archive-preview").first()).toHaveText(/…$/u);
+  expect(
+    await masonry
+      .locator(".archive-preview")
+      .first()
+      .evaluate((element) => element.scrollHeight <= element.clientHeight + 1),
+  ).toBe(true);
   await expect(masonry.getByText("日期未录", { exact: true })).toBeVisible();
   await expect
     .poll(() =>
@@ -1950,5 +1963,49 @@ for (const scenario of [
       ).toHaveCount(1);
     }
     expect(api.disallowed).toEqual([]);
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`archive preview is a fitting excerpt at tablet width (${theme})`, async ({
+    page,
+  }) => {
+    const body = "这是虚构的班史阅读正文，不对应任何真实人物或事件。".repeat(
+      16,
+    );
+    const record = {
+      ...makeRecord(301, "zhengshi", "合成视觉样本"),
+      content: body,
+    };
+    const api = routeArchive(page, {
+      select: () => [record],
+      detail: () => record,
+      versions: (id) => [makeVersion(id, "published", body)],
+    });
+    await api.attach;
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.goto(baseURL + "/?view=zhengshi&layout=list");
+    const preview = page.locator(".archive-preview");
+    await expect(preview).toHaveText(/…$/u);
+    const fits = () =>
+      preview.evaluate(
+        (element) =>
+          element.scrollHeight <= element.clientHeight + 1 &&
+          element.scrollWidth <= element.clientWidth + 1,
+      );
+    await expect.poll(fits).toBe(true);
+    const excerpt = (await preview.textContent())!;
+    expect(body.startsWith(excerpt.slice(0, -1))).toBe(true);
+    expect(excerpt.length).toBeLessThan(body.length);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(preview).toHaveText(body);
+    await expect.poll(fits).toBe(true);
+    await page.setViewportSize({ width: 768, height: 900 });
+    await expect(preview).toHaveText(/…$/u);
+    await expect.poll(fits).toBe(true);
+    await page.getByRole("link", { name: `${record.title}：阅读全文` }).click();
+    const reader = page.getByRole("dialog", { name: "史事详情" });
+    await expect(reader.getByText(body, { exact: true })).toBeVisible();
   });
 }

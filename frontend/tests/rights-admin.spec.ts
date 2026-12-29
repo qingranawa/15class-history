@@ -52,87 +52,93 @@ test("rights admin uses actual stats, scoped detail, allowed actions and read-ba
   await page.addInitScript(() =>
     localStorage.setItem("admin_token", "synthetic-rights-only"),
   );
-  await page.route("**/api/**", async (route) => {
-    const url = new URL(route.request().url()),
-      method = route.request().method();
-    if (url.pathname === "/api/auth/me") return route.fulfill({ json: admin });
-    if (url.pathname === "/api/rights/admin/cases")
-      return route.fulfill({
-        json: {
-          items: [data],
-          total: 1,
-          page: 1,
-          page_size: 20,
-          statistics: {
-            pending: data.status === "pending" ? 1 : 0,
-            processing: data.status === "processing" ? 1 : 0,
-            feedback: 0,
-            closed: 0,
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const url = new URL(route.request().url()),
+        method = route.request().method();
+      if (url.pathname === "/api/auth/me")
+        return route.fulfill({ json: admin });
+      if (url.pathname === "/api/rights/admin/cases")
+        return route.fulfill({
+          json: {
+            items: [data],
+            total: 1,
+            page: 1,
+            page_size: 20,
+            statistics: {
+              pending: data.status === "pending" ? 1 : 0,
+              processing: data.status === "processing" ? 1 : 0,
+              feedback: 0,
+              closed: 0,
+            },
           },
-        },
-      });
-    if (
-      url.pathname === `/api/rights/admin/cases/${caseId}` &&
-      method === "GET"
-    )
-      return route.fulfill({ json: data });
-    if (
-      url.pathname === `/api/rights/admin/cases/${caseId}/action` &&
-      method === "PUT"
-    ) {
-      expect(route.request().headers()["if-match"]).toBe(`"${data.revision}"`);
-      expect(route.request().headers()["idempotency-key"]).toMatch(
-        /^[a-f0-9-]{36}$/i,
-      );
-      const body = route.request().postDataJSON();
-      writes.push(body);
-      if (body.action === "accept")
-        data = {
-          ...data,
-          status: "processing",
-          revision: 2,
-          allowed_actions: ["process", "feedback"],
-        };
-      if (body.action === "feedback")
-        data = {
-          ...data,
-          status: "feedback",
-          revision: 3,
-          feedback: body.public_message,
-          internal_note: body.internal_note,
-          allowed_actions: [],
-        };
-      return route.fulfill({ json: data });
-    }
-    if (url.pathname === "/api/records/42")
-      return route.fulfill({
-        json: { id: 42, title: "合成史事", revision: 7 },
-      });
-    if (url.pathname === "/api/records/42/versions")
-      return route.fulfill({
-        json: [
-          {
-            id: 7,
-            record_id: 42,
-            revision: 1,
-            name: "原合成版本",
-            status: "published",
-          },
-        ],
-      });
-    return route.fulfill({ json: [] });
-  });
+        });
+      if (
+        url.pathname === `/api/rights/admin/cases/${caseId}` &&
+        method === "GET"
+      )
+        return route.fulfill({ json: data });
+      if (
+        url.pathname === `/api/rights/admin/cases/${caseId}/action` &&
+        method === "PUT"
+      ) {
+        expect(route.request().headers()["if-match"]).toBe(
+          `"${data.revision}"`,
+        );
+        expect(route.request().headers()["idempotency-key"]).toMatch(
+          /^[a-f0-9-]{36}$/i,
+        );
+        const body = route.request().postDataJSON();
+        writes.push(body);
+        if (body.action === "accept")
+          data = {
+            ...data,
+            status: "processing",
+            revision: 2,
+            allowed_actions: ["process", "feedback"],
+          };
+        if (body.action === "feedback")
+          data = {
+            ...data,
+            status: "feedback",
+            revision: 3,
+            feedback: body.public_message,
+            internal_note: body.internal_note,
+            allowed_actions: [],
+          };
+        return route.fulfill({ json: data });
+      }
+      if (url.pathname === "/api/records/42")
+        return route.fulfill({
+          json: { id: 42, title: "合成史事", revision: 7 },
+        });
+      if (url.pathname === "/api/records/42/versions")
+        return route.fulfill({
+          json: [
+            {
+              id: 7,
+              record_id: 42,
+              revision: 1,
+              name: "原合成版本",
+              status: "published",
+            },
+          ],
+        });
+      return route.fulfill({ json: [] });
+    },
+  );
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/admin?tab=rights");
   await expect(
-    page.getByRole("heading", { name: "权利保障", exact: true }),
+    page.getByRole("heading", { name: "工单管理", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".rights-metric").first()).toHaveText("待受理1");
   await page.screenshot({
     path: testInfo.outputPath("rights-admin-dashboard-light.png"),
   });
   await page.getByRole("button", { name: `查看 ${caseId}` }).click();
-  const dialog = page.getByRole("dialog", { name: /事项详情/ });
+  const dialog = page.getByRole("dialog", { name: /工单详情/ });
   await expect(dialog.getByText("合成事实说明", { exact: true })).toBeVisible();
   await expect(
     dialog.getByText(/合成史事 · 史事 #42 · 当前修订 7/),
@@ -184,43 +190,50 @@ test("rights admin fails closed on denied detail and unverified execution", asyn
   await page.addInitScript(() =>
     localStorage.setItem("admin_token", "synthetic-rights-denied"),
   );
-  await page.route("**/api/**", async (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname === "/api/auth/me") return route.fulfill({ json: admin });
-    if (url.pathname === "/api/rights/admin/cases")
-      return route.fulfill({
-        json: {
-          items: [deniedRow, stillPending],
-          total: 2,
-          page: 1,
-          page_size: 20,
-          statistics: { pending: 1, processing: 1, feedback: 0, closed: 0 },
-        },
-      });
-    if (url.pathname === "/api/rights/admin/cases/QR-denied-only")
-      return route.fulfill({ status: 403, json: { error: "合成回避拒绝" } });
-    if (url.pathname === `/api/rights/admin/cases/${caseId}`)
-      return route.fulfill({ json: stillPending });
-    if (url.pathname.endsWith("/action")) {
-      writes++;
-      return route.fulfill({
-        status: 409,
-        json: { error: "未核验实际史事变更", currentRevision: 1 },
-      });
-    }
-    if (url.pathname === "/api/records/42")
-      return route.fulfill({
-        json: { id: 42, title: "合成史事", revision: 7 },
-      });
-    if (url.pathname === "/api/records/42/versions")
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/auth/me")
+        return route.fulfill({ json: admin });
+      if (url.pathname === "/api/rights/admin/cases")
+        return route.fulfill({
+          json: {
+            items:
+              url.searchParams.get("category") === "report"
+                ? [deniedRow]
+                : [stillPending],
+            total: 1,
+            page: 1,
+            page_size: 20,
+            statistics: { pending: 1, processing: 1, feedback: 0, closed: 0 },
+          },
+        });
+      if (url.pathname === "/api/rights/admin/cases/QR-denied-only")
+        return route.fulfill({ status: 403, json: { error: "合成回避拒绝" } });
+      if (url.pathname === `/api/rights/admin/cases/${caseId}`)
+        return route.fulfill({ json: stillPending });
+      if (url.pathname.endsWith("/action")) {
+        writes++;
+        return route.fulfill({
+          status: 409,
+          json: { error: "未核验实际史事变更", currentRevision: 1 },
+        });
+      }
+      if (url.pathname === "/api/records/42")
+        return route.fulfill({
+          json: { id: 42, title: "合成史事", revision: 7 },
+        });
+      if (url.pathname === "/api/records/42/versions")
+        return route.fulfill({ json: [] });
       return route.fulfill({ json: [] });
-    return route.fulfill({ json: [] });
-  });
+    },
+  );
   await page.setViewportSize({ width: 390, height: 900 });
   await page.goto("/admin?tab=rights");
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
   await expect(
-    page.getByRole("heading", { name: "权利保障", exact: true }),
+    page.getByRole("heading", { name: "工单管理", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(
@@ -232,6 +245,16 @@ test("rights admin fails closed on denied detail and unverified execution", asyn
   await page.screenshot({
     path: testInfo.outputPath("rights-admin-dashboard-mobile-dark.png"),
   });
+  await expect(
+    page.getByRole("button", { name: "查看 QR-denied-only" }),
+  ).toHaveCount(0);
+  await page.goto("/admin?tab=reports");
+  await expect(
+    page.getByRole("heading", { name: "监督举报", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: `查看 ${caseId}` }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "查看 QR-denied-only" }).click();
   const denied = page.getByRole("dialog", { name: /QR-denied-only/ });
   await expect(denied.getByText("无法读取此事项")).toBeVisible();
@@ -239,12 +262,13 @@ test("rights admin fails closed on denied detail and unverified execution", asyn
     denied.getByRole("button", { name: "提交办理操作" }),
   ).toHaveCount(0);
   await denied.getByRole("button", { name: "关闭对话框" }).click();
+  await page.goto("/admin?tab=tickets");
   await page.getByRole("button", { name: `查看 ${caseId}` }).click();
-  const dialog = page.getByRole("dialog", { name: /事项详情/ });
+  const dialog = page.getByRole("dialog", { name: /工单详情/ });
   await expect(dialog.getByText(/服务器执行核验：尚未核验/)).toBeVisible();
   const action = dialog.getByRole("combobox", { name: "选择办理动作" });
   await action.click();
-  await expect(page.getByRole("option", { name: "事项办结" })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: "工单办结" })).toHaveCount(0);
   await page.getByRole("option", { name: "核验执行结果" }).click();
   await dialog.getByRole("button", { name: "提交办理操作" }).click();
   await expect(dialog.getByRole("alert")).toBeVisible();
@@ -255,5 +279,115 @@ test("rights admin fails closed on denied detail and unverified execution", asyn
   expect(writes).toBe(1);
   await page.screenshot({
     path: testInfo.outputPath("rights-admin-unverified-mobile-dark.png"),
+  });
+});
+
+test("only explicitly permitted rejection and reopen actions use reason/remedy with revision", async ({
+  page,
+}) => {
+  let data: Record<string, unknown> = {
+    ...initial,
+    allowed_actions: ["reject"],
+  };
+  const writes: Record<string, unknown>[] = [];
+  await page.addInitScript(() =>
+    localStorage.setItem("admin_token", "synthetic-ticket-lifecycle"),
+  );
+  await page.route(
+    (url) => url.pathname.startsWith("/api/"),
+    async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/auth/me")
+        return route.fulfill({ json: admin });
+      if (url.pathname === "/api/rights/admin/cases") {
+        expect(url.searchParams.get("category")).toBe("non_report");
+        return route.fulfill({
+          json: {
+            items: [data],
+            total: 1,
+            page: 1,
+            page_size: 20,
+            statistics: { pending: 1, processing: 0, feedback: 0, closed: 0 },
+          },
+        });
+      }
+      if (url.pathname === `/api/rights/admin/cases/${caseId}`)
+        return route.fulfill({ json: data });
+      if (
+        url.pathname.endsWith("/action") &&
+        route.request().method() === "PUT"
+      ) {
+        expect(route.request().headers()["if-match"]).toBe(
+          `"${data.revision}"`,
+        );
+        expect(route.request().headers()["idempotency-key"]).toMatch(
+          /^[a-f0-9-]{36}$/i,
+        );
+        const payload = route.request().postDataJSON();
+        writes.push(payload);
+        if (payload.action === "reject")
+          data = {
+            ...data,
+            status: "closed",
+            disposition: "not_accepted",
+            display_status: "not_accepted",
+            revision: 2,
+            feedback: payload.public_message,
+            remedy_guidance: payload.remedy_guidance,
+            allowed_actions: ["reopen"],
+          };
+        if (payload.action === "reopen")
+          data = {
+            ...data,
+            status: "pending",
+            disposition: null,
+            display_status: "pending",
+            revision: 3,
+            feedback: payload.public_message,
+            allowed_actions: [],
+          };
+        return route.fulfill({ json: data });
+      }
+      if (url.pathname === "/api/records/42")
+        return route.fulfill({ json: { id: 42, title: "合成", revision: 7 } });
+      return route.fulfill({ json: [] });
+    },
+  );
+  await page.goto("/admin?tab=tickets");
+  await page.getByRole("button", { name: `查看 ${caseId}` }).click();
+  const dialog = page.getByRole("dialog");
+  await selectSharedOption(
+    dialog.getByRole("combobox", { name: "选择办理动作" }),
+    "reject",
+  );
+  await dialog.getByLabel("正式决定依据").fill("合成依据");
+  await dialog.getByLabel("适用救济途径").fill("合成申诉渠道");
+  await dialog.getByLabel("不予受理具体理由（向申请人公开）").fill("合成理由");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(dialog.getByText("不予受理决定")).toBeVisible();
+  expect(writes[0]).toEqual({
+    action: "reject",
+    decision_reference: "合成依据",
+    remedy_guidance: "合成申诉渠道",
+    public_message: "合成理由",
+  });
+  await selectSharedOption(
+    dialog.getByRole("combobox", { name: "选择办理动作" }),
+    "reopen",
+  );
+  await dialog.getByLabel("正式决定依据").fill("合成重开依据");
+  await dialog
+    .getByLabel("向申请人公开的反馈（独立填写）")
+    .fill("合成重开说明");
+  await dialog.getByRole("button", { name: "提交办理操作" }).click();
+  await expect(
+    dialog.getByText(
+      "当前没有服务端核准的办理操作。权限、回避及执行状态由服务端决定。",
+    ),
+  ).toBeVisible();
+  expect(writes[1]).toEqual({
+    action: "reopen",
+    decision_reference: "合成重开依据",
+    public_message: "合成重开说明",
   });
 });

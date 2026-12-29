@@ -184,10 +184,6 @@
   color: var(--card-foreground);
   white-space: pre-wrap;
 }
-.archive-preview.is-overflowing {
-  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent);
-  mask-image: linear-gradient(to bottom, #000 72%, transparent);
-}
 .archive-commentary {
   text-align: right;
   font-size: .9rem;

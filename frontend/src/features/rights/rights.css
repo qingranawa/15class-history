@@ -85,19 +85,38 @@
 .rights-page .rights-primary:hover:not(:disabled) {
   background: var(--rights-button-hover);
 }
-.rights-page .rights-tabs {
-  justify-content: start;
-  border-bottom: 1px solid var(--border);
-  gap: clamp(0.5rem, 3vw, 1.5rem);
-  padding-inline: 0;
-}
-.rights-page .rights-tabs [aria-selected="true"] {
-  color: var(--rights-accent);
-  border-color: var(--rights-accent);
-}
-.rights-page [role="tabpanel"],
 .rights-page :is([id], [tabindex]) {
   scroll-margin-block-start: 5rem;
+}
+.rights-service-nav {
+  padding-block: 1rem;
+  border-block: 1px solid var(--border);
+}
+.rights-service-page {
+  max-inline-size: 52rem;
+  margin-inline: auto;
+}
+.rights-service-header {
+  padding-block: clamp(1rem, 3vw, 2rem);
+  border-block-end: 1px solid var(--border);
+}
+.rights-service-page h1 {
+  font-size: clamp(2rem, 4vw, 3rem);
+}
+.rights-service-header .rights-lead {
+  margin-top: 0.6rem;
+}
+.rights-service-page .rights-form {
+  margin-block: 1.25rem;
+  padding: 1.15rem 0;
+  border: 0;
+  border-block-end: 1px solid var(--border);
+  border-radius: 0;
+}
+.rights-query-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.75rem;
 }
 .rights-section {
   margin-block: clamp(2rem, 7vw, 4.75rem);
@@ -386,13 +405,6 @@
   }
 }
 @media (max-width: 27rem) {
-  .rights-page .rights-tabs {
-    gap: 0.25rem;
-  }
-  .rights-page .rights-tabs [role="tab"] {
-    padding-inline: 0.5rem;
-    font-size: 0.9rem;
-  }
   .rights-supervision {
     grid-template-columns: 1fr;
   }
@@ -436,4 +448,18 @@
 }
 .rights-guardian-confirm .rights-guardian {
   margin-top: 0.5rem;
+}
+
+/* The mobile navigation is 58px plus its 1px border, rather than the desktop
+   65px used by the shared frontispiece. Keep the full-volume cover exactly
+   viewport-filling on Firefox as well, without changing its composition. */
+@media (max-width: 850px) {
+  .rights-page .editorial-hero--full {
+    min-height: max(
+      25rem,
+      calc(
+        100svh - 59px - env(safe-area-inset-top, 0px) - clamp(2rem, 6vw, 5rem)
+      )
+    );
+  }
 }

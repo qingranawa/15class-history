@@ -1,7 +1,19 @@
 import {
-  BarChart3, BookUser, CalendarDays, CalendarHeart, ClipboardCheck, ContactRound,
-  FilePenLine, FolderOpen, Landmark, LibraryBig, Settings, ShieldCheck,
-  Users, UserCog, type LucideIcon,
+  BarChart3,
+  BookUser,
+  CalendarDays,
+  CalendarHeart,
+  ClipboardCheck,
+  ContactRound,
+  FilePenLine,
+  FolderOpen,
+  Landmark,
+  LibraryBig,
+  Settings,
+  ShieldCheck,
+  Users,
+  UserCog,
+  type LucideIcon,
 } from "lucide-react";
 
 type NavigationId =
@@ -21,26 +33,83 @@ type NavigationId =
   | "users"
   | "access"
   | "recruitment"
-  | "rights"
+  | "tickets"
+  | "reports"
   | "system";
-type NavigationItem = { id: NavigationId; label: string; icon: LucideIcon; role: string };
+type NavigationItem = {
+  id: NavigationId;
+  label: string;
+  icon: LucideIcon;
+  role: string;
+};
 
 export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
-  { label: "概览", items: [{ id: "dashboard", label: "工作台", icon: BarChart3, role: "MaterialCollector" }] },
-  { label: "史事管理", items: [
-    { id: "records", label: "全部史事", icon: FilePenLine, role: "SupervisorGeneral" },
-    { id: "materials", label: "素材", icon: FolderOpen, role: "MaterialCollector" },
-    { id: "drafts", label: "草稿", icon: FilePenLine, role: "DraftWriter" },
-    { id: "review", label: "待审核", icon: ClipboardCheck, role: "Reviewer" },
-    { id: "characters", label: "相关人物", icon: Users, role: "SupervisorGeneral" },
-  ] },
-  { label: "编纂管理", items: [
-    { id: "committee", label: "委员会史", icon: Landmark, role: "DraftWriter" },
-    { id: "biography", label: "列传管理", icon: BookUser, role: "DraftWriter" },
-    { id: "timeline", label: "大事年表", icon: CalendarDays, role: "DraftWriter" },
-    { id: "topics", label: "专题史", icon: LibraryBig, role: "DraftWriter" },
-    { id: "commemorations", label: "纪念日", icon: CalendarHeart, role: "DraftWriter" },
-  ] },
+  {
+    label: "概览",
+    items: [
+      {
+        id: "dashboard",
+        label: "工作台",
+        icon: BarChart3,
+        role: "MaterialCollector",
+      },
+    ],
+  },
+  {
+    label: "史事管理",
+    items: [
+      {
+        id: "records",
+        label: "全部史事",
+        icon: FilePenLine,
+        role: "SupervisorGeneral",
+      },
+      {
+        id: "materials",
+        label: "素材",
+        icon: FolderOpen,
+        role: "MaterialCollector",
+      },
+      { id: "drafts", label: "草稿", icon: FilePenLine, role: "DraftWriter" },
+      { id: "review", label: "待审核", icon: ClipboardCheck, role: "Reviewer" },
+      {
+        id: "characters",
+        label: "相关人物",
+        icon: Users,
+        role: "SupervisorGeneral",
+      },
+    ],
+  },
+  {
+    label: "编纂管理",
+    items: [
+      {
+        id: "committee",
+        label: "委员会史",
+        icon: Landmark,
+        role: "DraftWriter",
+      },
+      {
+        id: "biography",
+        label: "列传管理",
+        icon: BookUser,
+        role: "DraftWriter",
+      },
+      {
+        id: "timeline",
+        label: "大事年表",
+        icon: CalendarDays,
+        role: "DraftWriter",
+      },
+      { id: "topics", label: "专题史", icon: LibraryBig, role: "DraftWriter" },
+      {
+        id: "commemorations",
+        label: "纪念日",
+        icon: CalendarHeart,
+        role: "DraftWriter",
+      },
+    ],
+  },
   {
     label: "组织与权限",
     items: [
@@ -69,8 +138,14 @@ export const adminNavigation: { label: string; items: NavigationItem[] }[] = [
         role: "directors",
       },
       {
-        id: "rights",
-        label: "权利保障",
+        id: "tickets",
+        label: "工单管理",
+        icon: ShieldCheck,
+        role: "SupervisorGeneral",
+      },
+      {
+        id: "reports",
+        label: "监督举报",
         icon: ShieldCheck,
         role: "SupervisorGeneral",
       },
@@ -83,5 +158,18 @@ const editorialExtras: NavigationItem[] = [
   { id: "published", label: "已发布史事", icon: LibraryBig, role: "Reviewer" },
 ];
 
-export const editorialNavigation = ["materials", "drafts", "review", "published", "committee", "biography", "timeline", "topics", "commemorations"]
-  .map((id) => [...adminNavigation.flatMap((group) => group.items), ...editorialExtras].find((item) => item.id === id)!);
+export const editorialNavigation = [
+  "materials",
+  "drafts",
+  "review",
+  "published",
+  "committee",
+  "biography",
+  "timeline",
+  "topics",
+  "commemorations",
+].map((id) =>
+  [...adminNavigation.flatMap((group) => group.items), ...editorialExtras].find(
+    (item) => item.id === id,
+  )!,
+);

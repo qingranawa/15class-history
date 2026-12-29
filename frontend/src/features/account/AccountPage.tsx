@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -38,6 +40,9 @@ import "./account.css";
 import { Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
 
+const OwnTickets = lazy(() =>
+  import("./OwnTickets").then(({ OwnTickets }) => ({ default: OwnTickets })),
+);
 const decisionLabels = new Map([
   ["pending", "待处理"],
   ["accepted", "已采纳"],
@@ -1000,6 +1005,7 @@ function McpConnectionPanel({ code }: { code: string | null }) {
 export function AccountPage() {
   const { snapshot } = useSession();
   const { pathname, search, hash } = useLocation();
+  const tickets = new URLSearchParams(search).get("tab") === "tickets";
   const mcpLink = new URLSearchParams(search).get("mcp_link") || "manage";
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
@@ -1034,91 +1040,118 @@ export function AccountPage() {
       <header className="account-header">
         <p className="account-kicker">个人档案</p>
         <h1 id="account-title">账户设置</h1>
-        <p className="account-secondary">管理登录信息、班级身份与投稿记录。</p>
-      </header>
-      <div className="account-grid">
-        <Panel heading="账户概览" description="当前登录账户与访问范围。">
-          <dl className="account-info">
-            <div>
-              <dt>
-                <UserRound size={18} /> 用户名
-              </dt>
-              <dd>{identity.username}</dd>
-            </div>
-            <div>
-              <dt>
-                <ShieldCheck size={18} /> 角色
-              </dt>
-              <dd>{roleLabel(identity.role)}</dd>
-            </div>
-            <div>
-              <dt>访问权限</dt>
-              <dd>{permissionLabel(identity.role, identity.accessLevel)}</dd>
-            </div>
-            <div>
-              <dt>班级身份</dt>
-              <dd>{identity.rosterVerified ? "已认证" : "未认证"}</dd>
-            </div>
-          </dl>
-          {isStaffRole(identity.role) && (
-            <Button asChild variant="outline">
-              <Link to="/admin">进入管理后台</Link>
-            </Button>
-          )}
-        </Panel>
-        <McpConnectionPanel key={mcpLink} code={mcpLink} />
-        <PublicOAuthManagement />
-        <ClassIdentityPanel />
-        <Panel
-          heading="账户安全"
-          description="使用当前密码确认身份，保护账户安全。"
-        >
-          <div className="account-setting-row">
-            <span>
-              <KeyRound size={18} aria-hidden="true" /> 密码
-            </span>
-            <Button
-              variant="outline"
-              type="button"
-              onClick={() => {
-                setPasswordSaved(false);
-                setPasswordOpen(true);
-              }}
+        <p className="account-secondary">
+          管理登录信息、班级身份、投稿记录与工单。
+        </p>
+        <nav className="account-setting-row" aria-label="账户设置栏目">
+          <Button asChild variant={tickets ? "outline" : "default"}>
+            <Link aria-current={!tickets ? "page" : undefined} to="/account">
+              账户概览
+            </Link>
+          </Button>
+          <Button asChild variant={tickets ? "default" : "outline"}>
+            <Link
+              aria-current={tickets ? "page" : undefined}
+              to="/account?tab=tickets"
             >
-              修改密码
-            </Button>
+              我的工单
+            </Link>
+          </Button>
+        </nav>
+      </header>
+      {tickets ? (
+        <Suspense fallback={<LoadingState label="正在读取我的工单" />}>
+          <OwnTickets />
+        </Suspense>
+      ) : (
+        <>
+          <div className="account-grid">
+            <Panel heading="账户概览" description="当前登录账户与访问范围。">
+              <dl className="account-info">
+                <div>
+                  <dt>
+                    <UserRound size={18} /> 用户名
+                  </dt>
+                  <dd>{identity.username}</dd>
+                </div>
+                <div>
+                  <dt>
+                    <ShieldCheck size={18} /> 角色
+                  </dt>
+                  <dd>{roleLabel(identity.role)}</dd>
+                </div>
+                <div>
+                  <dt>访问权限</dt>
+                  <dd>
+                    {permissionLabel(identity.role, identity.accessLevel)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>班级身份</dt>
+                  <dd>{identity.rosterVerified ? "已认证" : "未认证"}</dd>
+                </div>
+              </dl>
+              {isStaffRole(identity.role) && (
+                <Button asChild variant="outline">
+                  <Link to="/admin">进入管理后台</Link>
+                </Button>
+              )}
+            </Panel>
+            <McpConnectionPanel key={mcpLink} code={mcpLink} />
+            <PublicOAuthManagement />
+            <ClassIdentityPanel />
+            <Panel
+              heading="账户安全"
+              description="使用当前密码确认身份，保护账户安全。"
+            >
+              <div className="account-setting-row">
+                <span>
+                  <KeyRound size={18} aria-hidden="true" /> 密码
+                </span>
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => {
+                    setPasswordSaved(false);
+                    setPasswordOpen(true);
+                  }}
+                >
+                  修改密码
+                </Button>
+              </div>
+              {passwordSaved && (
+                <p role="status" className="account-notice">
+                  密码已更新。
+                </p>
+              )}
+            </Panel>
+            <OwnBiography />
+            <OwnSubmissions />
           </div>
-          {passwordSaved && (
-            <p role="status" className="account-notice">
-              密码已更新。
-            </p>
-          )}
-        </Panel>
-        <OwnBiography />
-        <OwnSubmissions />
-      </div>
-      <Dialog
-        open={passwordOpen}
-        title="修改密码"
-        description="请输入当前密码并设置新密码。"
-        onOpenChange={setPasswordOpen}
-      >
-        {passwordOpen && (
-          <PasswordForm
-            onSaved={() => {
-              setPasswordOpen(false);
-              setPasswordSaved(true);
-            }}
-          />
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => setPasswordOpen(false)}
-        >
-          取消
-        </Button>
-      </Dialog>
+          <Dialog
+            open={passwordOpen}
+            title="修改密码"
+            description="请输入当前密码并设置新密码。"
+            onOpenChange={setPasswordOpen}
+          >
+            {passwordOpen && (
+              <PasswordForm
+                onSaved={() => {
+                  setPasswordOpen(false);
+                  setPasswordSaved(true);
+                }}
+              />
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setPasswordOpen(false)}
+            >
+              取消
+            </Button>
+          </Dialog>
+        </>
+      )}
     </section>
   );
 }
