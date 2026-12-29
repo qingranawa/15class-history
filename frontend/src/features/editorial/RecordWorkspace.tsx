@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { ErrorState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { TablePageSkeleton } from "@/components/ui/page-skeletons";
 import { recordManagementLevel } from "@/session/committee-roles";
 import { queryData, roleAtLeast, useEditor, useEditorQuery } from "./lifecycle";
@@ -430,8 +430,14 @@ export function RecordWorkspace({
         className="page-skeleton--editorial-records"
       />
     );
-  else if (!rows.length) items = <p>暂无稿件。</p>;
-  else if (!displayedRows?.length) items = <p>没有匹配稿件。</p>;
+  else if (!rows.length) items = <EmptyState title="暂无稿件。" />;
+  else if (!displayedRows?.length)
+    items = (
+      <EmptyState
+        title="没有匹配稿件。"
+        description="可调整搜索词或筛选条件。"
+      />
+    );
   else if (focusedRow && editingOriginal) items = renderSelected(focusedRow);
   else
     items = (
@@ -461,33 +467,39 @@ export function RecordWorkspace({
                 </>
               }
               excerpt={row.content ?? null}
-              hint={
-                mode === "review" && (
-                  <span
-                    className="editorial-management-review-hint"
-                    aria-hidden="true"
-                  >
-                    预览审核
-                  </span>
-                )
-              }
               actions={
-                mode !== "review" &&
-                canEditRecord(row, identity) && (
+                mode === "review" ? (
                   <Button
-                    variant="outline"
                     size="sm"
                     type="button"
-                    aria-label={`编辑史事：${row.title}`}
-                    data-record-edit-trigger={row.id}
+                    aria-label={`${row.id === activeId ? "收起审核" : "预览审核"}：${row.title}`}
+                    aria-expanded={row.id === activeId}
+                    aria-controls={row.id === activeId ? panelId : undefined}
                     onClick={() => {
                       if (!confirmDiscard()) return;
                       setCreating(false);
-                      select(row.id, true);
+                      select(row.id === activeId ? null : row.id);
                     }}
                   >
-                    <Pencil size={16} aria-hidden="true" /> 编辑
+                    {row.id === activeId ? "收起审核" : "预览审核"}
                   </Button>
+                ) : (
+                  canEditRecord(row, identity) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      aria-label={`编辑史事：${row.title}`}
+                      data-record-edit-trigger={row.id}
+                      onClick={() => {
+                        if (!confirmDiscard()) return;
+                        setCreating(false);
+                        select(row.id, true);
+                      }}
+                    >
+                      <Pencil size={16} aria-hidden="true" /> 编辑
+                    </Button>
+                  )
                 )
               }
             >
@@ -498,7 +510,13 @@ export function RecordWorkspace({
     );
   return (
     <div className="editorial-panel">
-      <h2>{headings[mode]}</h2>
+      <header className="admin-workspace-heading">
+        <h2>
+          {mode === "all" && filter === "approved"
+            ? headings.published
+            : headings[mode]}
+        </h2>
+      </header>
       {!editingOriginal && (
         <SearchToolbar
           title="稿件"
@@ -545,7 +563,7 @@ export function RecordWorkspace({
             mode === "drafts" ? (
               <>
                 <Button
-                  variant="unstyled"
+                  variant={creating ? "outline" : "default"}
                   type="button"
                   onClick={() => {
                     if (confirmDiscard()) {
@@ -576,7 +594,7 @@ export function RecordWorkspace({
       )}
       {mode === "drafts" && editingOriginal && (
         <Button
-          variant="unstyled"
+          variant={creating ? "outline" : "default"}
           type="button"
           onClick={() => {
             if (confirmDiscard()) {

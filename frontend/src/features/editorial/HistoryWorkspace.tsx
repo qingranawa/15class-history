@@ -1,5 +1,6 @@
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useState } from "react";
+import { EmptyState } from "@/components/ui/states";
 import { EditorialComposerToolbar } from "./EditorialComposerToolbar";
 import { EditorialManagementCard } from "./EditorialManagementCard";
 import { RecordText } from "@/features/records/RecordText";
@@ -92,6 +93,20 @@ export function TimelineWorkspace({
   const options = (selection.type === "record" ? records : histories).filter(
     (item) => item.access_level <= effectiveContentAccessLevel(identity),
   );
+  const matches = entries.filter(
+    (row) =>
+      row.access_level <= effectiveContentAccessLevel(identity) &&
+      [
+        row.title,
+        row.summary,
+        row.event_date,
+        sourceLabels[row.source_type],
+      ].some((value) =>
+        String(value ?? "")
+          .toLocaleLowerCase()
+          .includes(keyword.trim().toLocaleLowerCase()),
+      ),
+  );
   const current = all.find(
     (row) =>
       row.source_type === selection.type && row.source_id === selection.id,
@@ -100,21 +115,9 @@ export function TimelineWorkspace({
     <>
       {!editing && (
         <section className="editorial-panel">
-          <div className="editorial-actions">
+          <header className="admin-workspace-heading">
             <h2>大事年表</h2>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                if (!discard()) return;
-                setSelection({ type: "record", id: 0 });
-                setEditing(true);
-                editPanel.reveal();
-              }}
-            >
-              添加年表条目
-            </Button>
-          </div>
+          </header>
           <SearchToolbar
             title="年表"
             fields={{
@@ -138,21 +141,19 @@ export function TimelineWorkspace({
                 ],
               },
             }}
-            count={
-              entries.filter(
-                (row) =>
-                  row.access_level <= effectiveContentAccessLevel(identity) &&
-                  [
-                    row.title,
-                    row.summary,
-                    row.event_date,
-                    sourceLabels[row.source_type],
-                  ].some((v) =>
-                    String(v ?? "")
-                      .toLocaleLowerCase()
-                      .includes(keyword.trim().toLocaleLowerCase()),
-                  ),
-              ).length
+            count={matches.length}
+            actions={
+              <Button
+                type="button"
+                onClick={() => {
+                  if (!discard()) return;
+                  setSelection({ type: "record", id: 0 });
+                  setEditing(true);
+                  editPanel.reveal();
+                }}
+              >
+                添加年表条目
+              </Button>
             }
             onApply={(next) => {
               if (
@@ -183,114 +184,106 @@ export function TimelineWorkspace({
             )}
           {message && <p role="status">{message}</p>}
           <ul className="editorial-list">
-            {entries
-              .filter(
-                (row) =>
-                  row.access_level <= effectiveContentAccessLevel(identity) &&
-                  [
-                    row.title,
-                    row.summary,
-                    row.event_date,
-                    sourceLabels[row.source_type],
-                  ].some((value) =>
-                    String(value ?? "")
-                      .toLocaleLowerCase()
-                      .includes(keyword.trim().toLocaleLowerCase()),
-                  ),
-              )
-              .map((row) => (
-                <EditorialManagementCard
-                  titleHeading
-                  key={row.id}
-                  id={row.id}
-                  title={row.title}
-                  heading={`${row.event_date || "日期未录"} · `}
-                  meta={
-                    <>
-                      {sourceLabels[row.source_type]} · 重要程度{" "}
-                      {row.importance} · Lv.{row.access_level}
-                    </>
-                  }
-                  excerpt={row.summary}
-                  expanded={expanded === row.id}
-                  controls={`timeline-preview-${row.id}`}
-                  onToggle={() =>
-                    setExpanded(expanded === row.id ? null : row.id)
-                  }
-                  actions={
-                    <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => {
-                          if (discard()) {
-                            setSelection({
-                              type: row.source_type,
-                              id: row.source_id,
-                            });
-                            setEditing(true);
-                            editPanel.reveal();
-                          }
-                        }}
-                      >
-                        编辑年表条目
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => {
-                          if (
-                            !discard() ||
-                            !window.confirm(
-                              "移除这条年表条目？来源史事不会删除。",
-                            )
-                          )
-                            return;
-                          setMessage("");
-                          setBusy(true);
-                          void write(
-                            `/api/timeline/${row.id}`,
-                            "DELETE",
-                            undefined,
-                            row.revision,
-                          )
-                            .then(
-                              () => setMessage("年表条目已移除，来源保留。"),
-                              (error: unknown) => setMessage(writeError(error)),
-                            )
-                            .finally(() => setBusy(false));
-                        }}
-                      >
-                        移除年表条目
-                      </Button>
-                    </>
-                  }
-                >
-                  {expanded === row.id && (
-                    <section
-                      className="editorial-panel"
-                      id={`timeline-preview-${row.id}`}
-                      aria-label="条目预览"
+            {matches.map((row) => (
+              <EditorialManagementCard
+                titleHeading
+                key={row.id}
+                id={row.id}
+                title={row.title}
+                heading={`${row.event_date || "日期未录"} · `}
+                meta={
+                  <>
+                    {sourceLabels[row.source_type]} · 重要程度 {row.importance}{" "}
+                    · Lv.{row.access_level}
+                  </>
+                }
+                excerpt={row.summary}
+                expanded={expanded === row.id}
+                controls={`timeline-preview-${row.id}`}
+                onToggle={() =>
+                  setExpanded(expanded === row.id ? null : row.id)
+                }
+                actions={
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        if (discard()) {
+                          setSelection({
+                            type: row.source_type,
+                            id: row.source_id,
+                          });
+                          setEditing(true);
+                          editPanel.reveal();
+                        }
+                      }}
                     >
-                      <div className="editorial-actions">
-                        <h3>{row.title}</h3>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setExpanded(null)}
-                        >
-                          关闭预览
-                        </Button>
-                      </div>
-                      <RecordText value={row.summary ?? ""} />
-                    </section>
-                  )}
-                </EditorialManagementCard>
-              ))}
+                      编辑年表条目
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        if (
+                          !discard() ||
+                          !window.confirm(
+                            "移除这条年表条目？来源史事不会删除。",
+                          )
+                        )
+                          return;
+                        setMessage("");
+                        setBusy(true);
+                        void write(
+                          `/api/timeline/${row.id}`,
+                          "DELETE",
+                          undefined,
+                          row.revision,
+                        )
+                          .then(
+                            () => setMessage("年表条目已移除，来源保留。"),
+                            (error: unknown) => setMessage(writeError(error)),
+                          )
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      移除年表条目
+                    </Button>
+                  </>
+                }
+              >
+                {expanded === row.id && (
+                  <section
+                    className="editorial-panel"
+                    id={`timeline-preview-${row.id}`}
+                    aria-label="条目预览"
+                  >
+                    <div className="editorial-actions">
+                      <h3>{row.title}</h3>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setExpanded(null)}
+                      >
+                        关闭预览
+                      </Button>
+                    </div>
+                    <RecordText value={row.summary ?? ""} />
+                  </section>
+                )}
+              </EditorialManagementCard>
+            ))}
           </ul>
-          {!entries.length && <p>暂无年表条目。</p>}
+          {!matches.length && (
+            <EmptyState
+              title={entries.length ? "没有匹配年表条目。" : "暂无年表条目。"}
+              {...((keyword || suffix) && {
+                description: "可调整搜索词或筛选条件。",
+              })}
+            />
+          )}
         </section>
       )}
       {editing && (

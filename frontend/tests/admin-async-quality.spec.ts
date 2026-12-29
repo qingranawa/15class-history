@@ -158,6 +158,7 @@ test("名册导入提交期间冻结输入并禁止退出，读取失败后锁�
   const submit = page.getByRole("button", { name: "导入名册" });
   try {
     await page.goto("/admin?tab=roster");
+    await page.getByRole("button", { name: "批量导入 / 更新" }).click();
     await entries.fill("考号,姓名\n0424251560,合成测试名字");
     await submit.click();
     await operation.entered;

@@ -947,14 +947,14 @@ function Applications() {
         <>
           {query.isError && <p role="alert">最新读取失败，请刷新核对。</p>}
           <div
-            className="access-workspace__scroll admin-directory-table"
+            className="access-workspace__scroll admin-directory-table recruitment-admin__table"
             role="region"
             aria-label="招募申请列表"
             tabIndex={0}
           >
-            <table>
-              <thead>
-                <tr>
+            <table role="table">
+              <thead role="rowgroup">
+                <tr role="row">
                   {[
                     "申请编号",
                     "申请人",
@@ -965,32 +965,85 @@ function Applications() {
                     "申请时间",
                     "操作",
                   ].map((label) => (
-                    <th scope="col" key={label}>
+                    <th role="columnheader" scope="col" key={label}>
                       {label}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {data.items.map((entry) => (
-                  <tr key={entry.application_id}>
-                    <td className="admin-directory-table__numeric">
+                  <tr role="row" key={entry.application_id}>
+                    <td
+                      role="cell"
+                      className="admin-directory-table__numeric recruitment-admin__application-id"
+                    >
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请编号
+                      </span>
                       {entry.application_id}
                     </td>
-                    <td>{entry.name}</td>
-                    <td>{roleLabels[entry.role_id] ?? "未知岗位"}</td>
-                    <td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请人
+                      </span>
+                      {entry.name}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        意向岗位
+                      </span>
+                      {roleLabels[entry.role_id] ?? "未知岗位"}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请状态
+                      </span>
                       {applicationLabels[entry.workflow_status ?? entry.status]}
                     </td>
-                    <td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        审核人员
+                      </span>
                       {entry.assigned_to
                         ? entry.assigned_username ||
                           `账号 #${entry.assigned_to}`
                         : "未分派"}
                     </td>
-                    <td>{mailLabel(entry.mail_status, entry.mail_detail)}</td>
-                    <td>{entry.created_at}</td>
-                    <td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        邮件投递
+                      </span>
+                      {mailLabel(entry.mail_status, entry.mail_detail)}
+                    </td>
+                    <td role="cell">
+                      <span
+                        className="recruitment-admin__field"
+                        aria-hidden="true"
+                      >
+                        申请时间
+                      </span>
+                      {entry.created_at}
+                    </td>
+                    <td role="cell" className="recruitment-admin__row-actions">
                       <Button
                         variant="outline"
                         size="sm"
@@ -1016,7 +1069,10 @@ function Applications() {
               <p className="access-workspace__empty">当前筛选没有申请。</p>
             )}
           </div>
-          <nav className="recruitment-admin__actions" aria-label="申请列表分页">
+          <nav
+            className="recruitment-admin__pagination"
+            aria-label="申请列表分页"
+          >
             <span role="status">
               共 {data.total} 份申请 · 第 {data.page}/{last} 页
             </span>
@@ -1450,14 +1506,14 @@ export function RecruitmentWorkspace() {
   };
   return (
     <div className="recruitment-admin">
-      <header className="admin-dashboard">
+      <header className="admin-workspace-heading">
         <h1>招募管理</h1>
         <p>申请审核与招募配置。受理不等于成员任命。</p>
       </header>
       <div className="editorial-tabs" aria-label="招募管理分区">
         <Button
           type="button"
-          variant="outline"
+          variant={tab === "applications" ? "default" : "outline"}
           aria-pressed={tab === "applications"}
           onClick={() => choose("applications")}
         >
@@ -1465,7 +1521,7 @@ export function RecruitmentWorkspace() {
         </Button>
         <Button
           type="button"
-          variant="outline"
+          variant={tab === "configuration" ? "default" : "outline"}
           aria-pressed={tab === "configuration"}
           onClick={() => choose("configuration")}
         >
@@ -1473,7 +1529,7 @@ export function RecruitmentWorkspace() {
         </Button>
         <Button
           type="button"
-          variant="outline"
+          variant={tab === "guardian" ? "default" : "outline"}
           aria-pressed={tab === "guardian"}
           onClick={() => choose("guardian")}
         >

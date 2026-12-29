@@ -1,0 +1,104 @@
+/* A single semantic table and one set of controls. Narrow screens reflow
+   cells into compact rows instead of hiding the action column off screen. */
+@media (max-width: 600px) {
+  .access-workspace__scroll.people-mobile-table {
+    max-height: none;
+    overflow: visible;
+  }
+  .people-mobile-table table,
+  .people-mobile-table tbody {
+    display: block;
+    white-space: normal;
+  }
+  .people-mobile-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .people-mobile-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0.25rem 0.65rem;
+    padding: 0.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .people-mobile-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .access-workspace__scroll.people-mobile-table tbody td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .people-mobile-table tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--muted-foreground);
+    font-size: 0.75rem;
+  }
+  .people-mobile-table tbody td.people-mobile-table__operations,
+  .roster-mobile-table tbody td:first-child,
+  .roster-mobile-table tbody td:nth-child(2),
+  .access-users-mobile-table tbody td:first-child,
+  .access-records-mobile-table tbody td:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+  .people-mobile-table__operations [data-slot="button"] {
+    min-height: 2.5rem;
+  }
+  .access-workspace__scroll.people-mobile-table
+    tbody
+    td.people-mobile-table__operations {
+    padding-top: 0.25rem;
+  }
+  .roster-mobile-table .admin-directory-table__form {
+    align-items: flex-end;
+  }
+  .roster-mobile-table .admin-directory-table__form label {
+    min-width: 0;
+    flex: 1 1 9rem;
+  }
+  .roster-mobile-table .admin-directory-table__form .ui-select__trigger {
+    width: 100%;
+    min-width: 0;
+  }
+  /* Keep select-all keyboard/touch reachable in the record table. */
+  .access-records-mobile-table thead {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    display: block;
+  }
+  .access-records-mobile-table thead tr {
+    display: flex;
+    align-items: center;
+    padding: 0.3rem 0.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .access-records-mobile-table thead th:first-child {
+    position: static;
+    padding: 0.2rem;
+    border: 0;
+    background: transparent;
+  }
+  .access-records-mobile-table thead th:first-child::after {
+    content: "选择全部筛选史事";
+    margin-inline-start: 0.5rem;
+    vertical-align: middle;
+  }
+  .access-records-mobile-table thead th:not(:first-child) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

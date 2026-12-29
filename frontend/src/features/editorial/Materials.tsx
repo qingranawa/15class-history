@@ -921,7 +921,7 @@ export function Materials({
   const modalOpen = editing !== undefined || selected !== null;
   return (
     <section className="editorial-panel material-workspace">
-      <header className="material-workspace__header">
+      <header className="material-workspace__header admin-workspace-heading">
         <div>
           <h2>素材管理</h2>
           <p>整理投稿，记录内容建议是否采纳。</p>

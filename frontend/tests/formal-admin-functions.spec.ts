@@ -115,7 +115,8 @@ test("人物编辑保留 Lv.4 的姓名与删除限制，提交准确修订号",
     },
   );
   await page.goto("/admin.html?tab=characters");
-  const card = main.getByRole("listitem").filter({ hasText: "合成人物" });
+  const card = main.getByRole("row").filter({ hasText: "合成人物" });
+  await card.getByLabel("更多操作：合成人物").click();
   await expect(card.getByRole("button", { name: "删除" })).toBeDisabled();
   await card.getByRole("button", { name: "编辑" }).click();
   const dialog = page.getByRole("dialog", { name: "编辑人物" });
@@ -268,6 +269,7 @@ test("名册导入只确认名册条目且不展示激活凭据", async ({ page 
     await dialog.accept();
   });
   await page.goto("/admin.html?tab=roster");
+  await main.getByRole("button", { name: "批量导入 / 更新" }).click();
   await main
     .getByLabel(/名册表格文本/)
     .fill("考号,姓名\n0424251560,合成名册人员");
@@ -436,20 +438,28 @@ test("主任委员保存正式设置并按操作审计列表展示文本", async
       }
       if (
         url.pathname === "/api/logs" &&
-        url.searchParams.get("limit") === "200"
+        url.searchParams.get("pageSize") === "50"
       ) {
+        const page = Number(url.searchParams.get("page"));
+        const filtered = url.searchParams.get("q") === "合成管理员";
         return route.fulfill({
-          json: [
-            {
-              id: 19,
-              username: "合成管理员",
-              action: "update_config",
-              target_type: "config",
-              target_id: null,
-              details,
-              created_at: "2026-01-01",
-            },
-          ],
+          json: {
+            items: [
+              {
+                id: page === 1 ? 19 : 18,
+                username: "合成管理员",
+                action: "update_config",
+                target_type: "config",
+                target_id: null,
+                details,
+                created_at: "2026-01-01",
+              },
+            ],
+            page,
+            pageSize: 50,
+            total: filtered ? 1 : 51,
+            hasMore: !filtered && page === 1,
+          },
         });
       }
     },
@@ -477,8 +487,20 @@ test("主任委员保存正式设置并按操作审计列表展示文本", async
   await expect(main.getByText("首页默认学期已更新并核对。")).toBeVisible();
   mutation(writes[0], "PUT", "/api/config", 9, { defaultGrade: "七下" });
   await main.getByRole("button", { name: "操作日志" }).click();
-  await expect(main.getByText(details, { exact: true })).toBeVisible();
-  await expect(main.locator("img")).toHaveCount(0);
+  await expect(main.getByRole("table", { name: "操作日志" })).toBeVisible();
+  await main.getByRole("button", { name: "查看日志详情" }).click();
+  const log = page.getByRole("dialog", { name: "操作日志详情" });
+  await expect(log.getByText(details, { exact: true })).toBeVisible();
+  await expect(log.locator("img")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await main.getByRole("button", { name: "下一页" }).click();
+  await expect(main.getByText("第 2/2 页")).toBeVisible();
+  await main.getByRole("button", { name: "操作日志搜索与筛选" }).click();
+  const search = page.getByRole("dialog", { name: "搜索与筛选 · 操作日志" });
+  await search.getByRole("searchbox").fill("合成管理员");
+  await search.getByRole("button", { name: "应用搜索" }).click();
+  await expect(main.getByText("第 1/1 页")).toBeVisible();
+  await expect(main.getByRole("button", { name: "下一页" })).toBeDisabled();
   expect(writes).toHaveLength(1);
 });
 
@@ -537,6 +559,30 @@ test("名册与职员表格在窄屏和明暗主题中保持可访问的列关�
       await page.goto("/admin?tab=roster");
       const table = main.getByRole("table");
       await expect(table.getByRole("columnheader")).toHaveCount(5);
+      await expect(
+        main.getByRole("heading", { name: "批量导入 / 更新未绑定条目" }),
+      ).toHaveCount(0);
+      if (mobile) {
+        const edit = table.getByRole("button", { name: "编辑未绑定名册" });
+        expect(
+          await edit.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= innerWidth + 1;
+          }),
+        ).toBe(true);
+        await edit.click();
+        await expect(main.getByLabel("单条考号")).toHaveValue("0424251559");
+        await expect(main.getByLabel("单条考号")).toBeFocused();
+        await expect(
+          main.getByRole("region", { name: "班级名册表格" }),
+        ).toHaveCount(0);
+        await main.getByLabel("单条考号").fill("");
+        await main.getByLabel("单条姓名").fill("");
+        await main.getByRole("button", { name: "返回名册" }).click();
+        await expect(
+          main.getByRole("heading", { name: "名册与身份绑定" }),
+        ).toBeFocused();
+      }
       const first = table.getByRole("row").filter({ hasText: "合成学生甲" });
       await expect(first.getByRole("cell")).toHaveText([
         "0424251560",
@@ -570,6 +616,15 @@ test("名册与职员表格在窄屏和明暗主题中保持可访问的列关�
         "2026-01-01",
         /改角色/,
       ]);
+      if (mobile) {
+        const actionBox = await user
+          .getByRole("button", { name: "改角色" })
+          .boundingBox();
+        expect(actionBox).not.toBeNull();
+        expect(actionBox!.x).toBeGreaterThanOrEqual(0);
+        expect(actionBox!.x + actionBox!.width).toBeLessThanOrEqual(390);
+        expect(actionBox!.height).toBeGreaterThanOrEqual(44);
+      }
       await user.getByRole("button", { name: "改角色" }).click();
       await expect(user.getByLabel("新角色")).toBeVisible();
       await user.getByRole("button", { name: "取消" }).click();
@@ -639,7 +694,12 @@ test("名册多表单独立：核验成功不误告警，另一个草稿不被�
   const select = main.getByLabel("核验人物");
   const entries = main.getByLabel(/名册表格文本/);
   const draft = "考号,姓名\n0424251501,合成未保存条目";
+  await main.getByRole("button", { name: "批量导入 / 更新" }).click();
   await entries.fill(draft);
+  await main.getByRole("button", { name: "返回名册" }).click();
+  await expect(
+    main.getByRole("button", { name: "继续导入草稿" }),
+  ).toBeVisible();
   await selectSharedOption(select, "21");
   await main.getByRole("button", { name: "核验并保存" }).click();
   await expect(main.getByText("人物归属已更新并核对。")).toBeVisible();
@@ -650,7 +710,10 @@ test("名册多表单独立：核验成功不误告警，另一个草稿不被�
     .toBe(true);
   await expect(page).toHaveURL(/tab=roster/);
   expect(writes).toHaveLength(1);
+  await main.getByRole("button", { name: "继续导入草稿" }).click();
+  await expect(entries).toHaveValue(draft);
   await entries.fill("");
+  await main.getByRole("button", { name: "返回名册" }).click();
   await select.click();
   await page.getByRole("option", { name: "未关联", exact: true }).click();
   await selectSharedOption(select, "21");
@@ -692,6 +755,10 @@ test("名册支持真实Excel模板与工作簿、CSV重复逐行校验，不写
     main.getByRole("button", { name: "移除条件：搜索名册" }),
   ).toHaveCount(0);
   expect(writes).toHaveLength(0);
+  await main.getByRole("button", { name: "批量导入 / 更新" }).click();
+  await expect(
+    main.getByRole("heading", { name: "批量导入 / 更新未绑定条目" }),
+  ).toBeFocused();
   const file = main.getByLabel("导入表格文件");
   const entries = main.getByLabel(/名册表格文本/);
   const submit = main.getByRole("button", { name: "导入名册" });

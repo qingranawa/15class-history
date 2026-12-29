@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { Link } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
@@ -50,6 +50,26 @@ const categories = [
   ["complaint", "投诉"],
   ["appeal", "申诉"],
 ] as const;
+
+function RightsListState<T>({ query }: { query: UseQueryResult<T> }) {
+  if (query.error instanceof ApiError) {
+    if (query.error.status === 403)
+      return (
+        <ErrorState
+          title="未获事项办理授权"
+          description="当前账号尚无制度许可的事项办理权限。应由有权负责人完成正式授权；未展示事项内容。"
+        />
+      );
+    if (query.error.status === 401)
+      return (
+        <ErrorState
+          title="当前会话已失效"
+          description="请重新登录管理后台后查看事项列表。"
+        />
+      );
+  }
+  return <EditorQueryState query={query} label="事项列表" />;
+}
 
 function displayTime(value: string) {
   const date = new Date(value);
@@ -1168,6 +1188,8 @@ export function RightsAdminPage({
     refetchOnWindowFocus: true,
   });
   const data = query.isSuccess ? query.data : undefined;
+  const listDenied =
+    query.error instanceof ApiError && [401, 403].includes(query.error.status);
   const pageCount = data
     ? Math.max(1, Math.ceil(data.total / data.page_size))
     : 1;
@@ -1199,7 +1221,7 @@ export function RightsAdminPage({
       aria-label={mode === "reports" ? "监督举报工作台" : "工单管理工作台"}
     >
       <header
-        className="rights-admin__heading"
+        className="rights-admin__heading admin-workspace-heading"
         style={selected || guardianOpen ? { display: "none" } : undefined}
       >
         <div>
@@ -1218,7 +1240,7 @@ export function RightsAdminPage({
           }}
           disabled={query.isFetching}
         >
-          刷新
+          {listDenied ? "重新检查授权" : "刷新"}
         </Button>
       </header>
       {mode === "tickets" && (
@@ -1251,6 +1273,7 @@ export function RightsAdminPage({
                 type="button"
                 variant={value === category ? "default" : "outline"}
                 aria-pressed={value === category}
+                disabled={listDenied}
                 onClick={() => {
                   setCategory(value);
                   setTypeFilter("");
@@ -1264,6 +1287,7 @@ export function RightsAdminPage({
         </div>
         <SearchToolbar
           title="事项"
+          disabled={listDenied}
           fields={{
             search: {
               label: "搜索事项编号",
@@ -1318,7 +1342,7 @@ export function RightsAdminPage({
           }}
         />
         {!data ? (
-          <EditorQueryState query={query} label="事项列表" />
+          <RightsListState query={query} />
         ) : (
           <>
             <div

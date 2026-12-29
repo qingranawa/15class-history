@@ -83,3 +83,82 @@
 .recruitment-admin__workbench h3 {
   margin-block-end: 0.75rem;
 }
+
+/* Retain all columns and their semantics; a mobile row presents its own field
+   labels and a visible primary action instead of requiring horizontal scroll. */
+.recruitment-admin__field {
+  display: none;
+}
+.recruitment-admin__pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.recruitment-admin__pagination > [role="status"] {
+  margin-inline-end: auto;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 600px) {
+  .recruitment-admin__table {
+    max-height: none;
+    overflow: visible;
+    border: 0;
+  }
+  .recruitment-admin__table table {
+    display: grid;
+    white-space: normal;
+  }
+  .recruitment-admin__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .recruitment-admin__table tbody {
+    display: grid;
+    gap: 0.6rem;
+  }
+  .recruitment-admin__table tbody:not(:empty) > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.8rem;
+  }
+  .recruitment-admin__table.admin-directory-table tbody td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .recruitment-admin__table .recruitment-admin__field {
+    display: block;
+    font-size: 0.75rem;
+    color: var(--muted-foreground);
+    margin-bottom: 0.15rem;
+  }
+  .recruitment-admin__table .recruitment-admin__application-id,
+  .recruitment-admin__table .recruitment-admin__row-actions {
+    grid-column: 1 / -1;
+  }
+  .recruitment-admin__table.admin-directory-table .recruitment-admin__row-actions [data-slot="button"] {
+    width: 100%;
+    min-height: 44px;
+  }
+  .recruitment-admin__pagination {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .recruitment-admin__pagination > [role="status"],
+  .recruitment-admin__pagination > :nth-child(n + 4) {
+    grid-column: 1 / -1;
+    margin-inline: 0;
+  }
+}

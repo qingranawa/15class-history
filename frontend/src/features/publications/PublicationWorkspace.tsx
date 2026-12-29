@@ -2,7 +2,7 @@ import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Checkbox } from "@/components/ui/controls";
+import { FormField, Input, Checkbox, Select } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/states";
 import {
@@ -393,7 +393,7 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
       className="access-workspace publication-workspace"
       aria-labelledby="publication-workspace-title"
     >
-      <div className="access-workspace__heading publication-heading">
+      <div className="access-workspace__heading publication-heading admin-workspace-heading">
         <div>
           <h1 id="publication-workspace-title">{heading}</h1>
           <p>
@@ -436,30 +436,40 @@ export function PublicationWorkspace({ kind }: { kind: PublicationKind }) {
         </p>
       )}
       <nav
-        className="publication-actions publication-queues workspace-quick-filters"
+        className="publication-actions publication-queues"
         aria-label={heading + "工作队列"}
       >
-        {[
-          "",
-          "draft",
-          "pending_review",
-          "approved",
-          "scheduled",
-          "published",
-          "withdrawn",
-          "archived",
-        ].map((value) => (
-          <Button
-            key={value}
-            type="button"
-            size="sm"
-            aria-pressed={status === value}
-            variant={status === value ? "default" : "outline"}
-            onClick={() => filter(setStatus, value)}
+        <div className="publication-queues__desktop" data-dirty-ignore="">
+          {[["", "全部工作"] as const, ...Object.entries(statuses)].map(
+            ([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                size="sm"
+                aria-pressed={status === value}
+                variant={status === value ? "default" : "outline"}
+                onClick={() => filter(setStatus, value)}
+              >
+                {label}
+              </Button>
+            ),
+          )}
+        </div>
+        <label className="publication-queues__mobile" data-dirty-ignore="">
+          工作队列
+          <Select
+            value={status}
+            aria-label={heading + "工作队列状态"}
+            onChange={(event) => filter(setStatus, event.currentTarget.value)}
           >
-            {value ? statuses[value as keyof typeof statuses] : "全部工作"}
-          </Button>
-        ))}
+            <option value="">全部工作</option>
+            {Object.entries(statuses).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
       </nav>
       <SearchToolbar
         title={heading}

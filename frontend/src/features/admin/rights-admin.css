@@ -261,3 +261,28 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
+
+@media (max-width: 620px) {
+  .rights-table :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: var(--card);
+    border-inline-start: 1px solid var(--border);
+  }
+  .rights-table th:last-child {
+    z-index: 2;
+    background: var(--muted);
+  }
+  .rights-table td:last-child button {
+    min-height: 44px;
+  }
+  .rights-table .rights-id {
+    max-width: 11rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .rights-pagination .rights-actions {
+    flex-wrap: nowrap;
+  }
+}

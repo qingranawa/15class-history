@@ -121,6 +121,32 @@ for (const [theme, width, height] of [
           (element) => element.scrollWidth <= element.clientWidth + 1,
         ),
       ).toBe(true);
+      if (width <= 560) {
+        const metrics = dashboard.locator(".dashboard-metrics");
+        const geometry = await metrics.evaluate((element) =>
+          Array.from(element.children, (child) => {
+            const { x, y, width, height } = child.getBoundingClientRect();
+            return { x, y, width, height };
+          }),
+        );
+        expect(new Set(geometry.map((box) => box.y)).size).toBe(2);
+        const widths = geometry.map((box) => box.width);
+        // Grid tracks divide physical pixels; one subpixel difference is normal.
+        expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(
+          1,
+        );
+        const tasks = await dashboard
+          .locator(".dashboard-panel--tasks")
+          .boundingBox();
+        const grades = await dashboard
+          .locator(".dashboard-panel--grades")
+          .boundingBox();
+        expect(tasks!.y).toBeLessThan(grades!.y);
+        expect(tasks!.y).toBeLessThan(height);
+        await expect(
+          dashboard.getByRole("link", { name: /待审核稿件/ }),
+        ).toBeInViewport();
+      }
       await page.screenshot({
         path: testInfo.outputPath("dashboard-ready.png"),
       });

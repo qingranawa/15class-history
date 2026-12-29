@@ -400,38 +400,52 @@ export function EditorialSection({
     <>
       {!item && (
         <section className="editorial-panel">
-          <div className="editorial-actions">
+          <header className="admin-workspace-heading">
             <h2>{heading}</h2>
-            {mode === "commemorations" && (
-              <Button
-                type="button"
-                variant="outline"
-                aria-expanded={calendarOpen}
-                onClick={() => {
-                  setCalendarOpen((open) => !open);
-                  setCalendarDay(null);
-                  setExpanded(null);
-                }}
-              >
-                纪念日历
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              ref={createTrigger}
-              onClick={() => {
-                if (!discard()) return;
-                setCreating(true);
-                setExpanded(null);
-                setForm((next) => next + 1);
-                setUnavailable(false);
-                editPanel.reveal();
-              }}
-            >
-              新增条目
-            </Button>
-          </div>
+          </header>
+          <SearchToolbar
+            title={heading}
+            fields={{
+              search: { label: `搜索${heading}`, value: searchText },
+            }}
+            count={matches.length}
+            onApply={(next) => {
+              setSearchText(next.search);
+              setExpanded(null);
+            }}
+            actions={
+              <>
+                {mode === "commemorations" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-expanded={calendarOpen}
+                    onClick={() => {
+                      setCalendarOpen((open) => !open);
+                      setCalendarDay(null);
+                      setExpanded(null);
+                    }}
+                  >
+                    纪念日历
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  ref={createTrigger}
+                  onClick={() => {
+                    if (!discard()) return;
+                    setCreating(true);
+                    setExpanded(null);
+                    setForm((next) => next + 1);
+                    setUnavailable(false);
+                    editPanel.reveal();
+                  }}
+                >
+                  新增条目
+                </Button>
+              </>
+            }
+          />
           {unavailable && (
             <p role="alert">
               内容已不存在或不可访问，原表单已清除。请从重新核对的列表选择。
@@ -512,19 +526,6 @@ export function EditorialSection({
                 </p>
               )}
             </section>
-          )}
-          {visibleRows.length > 0 && (
-            <SearchToolbar
-              title={heading}
-              fields={{
-                search: { label: `搜索${heading}`, value: searchText },
-              }}
-              count={matches.length}
-              onApply={(next) => {
-                setSearchText(next.search);
-                setExpanded(null);
-              }}
-            />
           )}
           <ul className="editorial-list">
             {matches.map((row) => {
@@ -627,7 +628,9 @@ export function EditorialSection({
             })}
           </ul>
           {!matches.length && (
-            <p>{visibleRows.length ? "没有匹配条目。" : "暂无条目。"}</p>
+            <EmptyState
+              title={visibleRows.length ? "没有匹配条目。" : "暂无条目。"}
+            />
           )}
         </section>
       )}
@@ -1086,12 +1089,14 @@ export function BiographyWorkspace({
     <>
       {(own || (selected === null && history === null)) && (
         <section className="editorial-panel">
-          <h2>{own ? "本人列传" : "列传管理"}</h2>
-          <p>
-            {own
-              ? "首次创建后发布。本人修改保留现有发布状态，修订历史可查。"
-              : "选择已有列传进行编纂；人物归属由名册核验。"}
-          </p>
+          <header className="admin-workspace-heading">
+            <h2>{own ? "本人列传" : "列传管理"}</h2>
+            <p>
+              {own
+                ? "首次创建后发布。本人修改保留现有发布状态，修订历史可查。"
+                : "选择已有列传进行编纂；人物归属由名册核验。"}
+            </p>
+          </header>
           {!own && (
             <>
               <SearchToolbar

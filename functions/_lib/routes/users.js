@@ -205,8 +205,34 @@ export async function handleListLogs(request, env) {
   }
 
   const query = new URL(request.url).searchParams;
-  const sql = `SELECT al.*, u.username FROM audit_logs al
-     LEFT JOIN users u ON al.user_id = u.id ORDER BY al.created_at DESC, al.id DESC`;
+  const keyword = (query.get("q") ?? "").trim();
+  const action = query.get("action") ?? "";
+  if (
+    query.getAll("q").length > 1 ||
+    query.getAll("action").length > 1 ||
+    keyword.length > 100 ||
+    (action && !/^[a-zA-Z0-9_]{1,64}$/.test(action))
+  )
+    return errorResponse("日志筛选条件无效", 400);
+  // Search metadata only: details may be redacted for plugin credentials.
+  // instr treats wildcard characters literally rather than changing scope.
+  const clauses = [];
+  const binds = [];
+  if (keyword) {
+    clauses.push(
+      "(instr(lower(COALESCE(u.username,'')),lower(?))>0 OR instr(lower(COALESCE(al.target_type,'')),lower(?))>0 OR instr(lower(al.action),lower(?))>0)",
+    );
+    binds.push(keyword, keyword, keyword);
+  }
+  if (action) {
+    clauses.push("al.action=?");
+    binds.push(action);
+  }
+  const sql =
+    `SELECT al.*, u.username FROM audit_logs al
+     LEFT JOIN users u ON al.user_id = u.id` +
+    (clauses.length ? " WHERE " + clauses.join(" AND ") : "") +
+    " ORDER BY al.created_at DESC, al.id DESC";
   const redact = (rows) =>
     auth.credentialType === "plugin"
       ? rows.map((row) => ({
@@ -217,7 +243,7 @@ export async function handleListLogs(request, env) {
   if (query.has("page") || query.has("pageSize")) {
     if (query.has("limit") || query.has("offset"))
       return errorResponse("不得混用分页参数", 400);
-    const page = await collectionRows(env.DB, request, sql, []);
+    const page = await collectionRows(env.DB, request, sql, binds);
     return page.response ?? page.respond(redact(page.results));
   }
   const limit = query.get("limit") ?? "100";
@@ -233,7 +259,7 @@ export async function handleListLogs(request, env) {
     return errorResponse("分页参数无效", 400);
   }
   const { results } = await env.DB.prepare(sql + " LIMIT ? OFFSET ?")
-    .bind(Math.min(Number(limit), 500), Number(offset))
+    .bind(...binds, Math.min(Number(limit), 500), Number(offset))
     .all();
   return jsonResponse(redact(results));
 }

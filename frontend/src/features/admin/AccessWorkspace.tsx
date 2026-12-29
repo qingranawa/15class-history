@@ -1,3 +1,4 @@
+import "./people-mobile-table.css";
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
@@ -421,7 +422,7 @@ export function AccessWorkspace() {
   const targetDenied = target?.kind === "user" ? usersDenied : recordsDenied;
   return (
     <section className="editorial-panel access-workspace">
-      <header className="access-workspace__heading">
+      <header className="access-workspace__heading admin-workspace-heading">
         <div>
           <h2>访问等级</h2>
           <p>管理用户访问权限及史事公开范围。Lv.1 用户须完成班级身份认证。</p>
@@ -490,35 +491,58 @@ export function AccessWorkspace() {
             <EditorQueryState query={usersQuery} label="用户等级" />
           ) : (
             <div
-              className="access-workspace__scroll"
+              className="access-workspace__scroll people-mobile-table access-users-mobile-table"
               role="region"
               aria-label="用户访问等级表格"
               tabIndex={0}
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">用户名</th>
-                    <th scope="col">角色</th>
-                    <th scope="col">班级身份</th>
-                    <th scope="col">当前等级</th>
-                    <th scope="col">实际访问权限</th>
-                    <th scope="col">操作</th>
+              <table role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
+                      用户名
+                    </th>
+                    <th role="columnheader" scope="col">
+                      角色
+                    </th>
+                    <th role="columnheader" scope="col">
+                      班级身份
+                    </th>
+                    <th role="columnheader" scope="col">
+                      当前等级
+                    </th>
+                    <th role="columnheader" scope="col">
+                      实际访问权限
+                    </th>
+                    <th role="columnheader" scope="col">
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {visibleUsers.map((row) => (
-                    <tr key={row.id}>
-                      <td>{row.username}</td>
-                      <td>{roles[row.role] ?? "未知角色"}</td>
-                      <td>{row.roster_exam_no ? "已认证" : "未认证"}</td>
-                      <td>Lv.{row.access_level}</td>
-                      <td>
+                    <tr key={row.id} role="row">
+                      <td role="cell" data-label="用户名">
+                        {row.username}
+                      </td>
+                      <td role="cell" data-label="角色">
+                        {roles[row.role] ?? "未知角色"}
+                      </td>
+                      <td role="cell" data-label="班级身份">
+                        {row.roster_exam_no ? "已认证" : "未认证"}
+                      </td>
+                      <td role="cell" data-label="当前等级">
+                        Lv.{row.access_level}
+                      </td>
+                      <td role="cell" data-label="实际访问权限">
                         {isHighestCommitteeRole(row.role)
                           ? "全部访问"
                           : "Lv." + row.access_level + " 及以下"}
                       </td>
-                      <td>
+                      <td
+                        role="cell"
+                        className="people-mobile-table__operations"
+                      >
                         <Button
                           variant="ghost"
                           size="sm"
@@ -618,15 +642,15 @@ export function AccessWorkspace() {
             <EditorQueryState query={recordsQuery} label="史事等级" />
           ) : (
             <div
-              className="access-workspace__scroll"
+              className="access-workspace__scroll people-mobile-table access-records-mobile-table"
               role="region"
               aria-label="史事访问等级表格"
               tabIndex={0}
             >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">
+              <table role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th role="columnheader" scope="col">
                       <Checkbox
                         aria-label="选择当前筛选的全部史事"
                         checked={allSelected}
@@ -645,19 +669,33 @@ export function AccessWorkspace() {
                         }
                       />
                     </th>
-                    <th scope="col">编号</th>
-                    <th scope="col">史事标题</th>
-                    <th scope="col">学期</th>
-                    <th scope="col">栏目</th>
-                    <th scope="col">审核状态</th>
-                    <th scope="col">访问等级</th>
-                    <th scope="col">操作</th>
+                    <th role="columnheader" scope="col">
+                      编号
+                    </th>
+                    <th role="columnheader" scope="col">
+                      史事标题
+                    </th>
+                    <th role="columnheader" scope="col">
+                      学期
+                    </th>
+                    <th role="columnheader" scope="col">
+                      栏目
+                    </th>
+                    <th role="columnheader" scope="col">
+                      审核状态
+                    </th>
+                    <th role="columnheader" scope="col">
+                      访问等级
+                    </th>
+                    <th role="columnheader" scope="col">
+                      操作
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {visibleRecords.map((row) => (
-                    <tr key={row.id}>
-                      <td>
+                    <tr key={row.id} role="row">
+                      <td role="cell" data-label="选择史事">
                         <Checkbox
                           aria-label={"选择史事 #" + row.id}
                           checked={selected.includes(row.id)}
@@ -672,13 +710,28 @@ export function AccessWorkspace() {
                           }}
                         />
                       </td>
-                      <td>#{row.id}</td>
-                      <td>{row.title}</td>
-                      <td>{row.grade}</td>
-                      <td>{categories[row.type] ?? "未知栏目"}</td>
-                      <td>{statuses[row.status] ?? "未知状态"}</td>
-                      <td>Lv.{row.access_level}</td>
-                      <td>
+                      <td role="cell" data-label="编号">
+                        #{row.id}
+                      </td>
+                      <td role="cell" data-label="史事标题">
+                        {row.title}
+                      </td>
+                      <td role="cell" data-label="学期">
+                        {row.grade}
+                      </td>
+                      <td role="cell" data-label="栏目">
+                        {categories[row.type] ?? "未知栏目"}
+                      </td>
+                      <td role="cell" data-label="审核状态">
+                        {statuses[row.status] ?? "未知状态"}
+                      </td>
+                      <td role="cell" data-label="访问等级">
+                        Lv.{row.access_level}
+                      </td>
+                      <td
+                        role="cell"
+                        className="people-mobile-table__operations"
+                      >
                         <Button
                           type="button"
                           variant="ghost"

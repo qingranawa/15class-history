@@ -1,7 +1,7 @@
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { ApiError } from "@/api/client";
 import { writeError } from "@/features/editorial/lifecycle";
-import { useRef, useState, type FormEvent } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { effectiveContentAccessLevel } from "@/session/committee-roles";
 import { Input, Select, Textarea } from "@/components/ui/controls";
@@ -15,6 +15,7 @@ import {
 } from "./roster-import";
 import "./admin-directory-table.css";
 import "./roster-workflow.css";
+import "./people-mobile-table.css";
 
 import {
   EditorQueryState,
@@ -177,6 +178,11 @@ function Roster() {
   const [search, setSearch] = useState("");
   const [binding, setBinding] = useState("");
   const [entriesText, setEntriesText] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const importHeading = useRef<HTMLHeadingElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const viewChanged = useRef(false);
+  const focusIndividual = useRef(false);
   const [individualExam, setIndividualExam] = useState("");
   const [individualName, setIndividualName] = useState("");
   const [fileError, setFileError] = useState("");
@@ -184,6 +190,27 @@ function Roster() {
   const draftField = useRef<HTMLTextAreaElement>(null);
   const individualField = useRef<HTMLInputElement>(null);
   const bindingForms = useRef(new Map<string, HTMLFormElement>());
+  const hasImportDraft = Boolean(
+    entriesText.trim() || individualExam.trim() || individualName.trim(),
+  );
+  // Keep both forms mounted while switching workbench views. The shared dirty
+  // registry retains each form's baseline; leaving the entire module still
+  // requires the ordinary discard confirmation.
+  useLayoutEffect(() => {
+    if (!viewChanged.current) return;
+    viewChanged.current = false;
+    if (importOpen && focusIndividual.current) {
+      focusIndividual.current = false;
+      individualField.current?.focus();
+    } else {
+      (importOpen ? importHeading.current : listHeading.current)?.focus();
+    }
+  }, [importOpen]);
+  function switchView(open: boolean) {
+    if (op.busy || fileReading) return;
+    viewChanged.current = true;
+    setImportOpen(open);
+  }
   const preview = previewRoster(entriesText);
   const validPreview =
     !preview.error &&
@@ -238,10 +265,17 @@ function Roster() {
   const metaRevision = meta.revision;
   return (
     <>
-      <section className="editorial-panel">
-        <h2>名册与身份绑定</h2>
-        <p>本人登录后输入准确姓名和完整考号，即可在账户页完成身份绑定。</p>
-        <p role="status">{op.notice}</p>
+      <section
+        className="editorial-panel roster-working-view"
+        hidden={importOpen}
+      >
+        <header className="admin-workspace-heading">
+          <h2 ref={listHeading} tabIndex={-1}>
+            名册与身份绑定
+          </h2>
+          <p>本人登录后输入准确姓名和完整考号，即可在账户页完成身份绑定。</p>
+        </header>
+        {!importOpen && <p role="status">{op.notice}</p>}
 
         <p>
           共 {rows.length} 人 · 已绑定{" "}
@@ -277,54 +311,84 @@ function Roster() {
             setBinding(next.binding);
           }}
           actions={
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              disabled={op.busy}
-              onClick={() => {
-                void reload();
-              }}
-            >
-              重新读取名册
-            </Button>
+            <>
+              <Button
+                type="button"
+                size="sm"
+                disabled={op.busy || fileReading}
+                onClick={() => switchView(true)}
+              >
+                {hasImportDraft ? "继续导入草稿" : "批量导入 / 更新"}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                disabled={op.busy}
+                onClick={() => {
+                  void reload();
+                }}
+              >
+                重新读取名册
+              </Button>
+            </>
           }
         />
         {visibleRows?.length === 0 && <p>没有匹配的名册条目。</p>}
         <div
-          className="access-workspace__scroll admin-directory-table"
+          className="access-workspace__scroll admin-directory-table people-mobile-table roster-mobile-table"
           role="region"
           aria-label="班级名册表格"
           tabIndex={0}
         >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">考号</th>
-                <th scope="col">姓名</th>
-                <th scope="col">绑定状态</th>
-                <th scope="col">激活尝试次数</th>
-                <th scope="col">操作</th>
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" scope="col">
+                  考号
+                </th>
+                <th role="columnheader" scope="col">
+                  姓名
+                </th>
+                <th role="columnheader" scope="col">
+                  绑定状态
+                </th>
+                <th role="columnheader" scope="col">
+                  激活尝试次数
+                </th>
+                <th role="columnheader" scope="col">
+                  操作
+                </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {visibleRows?.map((row) => (
-                <tr key={row.exam_no}>
-                  <td className="admin-directory-table__numeric">
+                <tr key={row.exam_no} role="row">
+                  <td
+                    role="cell"
+                    data-label="考号"
+                    className="admin-directory-table__numeric"
+                  >
                     {row.exam_no}
                   </td>
-                  <td>{row.legal_name}</td>
-                  <td>
+                  <td role="cell" data-label="姓名">
+                    {row.legal_name}
+                  </td>
+                  <td role="cell" data-label="绑定状态">
                     {row.revoked_at
                       ? "已撤销"
                       : row.bound_at
                         ? "已绑定" + (row.username ? " · " + row.username : "")
                         : "未绑定"}
                   </td>
-                  <td className="admin-directory-table__numeric">
+                  <td
+                    role="cell"
+                    data-label="激活尝试次数"
+                    className="admin-directory-table__numeric"
+                  >
                     {row.activation_attempts}
                   </td>
-                  <td>
+                  <td role="cell" className="people-mobile-table__operations">
                     <div className="admin-directory-table__actions">
                       {row.bound_at && canBind && (
                         <form
@@ -516,10 +580,12 @@ function Roster() {
                             setIndividualExam(row.exam_no);
                             setIndividualName(row.legal_name);
                             const field = individualField.current;
-                            field?.focus();
+                            // The hidden, mounted form already owns the baseline.
                             field?.dispatchEvent(
                               new Event("form-draft-change", { bubbles: true }),
                             );
+                            focusIndividual.current = true;
+                            switchView(true);
                           }}
                         >
                           编辑未绑定名册
@@ -533,8 +599,39 @@ function Roster() {
           </table>
         </div>
       </section>
-      <section className="editorial-panel">
-        <h2>批量导入 / 更新未绑定条目</h2>
+      <section
+        className="editorial-panel roster-working-view"
+        hidden={!importOpen}
+      >
+        <div className="roster-import-header admin-workspace-heading">
+          <h2 ref={importHeading} tabIndex={-1}>
+            批量导入 / 更新未绑定条目
+          </h2>
+          <div className="roster-template-actions">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={op.busy || fileReading}
+              onClick={() => switchView(false)}
+            >
+              返回名册
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={op.busy || fileReading}
+              onClick={() => void reload()}
+            >
+              重新读取名册
+            </Button>
+          </div>
+        </div>
+        {hasImportDraft && (
+          <p>返回名册不会丢弃本页导入草稿；离开管理模块仍需确认未保存内容。</p>
+        )}
+        {importOpen && <p role="status">{op.notice}</p>}
         <form
           className="editorial-form"
           method="post"

@@ -19,6 +19,8 @@ const labels = new Map([
   ["update_config", "更新系统配置"],
 ]);
 
+export const auditActionOptions = [...labels.entries()] as const;
+
 export function auditActionLabel(action: string) {
   return labels.get(action) ?? "其他操作";
 }

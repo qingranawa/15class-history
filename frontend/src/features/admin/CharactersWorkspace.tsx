@@ -2,8 +2,7 @@ import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useState } from "react";
 import { z } from "zod/mini";
 import { Button } from "@/components/ui/button";
-import { PersonCardContent } from "@/components/shared/PersonCardContent";
-import "@/features/records/people.css";
+import { Ellipsis } from "lucide-react";
 import "./characters-admin.css";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/states";
@@ -194,83 +193,153 @@ export function CharactersWorkspace({
   if (!allowed) return <EmptyState title="没有权限管理人物" />;
   return (
     <section className="admin-characters">
-      <h1>相关人物</h1>
-      <p>查看和维护班史人物档案。</p>
-      <div className="editorial-actions">
-        <SearchToolbar
-          title="人物档案"
-          fields={{
-            search: {
-              label: "搜索人物档案",
-              value: search,
-              placeholder: "按姓名、史称或特征搜索",
-            },
-          }}
-          count={visible?.length}
-          onApply={(next) => {
-            setSearch(next.search);
-          }}
-        />
-        <Button
-          type="button"
-          disabled={query.isError}
-          onClick={() => {
-            if (confirmDiscard()) setEditor({ mode: "new" });
-          }}
-        >
-          添加人物
-        </Button>
-      </div>
+      <header className="admin-workspace-heading">
+        <h1>相关人物</h1>
+        <p>查看和维护班史人物档案。</p>
+      </header>
+      <SearchToolbar
+        title="人物档案"
+        fields={{
+          search: {
+            label: "搜索人物档案",
+            value: search,
+            placeholder: "按姓名、史称或特征搜索",
+          },
+        }}
+        count={visible?.length}
+        onApply={(next) => {
+          setSearch(next.search);
+        }}
+        actions={
+          <Button
+            type="button"
+            size="sm"
+            disabled={query.isError}
+            onClick={() => {
+              if (confirmDiscard()) setEditor({ mode: "new" });
+            }}
+          >
+            添加人物
+          </Button>
+        }
+      />
       {notice && <p role={notice.error ? "alert" : "status"}>{notice.text}</p>}
       {!rows ? (
         <EditorQueryState query={query} label="人物档案" />
       ) : visible?.length ? (
-        <ul className="archive-person-grid admin-person-grid">
-          {visible.map((row) => (
-            <li key={row.id}>
-              <article className="archive-person-card">
-                <PersonCardContent person={row} management />
-                <div className="admin-person-actions">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setEditor({ mode: "view", id: row.id })}
-                  >
-                    查看
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={query.isError || pending}
-                    onClick={() => {
-                      if (confirmDiscard())
-                        setEditor({ mode: "edit", id: row.id });
-                    }}
-                  >
-                    编辑
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={
-                      effectiveContentAccessLevel(identity) < 5 ||
-                      pending ||
-                      query.isError
-                    }
-                    title={
-                      effectiveContentAccessLevel(identity) < 5
-                        ? "删除人物需要 Lv.5 或委员会最高权限"
-                        : undefined
-                    }
-                    onClick={() => setDeleting(row)}
-                  >
-                    删除
-                  </Button>
-                </div>
-              </article>
-            </li>
-          ))}
-        </ul>
+        <div className="admin-person-directory">
+          <table aria-label="人物档案">
+            <thead>
+              <tr>
+                <th scope="col">姓名与别号</th>
+                <th scope="col" className="admin-person-directory__metadata">
+                  基本信息
+                </th>
+                <th scope="col" className="admin-person-directory__profile">
+                  特征与简介
+                </th>
+                <th scope="col" className="admin-person-directory__operation">
+                  操作
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => (
+                <tr key={row.id}>
+                  <th scope="row">
+                    <strong>{row.name}</strong>
+                    {!!row.nicknames.length && (
+                      <span className="admin-person-directory__secondary">
+                        {row.nicknames.join(" · ")}
+                      </span>
+                    )}
+                  </th>
+                  <td className="admin-person-directory__metadata">
+                    <span>{row.gender || "性别不详"}</span>
+                    <span className="admin-person-directory__secondary">
+                      初龄 {firstAge(row) || "不详"}
+                    </span>
+                  </td>
+                  <td className="admin-person-directory__profile">
+                    {row.traits && (
+                      <span className="admin-person-directory__traits">
+                        {row.traits}
+                      </span>
+                    )}
+                    <span className="admin-person-directory__secondary admin-person-directory__excerpt">
+                      {row.desc || row.description || "暂无简介"}
+                    </span>
+                  </td>
+                  <td className="admin-person-directory__operation">
+                    <div className="admin-person-actions">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditor({ mode: "view", id: row.id })}
+                      >
+                        查看
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={query.isError || pending}
+                        onClick={() => {
+                          if (confirmDiscard())
+                            setEditor({ mode: "edit", id: row.id });
+                        }}
+                      >
+                        编辑
+                      </Button>
+                      <details
+                        className="admin-person-actions__more"
+                        onKeyDown={(event) => {
+                          if (
+                            event.key === "Escape" &&
+                            event.currentTarget.open
+                          ) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.currentTarget.open = false;
+                            event.currentTarget
+                              .querySelector("summary")
+                              ?.focus();
+                          }
+                        }}
+                      >
+                        <summary aria-label={`更多操作：${row.name}`}>
+                          <Ellipsis size={18} aria-hidden="true" />
+                        </summary>
+                        <div className="admin-person-actions__menu">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="admin-person-actions__delete"
+                            disabled={
+                              effectiveContentAccessLevel(identity) < 5 ||
+                              pending ||
+                              query.isError
+                            }
+                            title={
+                              effectiveContentAccessLevel(identity) < 5
+                                ? "删除人物需要 Lv.5 或委员会最高权限"
+                                : undefined
+                            }
+                            onClick={() => setDeleting(row)}
+                          >
+                            删除
+                          </Button>
+                        </div>
+                      </details>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <EmptyState
           title={search.trim() ? "没有匹配的人物档案" : "暂无人物档案"}

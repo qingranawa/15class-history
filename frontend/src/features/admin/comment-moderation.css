@@ -75,3 +75,20 @@
 .comment-moderation__rights a {
   text-decoration: underline;
 }
+
+@media (max-width: 620px) {
+  .comment-moderation__list :is(th, td):last-child {
+    position: sticky;
+    right: 0;
+    z-index: 1;
+    background: var(--card);
+    border-inline-start: 1px solid var(--border);
+  }
+  .comment-moderation__list th:last-child {
+    z-index: 2;
+    background: var(--muted);
+  }
+  .comment-moderation__list td:last-child button {
+    min-height: 44px;
+  }
+}

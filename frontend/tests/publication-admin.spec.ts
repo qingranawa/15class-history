@@ -458,3 +458,74 @@ test("草稿保存回读失败时保留原内容并只重新读取", async ({ pa
     ),
   ).toHaveLength(1);
 });
+
+for (const [width, theme] of [
+  [390, "dark"],
+  [1440, "light"],
+] as const) {
+  test(`公告文件工作队列在 ${width}px ${theme} 完整可发现并真实筛选`, async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: theme });
+    const calls = await fixture(page, true, { total: 41 });
+    for (const [tab, title, kind] of [
+      ["announcements", "公告管理", "announcement"],
+      ["documents", "文件管理", "document"],
+    ] as const) {
+      await page.goto(base + "/admin?tab=" + tab);
+      const queue = page.getByRole("navigation", { name: title + "工作队列" });
+      await expect(queue).toBeVisible({ timeout: 15_000 });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.getByRole("button", { name: "下一页" }).click();
+      await expect(page.getByText("共 41 项 · 第 2 页")).toBeVisible();
+      const statuses = [
+        "全部工作",
+        "草稿",
+        "待审核",
+        "已审核通过",
+        "已退回",
+        "定时发布",
+        "已发布",
+        "已撤回",
+        "已归档",
+      ];
+      if (width === 390) {
+        const selector = queue.getByRole("combobox", {
+          name: title + "工作队列状态",
+        });
+        await expect(selector).toBeVisible();
+        await selector.click();
+        for (const label of statuses)
+          await expect(
+            page.getByRole("option", { name: label, exact: true }),
+          ).toBeVisible();
+        await page.getByRole("option", { name: "已退回" }).click();
+        await expect(selector).toContainText("已退回");
+      } else {
+        for (const label of statuses)
+          await expect(
+            queue.getByRole("button", { name: label, exact: true }),
+          ).toBeVisible();
+        await queue.getByRole("button", { name: "已退回" }).click();
+        await expect(
+          queue.getByRole("button", { name: "已退回" }),
+        ).toHaveAttribute("aria-pressed", "true");
+      }
+      await expect(page.getByText("共 41 项 · 第 1 页")).toBeVisible();
+      await expect
+        .poll(() =>
+          calls.some(
+            (call) =>
+              call.path === "/api/publications/admin/" + kind &&
+              new URLSearchParams(call.url.split("?")[1]).get("status") ===
+                "rejected" &&
+              new URLSearchParams(call.url.split("?")[1]).get("page") === "1",
+          ),
+        )
+        .toBe(true);
+    }
+    expect(calls.filter((call) => call.method !== "GET")).toHaveLength(0);
+  });
+}

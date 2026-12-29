@@ -686,7 +686,22 @@ for (const [theme, width] of [
         await expect(
           page.getByRole("row").filter({ hasText: "合成草稿" }),
         ).toHaveCount(0);
-        await page.getByRole("checkbox", { name: "选择史事 #10" }).check();
+        const recordRow = page
+          .getByRole("row")
+          .filter({ hasText: "合成已发布史事" });
+        const adjust = recordRow.getByRole("button", { name: "调整" });
+        expect(
+          await adjust.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.left >= 0 && rect.right <= innerWidth + 1;
+          }),
+        ).toBe(true);
+        await page
+          .getByRole("checkbox", { name: "选择当前筛选的全部史事" })
+          .check();
+        await expect(
+          page.getByRole("checkbox", { name: "选择史事 #10" }),
+        ).toBeChecked();
         await expect(
           page.getByRole("button", { name: "应用调整" }),
         ).toBeVisible();

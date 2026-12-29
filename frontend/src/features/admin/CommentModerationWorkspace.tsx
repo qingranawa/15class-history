@@ -1,5 +1,6 @@
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Textarea } from "@/components/ui/controls";
@@ -27,6 +28,28 @@ import "./comment-moderation.css";
 const endpoint = "/api/record-comments/admin";
 type Status = keyof typeof commentStatuses;
 type Review = OwnComment & { can_moderate: boolean };
+
+function CommentListState<T>({ query }: { query: UseQueryResult<T> }) {
+  if (query.error instanceof ApiError) {
+    if (query.error.status === 403)
+      return (
+        <ErrorState
+          title="未获评论审议授权"
+          description="当前账号或评论运营政策未授予审议权限。正式授权完成后可重新检查；未展示评论内容。"
+          retryLabel="重新检查授权"
+          onRetry={() => void query.refetch()}
+        />
+      );
+    if (query.error.status === 401)
+      return (
+        <ErrorState
+          title="当前会话已失效"
+          description="请重新登录管理后台后查看评论审议列表。"
+        />
+      );
+  }
+  return <EditorQueryState query={query} label="评论列表" />;
+}
 
 function ReviewForm({
   item,
@@ -225,6 +248,8 @@ export function CommentModerationWorkspace() {
   );
   const settings = !config.isError ? queryData(config) : undefined;
   const result = queryData(list);
+  const listDenied =
+    list.error instanceof ApiError && [401, 403].includes(list.error.status);
   function closeDetail() {
     if (!confirmDiscard()) return;
     setSelected(null);
@@ -246,7 +271,7 @@ export function CommentModerationWorkspace() {
           </Button>
         </header>
         {!result ? (
-          <EditorQueryState query={list} label="评论列表" />
+          <CommentListState query={list} />
         ) : (
           <>
             <dl className="comment-moderation__metadata">
@@ -320,14 +345,29 @@ export function CommentModerationWorkspace() {
       className="comment-moderation"
       aria-labelledby="comment-moderation-title"
     >
-      <header>
+      <header className="admin-workspace-heading">
         <h1 id="comment-moderation-title">评论审议</h1>
         <p>雁过留声 · 评论公开前进行独立审核，不显示真实账号或姓名。</p>
       </header>
       {config.isError ? (
         <ErrorState
-          title="运营配置不可读取"
-          onRetry={() => void config.refetch()}
+          title={
+            config.error instanceof ApiError && config.error.status === 403
+              ? "未获评论运营配置查看授权"
+              : config.error instanceof ApiError && config.error.status === 401
+                ? "当前会话已失效"
+                : "运营配置不可读取"
+          }
+          {...(config.error instanceof ApiError && config.error.status === 403
+            ? {
+                description:
+                  "此账号无权读取运营配置。审核能力始终由服务器决定。",
+              }
+            : {})}
+          {...(config.error instanceof ApiError &&
+          [401, 403].includes(config.error.status)
+            ? {}
+            : { onRetry: () => void config.refetch() })}
         />
       ) : settings ? (
         <p role="status">
@@ -343,6 +383,7 @@ export function CommentModerationWorkspace() {
       )}
       <SearchToolbar
         title="评论"
+        disabled={listDenied}
         fields={{
           record: {
             label: "关联史事编号",
@@ -375,7 +416,7 @@ export function CommentModerationWorkspace() {
         }}
       />
       {!result ? (
-        <EditorQueryState query={list} label="评论列表" />
+        <CommentListState query={list} />
       ) : (
         <>
           <div
@@ -405,7 +446,7 @@ export function CommentModerationWorkspace() {
             <p>当前无相应评论。</p>
           ) : (
             <div
-              className="access-workspace__scroll admin-directory-table"
+              className="access-workspace__scroll admin-directory-table comment-moderation__list"
               role="region"
               aria-label="评论审议列表"
               tabIndex={0}

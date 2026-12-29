@@ -91,7 +91,7 @@ test("人物编辑成功后仍可读取明确状态消息", async ({ page }, tes
   const fixture = await isolatedAdmin(page);
   try {
     await page.goto("/admin?tab=characters");
-    const person = page.getByRole("article").filter({ hasText: "合成人物甲" });
+    const person = page.getByRole("row").filter({ hasText: "合成人物甲" });
     const trigger = person.getByRole("button", { name: "编辑", exact: true });
     await trigger.focus();
     await page.keyboard.press("Enter");
