@@ -1,0 +1,850 @@
+{
+  "browser": "160.0.8195.19",
+  "renderContext": {
+    "profile": "ubuntu-hosted-runner",
+    "configuredContainerImage": null,
+    "osRelease": {
+      "VERSION_ID": "26.04",
+      "VERSION_CODENAME": "resolute",
+      "ID": "ubuntu"
+    },
+    "platform": "linux",
+    "architecture": "x64",
+    "kernelRelease": "7.0.0-1021-aws",
+    "runnerImage": "ubuntu26",
+    "runnerImageVersion": "20261214.36.1",
+    "engine": "chromium",
+    "browserVersion": "160.0.8195.19",
+    "sourceCommit": "4346ade09797777277ea56eba6a147f8983a81e0",
+    "sourceTree": "d92af1c830ddd1e413a71fcc9870ae78fc84b4d7"
+  },
+  "reviewedBaselines": {
+    "home": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+    "guide": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+    "contribute": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+    "joinus": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+    "login": "1e683f8115e61322626e9aa77bf2064f31d35244",
+    "account": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+    "submit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+    "admin": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+    "editorial": "1e683f8115e61322626e9aa77bf2064f31d35244",
+    "principle": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b"
+  },
+  "pixelThreshold": 0.1,
+  "maxChangedPercent": 2,
+  "comparisons": [
+    {
+      "key": "home-320x900-light",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2202,
+      "percent": 0.7645833333333334
+    },
+    {
+      "key": "home-320x900-dark",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2279,
+      "percent": 0.7913194444444445
+    },
+    {
+      "key": "home-375x900-light",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2312,
+      "percent": 0.685037037037037
+    },
+    {
+      "key": "home-375x900-dark",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2389,
+      "percent": 0.7078518518518518
+    },
+    {
+      "key": "home-390x900-light",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2342,
+      "percent": 0.6672364672364672
+    },
+    {
+      "key": "home-390x900-dark",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2419,
+      "percent": 0.6891737891737892
+    },
+    {
+      "key": "home-430x900-light",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2422,
+      "percent": 0.6258397932816537
+    },
+    {
+      "key": "home-430x900-dark",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 2499,
+      "percent": 0.6457364341085271
+    },
+    {
+      "key": "home-768x900-light",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "home-768x900-dark",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "home-1440x900-light",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 1712,
+      "percent": 0.13209876543209875
+    },
+    {
+      "key": "home-1440x900-dark",
+      "baselineCommit": "b4fefaf69b60fa8de5648c6dedf7f8c7c16271e7",
+      "changed": 1773,
+      "percent": 0.13680555555555554
+    },
+    {
+      "key": "guide-320x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 429,
+      "percent": 0.14895833333333333
+    },
+    {
+      "key": "guide-320x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 447,
+      "percent": 0.15520833333333334
+    },
+    {
+      "key": "guide-375x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.14844444444444443
+    },
+    {
+      "key": "guide-375x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.14755555555555555
+    },
+    {
+      "key": "guide-390x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.14273504273504273
+    },
+    {
+      "key": "guide-390x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.14188034188034188
+    },
+    {
+      "key": "guide-430x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.12945736434108526
+    },
+    {
+      "key": "guide-430x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.12868217054263564
+    },
+    {
+      "key": "guide-768x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.0724826388888889
+    },
+    {
+      "key": "guide-768x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.0720486111111111
+    },
+    {
+      "key": "guide-1440x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 2641,
+      "percent": 0.2037808641975309
+    },
+    {
+      "key": "guide-1440x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 2745,
+      "percent": 0.21180555555555558
+    },
+    {
+      "key": "contribute-320x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 429,
+      "percent": 0.14895833333333333
+    },
+    {
+      "key": "contribute-320x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 447,
+      "percent": 0.15520833333333334
+    },
+    {
+      "key": "contribute-375x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.14844444444444443
+    },
+    {
+      "key": "contribute-375x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.14755555555555555
+    },
+    {
+      "key": "contribute-390x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.14273504273504273
+    },
+    {
+      "key": "contribute-390x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.14188034188034188
+    },
+    {
+      "key": "contribute-430x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.12945736434108526
+    },
+    {
+      "key": "contribute-430x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.12868217054263564
+    },
+    {
+      "key": "contribute-768x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.0724826388888889
+    },
+    {
+      "key": "contribute-768x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.0720486111111111
+    },
+    {
+      "key": "contribute-1440x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 2655,
+      "percent": 0.20486111111111113
+    },
+    {
+      "key": "contribute-1440x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 2748,
+      "percent": 0.21203703703703705
+    },
+    {
+      "key": "joinus-320x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "joinus-320x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "joinus-375x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "joinus-375x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "joinus-390x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 3125,
+      "percent": 0.8903133903133903
+    },
+    {
+      "key": "joinus-390x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 3271,
+      "percent": 0.931908831908832
+    },
+    {
+      "key": "joinus-430x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 1969,
+      "percent": 0.5087855297157623
+    },
+    {
+      "key": "joinus-430x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 2060,
+      "percent": 0.5322997416020672
+    },
+    {
+      "key": "joinus-768x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 4102,
+      "percent": 0.5934606481481481
+    },
+    {
+      "key": "joinus-768x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 4260,
+      "percent": 0.6163194444444444
+    },
+    {
+      "key": "joinus-1440x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "joinus-1440x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-320x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-320x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-375x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-375x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-390x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-390x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-430x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-430x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-768x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-768x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-1440x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "login-1440x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-320x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-320x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-375x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-375x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-390x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-390x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-430x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-430x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-768x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-768x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-1440x900-light",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "account-1440x900-dark",
+      "baselineCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-320x900-light",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-320x900-dark",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-375x900-light",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-375x900-dark",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-390x900-light",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-390x900-dark",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-430x900-light",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-430x900-dark",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-768x900-light",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-768x900-dark",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 0,
+      "percent": 0
+    },
+    {
+      "key": "submit-1440x900-light",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 1979,
+      "percent": 0.15270061728395062
+    },
+    {
+      "key": "submit-1440x900-dark",
+      "baselineCommit": "79e9a62c2c761522ca4a9a3877b4995963a27676",
+      "changed": 2093,
+      "percent": 0.1614969135802469
+    },
+    {
+      "key": "admin-320x900-light",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 26986,
+      "historicalPercent": 9.370138888888889,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "658ea0a78b00b4614481a6783f61889e87684e6a5508fc566bc3e1ffaa304ecd"
+    },
+    {
+      "key": "admin-320x900-dark",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 27680,
+      "historicalPercent": 9.61111111111111,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "afc1ef815699abee084fd2af23e9ae6643a43fdb987290202fa81c22c2110e50"
+    },
+    {
+      "key": "admin-375x900-light",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 29436,
+      "historicalPercent": 8.721777777777778,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "c530f1bbaca55a573956f50a2bef0c098b8e4d44b2a479b4f2fac2628e001e40"
+    },
+    {
+      "key": "admin-375x900-dark",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 30221,
+      "historicalPercent": 8.954370370370372,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "cf08f4c5a7ce11a2b532cba8ec198025d60cee90820b945a02a36cf25e4f3b93"
+    },
+    {
+      "key": "admin-390x900-light",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 29938,
+      "historicalPercent": 8.529344729344729,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "3e23dae317524ddb5dc9c9b791503c824c9fd03971af73b5cbce4e761e03b122"
+    },
+    {
+      "key": "admin-390x900-dark",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 30720,
+      "historicalPercent": 8.752136752136753,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "d08020097a09b0646b90c3a81fb16873f7fcbcfbd5bd656448f67833a5d9f690"
+    },
+    {
+      "key": "admin-430x900-light",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 31316,
+      "historicalPercent": 8.091989664082687,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "655e569ea4431b2aa8cd7c4812a8dcae220cdb5aa9d860988c3910c6f9fb4cee"
+    },
+    {
+      "key": "admin-430x900-dark",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 32075,
+      "historicalPercent": 8.28811369509044,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "bc415830651902739b4d2fcbdab9d91168cdcfd8b70f7afcbabbf83d914cb7cc"
+    },
+    {
+      "key": "admin-768x900-light",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 47626,
+      "historicalPercent": 6.890335648148148,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "f09bc94038986fc2d98b08ef535c51f608abc98e53feb7c9f3ca17a48edc605a"
+    },
+    {
+      "key": "admin-768x900-dark",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 48722,
+      "historicalPercent": 7.048900462962964,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "6ab70933dfbe0017df1679c30aefe17d5a184e533b5f55c01f7cab561fc58bab"
+    },
+    {
+      "key": "admin-1440x900-light",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 23223,
+      "percent": 1.791898148148148
+    },
+    {
+      "key": "admin-1440x900-dark",
+      "baselineCommit": "87613ad3a3560213bf2ab974abf8c421f254baa6",
+      "changed": 24265,
+      "percent": 1.8722993827160492
+    },
+    {
+      "key": "editorial-320x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 14152,
+      "historicalPercent": 4.913888888888889,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "07001bb807095edfe8e147b505c57cfe2f908642a81d2e6a6caa2017b84f4735"
+    },
+    {
+      "key": "editorial-320x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 14479,
+      "historicalPercent": 5.027430555555556,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "f9123e98635d7e5ead93c04a5ae4bcd35123cbc66a6ac07175c6606c54b36b09"
+    },
+    {
+      "key": "editorial-375x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 14787,
+      "historicalPercent": 4.381333333333334,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "a45d75caa9122e771685260331552c4d4b3ef0c127ca002acd6c75ef29e17abd"
+    },
+    {
+      "key": "editorial-375x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 15147,
+      "historicalPercent": 4.488,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "eec4c7a3ef56c5acc1da3ccdf09bdaf96bf0817546817485986a8ca64b377436"
+    },
+    {
+      "key": "editorial-390x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 14961,
+      "historicalPercent": 4.262393162393162,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "8a7ee173029f0fa094c5634a316552b59955a624f0e1153d0f5df1de75a5207b"
+    },
+    {
+      "key": "editorial-390x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 15305,
+      "historicalPercent": 4.360398860398861,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "6598e08dd474c11f71ef6bd4a56944dbb165a88a2bd0e5141805a72e549f9362"
+    },
+    {
+      "key": "editorial-430x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 16012,
+      "historicalPercent": 4.137467700258398,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "239bd7d0a29f9bcf85757caf17dde9cccc915b206c5e1b0f351eb43b51d15405"
+    },
+    {
+      "key": "editorial-430x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 16403,
+      "historicalPercent": 4.238501291989664,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "02819c8683141c7809924e8f47ebfbaa20168067256524c9bb88cb644cebf204"
+    },
+    {
+      "key": "editorial-768x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 19919,
+      "historicalPercent": 2.8817997685185186,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "a364861699d17c4c0e30c8d9c96f57750ab5ebb96add1aa34ccdaf6b0cb04a92"
+    },
+    {
+      "key": "editorial-768x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 20303,
+      "historicalPercent": 2.937355324074074,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "a8528696ec1a36ea817024b8e9614000ed9c4205090da185d47bb8a7cbec6514"
+    },
+    {
+      "key": "editorial-1440x900-light",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 27669,
+      "percent": 2.1349537037037036,
+      "historicalChanged": 25062,
+      "historicalPercent": 1.9337962962962962,
+      "approvedSourceCommit": "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
+      "approvedAfterPngSha256": "776cd658d8700c826179715e3e6c8453e4d7b7c108f661cdbf8e1eb753fe46f3"
+    },
+    {
+      "key": "editorial-1440x900-dark",
+      "baselineCommit": "1e683f8115e61322626e9aa77bf2064f31d35244",
+      "changed": 0,
+      "percent": 0,
+      "historicalChanged": 25506,
+      "historicalPercent": 1.9680555555555554,
+      "approvedSourceCommit": "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      "approvedAfterPngSha256": "eadedae7860ff35dafe6e915599b939a44b64251094b878346363dc38896ee26"
+    },
+    {
+      "key": "principle-320x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 429,
+      "percent": 0.14895833333333333
+    },
+    {
+      "key": "principle-320x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 447,
+      "percent": 0.15520833333333334
+    },
+    {
+      "key": "principle-375x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.14844444444444443
+    },
+    {
+      "key": "principle-375x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.14755555555555555
+    },
+    {
+      "key": "principle-390x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.14273504273504273
+    },
+    {
+      "key": "principle-390x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.14188034188034188
+    },
+    {
+      "key": "principle-430x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.12945736434108526
+    },
+    {
+      "key": "principle-430x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.12868217054263564
+    },
+    {
+      "key": "principle-768x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 501,
+      "percent": 0.0724826388888889
+    },
+    {
+      "key": "principle-768x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 498,
+      "percent": 0.0720486111111111
+    },
+    {
+      "key": "principle-1440x900-light",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 2771,
+      "percent": 0.2138117283950617
+    },
+    {
+      "key": "principle-1440x900-dark",
+      "baselineCommit": "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
+      "changed": 2917,
+      "percent": 0.22507716049382717
+    }
+  ],
+  "failures": [
+    "editorial-1440x900-light: 2.1350%"
+  ],
+  "captureFailures": [],
+  "injectedDefect": false
+}

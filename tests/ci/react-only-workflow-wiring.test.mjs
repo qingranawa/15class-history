@@ -1248,3 +1248,679 @@ test("PR81 only twelve approved responsive scenes replace the exact reference", 
     }
   }
 });
+
+test("scene-based replacement handles several prior groups without broadening scope", async () => {
+  const {
+    approvals,
+    supersededRegistrations,
+    validateApproval,
+    verifyPreviousRegistration,
+  } = await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const a = approvals.find(
+    ({ name }) => name === "editorial-pr49-matrix-diagnostic",
+  );
+  const b = approvals.find(
+    ({ name }) => name === "editorial-pr66-chromium-dark-desktop",
+  );
+  const keys = ["editorial-320x900-dark", "editorial-1440x900-dark"];
+  const record = {
+    ...a.record,
+    schemaVersion: 3,
+    sourceCommit: "8".repeat(40),
+    sourceTree: "9".repeat(40),
+    renderedSourceCommit: "7".repeat(40),
+    renderedSourceTree: "9".repeat(40),
+    jobId: 1,
+    comparisonReportSha256: "0".repeat(64),
+    officialArtifactMetadataSha256: "3".repeat(64),
+    review: "Synthetic unit fixture only; never registered.",
+    scenes: Object.fromEntries(
+      [a, b].map((prior, index) => {
+        const key = keys[index];
+        const old = prior.record.scenes[key];
+        return [
+          key,
+          {
+            ...old,
+            historicalChangedPercent: index === 1 ? 1.968 : 7,
+            previousReferenceChangedPercent: index === 1 ? 2.291 : 3,
+            comparisonDiffPngSha256: "1".repeat(64),
+            previousReference: {
+              registration: prior.name,
+              sourceCommit: prior.record.sourceCommit,
+              approvedAfterPngSha256: old.approvedAfterPngSha256,
+              approvedAfterRgbaSha256: old.approvedAfterRgbaSha256,
+              capturedPngSha256: "2".repeat(64),
+            },
+          },
+        ];
+      }),
+    ),
+  };
+  validateApproval(record);
+  const current = { name: "synthetic-new", record };
+  assert.deepEqual(
+    [...supersededRegistrations([a, current], keys[0])],
+    [a.name],
+  );
+  assert.deepEqual(
+    [...supersededRegistrations([b, current], keys[1])],
+    [b.name],
+  );
+  assert.deepEqual(
+    [...supersededRegistrations([a], "editorial-390x900-light")],
+    [],
+  );
+  assert.throws(
+    () => supersededRegistrations([current], keys[0]),
+    /predecessor not eligible/,
+  );
+  const scene = record.scenes[keys[1]];
+  for (const [field, invalid] of [
+    ["sourceCommit", "0".repeat(40)],
+    ["approvedAfterPngSha256", "0".repeat(64)],
+    ["approvedAfterRgbaSha256", "0".repeat(64)],
+    ["registration", a.name],
+  ]) {
+    assert.throws(
+      () =>
+        verifyPreviousRegistration(record, keys[1], b, {
+          ...scene.previousReference,
+          [field]: invalid,
+        }),
+      /predecessor|replacement/,
+    );
+  }
+  for (const [field, invalid] of [
+    ["engine", "firefox"],
+    ["browserVersion", "invalid"],
+    ["role", "user"],
+    ["route", "/"],
+    ["context", { ...record.context, runnerImageVersion: "wrong" }],
+  ])
+    assert.throws(
+      () =>
+        verifyPreviousRegistration(
+          { ...record, [field]: invalid },
+          keys[1],
+          b,
+          scene.previousReference,
+        ),
+      /predecessor/,
+    );
+  assert.throws(
+    () =>
+      validateApproval({
+        ...record,
+        review: "DRAFT — not approved",
+      }),
+    /DRAFT/,
+  );
+  assert.throws(() =>
+    validateApproval({
+      ...record,
+      scenes: { [keys[1]]: { ...scene, previousReference: undefined } },
+    }),
+  );
+  assert.throws(() =>
+    validateApproval({
+      ...record,
+      scenes: { [keys[1]]: { ...scene, previousReferenceChangedPercent: 1.9 } },
+    }),
+  );
+  assert.throws(
+    () =>
+      validateApproval({
+        ...record,
+        renderedSourceTree: "0".repeat(40),
+      }),
+    /tree must equal/,
+  );
+});
+
+test("schema3 comparison recomputes original and previous pixels; detects raw report and PNG tamper", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdirSync, writeFileSync } = await import("node:fs");
+  const { pathToFileURL } = await import("node:url");
+  const { PNG } = await import("pngjs");
+  const { default: pixelmatch } = await import("pixelmatch");
+  const { approvals, verifyRegisteredComparison, validateApproval } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const base = approvals.find(
+    ({ name }) => name === "editorial-pr66-chromium-dark-desktop",
+  ).record;
+  const folder = mkdtempSync(path.join(os.tmpdir(), "visual-schema3-"));
+  const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+  try {
+    const priorDir = path.join(folder, "prior"),
+      candidateDir = path.join(folder, "candidate");
+    mkdirSync(priorDir);
+    mkdirSync(candidateDir);
+    const key = "editorial-2x900-dark",
+      width = 2,
+      height = 900,
+      theme = "dark";
+    const before = new PNG({ width, height }),
+      after = new PNG({ width, height }),
+      previous = new PNG({ width, height }),
+      diff = new PNG({ width, height });
+    before.data.fill(255);
+    after.data.fill(255);
+    previous.data.fill(0);
+    for (let p = 3; p < previous.data.length; p += 4) previous.data[p] = 255;
+    const historical = pixelmatch(
+      before.data,
+      after.data,
+      null,
+      width,
+      height,
+      { threshold: 0.1 },
+    );
+    const changed = pixelmatch(
+      previous.data,
+      after.data,
+      diff.data,
+      width,
+      height,
+      { threshold: 0.1 },
+    );
+    assert.equal(historical, 0);
+    assert.equal(changed, width * height);
+    const images = Object.fromEntries(
+      Object.entries({ before, after, previous, diff }).map(([key, image]) => [
+        key,
+        PNG.sync.write(image),
+      ]),
+    );
+    for (const [suffix, bytes] of Object.entries(images))
+      writeFileSync(
+        path.join(candidateDir, key + "-" + suffix + ".png"),
+        bytes,
+      );
+    writeFileSync(path.join(priorDir, key + "-after.png"), images.previous);
+    const priorScene = {
+      width,
+      height,
+      theme,
+      historicalBeforePngSha256: hash(images.before),
+      historicalBeforeRgbaSha256: hash(before.data),
+      approvedAfterPngSha256: hash(images.previous),
+      approvedAfterRgbaSha256: hash(previous.data),
+      historicalChangedPercent: 100,
+      previousReferenceChangedPercent: 100,
+    };
+    const prior = {
+      name: "synthetic-previous",
+      record: { ...base, scenes: { [key]: priorScene } },
+      directory: pathToFileURL(priorDir + "/"),
+    };
+    const scene = {
+      ...priorScene,
+      approvedAfterPngSha256: hash(images.after),
+      approvedAfterRgbaSha256: hash(after.data),
+      comparisonDiffPngSha256: hash(images.diff),
+      historicalChangedPercent: 0,
+      previousReference: {
+        registration: prior.name,
+        sourceCommit: base.sourceCommit,
+        approvedAfterPngSha256: priorScene.approvedAfterPngSha256,
+        approvedAfterRgbaSha256: priorScene.approvedAfterRgbaSha256,
+        capturedPngSha256: hash(images.previous),
+      },
+    };
+    const report = {
+      pixelThreshold: 0.1,
+      maxChangedPercent: 2,
+      injectedDefect: false,
+      captureFailures: [],
+      browser: base.browserVersion,
+      renderContext: {
+        ...base.context,
+        engine: base.engine,
+        browserVersion: base.browserVersion,
+        sourceCommit: "7".repeat(40),
+        sourceTree: "9".repeat(40),
+      },
+      comparisons: [
+        {
+          key,
+          baselineCommit: base.historicalBaseline,
+          changed,
+          percent: 100,
+          historicalChanged: 0,
+          historicalPercent: 0,
+          approvedSourceCommit: base.sourceCommit,
+          approvedAfterPngSha256: priorScene.approvedAfterPngSha256,
+        },
+      ],
+      failures: [key + ": 100.0000%"],
+    };
+    const reportBytes = Buffer.from(JSON.stringify(report));
+    const metadataBytes = Buffer.from(
+      JSON.stringify({
+        id: base.artifactId,
+        digest: base.officialArtifactDigest,
+        size_in_bytes: base.officialArtifactSizeBytes,
+        workflow_run: { id: base.runId, head_sha: "8".repeat(40) },
+      }),
+    );
+    writeFileSync(
+      path.join(candidateDir, "official-artifact.json.raw"),
+      metadataBytes,
+    );
+    const record = {
+      ...base,
+      schemaVersion: 3,
+      sourceCommit: "8".repeat(40),
+      sourceTree: "9".repeat(40),
+      renderedSourceCommit: "7".repeat(40),
+      renderedSourceTree: "9".repeat(40),
+      jobId: 1,
+      reviewAuditSha256: hash(reportBytes),
+      comparisonReportSha256: hash(reportBytes),
+      officialArtifactMetadataSha256: hash(metadataBytes),
+      review: "Synthetic unit fixture only; never registered.",
+      scenes: { [key]: scene },
+    };
+    writeFileSync(
+      path.join(candidateDir, "comparison-report.json.raw"),
+      reportBytes,
+    );
+    const candidate = { record, directory: pathToFileURL(candidateDir + "/") };
+    validateApproval(record);
+    verifyRegisteredComparison(candidate, [prior]);
+    for (const [suffix, bytes] of Object.entries(images)) {
+      const file = path.join(candidateDir, key + "-" + suffix + ".png");
+      writeFileSync(file, Buffer.from("tampered"));
+      assert.throws(() => verifyRegisteredComparison(candidate, [prior]));
+      writeFileSync(file, bytes);
+    }
+    writeFileSync(
+      path.join(candidateDir, "comparison-report.json.raw"),
+      Buffer.from("tampered"),
+    );
+    assert.throws(() => verifyRegisteredComparison(candidate, [prior]));
+    writeFileSync(
+      path.join(candidateDir, "comparison-report.json.raw"),
+      reportBytes,
+    );
+    assert.throws(
+      () => verifyRegisteredComparison(candidate, []),
+      /predecessor/,
+    );
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("PR81 hosted L2 selects exactly sixty stable approved scenes and retains excluded references", async () => {
+  const {
+    approvals,
+    approvedSceneReference,
+    matchesRenderContext,
+    supersededRegistrations,
+  } = await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const selected = approvals.filter(
+    ({ name }) => name.includes("pr81-hosted-") && name.endsWith("-l2"),
+  );
+  assert.deepEqual(
+    selected.map(({ record }) => Object.keys(record.scenes).length),
+    [10, 11, 10, 9, 10, 10],
+  );
+  const source = "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8";
+  const allSources = new Set(
+    approvals.map(({ record }) => record.sourceCommit),
+  );
+  let count = 0;
+  for (const { record, directory } of selected) {
+    assert.equal(record.sourceCommit, source);
+    for (const [key, scene] of Object.entries(record.scenes)) {
+      const before = PNG.sync.read(
+        readFileSync(new URL(key + "-before.png", directory)),
+      );
+      const args = {
+        key,
+        width: scene.width,
+        height: scene.height,
+        theme: scene.theme,
+        route: record.route,
+        role: record.role,
+        engine: record.engine,
+        browserVersion: record.browserVersion,
+        baselineCommit: record.historicalBaseline,
+        before,
+        context: record.context,
+        approvedSourceCommits: allSources,
+      };
+      const reference = approvedSceneReference(args);
+      assert.equal(reference.sourceCommit, source);
+      assert.equal(
+        reference.approvedAfterPngSha256,
+        scene.approvedAfterPngSha256,
+      );
+      const fallback = approvedSceneReference({
+        ...args,
+        approvedSourceCommits: new Set(
+          [...allSources].filter((commit) => commit !== source),
+        ),
+      });
+      assert.equal(
+        fallback?.sourceCommit ?? null,
+        scene.previousReference?.sourceCommit ?? null,
+      );
+      assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+      assert.equal(
+        approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+        null,
+      );
+      assert.notEqual(
+        approvedSceneReference({ ...args, browserVersion: "wrong" })
+          ?.sourceCommit,
+        source,
+      );
+      assert.notEqual(
+        approvedSceneReference({
+          ...args,
+          context: { ...record.context, runnerImageVersion: "wrong" },
+        })?.sourceCommit,
+        source,
+      );
+      if (scene.previousReference)
+        assert.throws(
+          () =>
+            approvedSceneReference({
+              ...args,
+              approvedSourceCommits: new Set([source]),
+            }),
+          /predecessor not eligible/,
+        );
+      count++;
+    }
+  }
+  assert.equal(count, 60);
+  const firefox = approvals.find(
+    ({ name }) => name === "editorial-pr49-firefox",
+  );
+  const excludedKey = "editorial-390x900-dark";
+  const matching = approvals.filter(
+    ({ record }) =>
+      Object.hasOwn(record.scenes, excludedKey) &&
+      record.route === firefox.record.route &&
+      record.engine === firefox.record.engine &&
+      record.browserVersion === firefox.record.browserVersion &&
+      matchesRenderContext(firefox.record.context, record.context) &&
+      allSources.has(record.sourceCommit) &&
+      record.sourceCommit !== "d7b1f8f52d37bf78a8b3e1cde44e46e025075006",
+  );
+  const superseded = supersededRegistrations(matching, excludedKey);
+  assert.deepEqual(
+    matching
+      .filter(({ name }) => !superseded.has(name))
+      .map(({ record }) => record.sourceCommit),
+    [firefox.record.sourceCommit],
+  );
+});
+
+test("PR81 Firefox 390 dark recapture supersedes only the independently verified stable scene", async () => {
+  const { approvals, approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const { record, directory } = approvals.find(
+    ({ name }) => name === "editorial-pr81-hosted-firefox-recapture",
+  );
+  const key = "editorial-390x900-dark";
+  assert.deepEqual(Object.keys(record.scenes), [key]);
+  const scene = record.scenes[key];
+  const before = PNG.sync.read(
+    readFileSync(new URL(key + "-before.png", directory)),
+  );
+  const allSources = new Set(
+    approvals.map(({ record }) => record.sourceCommit),
+  );
+  const args = {
+    key,
+    width: scene.width,
+    height: scene.height,
+    theme: scene.theme,
+    route: record.route,
+    role: record.role,
+    engine: record.engine,
+    browserVersion: record.browserVersion,
+    baselineCommit: record.historicalBaseline,
+    before,
+    context: record.context,
+    approvedSourceCommits: allSources,
+  };
+  assert.equal(record.sourceCommit, "d7b1f8f52d37bf78a8b3e1cde44e46e025075006");
+  assert.equal(record.sourceTree, "837644bd350e11cccb5bdaa1def293f0af29893b");
+  assert.equal(scene.previousReference.registration, "editorial-pr49-firefox");
+  assert.equal(approvedSceneReference(args).sourceCommit, record.sourceCommit);
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      approvedSourceCommits: new Set(
+        [...allSources].filter((commit) => commit !== record.sourceCommit),
+      ),
+    }).sourceCommit,
+    scene.previousReference.sourceCommit,
+  );
+  assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+  assert.equal(
+    approvedSceneReference({ ...args, browserVersion: "different" }),
+    null,
+  );
+  assert.equal(
+    approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+    null,
+  );
+  assert.throws(
+    () =>
+      approvedSceneReference({
+        ...args,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+    /predecessor not eligible/,
+  );
+  for (const other of [
+    "admin-390x900-dark",
+    "editorial-390x900-light",
+    "editorial-375x900-dark",
+  ])
+    assert.equal(
+      approvedSceneReference({
+        ...args,
+        key: other,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+      null,
+    );
+});
+
+test("PR81 pinned full L2 selects twelve exact stable scenes without replacing mobile-tablet approvals", async () => {
+  const { approvals, approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const groups = approvals.filter(({ name }) =>
+    name.endsWith("-pr81-pinned-full-l2"),
+  );
+  assert.equal(groups.length, 2);
+  const allSources = new Set(
+    approvals.map(({ record }) => record.sourceCommit),
+  );
+  let count = 0;
+  for (const { record, directory } of groups) {
+    const kind = record.route === "/admin" ? "admin" : "editorial";
+    assert.deepEqual(
+      Object.keys(record.scenes).sort(),
+      [360, 430, 1024]
+        .flatMap((width) =>
+          ["light", "dark"].map(
+            (theme) => kind + "-" + width + "x900-" + theme,
+          ),
+        )
+        .sort(),
+    );
+    for (const [key, scene] of Object.entries(record.scenes)) {
+      const before = PNG.sync.read(
+        readFileSync(new URL(key + "-before.png", directory)),
+      );
+      const args = {
+        key,
+        width: scene.width,
+        height: scene.height,
+        theme: scene.theme,
+        route: record.route,
+        role: record.role,
+        engine: record.engine,
+        browserVersion: record.browserVersion,
+        baselineCommit: record.historicalBaseline,
+        before,
+        context: record.context,
+        approvedSourceCommits: allSources,
+      };
+      assert.equal(
+        record.sourceCommit,
+        "8b233a7bfd11875edb1b813f606ddffaa0e2fbd8",
+      );
+      assert.equal(
+        record.sourceTree,
+        "9c572bfb15d48a401809c8aa0fd5ff0b4b216a8e",
+      );
+      assert.equal(
+        approvedSceneReference(args).sourceCommit,
+        record.sourceCommit,
+      );
+      assert.equal(
+        approvedSceneReference(args).approvedAfterPngSha256,
+        scene.approvedAfterPngSha256,
+      );
+      assert.equal(
+        scene.previousReference?.registration ?? null,
+        kind === "editorial" ? "editorial-pr49-full" : null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          approvedSourceCommits: new Set(
+            [...allSources].filter((commit) => commit !== record.sourceCommit),
+          ),
+        })?.sourceCommit ?? null,
+        scene.previousReference?.sourceCommit ?? null,
+      );
+      assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+      assert.equal(
+        approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({ ...args, browserVersion: "wrong" }),
+        null,
+      );
+      assert.equal(
+        approvedSceneReference({
+          ...args,
+          key: kind + "-390x900-dark",
+          approvedSourceCommits: new Set([record.sourceCommit]),
+        }),
+        null,
+      );
+      if (scene.previousReference)
+        assert.throws(
+          () =>
+            approvedSceneReference({
+              ...args,
+              approvedSourceCommits: new Set([record.sourceCommit]),
+            }),
+          /predecessor not eligible/,
+        );
+      count++;
+    }
+  }
+  assert.equal(count, 12);
+});
+
+test("PR81 final Chromium 1440 light replaces only the exact old light desktop scene", async () => {
+  const { approvals, approvedSceneReference } =
+    await import("../../scripts/ci/approved-editorial-visual.mjs");
+  const { PNG } = await import("pngjs");
+  const { record, directory } = approvals.find(
+    ({ name }) =>
+      name === "editorial-pr81-hosted-chromium-light-desktop-recheck",
+  );
+  const key = "editorial-1440x900-light";
+  assert.deepEqual(Object.keys(record.scenes), [key]);
+  const scene = record.scenes[key];
+  const before = PNG.sync.read(
+    readFileSync(new URL(key + "-before.png", directory)),
+  );
+  const allSources = new Set(
+    approvals.map(({ record }) => record.sourceCommit),
+  );
+  const args = {
+    key,
+    width: scene.width,
+    height: scene.height,
+    theme: scene.theme,
+    route: record.route,
+    role: record.role,
+    engine: record.engine,
+    browserVersion: record.browserVersion,
+    baselineCommit: record.historicalBaseline,
+    before,
+    context: record.context,
+    approvedSourceCommits: allSources,
+  };
+  assert.equal(record.sourceCommit, "635f0732b74a470c41f2570b41d229f185a35a34");
+  assert.equal(record.sourceTree, "d92af1c830ddd1e413a71fcc9870ae78fc84b4d7");
+  assert.equal(
+    scene.previousReference.registration,
+    "editorial-e9-chromium-light-desktop",
+  );
+  assert.ok(scene.historicalChangedPercent < 2);
+  assert.ok(scene.previousReferenceChangedPercent > 2);
+  assert.equal(approvedSceneReference(args).sourceCommit, record.sourceCommit);
+  assert.equal(
+    approvedSceneReference(args).approvedAfterPngSha256,
+    scene.approvedAfterPngSha256,
+  );
+  assert.equal(
+    approvedSceneReference({
+      ...args,
+      approvedSourceCommits: new Set(
+        [...allSources].filter((commit) => commit !== record.sourceCommit),
+      ),
+    }).sourceCommit,
+    scene.previousReference.sourceCommit,
+  );
+  assert.throws(
+    () =>
+      approvedSceneReference({
+        ...args,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+    /predecessor not eligible/,
+  );
+  assert.equal(approvedSceneReference({ ...args, injecting: true }), null);
+  assert.equal(
+    approvedSceneReference({ ...args, browserVersion: "wrong" }),
+    null,
+  );
+  assert.equal(
+    approvedSceneReference({ ...args, approvedSourceCommits: new Set() }),
+    null,
+  );
+  for (const other of [
+    "editorial-1440x900-dark",
+    "admin-1440x900-light",
+    "editorial-1024x900-light",
+  ])
+    assert.equal(
+      approvedSceneReference({
+        ...args,
+        key: other,
+        approvedSourceCommits: new Set([record.sourceCommit]),
+      }),
+      null,
+    );
+});

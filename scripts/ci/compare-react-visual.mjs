@@ -194,6 +194,7 @@ async function capture(
   heading,
   name,
   defect,
+  candidateCapture = false,
 ) {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -252,7 +253,17 @@ async function capture(
         name: "新增条目",
         exact: true,
       });
-      if (await create.isVisible()) await create.click();
+      // Candidate workspaces explicitly expose the creation action after
+      // hydration. Waiting for it prevents a race where the screenshot is
+      // captured before the editor has been opened. Historical render paths
+      // remain unchanged to preserve the exact frozen reference pixels.
+      if (candidateCapture) {
+        await create.waitFor({ state: "visible" });
+        await create.click();
+        await page
+          .getByRole("heading", { name: "新增委员会史", exact: true })
+          .waitFor({ state: "visible" });
+      } else if (await create.isVisible()) await create.click();
       await page.evaluate(() => {
         const main = document.querySelector(".admin-main");
         if (main) main.scrollTop = 0;
@@ -362,6 +373,7 @@ try {
             heading,
             name,
             inject,
+            true,
           );
           const before = PNG.sync.read(previous.data);
           const after = PNG.sync.read(current.data);

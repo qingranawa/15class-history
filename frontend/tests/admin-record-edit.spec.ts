@@ -3,6 +3,7 @@ import { startAdminRecordFixture } from "../../tests/fixtures/admin-record-serve
 
 for (const [theme, width, height] of [
   ["light", 1440, 900],
+  ["light", 390, 844],
   ["dark", 390, 844],
 ] as const) {
   test(`已发布史事编辑、持久化与路由兼容 ${theme} ${width}px`, async ({
@@ -125,7 +126,7 @@ for (const [theme, width, height] of [
       await dialog.getByLabel("合成人物乙").check();
       const bounds = await dialog.boundingBox();
       expect(bounds?.width).toBeLessThanOrEqual(width);
-      if (theme === "dark") {
+      if (width === 390) {
         const mobileDialog = page.getByRole("region", { name: "编辑史事" });
         const date = mobileDialog.getByLabel("日期");
         const bodyInput = mobileDialog.getByLabel("原文正文");
@@ -155,6 +156,30 @@ for (const [theme, width, height] of [
           toolsBox!.y,
         );
         await expect(actions).toBeInViewport();
+        await expect(tools).toBeInViewport({ ratio: 1 });
+        const scrollGeometry = await mobileDialog.evaluate((element) => {
+          const main = element.closest<HTMLElement>(".admin-main")!;
+          const fields = element.querySelector<HTMLElement>(
+            ".record-editor__fields",
+          )!;
+          const tools = element.querySelector<HTMLElement>(
+            ".editorial-record-tools",
+          )!;
+          const box = tools.getBoundingClientRect();
+          return {
+            mainScroll: main.scrollHeight - main.clientHeight,
+            fieldsScroll: fields.scrollHeight - fields.clientHeight,
+            toolsReachable: tools.contains(
+              document.elementFromPoint(
+                box.x + box.width / 2,
+                box.y + box.height / 2,
+              ),
+            ),
+          };
+        });
+        expect(scrollGeometry.mainScroll).toBeLessThanOrEqual(1);
+        expect(scrollGeometry.fieldsScroll).toBeGreaterThan(0);
+        expect(scrollGeometry.toolsReachable).toBe(true);
         const save = mobileDialog.getByRole("button", { name: "保存史事原文" });
         const cancel = mobileDialog.getByRole("button", {
           name: "退出编辑",
@@ -169,9 +194,13 @@ for (const [theme, width, height] of [
             (element) => getComputedStyle(element).backgroundColor,
           ),
         );
+        await page.screenshot({
+          path: `test-results/uiux-editor-short-mobile-${theme}.png`,
+          fullPage: false,
+        });
         await page.setViewportSize({ width: 390, height: 844 });
-        await dialog.evaluate((element) => {
-          element.closest<HTMLElement>(".admin-main")!.scrollTop = 0;
+        await dialog.locator(".record-editor__fields").evaluate((element) => {
+          element.scrollTop = 0;
         });
         await expect(
           dialog.getByRole("heading", { name: "基本信息" }),
@@ -180,12 +209,13 @@ for (const [theme, width, height] of [
           dialog.getByRole("button", { name: "退出编辑", exact: true }),
         ).toBeVisible();
         await page.screenshot({
-          path: "test-results/uiux-editor-mobile-dark.png",
+          path: `test-results/uiux-editor-mobile-${theme}.png`,
           fullPage: false,
         });
       }
       await dialog.getByRole("button", { name: "保存史事原文" }).click();
       await expect(dialog).toHaveCount(0);
+      await expect(page.locator(".admin-main")).toHaveCSS("overflow-y", "auto");
       const row = fixture.db.database
         .prepare("SELECT * FROM records WHERE id=10")
         .get();
@@ -227,6 +257,8 @@ for (const [theme, width, height] of [
       await expect(dialog.getByLabel("标题")).toHaveValue("合成修订史事");
       await expect(dialog.getByLabel("访问等级")).toContainText("Lv.6");
       await dialog.getByRole("button", { name: "退出编辑" }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.locator(".admin-main")).toHaveCSS("overflow-y", "auto");
       await page.goto("/admin.html?tab=drafts");
       await expect(
         page.getByRole("button", { name: "编辑史事：合成草稿" }),
