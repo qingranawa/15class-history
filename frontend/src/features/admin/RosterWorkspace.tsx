@@ -49,10 +49,10 @@ const rosterSchema = z.array(
     bound_at: shortText,
     revoked_at: shortText,
     activation_attempts: z.number().int().nonnegative(),
-    character_id: integerId.nullish(),
-    biography_id: integerId.nullish(),
-    biography_character_id: integerId.nullish(),
-    biography_revision: revision.nullish(),
+    character_id: z.nullish(integerId),
+    biography_id: z.nullish(integerId),
+    biography_character_id: z.nullish(integerId),
+    biography_revision: z.nullish(revision),
   }),
 );
 function form(event: FormEvent<HTMLFormElement>) {

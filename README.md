@@ -10,16 +10,22 @@
 
 ## 页面与入口
 
-| 路由                                             | 用途                                                 |
-| ------------------------------------------------ | ---------------------------------------------------- |
-| `/`                                              | 史事、搜索、学期、人物、列传、年表、专题与统计等栏目 |
-| `/records/:recordId`                             | 史事深层链接                                         |
-| `/login`、`/account`                             | 登录注册、账户与身份绑定                             |
-| `/submit`、`/editorial`、`/admin`                | 投稿、编纂与管理（按服务端权限及入口条件）           |
-| `/admin?tab=materials`                           | 素材列表、搜索筛选、详情预览与整理操作               |
-| `/principle`、`/guide`、`/contribute`、`/joinus` | 编纂宪章、指南、投稿说明、加入方式                   |
+| 路由                                          | 用途                                                 |
+| --------------------------------------------- | ---------------------------------------------------- |
+| `/`                                           | 史事、搜索、学期、人物、列传、年表、专题与统计等栏目 |
+| `/records/:recordId`                          | 史事深层链接                                         |
+| `/login`、`/account`                          | 登录注册、账户与身份绑定                             |
+| `/submit`、`/editorial`、`/admin`             | 投稿、编纂与管理（按服务端权限及入口条件）           |
+| `/admin?tab=materials`                        | 素材列表、搜索筛选、详情预览与整理操作               |
+| `/admin?tab=recruitment`、`/admin?tab=rights` | 招募管理、权利事项办理与监护核验（仅相应授权人员）   |
+| `/principle`、`/guide`、`/contribute`         | 编纂宪章、使用指南、投稿指南                         |
+| `/joinus`                                     | 岗位详情、咨询、申请与负责人联系入口                 |
+| `/rights`                                     | 权利告知、监督、申请、凭证查询及监护同意确认与撤销   |
+| `/mcp-connect`                                | Agent MCP 自助接入                                   |
 
 旧 `.html` 地址继续兼容；新代码优先使用规范路由。
+
+招募与权利保障为独立业务。受理、后台审核和监护核验依各自正式政策及服务端配置；条件未满足时保持对应入口关闭，已核验的联系渠道才可公开。当前候选交付尚未证明生产受理开放或实际邮件投递。
 
 ## 本地开发与验证
 
@@ -43,4 +49,6 @@ npm --prefix frontend run dev
 - [构建与发布约定](docs/operations/react-pages-build.md)
 - [CI/CD 质量保障](docs/project-knowledge/ci-cd-quality-assurance.md)
 
+- [招募受理与邮件服务交接](docs/operations/recruitment.md)
+- [权利保障与监督受理接口](docs/api/rights-contract.md)
 - [标准远程 Agent MCP 接入及授权](docs/api/public-agent-mcp.md)（自助接入入口：`/mcp-connect`；用户详细指南：`/guide#agent-mcp`；实际能力以线上配置为准）

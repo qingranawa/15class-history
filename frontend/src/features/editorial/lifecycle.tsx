@@ -14,7 +14,8 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { z } from "zod";
+import { z } from "zod/mini";
+import type { ZodMiniType } from "zod/mini";
 import { ApiError, type ApiClient } from "@/api/client";
 import { useSession } from "@/session/session-context";
 import type { SessionIdentity } from "@/session/session-manager";
@@ -300,7 +301,7 @@ export function useEditor() {
 export function useEditorQuery<T>(
   key: readonly unknown[],
   path: string,
-  schema: z.ZodType<T>,
+  schema: ZodMiniType<T>,
   enabled = true,
   staleTime = 30_000,
 ) {
@@ -361,10 +362,10 @@ export function writeError(error: unknown) {
   return "无法确认操作结果。请先重新读取确认数据，再决定是否重新提交。";
 }
 
-export const integerId = z.number().int().positive();
-export const accessLevel = z.number().int().min(0).max(6);
-export const revision = z.number().int().nonnegative();
-export const shortText = z.string().nullish();
+export const integerId = z.int().check(z.positive());
+export const accessLevel = z.int().check(z.minimum(0), z.maximum(6));
+export const revision = z.int().check(z.nonnegative());
+export const shortText = z.nullish(z.string());
 export const sourceChoices = z.array(
   z.object({
     id: integerId,

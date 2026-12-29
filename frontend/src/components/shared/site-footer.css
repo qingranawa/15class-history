@@ -1,21 +1,95 @@
 .site-footer.site-footer--functional {
-  max-width: 1180px;
+  width: min(100% - 2.5rem, var(--public-information-grid-width));
   margin-top: clamp(2rem, 5vw, 3rem);
-  padding: 1.125rem 0 1.5rem;
+  padding: clamp(1.5rem, 4vw, 2rem) 0 1rem;
   font-size: 0.875rem;
+  text-align: start;
 }
+
+.site-footer__grid,
+.site-footer__navigation {
+  display: grid;
+  align-items: start;
+  gap: clamp(1rem, 3vw, 2rem);
+  min-width: 0;
+}
+
+.site-footer__grid {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 2fr);
+}
+
+.site-footer__navigation {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.site-footer__identity p,
+.site-footer__navigation h2,
+.site-footer__bottom p {
+  margin: 0;
+}
+
+.site-footer__identity p + p {
+  margin-top: 0.375rem;
+}
+
+.site-footer__identity .site-footer__brand {
+  color: var(--foreground);
+  font: 700 1.5rem/1.35 var(--font-display);
+}
+
+.site-footer__navigation h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--foreground);
+  line-height: 1.5;
+}
+
 .site-footer--functional .site-footer__links {
-  column-gap: clamp(0.875rem, 2.75vw, 2rem);
-  row-gap: 0;
-  margin: 0 auto 0.625rem;
+  display: grid;
+  align-items: start;
+  justify-content: start;
+  gap: 0;
+  margin: 0.25rem 0 0;
   padding: 0;
   list-style: none;
 }
-.site-footer--functional .site-footer__links .text-link {
+
+.site-footer--functional .text-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
   color: var(--muted-foreground);
   text-decoration: none;
 }
-.site-footer--functional .site-footer__links .text-link:hover {
+
+.site-footer--functional .text-link:hover,
+.site-footer--functional .text-link:focus-visible {
   color: var(--primary);
   text-decoration: underline;
+}
+
+.site-footer__bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  border-top: 1px solid var(--border);
+  margin-top: clamp(1.25rem, 4vw, 2rem);
+  padding-top: 0.875rem;
+}
+
+@media (max-width: 40rem) {
+  .site-footer.site-footer--functional {
+    width: min(100% - 2rem, var(--public-information-grid-width));
+  }
+
+  .site-footer__grid {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+
+  .site-footer--functional .text-link {
+    min-height: 44px;
+  }
 }

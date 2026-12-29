@@ -1,0 +1,111 @@
+.rights-guardian {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  min-width: 0;
+}
+
+.rights-guardian__heading,
+.rights-guardian__subheading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rights-guardian__heading > div {
+  flex: 1 1 18rem;
+  min-width: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.rights-guardian h2 {
+  font: 650 1.15rem/1.45 var(--font-display);
+}
+
+.rights-guardian h3,
+.rights-guardian__detail h3 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.rights-guardian__eyebrow {
+  color: var(--primary);
+  font-size: 0.76rem;
+}
+
+.rights-guardian__muted {
+  color: var(--muted-foreground);
+}
+
+.rights-guardian__warning,
+.rights-guardian__secret {
+  border-inline-start: 2px solid var(--primary);
+  padding: 0.65rem 0.85rem;
+  background: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.rights-guardian__form {
+  border-top: 1px solid var(--border);
+  padding-block-start: 0.9rem;
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.rights-guardian__form fieldset {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.rights-guardian__form fieldset > button {
+  justify-self: start;
+}
+
+.rights-guardian__check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.rights-guardian__check input {
+  flex: none;
+  margin-top: 0.2em;
+}
+
+.rights-guardian__detail,
+.rights-guardian__secret {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rights-guardian__detail dl {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.rights-guardian__detail dt {
+  color: var(--muted-foreground);
+  font-weight: 600;
+}
+
+.rights-guardian__detail dd {
+  margin-inline-start: 0;
+  padding-block-end: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.rights-guardian__secret input {
+  font-family: var(--font-family-sans);
+  width: 100%;
+}

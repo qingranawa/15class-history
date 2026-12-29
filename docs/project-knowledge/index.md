@@ -30,3 +30,7 @@ covers_branch: main
 - [editorial-governance.md](editorial-governance.md) — 班史编纂治理：收录原则、史料真实性、人物尊重、史事撰写风格、排版及审核纪律。
 
 - [标准远程 Agent MCP 接入及授权](../api/public-agent-mcp.md) — 独立公开接口、自助客户端登记、站内授权、75 项原私有工具映射及发布验证。用户可从 `/guide#agent-mcp` 阅读详细接入指南。
+
+- 公共页脚为组织标识、编纂事务（`/principle`、`/contribute`、`/joinus`）与服务支持（`/guide`、`/rights`、`/mcp-connect`）三栏，底部为版权及 GitHub 入口。首页保留史籍封底；专用宪章阅读器、登录与管理台原有布局不变。
+- [招募受理与邮件服务交接](../operations/recruitment.md) — `/joinus` 的岗位详情、咨询及申请与 `/admin?tab=recruitment` 的审核、配置、监护核验。未经独立批准的政策、邮件和联系方式配置不开放。
+- [权利保障与监督受理接口](../api/rights-contract.md) — `/rights` 的权利告知、事项办理、凭证查询、史事关联，`/admin?tab=rights` 的审议办理及独立监护核验。政策、实际授权、回避、保密与通知配置须分别满足。招募与权利保障候选交付的代码与测试不代表已部署、已经开放受理或已实际投递邮件。

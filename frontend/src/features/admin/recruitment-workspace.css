@@ -1,0 +1,60 @@
+.recruitment-admin,
+.recruitment-admin__dialog {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recruitment-admin__detail {
+  display: grid;
+  grid-template-columns: minmax(6rem, auto) minmax(0, 1fr);
+  gap: 0.6rem 1rem;
+}
+.recruitment-admin__detail dt {
+  color: var(--muted-foreground);
+}
+.recruitment-admin__detail dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.recruitment-admin__form,
+.recruitment-admin__form fieldset,
+.recruitment-admin__form label:not(.recruitment-admin__check) {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+.recruitment-admin__form fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.recruitment-admin__form legend {
+  font-weight: 600;
+  margin-bottom: 0.6rem;
+}
+.recruitment-admin__check,
+.recruitment-admin__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.recruitment-admin__actions {
+  justify-content: flex-end;
+}
+.recruitment-admin__history {
+  display: grid;
+  gap: 0.35rem;
+  padding-inline-start: 1.4rem;
+}
+@media (max-width: 600px) {
+  .recruitment-admin__detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+  }
+  .recruitment-admin__detail dd {
+    margin-bottom: 0.55rem;
+  }
+}

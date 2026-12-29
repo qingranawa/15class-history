@@ -536,6 +536,11 @@ const scopeLabels = new Map([
   ["audit:read", "查看审计"],
   ["config:read", "读取配置"],
   ["config:update", "修改配置"],
+  ["recruitment:read", "查看招募匿名编号与状态"],
+  ["recruitment:review", "变更招募申请审核状态（不授予成员权限）"],
+  ["recruitment:configure", "变更岗位招募状态"],
+  ["rights:read", "查看受权办理的权利申请匿名状态"],
+  ["rights:review", "受理及开始办理已授权权利申请"],
 ]);
 
 function ScopeList({ scopes }: { scopes: string[] }) {

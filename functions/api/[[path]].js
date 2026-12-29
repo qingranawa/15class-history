@@ -10,6 +10,7 @@ import {
   handleActivateRosterIdentity,
   handleGetRosterIdentity,
 } from "../_lib/routes/auth.js";
+import { handleRecruitmentRoute } from "../_lib/routes/recruitment.js";
 import { handleRecordsRoute } from '../_lib/routes/records.js';
 import { handleEditorialRoute } from '../_lib/routes/editorial.js';
 import { handleCharactersRoute } from '../_lib/routes/characters.js';
@@ -21,6 +22,7 @@ import {
   isPublicMcpPath,
 } from "../_lib/routes/mcp-public-oauth.js";
 import { handleMcpDevice } from "../_lib/routes/mcp-device.js";
+import { handleRights } from "../_lib/routes/rights.js";
 import { handlePluginCredentials, handleRevokeSession } from '../_lib/routes/plugin-credentials.js';
 
 export async function onRequest(context) {
@@ -43,7 +45,14 @@ export async function onRequest(context) {
 
   let response;
   try {
-    if (path.startsWith("/api/mcp/device/")) {
+    if (path === "/api/rights" || path.startsWith("/api/rights/")) {
+      response = await handleRights(request, env, path);
+    } else if (
+      path === "/api/recruitment" ||
+      path.startsWith("/api/recruitment/")
+    ) {
+      response = await handleRecruitmentRoute(request, env, path);
+    } else if (path.startsWith("/api/mcp/device/")) {
       response = await handleMcpDevice(request, env, path);
     } else if (
       path === "/api/plugin-credentials" ||
