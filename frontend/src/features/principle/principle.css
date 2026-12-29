@@ -13,7 +13,7 @@
   display: flex;
   flex: 1;
   min-height: 0;
-  width: min(100% - 2rem, 76rem);
+  width: min(100% - 2rem, var(--public-information-grid-width));
   padding-block: 1rem 0.75rem;
 }
 

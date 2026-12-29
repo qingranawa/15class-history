@@ -173,7 +173,7 @@ export async function withAuth(request, env) {
       return { error: "插件凭证权限不足", status: 403 };
     }
     const user = await env.DB.prepare(
-      `SELECT id, username, role, access_level, roster_exam_no, is_active
+      `SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch
       FROM users WHERE id=?`,
     )
       .bind(credential.user_id)
@@ -202,13 +202,22 @@ export async function withAuth(request, env) {
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no, is_active FROM users WHERE id = ?",
+    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch FROM users WHERE id = ?",
   )
     .bind(payload.userId)
     .first();
 
   if (!user || user.is_active === 0)
     return { error: "用户不存在或已停用", status: 401 };
+
+  const tokenEpoch = Number.isInteger(payload.sessionEpoch)
+    ? payload.sessionEpoch
+    : 0;
+  const userEpoch = Number.isInteger(user.session_epoch)
+    ? user.session_epoch
+    : 0;
+  if (tokenEpoch !== userEpoch)
+    return { error: "认证已失效，请重新登录", status: 401 };
 
   return { user };
 }
@@ -223,7 +232,12 @@ export function requireRole(user, ...roles) {
 
 /** 检查是否可管理目标用户（处理特殊权限规则） */
 export function canManageUser(actor, target) {
-  if (hasMinRole(actor?.role, "Chairperson")) return target?.id !== actor.id;
+  if (!actor || !target) return false;
+  if (target.id != null && target.id === actor.id) return false;
+  // 仅主任可管理同级领导；常务副主任不得管理或任命主任。
+  if (actor.role === "Chairperson") return true;
+  if (actor.role === "ExecutiveDeputyChair")
+    return target.role !== "Chairperson";
   const actorLevel = ROLE_LEVELS[actor.role] || 0;
   const targetLevel = ROLE_LEVELS[target.role] || 0;
 

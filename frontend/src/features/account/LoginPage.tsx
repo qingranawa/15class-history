@@ -17,11 +17,12 @@ import { Input } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const tabs = [
+const siteTabs = [
   ["login", "登录"],
   ["register", "注册"],
 ] as const;
-type Tab = (typeof tabs)[number][0];
+const adminTabs = [["login", "登录"]] as const;
+type Tab = (typeof siteTabs)[number][0];
 type Notice = { text: string; error?: boolean };
 const read = (data: FormData, name: string) => String(data.get(name) ?? "");
 const validUsername = (value: string) =>
@@ -50,6 +51,7 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   const loginUser = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const operation = useLocalRequest();
+  const tabs = mode === "admin" ? adminTabs : siteTabs;
   const [tab, setTab] = useState<Tab>("login");
   const [pending, setPending] = useState(false);
   const [prefill, setPrefill] = useState("");

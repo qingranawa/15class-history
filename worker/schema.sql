@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS users (
     deleted_at TEXT,
     revision INTEGER NOT NULL DEFAULT 1 CHECK (revision >= 1),
     last_mutation_token TEXT,
+    session_epoch INTEGER NOT NULL DEFAULT 0 CHECK (session_epoch >= 0),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -129,6 +130,14 @@ CREATE TABLE IF NOT EXISTS revoked_session_tokens (
     token_hash TEXT PRIMARY KEY NOT NULL,
     revoked_at INTEGER NOT NULL
 );
+
+-- 登录/注册应用层限流桶；仅保存摘要键，不保存原始用户名或来源。
+CREATE TABLE IF NOT EXISTS auth_rate_limits (
+    bucket TEXT PRIMARY KEY NOT NULL,
+    count INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_rate_limits_expiry ON auth_rate_limits(expires_at);
 
 -- ===================== 班级身份名册（由管理员显式录入，初始为空） =====================
 CREATE TABLE IF NOT EXISTS class_roster (
@@ -317,14 +326,15 @@ CREATE TABLE IF NOT EXISTS editorial_mutations (
     idempotency_key TEXT NOT NULL CHECK (length(idempotency_key) BETWEEN 16 AND 128),
     request_hash TEXT NOT NULL,
     owner_token TEXT NOT NULL,
-    state TEXT NOT NULL CHECK (state IN ('processing', 'completed')),
+    state TEXT NOT NULL CHECK (state IN ('processing', 'completed', 'failed')),
     response_status INTEGER,
     response_body TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     completed_at TEXT,
     PRIMARY KEY(actor_user_id, idempotency_key),
     CHECK ((state = 'processing' AND response_status IS NULL AND response_body IS NULL) OR
-           (state = 'completed' AND response_status BETWEEN 100 AND 599 AND response_body IS NOT NULL))
+           (state = 'completed' AND response_status BETWEEN 100 AND 599 AND response_body IS NOT NULL) OR
+           (state = 'failed' AND response_status IS NULL AND response_body IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_editorial_mutations_created ON editorial_mutations(created_at);
 

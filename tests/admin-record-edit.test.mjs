@@ -54,6 +54,8 @@ for (const [name, load] of [
         if (management) headers["X-Record-Management"] = "true";
         if (body) headers["Content-Type"] = "application/json";
         if (revision !== undefined) headers["If-Match"] = `"${revision}"`;
+        else if (method !== "GET" && path === "/records/access-level")
+          headers["If-Match"] = '"0"';
         if (method !== "GET")
           headers["Idempotency-Key"] =
             `synthetic-edit-operation-${++operation}`;

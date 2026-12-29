@@ -50,7 +50,7 @@ a {
 
 .main-content,
 .site-footer {
-  width: min(100% - 2rem, 76rem);
+  width: min(100% - 2rem, var(--public-information-grid-width));
   margin-inline: auto;
 }
 
@@ -252,7 +252,7 @@ a {
     .site-session-notice--compact { position: static; }
     .site-session-notice__popover { inset-inline-end: 1rem; inset-block-start: calc(100% + .5rem); }
   .main-content,
-  .site-footer { width: min(100% - 1.25rem, 76rem); }
+  .site-footer { width: min(100% - 1.25rem, var(--public-information-grid-width)); }
 }
 
 @media (max-width: 22rem) {

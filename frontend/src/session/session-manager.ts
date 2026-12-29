@@ -357,6 +357,17 @@ export class SessionManager {
     this.rotateSession(identity, "authenticated");
   }
 
+  replaceCurrentToken(nextToken: string): void {
+    const previous = this.credentials.getAccessToken();
+    const replace = this.credentials.isAdminScope?.()
+      ? this.credentials.replaceAdminToken
+      : this.credentials.replaceSiteToken;
+    if (!previous || !replace?.call(this.credentials, previous, nextToken)) {
+      throw new Error("浏览器无法保存登录状态");
+    }
+    this.credentialToken = nextToken;
+  }
+
   async restoreSession(): Promise<SessionSnapshot> {
     const token = this.credentials.getAccessToken();
     const scope = this.credentials.scopeEpoch;

@@ -542,7 +542,7 @@ export async function executeIdempotentMutation(request, env, user, execute) {
   if (Number(insert.meta?.changes || 0) !== 1) {
     for (let attempt = 0; attempt < 10; attempt += 1) {
       const saved = await env.DB.prepare(
-        `SELECT request_hash, owner_token, state, response_status, response_body
+        `SELECT request_hash, owner_token, state, response_status, response_body, created_at
         FROM editorial_mutations WHERE actor_user_id=? AND idempotency_key=?`,
       )
         .bind(user.id, key)
@@ -557,22 +557,62 @@ export async function executeIdempotentMutation(request, env, user, execute) {
           saved.response_status,
           true,
         );
+      const createdAt = Date.parse(
+        String(saved.created_at || "").replace(" ", "T") + "Z",
+      );
+      const stale =
+        saved.state === "failed" ||
+        (saved.state === "processing" &&
+          Number.isFinite(createdAt) &&
+          Date.now() - createdAt > 120000);
+      if (stale) {
+        await env.DB.prepare(
+          `DELETE FROM editorial_mutations
+           WHERE actor_user_id=? AND idempotency_key=? AND state IN ('processing','failed')`,
+        )
+          .bind(user.id, key)
+          .run();
+        return executeIdempotentMutation(request, env, user, execute);
+      }
       if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 20));
     }
     return errorResponse("相同操作仍在处理中；请核对状态后再试", 409);
   }
 
-  const response = await execute();
-  if (response.status >= 500) return response;
+  const markFailed = () =>
+    env.DB.prepare(
+      `UPDATE editorial_mutations SET state='failed', completed_at=datetime('now')
+       WHERE actor_user_id=? AND idempotency_key=? AND owner_token=? AND state='processing'`,
+    )
+      .bind(user.id, key, ownerToken)
+      .run();
+
+  let response;
+  try {
+    response = await execute();
+  } catch (error) {
+    await markFailed();
+    throw error;
+  }
+  if (response.status >= 500) {
+    await markFailed();
+    return response;
+  }
   const responseBody = await response.clone().text();
-  if (responseBody.length > 65536)
-    return errorResponse("响应过大，操作状态待核对", 500);
+  const storedBody =
+    responseBody.length > 65536
+      ? JSON.stringify({
+          truncated: true,
+          status: response.status,
+          bytes: responseBody.length,
+        })
+      : responseBody;
   const completed = await env.DB.prepare(
     `UPDATE editorial_mutations SET state='completed', response_status=?,
     response_body=?, completed_at=datetime('now') WHERE actor_user_id=? AND idempotency_key=?
       AND owner_token=? AND state='processing'`,
   )
-    .bind(response.status, responseBody, user.id, key, ownerToken)
+    .bind(response.status, storedBody, user.id, key, ownerToken)
     .run();
   if (Number(completed.meta?.changes || 0) !== 1)
     return errorResponse("操作状态待核对，请重新读取目标内容", 409);

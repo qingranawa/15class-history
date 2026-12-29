@@ -278,6 +278,8 @@ export function EditorProvider({
         const headers = new Headers({ "Idempotency-Key": state.key });
         if (recordManagement(path)) headers.set("X-Record-Management", "true");
         if (revision !== undefined) headers.set("If-Match", `"${revision}"`);
+        else if (method === "POST" && path === "/api/records")
+          headers.set("If-Match", '"0"');
         try {
           await request(path, response, {
             method,

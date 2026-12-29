@@ -266,10 +266,17 @@
     white-space: normal;
   }
 
-  .site-navigation__link:hover,
-  .site-navigation__link.is-active {
+  .site-navigation__link:hover {
     color: var(--foreground);
     background: transparent;
+  }
+
+  .site-navigation__link.is-active {
+    color: var(--primary);
+    background: var(--muted);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
 
   .site-navigation__link:focus-visible {

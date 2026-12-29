@@ -57,7 +57,7 @@
 .site-footer--functional .text-link {
   display: inline-flex;
   align-items: center;
-  min-height: 2rem;
+  min-height: 44px;
   color: var(--muted-foreground);
   text-decoration: none;
 }
