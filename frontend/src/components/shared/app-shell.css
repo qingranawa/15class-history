@@ -36,6 +36,13 @@
   column-gap: 1.25rem;
 }
 
+/* Keep the account area's fractional grid edges within the fluid desktop shell. */
+@media (68rem < width <= 68.5rem) {
+  .site-header__inner {
+    padding-inline-end: 1px;
+  }
+}
+
 .site-brand {
   display: inline-flex;
   position: relative;
