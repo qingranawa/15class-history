@@ -864,7 +864,7 @@ test("mobile header menu opens, dismisses and follows navigation", async ({
 });
 
 for (const authenticated of [false, true]) {
-  test(`mobile navigation fills five centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
+  test(`mobile navigation balances five centered rows (${authenticated ? "authenticated" : "anonymous"})`, async ({
     page,
   }) => {
     await page.route(
@@ -937,6 +937,12 @@ for (const authenticated of [false, true]) {
         const navRect = nav.getBoundingClientRect();
         return {
           viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          headerBottom: document
+            .querySelector(".site-header__inner")!
+            .getBoundingClientRect().bottom,
+          navTop: navRect.top,
+          navBottom: navRect.bottom,
           top: navRect.top + Number.parseFloat(style.paddingTop),
           bottom: navRect.bottom - Number.parseFloat(style.paddingBottom),
           navWidth: navRect.width,
@@ -947,6 +953,12 @@ for (const authenticated of [false, true]) {
         };
       });
       expect(geometry.navWidth).toBe(viewport.width);
+      expect(
+        Math.abs(geometry.navTop - geometry.headerBottom),
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(geometry.navBottom - geometry.viewportHeight),
+      ).toBeLessThanOrEqual(1);
       expect(geometry.docWidth).toBeLessThanOrEqual(viewport.width);
       expect(geometry.transition).toContain("opacity");
       expect(geometry.duration).toBeGreaterThan(0);
@@ -954,7 +966,7 @@ for (const authenticated of [false, true]) {
       const groupCenter = geometry.links[0].y + (rowHeight * 5) / 2;
       expect(rowHeight).toBeGreaterThanOrEqual(44);
       expect(
-        Math.abs(rowHeight - (geometry.bottom - geometry.top) / 5),
+        Math.abs(rowHeight - Math.min(512, geometry.bottom - geometry.top) / 5),
       ).toBeLessThanOrEqual(1);
       expect(
         Math.abs(groupCenter - (geometry.top + geometry.bottom) / 2),
@@ -1001,6 +1013,18 @@ for (const authenticated of [false, true]) {
     ).toBe(true);
     await links.first().scrollIntoViewIfNeeded();
     await expect(links.first()).toBeInViewport({ ratio: 0.8 });
+    expect(
+      await links
+        .first()
+        .evaluate(
+          (link) =>
+            link.getBoundingClientRect().top >=
+            document
+              .querySelector(".site-header__inner")!
+              .getBoundingClientRect().bottom -
+              1,
+        ),
+    ).toBe(true);
     await links.last().scrollIntoViewIfNeeded();
     await expect(links.last()).toBeInViewport({ ratio: 0.8 });
     await page.keyboard.press("Escape");

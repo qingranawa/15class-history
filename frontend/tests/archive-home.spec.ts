@@ -1608,7 +1608,7 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   });
   expect(navigationLayout.position).toBe("fixed");
   expect(navigationLayout.width).toBe(390);
-  expect(navigationLayout.height).toBe(844);
+  expect(navigationLayout.height).toBe(844 - 59);
   await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
   await page.screenshot({ path: "test-results/mobile-navigation-after.png" });
   await page.keyboard.press("Shift+Tab");

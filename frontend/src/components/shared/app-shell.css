@@ -154,6 +154,10 @@
 }
 
 @media (max-width: 68rem) {
+  .site-header {
+    --mobile-header-height: calc(59px + env(safe-area-inset-top, 0px));
+  }
+
   .site-header__inner {
     grid-template-columns: minmax(0, 1fr) auto;
     position: relative;
@@ -195,22 +199,22 @@
   .site-navigation {
     position: fixed;
     z-index: 1;
-    inset: 0;
-    height: 100vh;
-    height: 100dvh;
+    inset: var(--mobile-header-height) 0 auto;
+    height: calc(100vh - var(--mobile-header-height));
+    height: calc(100dvh - var(--mobile-header-height));
     display: flex;
     align-items: stretch;
     justify-content: center;
     overflow: auto;
     overscroll-behavior: contain;
     background: var(--background);
-    padding: calc(58px + env(safe-area-inset-top, 0px))
+    padding: 0.75rem
       max(
         1.25rem,
         env(safe-area-inset-right, 0px),
         env(safe-area-inset-left, 0px)
       )
-      env(safe-area-inset-bottom, 0px);
+      max(0.75rem, env(safe-area-inset-bottom, 0px));
     opacity: 0;
     pointer-events: none;
     transition:
@@ -240,8 +244,11 @@
     align-items: stretch;
     gap: 0;
     width: 100%;
-    /* Equal-height rows fill the overlay, with a reachable 44px minimum. */
-    margin-block: 0;
+    /* A centered, compact five-link group avoids huge portrait gaps.
+       Auto margins collapse when the group must scroll at short heights. */
+    height: min(100%, 32rem);
+    min-height: calc(5 * 44px);
+    margin-block: auto;
   }
 
   .site-navigation__list > li {
@@ -259,7 +266,7 @@
     border-radius: 0;
     padding: 0.5rem 1rem;
     color: var(--foreground);
-    font-size: clamp(2rem, 6vw, 3rem);
+    font-size: clamp(1.75rem, 7.5vw, 2.25rem);
     font-weight: 600;
     letter-spacing: 0;
     text-align: center;
@@ -278,6 +285,13 @@
 
   .site-menu-toggle {
     display: inline-flex;
+  }
+}
+
+@media (max-width: 68rem) and (max-height: 420px) {
+  .site-navigation__link {
+    padding-block: 0.25rem;
+    font-size: clamp(1.25rem, 5vh, 1.5rem);
   }
 }
 

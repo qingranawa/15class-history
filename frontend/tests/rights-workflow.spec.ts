@@ -474,11 +474,15 @@ test("rights credentials cannot enter navigation or tracking URL paths", async (
 
 for (const viewport of [
   { width: 1440, height: 900, colorScheme: "dark" },
+  { width: 320, height: 900, colorScheme: "dark" },
   { width: 390, height: 844, colorScheme: "light" },
+  { width: 390, height: 844, colorScheme: "dark" },
+  { width: 430, height: 900, colorScheme: "light" },
+  { width: 768, height: 1024, colorScheme: "dark" },
 ] as const) {
-  test(`rights frontispiece matches recruitment and fills the viewport (${viewport.width})`, async ({
+  test(`rights frontispiece matches recruitment and is compact only on mobile (${viewport.width}, ${viewport.colorScheme})`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(60_000);
     await page.setViewportSize(viewport);
     await page.emulateMedia({ colorScheme: viewport.colorScheme });
@@ -496,6 +500,8 @@ for (const viewport of [
           left: area.left,
           right: area.right,
           bottom: area.bottom,
+          height: area.height,
+          actionsBottom: bound(".editorial-hero__actions").bottom,
           title: style("h1").fontSize,
           mark: parseFloat(style(".editorial-hero__mark").fontSize),
           markX: bound(".editorial-hero__mark").left,
@@ -511,7 +517,12 @@ for (const viewport of [
     const join = await geometry();
     await page.goto("/rights", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".rights-hero")).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
     const rights = await geometry();
+    await page.screenshot({
+      path: testInfo.outputPath("rights-frontispiece.png"),
+      animations: "disabled",
+    });
     expect(rights.left).toBeCloseTo(join.left, 0);
     expect(rights.right).toBeCloseTo(join.right, 0);
     expect(rights.title).toBe(join.title);
@@ -521,7 +532,22 @@ for (const viewport of [
     );
     expect(rights.markX).toBeGreaterThan(rights.contentX);
     expect(rights.backBottom).toBeLessThanOrEqual(rights.contentTop + 1);
-    expect(rights.bottom).toBeGreaterThanOrEqual(viewport.height - 2);
+    if (viewport.width > 850) {
+      expect(rights.bottom).toBeGreaterThanOrEqual(viewport.height - 2);
+    } else {
+      expect(rights.contentTop - rights.backBottom).toBeLessThanOrEqual(24);
+      expect(rights.bottom - rights.actionsBottom).toBeLessThanOrEqual(48);
+      expect(rights.bottom).toBeLessThan(viewport.height);
+      await expect(
+        page.getByRole("navigation", { name: "权利保障服务" }),
+      ).toBeInViewport();
+      await page.setViewportSize({
+        width: viewport.width,
+        height: viewport.height + 200,
+      });
+      expect((await geometry()).height).toBeCloseTo(rights.height, 0);
+      await page.setViewportSize(viewport);
+    }
     expect(rights.overflow).toBe(false);
     await expect(page.locator(".rights-hero-mark")).toHaveAttribute(
       "aria-hidden",
