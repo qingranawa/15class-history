@@ -4,7 +4,7 @@ import { AppQueryProvider } from "@/api/query-provider";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowRight, ArrowDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
+import { EditorialHero } from "./EditorialHero";
 import { Dialog } from "@/components/ui/dialog";
 import { RecruitmentGuardianWithdrawal } from "./RecruitmentGuardianConsent";
 import {
@@ -120,19 +120,21 @@ function JoinRecruitmentContent() {
 
   return (
     <>
-      <header className="join-hero">
-        <HomeReturnLink className="join-hero__back" />
-        <div className="join-hero__content">
-          <p className="join-kicker">JOIN OUR EDITORIAL COMMITTEE</p>
-          <h1 aria-label="加入我们：执笔当下，留史未来。">
+      <EditorialHero
+        variant="join"
+        kicker="JOIN OUR EDITORIAL COMMITTEE"
+        titleLabel="加入我们：执笔当下，留史未来。"
+        title={
+          <>
             执笔当下，
             <br />
             留史未来<span>。</span>
-          </h1>
-          <p className="join-hero__lead">
-            每一段值得铭记的时光，都需要有人记录。我们邀请热爱记录、尊重事实、愿意承担责任的你，与我们共同编纂属于十五班的历史。
-          </p>
-          <div className="join-actions">
+          </>
+        }
+        lead="每一段值得铭记的时光，都需要有人记录。我们邀请热爱记录、尊重事实、愿意承担责任的你，与我们共同编纂属于十五班的历史。"
+        mark="史"
+        actions={
+          <>
             <Button asChild size="lg" className="join-button">
               <a href="#positions">
                 探索招募岗位 <ArrowDown size={16} aria-hidden="true" />
@@ -146,12 +148,9 @@ function JoinRecruitmentContent() {
             >
               <a href="#join-application">提交加入申请</a>
             </Button>
-          </div>
-        </div>
-        <div className="join-hero__mark" aria-hidden="true">
-          史
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <InformationSurface
         className="join-mission"
