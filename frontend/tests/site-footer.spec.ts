@@ -45,7 +45,7 @@ test("public footer groups real routes and rights has an independent, pending en
   ).toBeVisible();
   await page
     .locator(".rights-hero")
-    .getByRole("link", { name: "提交工单" })
+    .getByRole("link", { name: "提交权利保障工单" })
     .click();
   await expect(page.getByText(/线上受理所需的正式配置尚未满足/)).toBeVisible();
   await expect(page.getByRole("button", { name: "提交工单" })).toBeDisabled();

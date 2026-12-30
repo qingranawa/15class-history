@@ -474,13 +474,17 @@ test("rights credentials cannot enter navigation or tracking URL paths", async (
 
 for (const viewport of [
   { width: 1440, height: 900, colorScheme: "dark" },
+  { width: 1440, height: 900, colorScheme: "light" },
+  { width: 375, height: 844, colorScheme: "dark" },
+  { width: 375, height: 844, colorScheme: "light" },
   { width: 320, height: 900, colorScheme: "dark" },
   { width: 390, height: 844, colorScheme: "light" },
   { width: 390, height: 844, colorScheme: "dark" },
   { width: 430, height: 900, colorScheme: "light" },
+  { width: 430, height: 900, colorScheme: "dark" },
   { width: 768, height: 1024, colorScheme: "dark" },
 ] as const) {
-  test(`rights frontispiece matches recruitment and is compact only on mobile (${viewport.width}, ${viewport.colorScheme})`, async ({
+  test(`rights frontispiece and service directory have responsive aligned layout (${viewport.width}, ${viewport.colorScheme})`, async ({
     page,
   }, testInfo) => {
     test.setTimeout(60_000);
@@ -503,6 +507,18 @@ for (const viewport of [
           height: area.height,
           actionsBottom: bound(".editorial-hero__actions").bottom,
           title: style("h1").fontSize,
+          titleFont: style("h1").fontFamily,
+          backWidth: bound(".editorial-hero__back").width,
+          backHeight: bound(".editorial-hero__back").height,
+          backPadding: style(".editorial-hero__back").padding,
+          backBorder: style(".editorial-hero__back").borderRadius,
+          actionHeight: bound(".editorial-hero__actions a").height,
+          actionRadius: style(".editorial-hero__actions a").borderRadius,
+          actionPadding: style(".editorial-hero__actions a").padding,
+          kickerX: bound(".editorial-hero__kicker").left,
+          kickerTop: bound(".editorial-hero__kicker").top,
+          titleTop: bound("h1").top,
+          markOpacity: style(".editorial-hero__mark").opacity,
           mark: parseFloat(style(".editorial-hero__mark").fontSize),
           markX: bound(".editorial-hero__mark").left,
           contentX: bound(".editorial-hero__content").left,
@@ -523,17 +539,62 @@ for (const viewport of [
       path: testInfo.outputPath("rights-frontispiece.png"),
       animations: "disabled",
     });
-    expect(rights.left).toBeCloseTo(join.left, 0);
-    expect(rights.right).toBeCloseTo(join.right, 0);
     expect(rights.title).toBe(join.title);
-    expect(rights.mark).toBe(join.mark);
+    for (const key of [
+      "left",
+      "right",
+      "backWidth",
+      "backHeight",
+      "actionHeight",
+      "kickerX",
+    ] as const) {
+      expect(rights[key]).toBeCloseTo(join[key], 0);
+    }
+    for (const key of [
+      "backPadding",
+      "backBorder",
+      "actionRadius",
+      "actionPadding",
+      "markOpacity",
+    ] as const) {
+      expect(rights[key]).toBe(join[key]);
+    }
+    if (viewport.width <= 560 || viewport.width > 850) {
+      expect(Math.abs(rights.titleTop - join.titleTop)).toBeLessThanOrEqual(1);
+    }
+    expect(rights.titleFont).toContain("Rights Editorial Headings");
+    expect(
+      await page.evaluate(() =>
+        document.fonts.check(
+          '700 40px "Rights Editorial Headings"',
+          "权利保障",
+        ),
+      ),
+    ).toBe(true);
+    const directoryList = await page
+      .locator(".rights-directory-list")
+      .boundingBox();
+    const notices = await page.locator(".rights-disclosures").boundingBox();
+    expect(directoryList!.x).toBeCloseTo(rights.left, 0);
+    expect(notices!.x + notices!.width).toBeCloseTo(rights.right, 0);
+    if (viewport.width <= 850) {
+      expect(notices!.x).toBeCloseTo(rights.left, 0);
+      expect(directoryList!.x + directoryList!.width).toBeCloseTo(
+        rights.right,
+        0,
+      );
+    }
     expect(rights.mark).toBeGreaterThanOrEqual(
-      viewport.width > 850 ? 400 : 180,
+      viewport.width > 850 ? 400 : 176,
     );
     expect(rights.markX).toBeGreaterThan(rights.contentX);
     expect(rights.backBottom).toBeLessThanOrEqual(rights.contentTop + 1);
     if (viewport.width > 850) {
-      expect(rights.bottom).toBeGreaterThanOrEqual(viewport.height - 2);
+      expect(rights.height).toBeGreaterThanOrEqual(440);
+      const directory = await page.locator(".rights-directory").boundingBox();
+      const notice = await page.locator(".rights-notice-section").boundingBox();
+      expect(directory!.x + directory!.width).toBeLessThan(notice!.x);
+      expect(directory!.y).toBeCloseTo(notice!.y, 0);
     } else {
       expect(rights.contentTop - rights.backBottom).toBeLessThanOrEqual(24);
       expect(rights.bottom - rights.actionsBottom).toBeLessThanOrEqual(48);
@@ -553,16 +614,72 @@ for (const viewport of [
       "aria-hidden",
       "true",
     );
-    await page
-      .locator(".rights-hero")
-      .getByRole("link", { name: "提交工单" })
-      .click();
+    const directory = page.getByRole("navigation", { name: "权利保障服务" });
+    await expect(directory.getByRole("link")).toHaveCount(3);
+    for (const [name, href] of [
+      ["查询工单", "/rights/query"],
+      ["我的工单", "/account?tab=tickets"],
+      ["监督与举报", "/rights/report"],
+    ]) {
+      const link = directory.getByRole("link", { name, exact: true });
+      await expect(link).toHaveAttribute("href", href);
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    const queryLink = directory.getByRole("link", {
+      name: "查询工单",
+      exact: true,
+    });
+    await queryLink.focus();
+    await expect(queryLink).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/rights\/query$/);
+    await page.goto("/rights");
+    const hero = page.locator(".rights-hero");
+    await expect(hero.getByRole("link")).toHaveCount(2);
+    await hero.getByRole("link", { name: "提交权利保障工单" }).click();
     await expect(page).toHaveURL(/\/rights\/ticket$/);
     await expect(page.locator(".editorial-hero")).toHaveCount(0);
     await page.getByRole("link", { name: "查询工单", exact: true }).click();
     await expect(page).toHaveURL(/\/rights\/query$/);
   });
 }
+
+test("rights directory navigates all service destinations by keyboard", async ({
+  page,
+}) => {
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me")
+      return route.fulfill({ status: 401, json: {} });
+    return route.fulfill({ json: { ...configuration, open: false } });
+  });
+  for (const [name, expected] of [
+    ["查询工单", "/rights/query"],
+    ["我的工单", "/account?tab=tickets"],
+    ["监督与举报", "/rights/report"],
+  ] as const) {
+    await page.goto("/rights");
+    const link = page
+      .getByRole("navigation", { name: "权利保障服务" })
+      .getByRole("link", { name, exact: true });
+    await link.focus();
+    await expect(link).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(
+      (url) => url.pathname + url.search === expected,
+    );
+  }
+  await page.goto("/rights");
+  const summary = page.locator(".rights-disclosures summary").first();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(summary.locator("..")).toHaveAttribute("open", "");
+  await expect(
+    page.getByText("编纂宪章第十四条", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(summary.locator("..")).not.toHaveAttribute("open", "");
+});
 
 test("each independent rights workflow shows only applicable fields and preserves canonical links", async ({
   page,

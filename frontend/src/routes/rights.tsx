@@ -6,6 +6,8 @@ import {
   ChevronRight,
   FileText,
   Flag,
+  FolderOpen,
+  Search,
   LockKeyhole,
   MessageCircle,
   Scale,
@@ -42,6 +44,7 @@ import {
   type RightsNotice,
 } from "@/features/rights/rights-model";
 import "@/features/rights/rights.css";
+import "@/features/rights/rights-overview.css";
 
 const rightsNotices = [
   {
@@ -84,19 +87,83 @@ const icons = [
   FileText,
   LockKeyhole,
   Flag,
+  FolderOpen,
+  Search,
   ShieldAlert,
   MessageCircle,
   Scale,
 ];
 
+const serviceDirectory = [
+  {
+    title: "查询工单",
+    description: "查询已提交事项的办理进度及处理结果。",
+    href: "/rights/query",
+    Icon: Search,
+  },
+  {
+    title: "我的工单",
+    description: "查看及管理个人权利保障申请记录。",
+    href: "/account?tab=tickets",
+    Icon: FolderOpen,
+  },
+  {
+    title: "监督与举报",
+    description: "反映违规编纂行为及涉嫌侵害合法权益的问题。",
+    href: "/rights/report",
+    Icon: ShieldAlert,
+  },
+] as const;
+
+function ServiceDirectory() {
+  return (
+    <section
+      className="rights-section rights-directory"
+      aria-labelledby="rights-directory-heading"
+    >
+      <div className="rights-section-title">
+        <p className="rights-kicker">01 / SERVICE</p>
+        <h2 id="rights-directory-heading">事务办理</h2>
+      </div>
+      <nav aria-label="权利保障服务">
+        <ol className="rights-directory-list">
+          {serviceDirectory.map(({ title, description, href, Icon }, index) => (
+            <li key={href}>
+              <Link
+                to={href}
+                className="rights-directory-link"
+                aria-label={title}
+                aria-describedby={`rights-directory-description-${index}`}
+              >
+                <span className="rights-index" aria-hidden="true">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <Icon size={21} aria-hidden="true" />
+                <span className="rights-directory-copy">
+                  <strong>{title}</strong>
+                  <span id={`rights-directory-description-${index}`}>
+                    {description}
+                  </span>
+                </span>
+                <ChevronRight size={18} aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ol>
+      </nav>
+    </section>
+  );
+}
+
 function RightsOverview({ notice }: { notice: RightsNotice | null }) {
   return (
-    <>
+    <div className="rights-overview-grid">
+      <ServiceDirectory />
       <section
-        className="rights-section"
+        className="rights-section rights-notice-section"
         aria-labelledby="rights-notice-heading"
       >
-        <p className="rights-kicker">01 / RIGHTS NOTICE</p>
+        <p className="rights-kicker">02 / RIGHTS NOTICE</p>
         <h2 id="rights-notice-heading">权利告知</h2>
         <p className="rights-lead">
           依据《15班史记》编纂宪章，了解你在班史记录、编纂及传播过程中享有的相关权利。
@@ -131,7 +198,7 @@ function RightsOverview({ notice }: { notice: RightsNotice | null }) {
         className="rights-section"
         aria-labelledby="rights-services-heading"
       >
-        <p className="rights-kicker">02 / RIGHTS SERVICES</p>
+        <p className="rights-kicker">03 / RIGHTS SERVICES</p>
         <h2 id="rights-services-heading">权利行使</h2>
         <p className="rights-lead">
           如有关史事涉及你的权益，可通过以下渠道提出申请。
@@ -168,7 +235,7 @@ function RightsOverview({ notice }: { notice: RightsNotice | null }) {
         className="rights-section"
         aria-labelledby="rights-supervision-heading"
       >
-        <p className="rights-kicker">03 / SUPERVISION</p>
+        <p className="rights-kicker">04 / SUPERVISION</p>
         <h2 id="rights-supervision-heading">监督与举报</h2>
         <p className="rights-lead">
           欢迎依法依章对涉嫌违反编纂宪章、侵害权益及其他不当行为进行监督。
@@ -204,7 +271,7 @@ function RightsOverview({ notice }: { notice: RightsNotice | null }) {
         className="rights-section"
         aria-labelledby="rights-process-heading"
       >
-        <p className="rights-kicker">04 / CASE TRACKING</p>
+        <p className="rights-kicker">05 / CASE TRACKING</p>
         <h2 id="rights-process-heading">办理与反馈</h2>
         <ol className="rights-process" aria-label="事项办理流程">
           {["提交事项", "登记受理", "核查处理", "结果反馈"].map(
@@ -219,14 +286,6 @@ function RightsOverview({ notice }: { notice: RightsNotice | null }) {
         <p className="rights-muted">
           申请、举报及投诉材料仅应向具备相应权限的办理人员开放。
         </p>
-        <div className="rights-actions">
-          <Button asChild className="rights-primary">
-            <Link to="/rights/query">查询工单</Link>
-          </Button>
-          <Button asChild variant="outline">
-            <Link to="/principle">查看制度依据</Link>
-          </Button>
-        </div>
         <div className="rights-faq">
           <h3>常见问题</h3>
           <details>
@@ -265,7 +324,7 @@ function RightsOverview({ notice }: { notice: RightsNotice | null }) {
           </details>
         </div>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -324,19 +383,13 @@ function RightsPage({ notice }: { notice: RightsNotice | null }) {
         lead="每一位入史者的合法权益，都应当在历史记录与编纂过程中得到尊重和保障。"
         mark="权"
         actions={
-          <>
-            <Button asChild className="rights-primary" size="lg">
-              <Link to="/rights/ticket">
-                提交工单 <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="lg">
-              <Link to="/rights/query">查询工单</Link>
-            </Button>
-          </>
+          <Button asChild className="rights-primary" size="lg">
+            <Link to="/rights/ticket">
+              提交权利保障工单 <ArrowRight size={18} aria-hidden="true" />
+            </Link>
+          </Button>
         }
       />
-      <TicketNavigation />
       <RightsOverview notice={notice} />
       <div className="rights-closing">
         <h2>保障权利，维护史实。</h2>
