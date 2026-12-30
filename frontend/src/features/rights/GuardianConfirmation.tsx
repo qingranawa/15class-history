@@ -269,7 +269,9 @@ const revokeSchema = z.object({ revoked: z.literal(true) });
 
 /** Revocation remains available by original independently verified guardian
  * credentials even after the acceptance channel is closed or policy changes. */
-export function GuardianRevocation() {
+export function GuardianRevocation({
+  standalone = false,
+}: { standalone?: boolean } = {}) {
   const [consentId, setConsentId] = useState("");
   const [confirmationToken, setConfirmationToken] = useState("");
   const [commitment, setCommitment] = useState("");
@@ -315,7 +317,7 @@ export function GuardianRevocation() {
     }
   }
   return (
-    <details className="rights-guardian-confirm">
+    <details className="rights-guardian-confirm" open={standalone || undefined}>
       <summary>监护人撤销同意</summary>
       <div className="rights-guardian">
         <p>

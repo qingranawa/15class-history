@@ -16,6 +16,7 @@ import {
   guestRequest,
   isReceiptToken,
   issueName,
+  caseFieldLabels,
   issueTypes,
   post,
   safeError,
@@ -45,7 +46,7 @@ export function RightsTracking({
   mode?: "query" | "account";
   receipt: Receipt | null;
   notice: RightsNotice | null;
-  onAppeal: (caseId: string) => void;
+  onAppeal: (caseId: string, token?: string, decision?: string) => void;
 }) {
   const { snapshot, request } = useSession();
   const [number, setNumber] = useState(receipt?.case_id ?? "");
@@ -253,7 +254,7 @@ export function RightsTracking({
                   {items.items.map((item) => (
                     <li key={item.case_id}>
                       <div>
-                        <strong>{issueName(item.type)}</strong>
+                        <strong>{issueName(item.type, item.form_kind)}</strong>
                         <p>
                           {item.case_id} · {displayTime(item.created_at)} ·{" "}
                           {statusLabel(item.display_status || item.status)}
@@ -353,6 +354,11 @@ export function RightsTracking({
           aria-labelledby="rights-case-detail-heading"
         >
           <h2 id="rights-case-detail-heading">工单详情</h2>
+          {!["record_report", "staff_report"].includes(details.type) && (
+            <p className="rights-muted">
+              依据编纂宪章第十七条，权利保障申请应于五个工作日内予以受理；受理并非办结。
+            </p>
+          )}
           <dl className="rights-case-detail">
             <div>
               <dt>工单编号</dt>
@@ -360,7 +366,7 @@ export function RightsTracking({
             </div>
             <div>
               <dt>事项类型</dt>
-              <dd>{issueName(details.type)}</dd>
+              <dd>{issueName(details.type, details.form_kind)}</dd>
             </div>
             <div>
               <dt>提交时间</dt>
@@ -410,10 +416,12 @@ export function RightsTracking({
                 <dd>{details.requested_action}</dd>
               </div>
             )}
-            {issueTypes
-              .find((item) => item.id === details.type)
-              ?.fields.map(([key, label]) => {
-                const value = details.fields?.[key];
+            {caseFieldLabels(details.type, details.form_kind).map(
+              ([key, label]) => {
+                const value =
+                  details.fields?.[
+                    key as keyof NonNullable<typeof details.fields>
+                  ];
                 return value ? (
                   <div key={key}>
                     <dt>{label}</dt>
@@ -425,7 +433,8 @@ export function RightsTracking({
                     </dd>
                   </div>
                 ) : null;
-              })}
+              },
+            )}
           </dl>
           <h3>办理时间线</h3>
           <ol className="rights-timeline">
@@ -586,7 +595,16 @@ export function RightsTracking({
               )}
             </div>
           )}
-          <Button variant="outline" onClick={() => onAppeal(details.case_id)}>
+          <Button
+            variant="outline"
+            onClick={() =>
+              onAppeal(
+                details.case_id,
+                access.token,
+                details.feedback ?? undefined,
+              )
+            }
+          >
             提出申诉
           </Button>
         </section>

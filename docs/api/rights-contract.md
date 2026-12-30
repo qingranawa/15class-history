@@ -128,3 +128,27 @@ JSON.stringify({
 
 - `POST /api/rights/admin/subject-options` 请求体 `{case_id,username?}` 仅供同案具备当前正式政策授权、独立回避筛查身份及 `resolve_subject` 合法操作的站内人员使用，禁止插件、涉事者及未授权者、已完成筛查者；不接受其他筛选、任意账号编号或前缀枚举。省略账号名仅返回本案已登记回避对象的最小账号字段；填写完整、已独立核实的准确账号名才可精确查询。响应 `{required_ids,required,matches}`，每个账号只含 `id,username,role,active`；不返回名册姓名、联系方式、申请人关联、举报正文或审批结论，查询词只在私有请求体发送。实际会话、当前配置修订、事项修订及利益冲突在同一 D1 批次复验；查询受频率限制。停用历史账号在已登记范围内仍必须保留。查询及选择不构成事实认定，提交原 `resolve_subject` 仍必须独立核查依据、保留全部已有/动态回避对象、禁止自核、遵守原有上限及事务核验。
 - 办理人选择沿用已获准、按该案回避过滤的 `/api/rights/admin/assignees`；仅在界面本地筛选返回的账号名/职务，不放宽服务端候选集。监护核验仍独立登记、独立复核、本人确认及撤销，确认票仅在当次可见、未写入持久存储，不因工作区转移而重新签发。
+
+## 专属办理中心（第三阶段）
+
+在既有两轮迁移之后执行可重复的附加迁移 `worker/migration-rights-dedicated-forms.sql`。仅增加一张专属表单元数据表及其索引；历史工单类型、正文、审计、已核准规则及史事内容不修改。新提交增加可选 `form_kind`，保留所有原 `type` 及旧请求幂等摘要：
+
+| form_kind        | 原 type           | 专属规则及新增字段                                                                                    |
+| ---------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
+| access           | record_access     | scope；已验证的本人自动查阅仍使用独立真实身份及政策核验                                               |
+| objection        | record_objection  | objection_type（真实性、准确性、表达方式、权益侵害、其他符合宪章的异议）、factual_basis               |
+| correction       | record_correction | 保留原文、建议更正、理由、事实依据                                                                    |
+| anonymize        | privacy           | protection_measure=匿名化；suggested_alias、related_content；可选经实证核验的本人 person_id           |
+| restrict         | privacy           | protection_measure=限制公开范围；desired_scope、urgent_risk；范围及风险选项验证                       |
+| delete           | record_deletion   | deletion_scope（整篇史事、特定段落、特定个人信息、其他范围）、deletion_detail；不得要求删除理由或证据 |
+| review           | appeal            | original_case_id（真实本人原工单）、decision_objection、appeal_reason                                 |
+| withdraw-consent | other_rights      | subject=撤回同意、consent_subject、consent_reference、withdrawal_scope、additional_notes，仅人工受理  |
+
+具备真实原监护凭证的撤销走原独立 `POST /api/rights/guardian/revoke`，不伪造提交工单；原撤销时间和加密撤销依据留存，不伪造签名或外部权力。无法提供原票据、其他同意撤回请求通过人工办理，不声称已撤销原同意。以上选填信息不得被设置为普遍资格限制；明确可定位的史事ID即允许申请，未知或不可见史事仍可给人工核查线索，不透露其是否存在。
+
+- `POST /api/rights/options/records` 请求 `{query?,page?,page_size?}`，只返回正常普通阅读权限内已审定且至少一个可读已发布版本的史事 `{id,title,date,grade,type,access_level}`；不接受管理读权限旁路。访客仅公开史事。
+- `POST /api/rights/options/people` 同参数，限定站内本人实际有效名册绑定及独立已核验人物关联、关联普通可读已审定史事，返回 `{id,name}`；不提供第三方姓名枚举。提交匿名化选中人物可附顶层 person_id，同事务再次验证；未知人物可提供人工线索。
+- `POST /api/rights/options/cases` 同参数，仅本人站内认证的未过期原工单，按编号前缀检索，返回 `{case_id,type,status,created_at,revision}`，不得提供他人案卷。专属 review 可填写可选已核验 original_case_id；站内本人账号或独立原工单查询凭证 `original_case_receipt_token` 验证，失败统一404，凭证不进入持久字段、公开日志或返回体。无授权原工单时可提交人工核查线索，不能把未经验证编号当成实际关联。
+- 以上选项查询为同源私有请求，查阅内容最小化，限流且仅正式受理开放后可用；服务端在读取批次内验证会话、访问等级、配置版本与绑定。分页服务端最多40；查询词不入URL。
+- 新提交回执、工单列表及详情增加 form_kind；旧记录为 null，按原类型识别。受权详情可增加 person_id、related_case_id，仅真实已校验关联。列表支持 form_kind 筛选。撤回在既有原子办理流程中清除专属关联及原正文；已办结或撤回的关联对象随既有正式留存机制处理。
+- 不增设任意重关联、反审、授权、自动改史事或变更状态的自由操作；既有状态与真实 allowed_actions、回避、审核及执行审计规则继续适用。正式申诉审议及匿名化具体处理应由现实授权人员按现行宪章完成。

@@ -196,7 +196,7 @@ test("browser and real Worker enforce independent guardian consent, receipt, att
     const { guardian_confirmation_token } = await reviewed.json();
 
     const guardian = await context.newPage();
-    await guardian.goto(baseURL + "/rights?tab=apply");
+    await guardian.goto(baseURL + "/rights/guardian/confirm");
     const g = guardian.getByRole("main");
     await g.getByText("监护人本人确认（已获独立核验的确认凭证）").click();
     await g.getByLabel("监护同意核验事项标识").fill(consent_id);
@@ -251,7 +251,8 @@ test("browser and real Worker enforce independent guardian consent, receipt, att
     await expect(
       tracking.getByText("补充材料已登记。", { exact: true }),
     ).toBeVisible();
-    await g.getByText("监护人撤销同意", { exact: true }).click();
+    await g.getByRole("link", { name: "监护人撤销同意", exact: true }).click();
+    await expect(guardian).toHaveURL(/\/rights\/ticket\/withdraw-consent$/);
     await g.getByLabel("撤销事项标识").fill(consent_id);
     await g
       .getByLabel("用于撤销的原监护确认凭证")

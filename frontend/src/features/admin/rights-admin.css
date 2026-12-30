@@ -318,3 +318,44 @@
 .rights-policy-config .rights-detail__section > h3 {
   font-weight: 650;
 }
+
+/* Type-specific materials use the existing workbench, not a separate card or modal. */
+.rights-specialty-heading,
+.rights-material-group {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+.rights-material-group {
+  border-top: 1px solid var(--border);
+  padding-block-start: 0.7rem;
+}
+.rights-material-group h4,
+.rights-text-comparison h5 {
+  font-weight: 650;
+}
+.rights-text-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+.rights-text-comparison > div {
+  min-width: 0;
+  border-inline-start: 2px solid var(--border);
+  padding-inline-start: 0.6rem;
+}
+.rights-text-comparison p,
+.rights-current-record-body p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rights-current-record-body summary {
+  cursor: pointer;
+  min-height: 44px;
+  align-content: center;
+}
+@media (max-width: 620px) {
+  .rights-text-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

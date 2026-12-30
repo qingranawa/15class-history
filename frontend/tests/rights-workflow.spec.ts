@@ -68,9 +68,9 @@ test("rights notice and independent routes preserve the selected record", async 
         });
       }
       await page.getByRole("link", { name: /申请史事删除/ }).click();
-      await expect(page).toHaveURL(/\/rights\/ticket\?type=record_deletion$/);
+      await expect(page).toHaveURL(/\/rights\/ticket\/delete$/);
       await expect(
-        page.getByRole("heading", { name: "提交工单", exact: true }),
+        page.getByRole("heading", { name: "申请删除史事", exact: true }),
       ).toBeVisible();
       await expect(
         page.getByRole("button", { name: "提交工单" }),
@@ -80,7 +80,7 @@ test("rights notice and independent routes preserve the selected record", async 
       ).toHaveCount(0);
       await page.reload();
       await expect(
-        page.getByRole("heading", { name: "提交工单", exact: true }),
+        page.getByRole("heading", { name: "申请删除史事", exact: true }),
       ).toBeVisible();
       const size = await page.evaluate(() => ({
         width: document.documentElement.scrollWidth,
@@ -90,10 +90,10 @@ test("rights notice and independent routes preserve the selected record", async 
     }
   }
   await page.goto("/rights?tab=apply&type=record_correction&record=42");
-  await expect(page.getByText("已关联史事编号：42")).toBeVisible();
-  await expect(page).toHaveURL(
-    /\/rights\/ticket\?type=record_correction&record=42$/,
-  );
+  await expect(
+    page.getByText("已关联当前史事；权限仍由服务端核验。"),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/rights\/ticket\/correction\?record=42$/);
   const queryLink = page.getByRole("link", { name: "查询工单", exact: true });
   await queryLink.focus();
   await page.keyboard.press("Enter");
@@ -116,6 +116,7 @@ test("real client contract retries without changing idempotency or receipt then 
   const detail = {
     case_id: caseId,
     type: "record_deletion",
+    form_kind: null, // Legacy case metadata is null, not an omitted property.
     status: "pending",
     created_at: "2026-12-29T00:00:00Z",
     updated_at: "2026-12-29T00:00:00Z",
@@ -143,7 +144,8 @@ test("real client contract retries without changing idempotency or receipt then 
       expect(body.record_id).toBe(42);
       expect(body.type).toBe("record_deletion");
       expect(body.description).toBe("");
-      expect(body.fields.deletion_scope).toBe("合成测试范围");
+      expect(body.form_kind).toBe("delete");
+      expect(body.fields.deletion_detail).toBe("合成测试范围");
       expect(body.attachments).toEqual([]);
       expect(body.consent).toBe(true);
       expect(body.age_confirmed_14_plus).toBe(true);
@@ -403,7 +405,7 @@ test("guardian expressly confirms only after valid server purpose preview", asyn
     }
     return route.fulfill({ status: 401, json: {} });
   });
-  await page.goto("/rights?tab=apply");
+  await page.goto("/rights/guardian/confirm");
   const form = page.getByRole("main");
   await form.getByText("监护人本人确认（已获独立核验的确认凭证）").click();
   await expect(
@@ -431,7 +433,8 @@ test("guardian expressly confirms only after valid server purpose preview", asyn
   );
   expect(confirmCount).toBe(1);
   expect(page.url()).not.toContain(submissionTicket);
-  await form.getByText("监护人撤销同意", { exact: true }).click();
+  await form.getByRole("link", { name: "监护人撤销同意", exact: true }).click();
+  await expect(page).toHaveURL(/\/rights\/ticket\/withdraw-consent$/);
   await form.getByLabel("撤销事项标识").fill(consentId);
   await form.getByLabel("用于撤销的原监护确认凭证").fill(confirmationToken);
   await form.getByLabel("撤销事项承诺码").fill(commitment);
@@ -462,7 +465,7 @@ test("rights credentials cannot enter navigation or tracking URL paths", async (
   await expect(page).toHaveURL(/\/rights\/query$/);
   await page.getByRole("link", { name: "提交工单", exact: true }).click();
   await expect(page).toHaveURL(/\/rights\/ticket$/);
-  await page.getByRole("link", { name: "查询工单", exact: true }).click();
+  await page.locator('main a[href="/rights/query"]').first().click();
   const tracking = page.getByRole("main");
   await tracking.getByLabel("工单编号", { exact: true }).fill(receipt);
   await tracking.getByLabel("安全查询凭证").fill(receipt);
@@ -639,7 +642,7 @@ for (const viewport of [
     await hero.getByRole("link", { name: "提交权利保障工单" }).click();
     await expect(page).toHaveURL(/\/rights\/ticket$/);
     await expect(page.locator(".editorial-hero")).toHaveCount(0);
-    await page.getByRole("link", { name: "查询工单", exact: true }).click();
+    await page.locator('main a[href="/rights/query"]').first().click();
     await expect(page).toHaveURL(/\/rights\/query$/);
   });
 }
@@ -693,7 +696,7 @@ test("each independent rights workflow shows only applicable fields and preserve
   await expect(services.getByRole("link")).toHaveCount(6);
   await expect(
     services.getByRole("link", { name: /查询涉及本人的史事/ }),
-  ).toHaveAttribute("href", "/rights/records");
+  ).toHaveAttribute("href", "/rights/ticket/access");
   const cases = [
     ["record_access", "查阅或核查范围（选填）", "更正理由（选填）"],
     ["record_objection", "异议涉及的具体内容（选填）", "更正理由（选填）"],
@@ -704,7 +707,17 @@ test("each independent rights workflow shows only applicable fields and preserve
   ];
   for (const [type, field, irrelevant] of cases) {
     await page.goto(`/rights/ticket?type=${type}&unexpected=fixture#discard`);
-    await expect(page).toHaveURL(new RegExp(`/rights/ticket\\?type=${type}$`));
+    const mapping: Record<string, string> = {
+      record_access: "access",
+      record_objection: "objection",
+      record_correction: "correction",
+      privacy_protection: "privacy",
+      record_deletion: "delete",
+      other_rights: "other",
+    };
+    await expect(page).toHaveURL(
+      new RegExp(`/rights/ticket/${mapping[type!]}$`),
+    );
     await expect(page.getByLabel(field, { exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "本人已满14周岁" }).click();
     await expect(
@@ -906,5 +919,5 @@ test("personal records query is bound, explicitly consented, body-only and falls
   expect(page.url()).not.toContain("合成本人");
   await expect(
     page.getByRole("link", { name: "申请委员会详细核查" }),
-  ).toHaveAttribute("href", "/rights/ticket?type=record_access");
+  ).toHaveAttribute("href", "/rights/ticket/access");
 });

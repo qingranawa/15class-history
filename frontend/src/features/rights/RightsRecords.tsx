@@ -36,7 +36,13 @@ const categories = [
 ] as const;
 const categoryLabel = (value: string) =>
   categories.find(([id]) => id === value)?.[1] ?? value;
-export function RightsRecords({ notice }: { notice: RightsNotice | null }) {
+export function RightsRecords({
+  notice,
+  inlineManual = false,
+}: {
+  notice: RightsNotice | null;
+  inlineManual?: boolean;
+}) {
   const { snapshot, request } = useSession();
   const [identity, setIdentity] = useState<z.infer<
     typeof identitySchema
@@ -420,15 +426,17 @@ export function RightsRecords({ notice }: { notice: RightsNotice | null }) {
           )}
         </section>
       )}
-      <section className="rights-form">
-        <h2>申请委员会详细核查</h2>
-        <p>
-          自动查询可能存在遗漏。无论是否有账户、是否绑定名册，都可提出人工核查工单；委员会按宪章核查，并在合法的授权范围提供清单。
-        </p>
-        <Button asChild variant="outline">
-          <Link to={ticketHref("record_access")}>申请委员会详细核查</Link>
-        </Button>
-      </section>
+      {!inlineManual && (
+        <section className="rights-form">
+          <h2>申请委员会详细核查</h2>
+          <p>
+            自动查询可能存在遗漏。无论是否有账户、是否绑定名册，都可提出人工核查工单；委员会按宪章核查，并在合法的授权范围提供清单。
+          </p>
+          <Button asChild variant="outline">
+            <Link to={ticketHref("record_access")}>申请委员会详细核查</Link>
+          </Button>
+        </section>
+      )}
     </>
   );
 }

@@ -26,6 +26,8 @@ import {
   attachmentDataSchema,
   caseListPath,
   caseStatusLabel,
+  caseTypeLabel,
+  formKindLabels,
   filterStatuses,
   reportTypes,
   casePath,
@@ -39,6 +41,7 @@ import {
   type RightsCase,
   type SubjectOption,
 } from "./rights-admin-data";
+import { RightsCaseMaterials, casePresentation } from "./RightsCaseMaterials";
 import { RightsGuardianAdmin } from "./RightsGuardianAdmin";
 import { HandlerSelector, SubjectSelector } from "./RightsPersonSelector";
 import "./access-workspace.css";
@@ -161,6 +164,16 @@ function RelatedRecord({ caseData }: { caseData: RightsCase }) {
           </Link>
         </Button>
       </div>
+      {["record_objection", "record_correction"].includes(caseData.type) && (
+        <details className="rights-current-record-body">
+          <summary>查阅当前获准史事正文</summary>
+          {query.data.content != null ? (
+            <p className="rights-preserve-lines">{query.data.content}</p>
+          ) : (
+            <p>当前权限范围内未返回正文，不能据此认定原文已核实。</p>
+          )}
+        </details>
+      )}
       {versions.isSuccess && (
         <details>
           <summary>
@@ -534,6 +547,9 @@ function CaseAction({
       aria-busy={busy}
     >
       <h3>办理操作</h3>
+      <p className="rights-muted">
+        当前事项：{casePresentation(caseData).heading}
+      </p>
       <p>
         仅展示服务端核准的动作。内部记录不会自动成为对申请人的公开反馈。涉及史事变更，须使用现行史事管理入口完成实际处理，再由服务器核验结果。
       </p>
@@ -911,6 +927,11 @@ function CaseDetail({
             工单详情 <span className="rights-id">{caseId}</span>
           </h1>
           <p>仅按当前会话获准范围展示，办理及回避依据由服务端复核。</p>
+          {mode === "tickets" && (
+            <p>
+              依据编纂宪章第十七条，权利保障申请应于五个工作日内予以受理；受理并非办结。
+            </p>
+          )}
         </div>
       </header>
       {query.isError && (
@@ -941,8 +962,9 @@ function CaseDetail({
         >
           <div className="rights-detail__summary">
             <Status data={data} />
-            <span>{labels[data.type]}</span>
-            <span>{displayTime(data.created_at)}</span>
+            <span>{caseTypeLabel(data)}</span>
+            <span>提交时间：{displayTime(data.created_at)}</span>
+            <span>最近更新：{displayTime(data.updated_at)}</span>
             <span>
               办理人员：
               {screened
@@ -980,52 +1002,7 @@ function CaseDetail({
               ) : (
                 <>
                   <section className="rights-detail__section">
-                    <h3>申请内容</h3>
-                    <dl>
-                      {data.related_matter && (
-                        <>
-                          <dt>关联事项</dt>
-                          <dd>{data.related_matter}</dd>
-                        </>
-                      )}
-                      {data.description && (
-                        <>
-                          <dt>事实说明</dt>
-                          <dd>{data.description}</dd>
-                        </>
-                      )}
-                      {data.requested_action && (
-                        <>
-                          <dt>处理诉求</dt>
-                          <dd>{data.requested_action}</dd>
-                        </>
-                      )}
-                      {data.fields &&
-                        Object.entries(data.fields).map(([key, value]) => (
-                          <div key={key}>
-                            <dt>{fieldLabels[key] ?? key}</dt>
-                            <dd>{value}</dd>
-                          </div>
-                        ))}
-                      {data.contact && (
-                        <>
-                          <dt>联系方式（仅授权访问）</dt>
-                          <dd>
-                            {typeof data.contact === "string"
-                              ? data.contact
-                              : Object.values(data.contact).join(" · ")}
-                          </dd>
-                        </>
-                      )}
-                    </dl>
-                    {!data.description &&
-                      !data.related_matter &&
-                      !data.requested_action &&
-                      !Object.keys(data.fields ?? {}).length && (
-                        <p>
-                          此事项没有登记申请正文或事实说明；请核对申请类型与已有材料。
-                        </p>
-                      )}
+                    <RightsCaseMaterials caseData={data} />
                     <Attachments caseData={data} />
                   </section>
                   <section className="rights-detail__section">
@@ -1150,6 +1127,7 @@ export function RightsAdminPage({
   );
   const [sort, setSort] = useState("newest");
   const [typeFilter, setTypeFilter] = useState("");
+  const [formKindFilter, setFormKindFilter] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
@@ -1178,6 +1156,7 @@ export function RightsAdminPage({
     search,
     page,
     type: typeFilter,
+    formKind: formKindFilter,
   });
   const { identity, epoch, read } = useEditor();
   const query = useQuery({
@@ -1293,6 +1272,7 @@ export function RightsAdminPage({
                 onClick={() => {
                   setCategory(value);
                   setTypeFilter("");
+                  setFormKindFilter("");
                   setPage(1);
                 }}
               >
@@ -1332,6 +1312,27 @@ export function RightsAdminPage({
                 ),
               ],
             },
+            ...(mode === "tickets" &&
+            (category === "non_report" ||
+              category === "rights" ||
+              category === "appeal")
+              ? {
+                  formKind: {
+                    label: "专属办理事项",
+                    value: formKindFilter,
+                    options: [
+                      ["", "全部专属事项"],
+                      ...Object.entries(formKindLabels).filter(
+                        ([id]) =>
+                          category === "non_report" ||
+                          (category === "appeal"
+                            ? id === "review"
+                            : id !== "review"),
+                      ),
+                    ],
+                  },
+                }
+              : {}),
             sort: {
               label: "排序",
               value: sort,
@@ -1353,6 +1354,7 @@ export function RightsAdminPage({
             setSearch(next.search.trim());
             setStatus(next.status);
             setTypeFilter(next.type);
+            setFormKindFilter(next.formKind ?? "");
             setSort(next.sort);
             setPage(1);
           }}
@@ -1396,7 +1398,7 @@ export function RightsAdminPage({
                     .map((item) => (
                       <tr key={item.case_id}>
                         <td className="rights-id">{item.case_id}</td>
-                        <td>{labels[item.type]}</td>
+                        <td>{caseTypeLabel(item)}</td>
                         <td>{item.record_id ? `#${item.record_id}` : "—"}</td>
                         <td>{displayTime(item.created_at)}</td>
                         <td>
