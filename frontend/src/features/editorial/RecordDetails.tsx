@@ -1,9 +1,9 @@
+import { GovernancePanel } from "./GovernancePanel";
 import {
-  GovernancePanel,
   RevisionPolicyFields,
   isGovernanceLeader,
   revisionRequest,
-} from "./GovernancePanel";
+} from "./GovernanceRevisionFields";
 import {
   useId,
   useRef,

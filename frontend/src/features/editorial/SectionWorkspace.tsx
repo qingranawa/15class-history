@@ -1,9 +1,9 @@
+import { GovernancePanel } from "./GovernancePanel";
 import {
-  GovernancePanel,
   RevisionPolicyFields,
   revisionRequest,
   isGovernanceLeader,
-} from "./GovernancePanel";
+} from "./GovernanceRevisionFields";
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useRef, useState } from "react";
 import { EditorialComposerToolbar } from "./EditorialComposerToolbar";

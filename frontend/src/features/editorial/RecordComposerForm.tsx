@@ -2,7 +2,7 @@ import {
   RevisionPolicyFields,
   isGovernanceLeader,
   revisionRequest,
-} from "./GovernancePanel";
+} from "./GovernanceRevisionFields";
 import {
   useEffect,
   useLayoutEffect,
