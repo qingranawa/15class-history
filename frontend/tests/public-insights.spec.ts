@@ -395,3 +395,197 @@ test("share only exports the independently anonymous published version; fresh re
   await expect(reader.getByRole("alert")).toContainText("无法生成分享卡片");
   expect(downloads).toHaveLength(1);
 });
+
+test("relation diagram supports directory search, focus, graph zoom and reset on mobile", async ({
+  page,
+}) => {
+  await setup(page, { authenticated: false });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + "/?view=characters");
+  await page.getByRole("button", { name: "关系图谱", exact: true }).click();
+  const graph = page.getByRole("dialog", { name: "人物关系图谱" });
+  await expect(graph.getByLabel("图谱画布，可拖动与缩放")).toBeVisible();
+  await graph.getByRole("searchbox", { name: "搜索人物" }).fill("甲别名");
+  await graph.getByRole("button", { name: "合成甲（1）" }).click();
+  await expect(graph.getByText("合成乙 · 共同出场 1 次")).toBeVisible();
+  await expect(
+    graph.getByRole("button", { name: "合成甲（1）" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await graph.getByRole("button", { name: "放大", exact: true }).click();
+  await graph.getByRole("button", { name: "适应画布", exact: true }).click();
+  await graph.getByRole("button", { name: "重置", exact: true }).click();
+  await expect(graph.getByRole("searchbox", { name: "搜索人物" })).toHaveValue(
+    "",
+  );
+  await expect(
+    graph.getByText("2 位人物，1 条关系", { exact: false }),
+  ).toBeVisible();
+  expect(
+    await graph.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  ).toBeTruthy();
+});
+
+test("graph review: synthetic eight-person dataset renders in both themes, responsive and exports real PNG", async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  const people = [
+    "合成人物甲",
+    "合成人物乙",
+    "合成人物丙",
+    "合成人物丁",
+    "合成人物戊",
+    "长姓名合成角色己",
+    "合成人物庚",
+    "合成人物辛",
+  ].map((name, i) => ({
+    id: 801 + i,
+    name,
+    nicknames: i === 0 ? ["合成史称甲"] : [],
+  }));
+  const connections = [
+    [0, 1],
+    [0, 2],
+    [0, 3],
+    [0, 4],
+    [0, 5],
+    [0, 6],
+    [1, 2],
+    [2, 3],
+    [3, 7],
+    [5, 7],
+    [4, 6],
+  ];
+  const listRecords = connections.map(([a, b], i) => ({
+    ...records[0],
+    id: 1000 + i,
+    title: "合成共同出场史事" + i,
+    content: "合成公开正文",
+    related_character_ids: JSON.stringify([people[a!]!.id, people[b!]!.id]),
+  })) as unknown as (typeof records)[number][];
+  await setup(page, { authenticated: false, listRecords });
+  await page.route(
+    (url) => url.origin === origin && url.pathname === "/api/characters",
+    (route) => route.fulfill({ json: people }),
+  );
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    for (const theme of ["light", "dark"] as const) {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: theme });
+      await page.goto(origin + "/?view=characters");
+      await page.getByRole("button", { name: "关系图谱", exact: true }).click();
+      const graph = page.getByRole("dialog", { name: "人物关系图谱" });
+      await expect(graph.getByText("8 位人物，11 条关系。")).toBeVisible();
+      await expect(graph.locator(".people-graph-plot circle")).toHaveCount(8);
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await page.evaluate(() => document.fonts.ready);
+      await graph.screenshot({
+        path: info.outputPath(`graph-${width}-${theme}.png`),
+      });
+      expect(
+        await graph.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      ).toBeTruthy();
+      await graph
+        .getByRole("searchbox", { name: "搜索人物" })
+        .fill("合成史称甲");
+      await expect(
+        graph.getByRole("button", { name: "合成人物甲（6）" }),
+      ).toBeVisible();
+      await graph.getByRole("button", { name: "合成人物甲（6）" }).click();
+      await expect(graph.locator(".people-graph-plot .is-related")).toHaveCount(
+        6,
+      );
+      await expect(graph.locator(".people-graph-plot .is-active")).toHaveCount(
+        6,
+      );
+      if (width === 390 && theme === "dark") {
+        await graph.screenshot({
+          path: info.outputPath("graph-mobile-search.png"),
+        });
+        await graph.getByRole("searchbox", { name: "搜索人物" }).fill("");
+        await graph.screenshot({
+          path: info.outputPath("graph-mobile-selected.png"),
+        });
+        const download = page.waitForEvent("download");
+        await graph.getByRole("button", { name: "下载 PNG" }).click();
+        await (
+          await download
+        ).saveAs(info.outputPath("graph-fresh-export.png"));
+      }
+      await page.keyboard.press("Escape");
+      await expect(graph).toHaveCount(0);
+    }
+  }
+});
+
+test("graph pointer controls move nodes, select, clear, wheel and pinch", async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, { authenticated: false });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(origin + "/?view=characters");
+  await page.getByRole("button", { name: "关系图谱", exact: true }).click();
+  const graph = page.getByRole("dialog", { name: "人物关系图谱" });
+  const plot = graph.locator(".people-graph-plot");
+  const node = graph.locator('[data-person-id="21"] circle');
+  await expect(node).toBeVisible();
+  const original = await node.getAttribute("cx");
+  const b = (await node.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 28, b.y + b.height / 2 + 21, {
+    steps: 4,
+  });
+  await page.mouse.up();
+  await expect(node).not.toHaveAttribute("cx", original!);
+  await node.click();
+  await expect(graph.locator(".people-graph-plot .is-selected")).toHaveCount(1);
+  const frame = (await plot.boundingBox())!;
+  await page.mouse.click(frame.x + 8, frame.y + 8);
+  await expect(graph.locator(".people-graph-plot .is-selected")).toHaveCount(0);
+  const readZoom = async () =>
+    Number((await graph.locator("output").innerText()).replace("%", ""));
+  const beforeWheel = await readZoom();
+  await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+  await page.mouse.wheel(0, -100);
+  await expect.poll(readZoom).toBeGreaterThan(beforeWheel);
+  if (browserName === "chromium") {
+    // Actual Chromium touch input (not hand-dispatched synthetic DOM events).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", {
+      enabled: true,
+      maxTouchPoints: 2,
+    });
+    const x = frame.x + frame.width / 2,
+      y = frame.y + frame.height / 2;
+    const before = await readZoom();
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [
+        { x: x - 35, y, id: 1 },
+        { x: x + 35, y, id: 2 },
+      ],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [
+        { x: x - 67, y, id: 1 },
+        { x: x + 67, y, id: 2 },
+      ],
+    });
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await expect.poll(readZoom).toBeGreaterThan(before);
+    await cdp.detach();
+  }
+  await graph.getByRole("button", { name: "重置", exact: true }).click();
+  await expect(graph.getByRole("searchbox", { name: "搜索人物" })).toHaveValue(
+    "",
+  );
+});

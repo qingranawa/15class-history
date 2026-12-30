@@ -1,107 +1,136 @@
-type Point = { x: number; y: number };
+import {
+  forceCenter,
+  forceCollide,
+  forceLink,
+  forceManyBody,
+  forceSimulation,
+  forceX,
+  forceY,
+  type SimulationLinkDatum,
+  type SimulationNodeDatum,
+} from "d3-force";
+
+export type Point = { x: number; y: number };
+export type NetworkPerson = { id: number; name: string; count: number };
 type Connection = { a: number; b: number; count: number };
-type Body = Point & { id: number; vx: number; vy: number; fx: number; fy: number };
+type Body = NetworkPerson & SimulationNodeDatum & { collision: number };
+type Link = SimulationLinkDatum<Body> & { count: number };
+export const NETWORK_FONT = '14px Georgia, "Noto Serif SC", serif';
 
-function sample(id: number, salt: number) {
-  let n = Math.imul(id ^ salt, 0x45d9f3b);
-  n = Math.imul(n ^ (n >>> 16), 0x45d9f3b);
-  return ((n ^ (n >>> 16)) >>> 0) / 0x100000000;
+export function nodeRadius(count: number) {
+  return Math.min(24, 9 + Math.sqrt(count) * 3);
 }
 
-export function forceNetwork(ids: number[], connections: Connection[]) {
-  // A deterministic force layout, independent of viewport, API ordering and zoom.
-  const nodes: Body[] = [...ids].sort((a, b) => a - b).map((id) => ({
-    id, x: (sample(id, 0x157457) - .5) * 420, y: (sample(id, 0xa33a2a) - .5) * 360,
-    vx: 0, vy: 0, fx: 0, fy: 0,
-  }));
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  const links = connections.map(({ a, b, count }) => ({
-    a: byId.get(Math.min(a, b)), b: byId.get(Math.max(a, b)), count,
-  })).sort((a, b) => (a.a?.id ?? 0) - (b.a?.id ?? 0) || (a.b?.id ?? 0) - (b.b?.id ?? 0));
-  const small = nodes.length <= 100 && links.length <= 500;
-  const iterations = small ? 100 : Math.min(56, Math.max(12, Math.floor(24000 / (links.length + nodes.length))));
-  const stride = small ? 1 : Math.max(1, Math.ceil(nodes.length / 48));
+export function labelRadius(
+  person: NetworkPerson,
+  context: CanvasRenderingContext2D | null,
+) {
+  const ink = context?.measureText(person.name);
+  const halfWidth = Math.max(
+    (ink?.width ?? [...person.name].length * 14) / 2,
+    ink?.actualBoundingBoxLeft ?? 0,
+    ink?.actualBoundingBoxRight ?? 0,
+  );
+  // A circle encloses the below-node label, including its corners and ink.
+  // A conservative enclosing radius prevents label-label and label-node collisions.
+  return (
+    Math.max(22, Math.hypot(halfWidth + 4, nodeRadius(person.count) + 22)) + 5
+  );
+}
 
-  for (let step = 0; step < iterations; step++) {
-    for (const node of nodes) {
-      node.fx = -.014 * node.x;
-      node.fy = -.014 * node.y;
-    }
-    for (let i = 0; i < nodes.length; i++) {
-      const a = nodes[i]!;
-      for (let j = i + 1 + (step + i) % stride; j < nodes.length; j += stride) {
-        const b = nodes[j]!;
-        const dx = b.x - a.x || .01, dy = b.y - a.y;
-        const distance = Math.max(1, Math.hypot(dx, dy));
-        const force = (Math.min(18, 34000 / (distance * distance + 80))
-          + Math.max(0, 58 - distance) * .16) / distance;
-        a.fx -= dx * force; a.fy -= dy * force;
-        b.fx += dx * force; b.fy += dy * force;
-      }
-    }
-    for (const { a, b, count } of links) {
-      if (!a || !b || a === b) continue;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const distance = Math.max(1, Math.hypot(dx, dy));
-      const strength = Math.min(3, Math.sqrt(count));
-      const force = (.025 * strength) * (distance - (128 - 10 * strength)) / distance;
-      a.fx += dx * force; a.fy += dy * force;
-      b.fx -= dx * force; b.fy -= dy * force;
-    }
-    const cool = .25 + .75 * (1 - step / iterations);
-    for (const node of nodes) {
-      node.vx = Math.min(20, Math.max(-20, (node.vx + node.fx) * .72));
-      node.vy = Math.min(20, Math.max(-20, (node.vy + node.fy) * .72));
-      node.x += node.vx * cool;
-      node.y += node.vy * cool;
-    }
+export function forceNetwork(
+  people: NetworkPerson[],
+  connections: Connection[],
+) {
+  const context = document.createElement("canvas").getContext("2d");
+  if (context) {
+    context.font = NETWORK_FONT;
+    context.textAlign = "center";
   }
-  return new Map<number, Point>(nodes.map(({ id, x, y }) => [id, { x, y }]));
+  const nodes: Body[] = [...people]
+    .sort((a, b) => a.id - b.id)
+    .map((person) => ({
+      ...person,
+      collision: labelRadius(person, context),
+    }));
+  const links: Link[] = connections
+    .map(({ a, b, count }) => ({ source: a, target: b, count }))
+    .sort(
+      (a, b) =>
+        Number(a.source) - Number(b.source) ||
+        Number(a.target) - Number(b.target),
+    );
+  const connected = new Set(connections.flatMap(({ a, b }) => [a, b]));
+  const simulation = forceSimulation(nodes)
+    .force(
+      "charge",
+      forceManyBody<Body>()
+        .strength((node) => (connected.has(node.id) ? -230 : -320))
+        .distanceMax(1000),
+    )
+    .force(
+      "link",
+      forceLink<Body, Link>(links)
+        .id((node) => node.id)
+        .distance(
+          (link) =>
+            (link.source as Body).collision +
+            (link.target as Body).collision +
+            30,
+        )
+        .strength((link) =>
+          Math.min(0.65, 0.24 + Math.sqrt(link.count) * 0.08),
+        ),
+    )
+    .force(
+      "collision",
+      forceCollide<Body>((node) => node.collision)
+        .strength(1)
+        .iterations(3),
+    )
+    .force("center", forceCenter(0, 0).strength(0.3))
+    .force(
+      "x",
+      forceX<Body>(0).strength((node) =>
+        connected.has(node.id) ? 0.035 : 0.008,
+      ),
+    )
+    .force(
+      "y",
+      forceY<Body>(0).strength((node) =>
+        connected.has(node.id) ? 0.035 : 0.008,
+      ),
+    )
+    .stop();
+  // D3's deterministic phyllotaxis seed, seeded random source and fixed ticks
+  // provide repeatable layout without a live animation or dangling timer.
+  simulation.tick(nodes.length > 150 ? 180 : 240);
+  return new Map(nodes.map((node) => [node.id, { x: node.x!, y: node.y! }]));
 }
 
-export function fitNetwork(points: ReadonlyMap<number, Point>, width: number, height: number) {
-  const entries = [...points.entries()];
-  if (!entries.length) return new Map<number, Point>();
-  const xs = entries.map(([, point]) => point.x), ys = entries.map(([, point]) => point.y);
-  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
-  const px = Math.min(width / 2, 45), py = Math.min(height / 2, 49);
-  const fitted = entries.map(([id, point]) => ({
-    id,
-    x: right - left < 1 ? width / 2 : px + (point.x - left) / (right - left) * (width - 2 * px),
-    y: bottom - top < 1 ? height / 2 : py + (point.y - top) / (bottom - top) * (height - 2 * py),
-  }));
-
-  // A small graph should not trade reachable nodes for topology on a phone.
-  // Preserve the force ordering except where fitted 44px targets collide.
-  if (fitted.length <= 15) for (let step = 0; step < 24; step++) {
-    let changed = false;
-    for (let i = 0; i < fitted.length; i++) for (let j = i + 1; j < fitted.length; j++) {
-      const a = fitted[i]!, b = fitted[j]!;
-      const dx = b.x - a.x, dy = b.y - a.y;
-      const sx = 45 - Math.abs(dx), sy = 45 - Math.abs(dy);
-      if (sx <= 0 || sy <= 0) continue;
-      changed = true;
-      if (sx < sy) {
-        const shift = Math.sign(dx || 1) * (sx / 2 + .05);
-        a.x = Math.min(width - px, Math.max(px, a.x - shift));
-        b.x = Math.min(width - px, Math.max(px, b.x + shift));
-      } else {
-        const shift = Math.sign(dy || 1) * (sy / 2 + .05);
-        a.y = Math.min(height - py, Math.max(py, a.y - shift));
-        b.y = Math.min(height - py, Math.max(py, b.y + shift));
-      }
-    }
-    if (!changed) break;
+export function networkBounds(
+  people: NetworkPerson[],
+  positions: ReadonlyMap<number, Point>,
+) {
+  const context = document.createElement("canvas").getContext("2d");
+  if (context) {
+    context.font = NETWORK_FONT;
+    context.textAlign = "center";
   }
-  return new Map<number, Point>(fitted.map(({ id, x, y }) => [id, { x, y }]));
-}
-
-// Shared clockwise bend for the interactive SVG and independently authorized PNG.
-export function curveControl(from: Point, to: Point): Point {
-  const dx = to.x - from.x, dy = to.y - from.y;
-  const span = Math.hypot(dx, dy);
-  // Bound the visible bow on long edges; short links retain a gentle curve.
-  const bend = span > 0 ? Math.min(.08, 26 / span) : 0;
-  return { x: (from.x + to.x) / 2 - dy * bend,
-    y: (from.y + to.y) / 2 + dx * bend };
+  let left = Infinity,
+    right = -Infinity,
+    top = Infinity,
+    bottom = -Infinity;
+  for (const person of people) {
+    const point = positions.get(person.id);
+    if (!point) continue;
+    const r = labelRadius(person, context);
+    left = Math.min(left, point.x - r);
+    right = Math.max(right, point.x + r);
+    top = Math.min(top, point.y - r);
+    bottom = Math.max(bottom, point.y + r);
+  }
+  return people.length
+    ? { left, right, top, bottom }
+    : { left: -1, right: 1, top: -1, bottom: 1 };
 }
