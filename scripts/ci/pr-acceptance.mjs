@@ -23,45 +23,29 @@ function validatePlan(plan) {
     "l1Frontend",
     "l1Backend",
     "l2Required",
+    "risk",
+    "database",
+    "authorization",
+    "mcp",
   ]
     .filter((field) => plan[field] !== expected[field])
     .map((field) => `scope plan mismatch: ${field}`);
 }
 
-export function evaluateAcceptance(plan, needs, { eventName, draft }) {
+export function evaluateAcceptance(plan, needs) {
   const planErrors = validatePlan(plan);
   if (planErrors.length) return { passed: false, checks: [], planErrors };
 
+  // Jobs are consolidated, not synthetic results: each applicable step must
+  // succeed for its owning job to succeed. Scope also owns secret scanning;
+  // l0 owns static/core, conditional backend and dependency tests;
+  // l1-frontend owns strict build, conditional Chromium and high-risk engines.
   const checks = [
     ["scope", true],
     ["l0", !plan.docsOnly],
-    ["react-build", !plan.docsOnly],
-    ["secret-scan", true],
-    ["l1-component-states", plan.l1Frontend],
-    ["l1-frontend", plan.l1Frontend],
-    ["l1-backend", plan.l1Backend],
-    ["dependency-review", plan.dependencies],
-    [
-      "l2-frontend",
-      eventName === "pull_request" &&
-        !draft &&
-        plan.l2Required &&
-        plan.frontend,
-    ],
-    [
-      "l2-backend",
-      eventName === "pull_request" && !draft && plan.l2Required && plan.backend,
-    ],
-    [
-      "l2-cross-browser",
-      eventName === "pull_request" &&
-        !draft &&
-        plan.l2Required &&
-        plan.frontend,
-    ],
+    ["l1-frontend", !plan.docsOnly],
   ].map(([name, applicable]) => {
-    const reusedFrom = name === "l2-backend" ? "l1-backend" : null;
-    const result = needs[reusedFrom ?? name]?.result ?? "missing";
+    const result = needs[name]?.result ?? "missing";
     const state = !applicable
       ? "not-applicable"
       : result === "success"
@@ -78,7 +62,6 @@ export function evaluateAcceptance(plan, needs, { eventName, draft }) {
       applicable,
       result,
       state,
-      ...(reusedFrom ? { reusedFrom } : {}),
     };
   });
   return {

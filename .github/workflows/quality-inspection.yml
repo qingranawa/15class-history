@@ -81,10 +81,10 @@ jobs:
       theme: all
 
   recurring-full-regression:
-    name: Monthly complete static and Chromium E2E regression
+    name: Monthly complete static and three-engine E2E regression
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,7 +98,7 @@ jobs:
             frontend/package-lock.json
       - run: npm ci
       - run: npm ci --prefix frontend
-      - run: npm exec --prefix frontend -- playwright install --with-deps chromium
+      - run: npm exec --prefix frontend -- playwright install --with-deps chromium firefox webkit
       - name: Install pinned browser fonts and runtime
         run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Lint, unit, production artifact and bundle checks
@@ -114,9 +114,9 @@ jobs:
           npm run check:public-artifact
           npm run check:bundle-budget
           npm run check:react-bundle-budget
-      - name: Run complete Chromium E2E
+      - name: Run complete three-engine E2E
         env:
-          REACT_TEST_ENGINES: chromium
+          REACT_TEST_ENGINES: chromium,firefox,webkit
         run: npm run test:browser
 
   recurring-visual-regression:
