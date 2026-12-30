@@ -154,11 +154,48 @@ jobs:
             frontend/package-lock.json
       - run: npm ci
       - run: npm ci --prefix frontend
-      - run: npm exec --prefix frontend -- playwright install --with-deps chromium
+      - name: Use the browser process owner's home for monthly visual inspection
+        run: |
+          browser_home="$(node -p 'require("node:os").userInfo().homedir')"
+          if [[ "$browser_home" != /* || ! -d "$browser_home" || ! -O "$browser_home" ]]; then
+            echo "The L1 browser process needs an owned home directory." >&2
+            exit 1
+          fi
+          HOME="$browser_home" git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          HOME="$browser_home" git rev-parse --verify HEAD
+          printf 'HOME=%s\n' "$browser_home" >> "$GITHUB_ENV"
+      - name: Install Chromium in the owned home
+        run: |
+          test -O "$HOME"
+          npm exec --prefix frontend -- playwright install --with-deps chromium
       - name: Install pinned browser fonts and runtime
         run: bash scripts/ci/install-test-browser-runtime.sh
       - name: Build the React acceptance artifact
         run: npm run build --prefix frontend
+      - name: Verify layout assertions detect an injected off-screen control
+        env:
+          LAYOUT_PROBE_TEST: "1"
+        run: npm run test:layout
+      - name: Verify visual assertions detect an injected CSS regression
+        env:
+          HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-probe-artifacts
+          VISUAL_PAGES: home
+          VISUAL_WIDTHS: 320
+          VISUAL_THEMES: light
+          VISUAL_INJECT_DEFECT: "1"
+        run: |
+          log_file="$(mktemp)"
+          if npm run test:visual >"$log_file" 2>&1; then
+            cat "$log_file"
+            echo 'Visual regression probe passed despite an injected CSS defect.'
+            exit 1
+          fi
+          if ! grep -Fq 'Visual regression budget exceeded' "$log_file"; then
+            cat "$log_file"
+            echo 'Visual regression probe failed for an unexpected reason.'
+            exit 1
+          fi
+          tail -n 8 "$log_file"
       - name: Compare all React pages against the reviewed baseline
         env:
           HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-artifacts
@@ -172,7 +209,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: monthly-visual-regression
-          path: visual-regression-artifacts/
+          path: |
+            visual-regression-artifacts/
+            visual-regression-probe-artifacts/
+            ui-matrix-artifacts/
+            /tmp/layout-*.png
           if-no-files-found: ignore
           retention-days: 30
 

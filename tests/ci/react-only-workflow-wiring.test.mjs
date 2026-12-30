@@ -16,7 +16,7 @@ import {
 const read = (path) =>
   readFileSync(new URL("../../" + path, import.meta.url), "utf8");
 
-test("the existing CI statuses route frontend work to the React gates", () => {
+test("mandatory CI retains static React gates; browsers use scheduled/manual validation", () => {
   const ci = read(".github/workflows/ci.yml");
   const circle = read(".circleci/config.yml");
   for (const name of [
@@ -39,9 +39,7 @@ test("the existing CI statuses route frontend work to the React gates", () => {
     assert.ok(circle.includes(name), name);
   }
   for (const command of [
-    "test:layout",
-    "test:browser",
-    "test:visual",
+    "check:feature-parity",
     "check:public-artifact",
     "check:react-bundle-budget",
   ]) {
@@ -49,11 +47,18 @@ test("the existing CI statuses route frontend work to the React gates", () => {
   }
   assert.doesNotMatch(circle, /cd frontend\s+npm exec --prefix frontend/);
   assert.match(ci, /include-hidden-files: true/);
-  assert.match(ci, /REACT_TEST_ENGINES: firefox,webkit/);
-  assert.match(ci, /REACT_TEST_ENGINES: chromium/);
-  assert.match(ci, /LAYOUT_PROBE_TEST: "1"/);
-  assert.match(ci, /VISUAL_INJECT_DEFECT: "1"/);
-  assert.match(ci, /Visual regression budget exceeded/);
+  assert.doesNotMatch(
+    ci,
+    /npm run test:(browser|layout|visual)|playwright install|REACT_TEST_ENGINES|PLAYWRIGHT_BROWSERS/,
+  );
+  const periodic = read(".github/workflows/quality-inspection.yml");
+  assert.match(periodic, /REACT_TEST_ENGINES: chromium,firefox,webkit/);
+  assert.match(periodic, /npm run test:browser/);
+  assert.match(periodic, /LAYOUT_PROBE_TEST: "1"/);
+  assert.match(periodic, /VISUAL_INJECT_DEFECT: "1"/);
+  assert.match(periodic, /Visual regression budget exceeded/);
+  const cross = read(".github/workflows/editorial-cross-engine.yml");
+  assert.match(cross, /npm run test:layout/);
 });
 
 test("frontend CI never serves the old tree or issues a production deploy", () => {
@@ -364,36 +369,27 @@ test("archived installs ignore the parent npm script workspace and prefix", () =
   );
 });
 
-test("one pinned frontend job sets HOME before browser installation with high-risk extensions", () => {
-  const source = read(".github/workflows/ci.yml")
-    .split("  l1-frontend:\n")[1]
-    .split("\n  pr-acceptance:")[0];
+test("monthly pinned visual job sets owned HOME before browser installation", () => {
+  const source = read(".github/workflows/quality-inspection.yml")
+    .split("  recurring-visual-regression:\n")[1]
+    .split("\n  recurring-lighthouse:")[0];
   assert.doesNotMatch(source, /^\s*HOME:/m);
   const configure = source.indexOf("Use the browser process owner's home");
   const install = source.indexOf("playwright install --with-deps chromium");
-  const extended = source.indexOf(
-    "playwright install --with-deps firefox webkit",
-  );
-  assert.ok(configure >= 0 && configure < install && install < extended);
+  assert.ok(configure >= 0 && configure < install);
   assert.match(source, /userInfo\(\)\.homedir/);
   assert.match(source, /! -O "\$browser_home"/);
   assert.match(
     source,
     /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install/,
   );
-  assert.match(
-    source,
-    /risk == 'high'[\s\S]*REACT_TEST_ENGINES: firefox,webkit/,
-  );
-  assert.match(
-    source,
-    /risk == 'high'[\s\S]*PLAYWRIGHT_BROWSERS: firefox,webkit/,
-  );
 });
 
-test("L2 refuses a missing browser home and persists only an exact trusted workspace", () => {
-  const step = read(".github/workflows/ci.yml")
-    .split("Use the browser process owner's home for all L1 browser steps")[1]
+test("periodic visual probe refuses a missing browser home and persists only an exact trusted workspace", () => {
+  const step = read(".github/workflows/quality-inspection.yml")
+    .split(
+      "Use the browser process owner's home for monthly visual inspection",
+    )[1]
     .split("- name: Install Chromium in the owned home")[0]
     .split("run: |")[1];
   const dir = mkdtempSync(path.join(os.tmpdir(), "l2-browser-home-test-"));
@@ -663,7 +659,6 @@ test("reviewed source must be a strict ancestor with the recorded tree", async (
 
 test("pinned render profiles are applied to layout as well as visual comparison", () => {
   for (const [file, job] of [
-    [".github/workflows/ci.yml", "l1-frontend"],
     [".github/workflows/quality-manual.yml", "manual-validation"],
     [".github/workflows/quality-inspection.yml", "recurring-visual-regression"],
   ]) {
@@ -1041,7 +1036,7 @@ test("only Linux hosted WebKit visual browser receives the native date anchor", 
   );
 });
 
-test("consolidated workflow builds and seals once and runs Chromium only once", () => {
+test("consolidated workflow builds and seals once without automatic browser regression", () => {
   const ci = read(".github/workflows/ci.yml");
   const section = (id) =>
     ci.split("\n  " + id + ":\n")[1].split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
@@ -1049,10 +1044,12 @@ test("consolidated workflow builds and seals once and runs Chromium only once", 
   assert.equal((ci.match(/npm run build:pages:release/g) || []).length, 1);
   assert.match(
     front,
-    /npm run build:pages:release[\s\S]*react-build-handoff\.mjs seal[\s\S]*REACT_TEST_ENGINES: chromium[\s\S]*npm run test:browser/,
+    /npm run build:pages:release[\s\S]*react-build-handoff\.mjs seal/,
   );
-  assert.equal((front.match(/REACT_TEST_ENGINES: chromium/g) || []).length, 2); // layout and one E2E
-  assert.equal((front.match(/npm run test:browser/g) || []).length, 2); // Chromium and high-risk extra engines
+  assert.doesNotMatch(
+    front,
+    /npm run test:(browser|layout|visual)|playwright install|REACT_TEST_ENGINES|PLAYWRIGHT_BROWSERS/,
+  );
   assert.match(section("scope"), /gitleaks/);
   assert.match(
     section("l0"),
@@ -1084,13 +1081,13 @@ test("consolidated workflow builds and seals once and runs Chromium only once", 
     assert.ok(read("frontend/" + file).length > 0);
 });
 
-test("consolidated pinned frontend retains engine and Node locks", () => {
+test("consolidated build and retained periodic browser keep image and Node locks", () => {
   const ci = read(".github/workflows/ci.yml");
   const source = ci
     .split("\n  l1-frontend:\n")[1]
     .split("\n  pr-acceptance:")[0];
   assert.match(
-    source,
+    read(".github/workflows/quality-inspection.yml"),
     /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install --with-deps chromium/,
   );
   assert.match(source, /node-version: 24\.24\.0/);

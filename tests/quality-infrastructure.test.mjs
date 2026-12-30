@@ -65,7 +65,7 @@ test("documentation-only changes skip code suites", () => {
   assert.equal(plan.l2Required, false);
 });
 
-test("UI changes schedule front-end suites and formal PR acceptance", () => {
+test("UI changes retain frontend impact classification and formal PR acceptance", () => {
   const plan = analyzePaths(["frontend/src/styles/controls.css"]);
   assert.equal(plan.frontend, true);
   assert.equal(plan.backend, false);
@@ -95,7 +95,11 @@ test("page, workflow, and quality-data changes include indirect test consumers",
     "scripts/ci/quality-scope.mjs",
   ]) {
     const plan = analyzePaths([path]);
-    assert.equal(plan.frontend, true, `${path} must schedule frontend suites`);
+    assert.equal(
+      plan.frontend,
+      true,
+      `${path} must retain frontend impact classification`,
+    );
     assert.equal(plan.backend, true, `${path} must schedule backend suites`);
     assert.equal(plan.infrastructure, true, `${path} must be high scope`);
     assert.equal(plan.frontendPages.length, 10);
