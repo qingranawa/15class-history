@@ -580,10 +580,14 @@ export async function purgeExpiredRecruitment(env) {
     db = env.DB;
   const result = await db.batch([
     db
-      .prepare("DELETE FROM recruitment_applications WHERE expires_at<=?")
+      .prepare(
+        "DELETE FROM recruitment_applications WHERE status IN ('accepted','rejected','withdrawn') AND expires_at<=?",
+      )
       .bind(at),
     db
-      .prepare("DELETE FROM recruitment_guardian_grants WHERE retirement_at<=?")
+      .prepare(
+        "DELETE FROM recruitment_guardian_grants WHERE retirement_at<=? AND NOT EXISTS (SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id)",
+      )
       .bind(at),
     db
       .prepare("DELETE FROM recruitment_rate_limits WHERE expires_at<=?")
@@ -647,7 +651,7 @@ async function submit(request, env, sendMail) {
   const idem = await digest(env.RECRUITMENT_SECRET, "submission-key", key);
   const existing = await db
     .prepare(
-      "SELECT a.application_id,a.status,a.request_hash,w.owner_id FROM recruitment_applications a LEFT JOIN recruitment_application_workflow w ON w.application_id=a.application_id WHERE a.idempotency_hash=? AND a.expires_at>?",
+      "SELECT a.application_id,a.status,a.request_hash,w.owner_id FROM recruitment_applications a LEFT JOIN recruitment_application_workflow w ON w.application_id=a.application_id WHERE a.idempotency_hash=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
     )
     .bind(idem, now())
     .first();
@@ -691,7 +695,7 @@ async function submit(request, env, sendMail) {
     return error("申请操作过于频繁，请稍后再试", 429, "rate_limit");
   const expired = await db
     .prepare(
-      "SELECT 1 AS due FROM recruitment_applications WHERE expires_at<=? LIMIT 1",
+      "SELECT 1 AS due FROM recruitment_applications WHERE status IN ('accepted','rejected','withdrawn') AND expires_at<=? LIMIT 1",
     )
     .bind(now())
     .first();
@@ -716,7 +720,7 @@ async function submit(request, env, sendMail) {
     materials: data.materials || "",
   });
   const sql =
-    "INSERT OR IGNORE INTO recruitment_applications (application_id,idempotency_hash,request_hash,withdrawal_hash,name,role_id,email,wechat,reason,experience,notes,notice_version,notice_hash,age_attested,guardian_grant_id,created_at,updated_at,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM recruitment_config WHERE id=1 AND revision=? AND requested_open=1) AND NOT EXISTS (SELECT 1 FROM recruitment_applications WHERE request_hash=? AND created_at>? AND expires_at>?)" +
+    "INSERT OR IGNORE INTO recruitment_applications (application_id,idempotency_hash,request_hash,withdrawal_hash,name,role_id,email,wechat,reason,experience,notes,notice_version,notice_hash,age_attested,guardian_grant_id,created_at,updated_at,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM recruitment_config WHERE id=1 AND revision=? AND requested_open=1) AND NOT EXISTS (SELECT 1 FROM recruitment_applications WHERE request_hash=? AND created_at>? AND (status NOT IN ('accepted','rejected','withdrawn') OR expires_at>?))" +
     (guardianGuard
       ? " AND EXISTS(SELECT 1 FROM recruitment_guardian_grants WHERE " +
         guardianGuard.sql +
@@ -772,7 +776,7 @@ async function submit(request, env, sendMail) {
   if (Number(insert.meta?.changes || 0) !== 1) {
     const concurrent = await db
       .prepare(
-        "SELECT a.application_id,a.status,a.request_hash,w.owner_id FROM recruitment_applications a LEFT JOIN recruitment_application_workflow w ON w.application_id=a.application_id WHERE a.idempotency_hash=? AND a.expires_at>?",
+        "SELECT a.application_id,a.status,a.request_hash,w.owner_id FROM recruitment_applications a LEFT JOIN recruitment_application_workflow w ON w.application_id=a.application_id WHERE a.idempotency_hash=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
       )
       .bind(idem, at)
       .first();
@@ -830,7 +834,7 @@ async function withdraw(request, env) {
     return error("操作过于频繁", 429, "rate_limit");
   const row = await db
     .prepare(
-      "SELECT status,withdrawal_hash FROM recruitment_applications WHERE application_id=? AND withdrawal_hash=? AND expires_at>?",
+      "SELECT status,withdrawal_hash FROM recruitment_applications WHERE application_id=? AND withdrawal_hash=? AND (status NOT IN ('accepted','rejected','withdrawn') OR expires_at>?)",
     )
     .bind(id, token, at)
     .first();
@@ -839,7 +843,7 @@ async function withdraw(request, env) {
     await db.batch([
       db
         .prepare(
-          "UPDATE recruitment_applications SET status='withdrawn',name='',email='',wechat='',reason='',experience='',notes='',review_note='',internal_note='',erased_at=?,updated_at=?,revision=revision+1 WHERE application_id=? AND withdrawal_hash=? AND status<>'withdrawn' AND expires_at>?",
+          "UPDATE recruitment_applications SET status='withdrawn',name='',email='',wechat='',reason='',experience='',notes='',review_note='',internal_note='',erased_at=?,updated_at=?,revision=revision+1 WHERE application_id=? AND withdrawal_hash=? AND status<>'withdrawn' AND (status NOT IN ('accepted','rejected','withdrawn') OR expires_at>?)",
         )
         .bind(at, at, id, token, at),
       db
@@ -977,7 +981,7 @@ async function sendOutbox(env, id, sendMail = sendCloudflare, retry = null) {
       .prepare(
         "UPDATE recruitment_mail_outbox SET state='sending',attempt_token=?,attempts=attempts+1,provider_message_id=NULL,updated_at=? WHERE application_id=? AND recipient=? AND state " +
           (retry ? "IN ('rejected','not_attempted')" : "= 'not_attempted'") +
-          " AND EXISTS (SELECT 1 FROM recruitment_applications a WHERE a.application_id=recruitment_mail_outbox.application_id AND a.status<>'withdrawn' AND a.expires_at>?)" +
+          " AND EXISTS (SELECT 1 FROM recruitment_applications a WHERE a.application_id=recruitment_mail_outbox.application_id AND a.status<>'withdrawn' AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?))" +
           actorClause +
           retryGuard,
       )
@@ -1007,7 +1011,7 @@ async function sendOutbox(env, id, sendMail = sendCloudflare, retry = null) {
         workflowFields +
         " FROM recruitment_applications a JOIN recruitment_mail_outbox m ON m.application_id=a.application_id" +
         workflowSelection +
-        " WHERE a.application_id=? AND a.status<>'withdrawn' AND a.expires_at>? AND m.attempt_token=? AND m.state='sending'",
+        " WHERE a.application_id=? AND a.status<>'withdrawn' AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?) AND m.attempt_token=? AND m.state='sending'",
     )
     .bind(id, now(), token)
     .first();
@@ -1090,7 +1094,10 @@ function summary(row, plugin, env) {
 async function detail(env, id, plugin) {
   const db = env.DB;
   let row = await db
-    .prepare(selection + " WHERE a.application_id=? AND a.expires_at>?")
+    .prepare(
+      selection +
+        " WHERE a.application_id=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
+    )
     .bind(id, now())
     .first();
   if (!row) return errorResponse("申请不存在或已超过保存期限", 404);
@@ -1147,7 +1154,9 @@ async function listApplications(env, request, plugin) {
     (search && !/^(?:A|AP|APP-?|(?:APP-)?[a-f0-9-]{1,36})$/i.test(search))
   )
     return errorResponse("筛选参数无效（搜索使用申请编号）", 400);
-  const clauses = ["a.expires_at>?"],
+  const clauses = [
+      "(a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
+    ],
     binds = [now()];
   if (status) {
     clauses.push("COALESCE(w.workflow_status,a.status)=?");
@@ -1303,7 +1312,7 @@ async function review(request, env, user, id, plugin) {
     .prepare(
       "SELECT a.status,a.revision,w.workflow_status FROM recruitment_applications a" +
         workflowSelection +
-        " WHERE a.application_id=? AND a.expires_at>?",
+        " WHERE a.application_id=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
     )
     .bind(id, at)
     .first();
@@ -1349,7 +1358,7 @@ async function review(request, env, user, id, plugin) {
       .prepare(
         "UPDATE recruitment_applications SET status=?,updated_at=?,revision=revision+1" +
           assign +
-          " WHERE application_id=? AND revision=? AND status<>'withdrawn' AND expires_at>? AND " +
+          " WHERE application_id=? AND revision=? AND status<>'withdrawn' AND (status NOT IN ('accepted','rejected','withdrawn') OR expires_at>?) AND " +
           mutationGuard(m),
       )
       .bind(
@@ -1557,7 +1566,10 @@ async function admin(request, env, path, sendMail) {
         "missing_mail_configuration",
       );
     const row = await db
-      .prepare(selection + " WHERE a.application_id=? AND a.expires_at>?")
+      .prepare(
+        selection +
+          " WHERE a.application_id=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
+      )
       .bind(id, now())
       .first();
     if (!row) return errorResponse("申请不存在", 404);
@@ -1733,7 +1745,7 @@ export async function reconcileRecruitmentMailEvent(env, queueName, event) {
     at = now();
   const row = await db
     .prepare(
-      "SELECT m.state,m.provider_message_id,m.recipient FROM recruitment_mail_outbox m JOIN recruitment_applications a ON a.application_id=m.application_id WHERE m.application_id=? AND a.expires_at>?",
+      "SELECT m.state,m.provider_message_id,m.recipient FROM recruitment_mail_outbox m JOIN recruitment_applications a ON a.application_id=m.application_id WHERE m.application_id=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
     )
     .bind(id, at)
     .first();

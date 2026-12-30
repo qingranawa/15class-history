@@ -148,7 +148,7 @@ function publicGrant(row) {
 async function findGrant(db, id) {
   return db
     .prepare(
-      "SELECT * FROM recruitment_guardian_grants WHERE grant_id=? AND retirement_at>?",
+      "SELECT * FROM recruitment_guardian_grants WHERE grant_id=? AND (retirement_at>? OR EXISTS(SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id AND a.status NOT IN ('accepted','rejected','withdrawn')))",
     )
     .bind(id, now())
     .first();
@@ -340,13 +340,13 @@ export async function guardianAdmin(
   if (tail === "/guardian-grants" && method === "GET") {
     const all = await db
       .prepare(
-        "SELECT * FROM recruitment_guardian_grants WHERE retirement_at>? ORDER BY created_at DESC,grant_id LIMIT 100",
+        "SELECT * FROM recruitment_guardian_grants WHERE (retirement_at>? OR EXISTS(SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id AND a.status NOT IN ('accepted','rejected','withdrawn'))) ORDER BY created_at DESC,grant_id LIMIT 100",
       )
       .bind(at)
       .all();
     const total = await db
       .prepare(
-        "SELECT COUNT(*) AS n FROM recruitment_guardian_grants WHERE retirement_at>?",
+        "SELECT COUNT(*) AS n FROM recruitment_guardian_grants WHERE (retirement_at>? OR EXISTS(SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id AND a.status NOT IN ('accepted','rejected','withdrawn')))",
       )
       .bind(at)
       .first();
@@ -398,7 +398,7 @@ export async function guardianAdmin(
     );
     const existing = await db
       .prepare(
-        "SELECT * FROM recruitment_guardian_grants WHERE issue_key_hash=? AND retirement_at>?",
+        "SELECT * FROM recruitment_guardian_grants WHERE issue_key_hash=? AND (retirement_at>? OR EXISTS(SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id AND a.status NOT IN ('accepted','rejected','withdrawn')))",
       )
       .bind(keyHash, at)
       .first();
@@ -436,7 +436,7 @@ export async function guardianAdmin(
     if (Number(change.meta?.changes || 0) !== 1) {
       const replay = await db
         .prepare(
-          "SELECT * FROM recruitment_guardian_grants WHERE issue_key_hash=? AND issue_request_hash=? AND retirement_at>?",
+          "SELECT * FROM recruitment_guardian_grants WHERE issue_key_hash=? AND issue_request_hash=? AND (retirement_at>? OR EXISTS(SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id AND a.status NOT IN ('accepted','rejected','withdrawn')))",
         )
         .bind(keyHash, reqHash, at)
         .first();
@@ -553,7 +553,7 @@ export async function revokeGuardianConsent(env, body) {
     proofHash = await sha(body.guardian_confirmation_token);
   const row = await db
     .prepare(
-      "SELECT grant_id FROM recruitment_guardian_grants WHERE grant_id=? AND confirmation_hash=? AND retirement_at>?",
+      "SELECT grant_id FROM recruitment_guardian_grants WHERE grant_id=? AND confirmation_hash=? AND (retirement_at>? OR EXISTS(SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id AND a.status NOT IN ('accepted','rejected','withdrawn')))",
     )
     .bind(body.grant_id, proofHash, at)
     .first();
@@ -563,7 +563,7 @@ export async function revokeGuardianConsent(env, body) {
   await db.batch([
     db
       .prepare(
-        "UPDATE recruitment_guardian_grants SET revoked_at=?,revision=revision+1 WHERE grant_id=? AND confirmation_hash=? AND revoked_at IS NULL AND retirement_at>?",
+        "UPDATE recruitment_guardian_grants SET revoked_at=?,revision=revision+1 WHERE grant_id=? AND confirmation_hash=? AND revoked_at IS NULL AND (retirement_at>? OR EXISTS(SELECT 1 FROM recruitment_applications a WHERE a.guardian_grant_id=recruitment_guardian_grants.grant_id AND a.status NOT IN ('accepted','rejected','withdrawn')))",
       )
       .bind(at, row.grant_id, proofHash, at),
     event(db, row.grant_id, "revoked", null, at),

@@ -583,7 +583,13 @@ function ApplicationDetail({
         <dd>{formatDate(item.updated_at)}</dd>
         {item.expires_at && (
           <>
-            <dt>保存期限</dt>
+            <dt>
+              {["accepted", "rejected", "withdrawn"].includes(
+                item.workflow_status,
+              )
+                ? "保存期限"
+                : "办理复核提醒（不自动结案）"}
+            </dt>
             <dd>{formatDate(item.expires_at)}</dd>
           </>
         )}
