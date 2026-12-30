@@ -17,7 +17,7 @@
 | `/login`、`/account`                                                 | 登录注册、账户与身份绑定（账号中心含我的工单）                   |
 | `/submit`、`/editorial`、`/admin`                                    | 投稿、编纂与管理（按服务端权限及入口条件）                       |
 | `/admin?tab=materials`                                               | 素材列表、搜索筛选、详情预览与整理操作                           |
-| `/admin?tab=recruitment`、`/admin?tab=tickets`、`/admin?tab=reports` | 招募管理、权利事项办理与监护核验（仅相应授权人员）               |
+| `/admin?tab=recruitment`、`/admin?tab=tickets`、`/admin?tab=reports` | 招募管理、权利事项办理、监护核验及授权制度配置                   |
 | `/principle`、`/guide`、`/contribute`                                | 编纂宪章、使用指南、投稿指南                                     |
 | `/joinus`                                                            | 岗位详情、咨询与负责人联系入口                                   |
 | `/joinus/apply`、`/joinus/apply/:id`                                 | 独立岗位申请、本人申请进度、补充材料与撤回                       |

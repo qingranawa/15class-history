@@ -13,7 +13,7 @@ import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
 import { ErrorState, LoadingState } from "@/components/ui/states";
-import { roleLabel } from "@/session/staff-roles";
+import { isHighestCommitteeRole, roleLabel } from "@/session/staff-roles";
 import {
   EditorQueryState,
   useEditor,
@@ -1136,9 +1136,11 @@ function CaseDetail({
 export function RightsAdminPage({
   mode,
   initialStatus = "",
+  openPolicy,
 }: {
   mode: "tickets" | "reports";
   initialStatus?: string;
+  openPolicy?: (() => void) | undefined;
 }) {
   const [category, setCategory] = useState(
     mode === "reports" ? "report" : "non_report",
@@ -1232,16 +1234,30 @@ export function RightsAdminPage({
               : "统一权利保障工单受理"}
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            void query.refetch();
-          }}
-          disabled={query.isFetching}
-        >
-          {listDenied ? "重新检查授权" : "刷新"}
-        </Button>
+        <div className="rights-actions">
+          {mode === "tickets" &&
+            openPolicy &&
+            isHighestCommitteeRole(identity.role) && (
+              <Button
+                type="button"
+                variant="outline"
+                aria-haspopup="dialog"
+                onClick={openPolicy}
+              >
+                权利制度配置
+              </Button>
+            )}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void query.refetch();
+            }}
+            disabled={query.isFetching}
+          >
+            {listDenied ? "重新检查授权" : "刷新"}
+          </Button>
+        </div>
       </header>
       {mode === "tickets" && (
         <div style={selected ? { display: "none" } : undefined}>
