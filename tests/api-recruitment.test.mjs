@@ -273,6 +273,54 @@ for (const [name, load] of implementations) {
         assert.equal(cfgResult.status, 200, await cfgResult.clone().text());
         const cfg1 = await cfgResult.json();
         assert.equal(cfg1.open, true);
+        if (name === "Worker") {
+          const tick = async (settings) => {
+            const tasks = [];
+            await app.default.scheduled({}, settings, {
+              waitUntil: (task) => tasks.push(task),
+            });
+            await Promise.all(tasks);
+          };
+          const expired = () =>
+            db.database
+              .prepare(
+                "SELECT count(*) AS n FROM recruitment_rate_limits WHERE bucket_hash='expired-synthetic'",
+              )
+              .get().n;
+          db.database.exec(
+            "INSERT INTO recruitment_rate_limits VALUES('expired-synthetic',1,0),('live-synthetic',1,4102444800)",
+          );
+          await tick({ ...env, RECRUITMENT_RETENTION_APPROVED: "false" });
+          assert.equal(expired(), 1, "no retention opt in");
+          await tick({ ...env, RECRUITMENT_POLICY_SHA256: "0".repeat(64) });
+          assert.equal(
+            expired(),
+            1,
+            "stale policy pin must not authorize scheduled cleanup",
+          );
+          await tick({
+            ...env,
+            RECRUITMENT_PRIVACY_NOTICE_SHA256: "0".repeat(64),
+          });
+          assert.equal(expired(), 1, "stale notice pin");
+          await tick({ ...env, RECRUITMENT_SECRET: "" });
+          assert.equal(expired(), 1, "missing data key");
+          await tick({ ...env, RECRUITMENT_ENABLED: "false" });
+          assert.equal(
+            expired(),
+            0,
+            "approved cleanup remains possible with intake closed",
+          );
+          assert.equal(
+            db.database
+              .prepare(
+                "SELECT count(*) AS n FROM recruitment_rate_limits WHERE bucket_hash='live-synthetic'",
+              )
+              .get().n,
+            1,
+          );
+        }
+
         assert.equal(cfg1.revision, config.revision + 1);
         assert.deepEqual((await (await call("GET", "")).json()).contacts, []);
         env.RECRUITMENT_CONTACTS_APPROVED = "true";

@@ -11,7 +11,7 @@
 - 管理 `/api/recruitment/admin`：仅站点当前有效主任/常务副主任角色（Chairperson、ExecutiveDeputyChair）、角色在服务端认证。申请查询、编号搜索、分页、详情、审核、配置、邮件失败重试及过期删除；状态更新携带 If-Match 修订号和 UUID 幂等键。审核通过不会改变站点账户授权或替代委员会任免程序。
 - 私有 MCP 使用精确且新授予的 `recruitment:read`、`recruitment:review`、`recruitment:configure` scope，同时必须具有相同管理角色。只返回申请编号、岗位、状态、日期、修订号和投递状态等最小元数据；禁止申请人姓名、联系方式、理由、备注、负责人联系方式与受理邮箱，禁止申请撤回、邮件重试和清除。MCP 审核只允许状态，不带备注；岗位配置只允许 1–4 个已知岗位的状态部分更新。既有插件凭据不会自动获得新 scope，匿名公开 MCP 不新增工具。
 - 新增六个基础 D1 表：`recruitment_config`、`recruitment_applications`、`recruitment_mail_outbox`、`recruitment_history`、`recruitment_admin_mutations`、`recruitment_rate_limits`。审计及幂等表不复制任何申请正文、联系方式或原始撤回凭据。IP、重复检测及幂等仅使用用途隔离的 HMAC 摘要。
-- 设定实际个人信息保存期限后，过期申请从所有读取及邮件路径隔离，并可由主任执行 `POST /api/recruitment/admin/purge-expired` 删除；Worker 提供可选 scheduled 处理器。部署前落实真实有效的定期清除安排（不能仅靠访问触发清除）。开启前审查 D1 备份及邮件副本的保存、删除程序。初次开放不得假定历史配置或同意。
+- 设定实际个人信息保存期限后，过期申请从所有读取及邮件路径隔离，并可由主任执行 `POST /api/recruitment/admin/purge-expired` 删除；独立 Worker 的每日 UTC 03:00（北京时间 11:00）调度在清理前核验实际招募配置、正式政策 pin、告知版本/摘要、留存期限批准和密钥，单一留存标志不授权删除。关闭新申请不会阻断仍符合获准政策的到期清理。部署前落实真实有效的定期清除安排（不能仅靠访问触发清除）。开启前审查 D1 备份及邮件副本的保存、删除程序。初次开放不得假定历史配置或同意。
 
 ## 邮件机制及上线配置
 
