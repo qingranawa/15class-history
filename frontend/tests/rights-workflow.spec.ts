@@ -507,6 +507,18 @@ for (const viewport of [
           height: area.height,
           actionsBottom: bound(".editorial-hero__actions").bottom,
           title: style("h1").fontSize,
+          titleFont: style("h1").fontFamily,
+          backWidth: bound(".editorial-hero__back").width,
+          backHeight: bound(".editorial-hero__back").height,
+          backPadding: style(".editorial-hero__back").padding,
+          backBorder: style(".editorial-hero__back").borderRadius,
+          actionHeight: bound(".editorial-hero__actions a").height,
+          actionRadius: style(".editorial-hero__actions a").borderRadius,
+          actionPadding: style(".editorial-hero__actions a").padding,
+          kickerX: bound(".editorial-hero__kicker").left,
+          kickerTop: bound(".editorial-hero__kicker").top,
+          titleTop: bound("h1").top,
+          markOpacity: style(".editorial-hero__mark").opacity,
           mark: parseFloat(style(".editorial-hero__mark").fontSize),
           markX: bound(".editorial-hero__mark").left,
           contentX: bound(".editorial-hero__content").left,
@@ -528,13 +540,49 @@ for (const viewport of [
       animations: "disabled",
     });
     expect(rights.title).toBe(join.title);
-    if (viewport.width > 850) {
-      expect(rights.left).toBeCloseTo(join.left, 0);
-      expect(rights.right).toBeCloseTo(join.right, 0);
-    } else if (viewport.width <= 430) {
-      expect(rights.left).toBeGreaterThanOrEqual(18);
-      expect(rights.left).toBeLessThanOrEqual(24);
-      expect(viewport.width - rights.right).toBeCloseTo(rights.left, 0);
+    for (const key of [
+      "left",
+      "right",
+      "backWidth",
+      "backHeight",
+      "actionHeight",
+      "kickerX",
+    ] as const) {
+      expect(rights[key]).toBeCloseTo(join[key], 0);
+    }
+    for (const key of [
+      "backPadding",
+      "backBorder",
+      "actionRadius",
+      "actionPadding",
+      "markOpacity",
+    ] as const) {
+      expect(rights[key]).toBe(join[key]);
+    }
+    if (viewport.width <= 560 || viewport.width > 850) {
+      expect(Math.abs(rights.titleTop - join.titleTop)).toBeLessThanOrEqual(1);
+    }
+    expect(rights.titleFont).toContain("Rights Editorial Headings");
+    expect(
+      await page.evaluate(() =>
+        document.fonts.check(
+          '700 40px "Rights Editorial Headings"',
+          "权利保障",
+        ),
+      ),
+    ).toBe(true);
+    const directoryList = await page
+      .locator(".rights-directory-list")
+      .boundingBox();
+    const notices = await page.locator(".rights-disclosures").boundingBox();
+    expect(directoryList!.x).toBeCloseTo(rights.left, 0);
+    expect(notices!.x + notices!.width).toBeCloseTo(rights.right, 0);
+    if (viewport.width <= 850) {
+      expect(notices!.x).toBeCloseTo(rights.left, 0);
+      expect(directoryList!.x + directoryList!.width).toBeCloseTo(
+        rights.right,
+        0,
+      );
     }
     expect(rights.mark).toBeGreaterThanOrEqual(
       viewport.width > 850 ? 400 : 176,

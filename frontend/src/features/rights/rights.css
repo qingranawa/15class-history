@@ -1,3 +1,12 @@
+/* Noto Serif CJK SC Bold; renamed OFL subset for actual mobile glyphs.
+   License: /licenses/OFL-RightsEditorialHeadings.txt. */
+@font-face {
+  font-family: "Rights Editorial Headings";
+  src: url("./fonts/rights-editorial-headings.woff") format("woff");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
 /* SIL OFL 1.1 single-character subset; see /licenses/OFL-RightsEditorialMark.txt. */
 @font-face {
   font-family: "Rights Editorial Mark";
@@ -466,41 +475,41 @@
 /* Rights frontispiece and service directory: scoped to the overview only.
    Transaction pages retain their existing compact navigation. */
 .rights-page.editorial-page-grid {
-  --rights-directory-line: #d8d2c7;
+  --rights-directory-line: #d8d2c5;
+  --foreground: #282923;
+  --muted-foreground: #68655c;
+  background: #f8f6f0;
+  --rights-heading-font: "Rights Editorial Headings", var(--font-display);
 }
 :root[data-theme="dark"] .rights-page.editorial-page-grid {
-  --rights-directory-line: #494943;
+  --rights-directory-line: #55554e;
+  --foreground: #f0efeb;
+  --muted-foreground: #c4c0b7;
+  background: #20201f;
 }
-.rights-page .rights-hero-back[data-slot="button"] {
-  border: 0;
-  background: transparent;
-  color: var(--muted-foreground);
-  padding-inline: 0;
+.rights-page.editorial-page-grid
+  :is(
+    .rights-hero .editorial-hero__content h1,
+    .rights-section h2,
+    .rights-closing h2
+  ) {
+  font-family: var(--rights-heading-font);
 }
-.rights-page .rights-hero-back:hover {
-  color: var(--foreground);
+.rights-page.editorial-page-grid :is(.rights-section h2, .rights-closing h2) {
+  font-size: clamp(1.65rem, 4vw, 2.65rem);
 }
 .rights-page .rights-hero {
-  min-height: 28rem;
+  min-height: 31rem;
+  padding-block: clamp(2.8rem, 7vw, 5.5rem);
   border-bottom: 1px solid var(--rights-directory-line);
-  padding-block: 4rem 3rem;
-}
-.rights-hero .editorial-hero__content h1::after {
-  display: block;
-  content: "";
-  width: 2rem;
-  height: 2px;
-  margin-block-start: 0.85rem;
-  background: var(--rights-accent);
-}
-.rights-page .rights-hero-mark {
-  opacity: 0.68;
 }
 .rights-hero .rights-actions [data-slot="button"] {
   justify-content: space-between;
-  border-radius: 0.25rem;
-  min-height: 3.25rem;
-  gap: 1.5rem;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  min-height: 3rem;
+  gap: 0.55rem;
+  padding: 0.65rem 1.25rem;
 }
 .rights-overview-grid {
   display: grid;
@@ -528,7 +537,7 @@
   margin: 0;
 }
 .rights-section-title h2 {
-  font-size: 1.2rem;
+  font-size: clamp(1.65rem, 4vw, 2.65rem);
 }
 .rights-directory-list {
   margin: 0;
@@ -588,27 +597,13 @@
   border-color: var(--rights-directory-line);
 }
 @media (max-width: 850px) {
-  .rights-page.editorial-page-grid {
-    padding-inline: max(
-      0px,
-      calc(1.25rem - var(--rights-outer-gutter, 0.625rem))
-    );
-  }
   .rights-page .rights-hero {
     min-height: auto;
-    padding-block: 3rem 1.75rem;
+    padding-block: 3.25rem 2.5rem;
     border-bottom: 0;
-  }
-  .rights-page .rights-hero-mark {
-    inset-inline-end: -1.2rem;
-    inset-block-start: 2.5rem;
-    font-size: clamp(11rem, 54vw, 20rem);
-    opacity: 0.64;
   }
   .rights-hero .rights-actions [data-slot="button"] {
     width: 100%;
-    min-height: 3.25rem;
-    padding-inline: 0.9rem;
   }
   .rights-overview-grid {
     display: block;
@@ -673,6 +668,6 @@
     margin-bottom: 1rem;
   }
   .rights-section-title h2 {
-    font-size: clamp(1.55rem, 3.6vw, 2.5rem);
+    font-size: clamp(1.65rem, 4vw, 2.65rem);
   }
 }
