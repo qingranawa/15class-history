@@ -138,6 +138,11 @@ test("移动端卷目保留共享浏览选择器及原学期状态", async ({ pa
         catalog.getByRole("button", { name: "当前升序，切换为降序" }),
       ).toBeVisible();
       const switcher = catalog.getByRole("button", { name: /切换卷目/ });
+      // Rotated controls must fit their own container, not only the viewport.
+      const filterOverflow = await catalog
+        .locator(".archive-filter-bar")
+        .evaluate((bar) => bar.scrollWidth - bar.clientWidth);
+      expect(filterOverflow).toBeLessThanOrEqual(1);
       await expect(switcher).toContainText("正史");
       await expect(switcher).toContainText("八上");
       await expect(catalog.locator(".archive-catalog-context")).toHaveText(

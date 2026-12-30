@@ -262,6 +262,8 @@ a.archive-catalog-link:focus-visible {
     align-items: center;
     gap: 0.625rem;
     flex: none;
+    /* The rotated chevron extends 3.1px beyond its untransformed box. */
+    padding-inline-end: 4px;
     color: var(--catalog-accent);
     font-size: 0.875rem;
     white-space: nowrap;
