@@ -12,7 +12,9 @@ export const reviewedBaselines = Object.freeze({
   contribute: "f4df58eaa7f9bef4b29d32650a194d26d7a7639b",
   // Independently reviewed deployed PR #76 main; authorized joinus-only calibration.
   joinus: "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
-  login: historicalBaseline,
+  // PR #88 selected editorial account entry; approved login-only Chromium evidence
+  // run 52741338484 / artifact 18237131902; exact candidate source tree.
+  login: "2b0934fc253246c49fcd7f8cfce9b345a646f336",
   // Deployed ticket/notice redesign in PRs #75–#76; account-only calibration.
   account: "e9cc5e60ef061cb935e41eb4975a189d4dfb86f7",
   // Reviewed grouped public footer: 320px light/dark changes are footer-only.
