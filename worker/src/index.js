@@ -17,7 +17,7 @@ import {
 } from "./routes/auth.js";
 import {
   handleRecruitmentRoute,
-  purgeExpiredRecruitment,
+  runScheduledRecruitmentRetention,
   reconcileRecruitmentMailEvent,
 } from "./routes/recruitment.js";
 import { handleRecordsRoute } from "./routes/records.js";
@@ -34,7 +34,7 @@ import {
 } from "./routes/publications.js";
 import {
   handleRecordComments,
-  purgeExpiredComments,
+  runScheduledCommentRetention,
 } from "./routes/record-comments.js";
 import {
   handleRights,
@@ -46,16 +46,16 @@ import {
 } from "./routes/plugin-credentials.js";
 
 export default {
-  // Optional deployment-scoped cron: configure and verify a real scheduler
-  // before enabling public recruitment. Pages also exposes a restricted
-  // administrator cleanup action. No cron trigger is installed by this code.
+  // Deployment-scoped daily retention tick. Each subsystem must have its own
+  // approved policy and opt-in. A cron trigger never grants intake or publishing
+  // authorization by itself. Pages also exposes restricted manual maintenance.
   async scheduled(_controller, env, ctx) {
     if (env.RECRUITMENT_RETENTION_APPROVED === "true")
-      ctx.waitUntil(purgeExpiredRecruitment(env));
+      ctx.waitUntil(runScheduledRecruitmentRetention(env));
     if (env.RIGHTS_RETENTION_APPROVED === "true")
       ctx.waitUntil(maintainRightsRetention(env));
     if (env.RECORD_COMMENTS_RETENTION_APPROVED === "true")
-      ctx.waitUntil(purgeExpiredComments(env));
+      ctx.waitUntil(runScheduledCommentRetention(env));
     if (env.PUBLICATIONS_SCHEDULER_ENABLED === "true")
       ctx.waitUntil(runScheduledPublications(env));
   },

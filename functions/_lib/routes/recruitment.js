@@ -565,6 +565,16 @@ async function receipt(env, row, key, status = 200) {
 // Only explicit, operator-verified retention policy opens recruitment. Expired
 // records are inaccessible even before physical cleanup, which is also exposed
 // to the scheduled Worker handler and an authorized maintenance action.
+// Revalidate the exact approved retention policy before scheduled maintenance.
+// Intake may be paused without preventing approved expiry processing.
+export async function runScheduledRecruitmentRetention(env) {
+  if (env.RECRUITMENT_RETENTION_APPROVED !== "true" || !safeSecret(env))
+    return false;
+  const current = await config(env.DB);
+  if (!(await recruitmentPolicyApproved(env, current))) return false;
+  await purgeExpiredRecruitment(env);
+  return true;
+}
 export async function purgeExpiredRecruitment(env) {
   const at = now(),
     db = env.DB;

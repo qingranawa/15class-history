@@ -27,6 +27,6 @@
 
 ## 定时发布与上线
 
-Worker 现有 `scheduled` 入口已接入 `runScheduledPublications`。定时使用数据库到期状态及 CAS，严格核对配置内容SHA、签发角色、独立审核角色和真实正式文件决议；同一时刻多次执行不会重复发布。网页GET不会触发发布，也不依赖访问者。生产 Pages 不自行执行 Worker cron；必须先部署、登记连接同一 D1 的受控 Worker 定时触发器、在隔离数据中验证实际调度，再经批准配置 `PUBLICATIONS_SCHEDULER_ENABLED=true`。纯 Pages 部署可由已授权主任调用 `POST /api/publications/admin/run-scheduled` 作为兜底。在未部署/未验证时不应开启。现阶段未安装生产触发器、未创建任何真实公告、文件或决议。
+Worker 现有 `scheduled` 入口已接入 `runScheduledPublications`。定时使用数据库到期状态及 CAS，严格核对配置内容SHA、签发角色、独立审核角色和真实正式文件决议；同一时刻多次执行不会重复发布。网页GET不会触发发布，也不依赖访问者。生产 Pages 不自行执行 Worker cron；必须先部署、登记连接同一 D1 的受控 Worker 定时触发器、在隔离数据中验证实际调度，再经批准配置 `PUBLICATIONS_SCHEDULER_ENABLED=true`。纯 Pages 部署可由已授权主任调用 `POST /api/publications/admin/run-scheduled` 作为兜底。在未部署/未验证时不应开启。仓库独立 Worker 配置声明每日 UTC 03:00（北京时间 11:00）的留存调度；此声明不代表生产已经安装。公告定时发布仍须单独获准并选择符合实际发布要求的调度频率；本次不启用公告定时发布、不创建任何真实公告、文件或决议。
 
 迁移前对既有数据库与目标绑定完成核对，并保留受控回滚点；不得回滚删除已受理的真实历史。先以隔离 SQLite/D1 校验双入口、权限、迁移重复与快照一致，再由部署负责人按正式授权执行远端迁移和发布。
