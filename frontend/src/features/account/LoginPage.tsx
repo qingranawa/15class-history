@@ -60,9 +60,6 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
           >
             {volumeIdentity.verticalTitle} · 账户服务
           </h1>
-          <p className="editorial-auth__signature">
-            {volumeIdentity.committee}
-          </p>
         </section>
         <div className="auth-layout__body">{children}</div>
       </div>

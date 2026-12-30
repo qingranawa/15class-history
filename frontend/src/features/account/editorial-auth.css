@@ -132,11 +132,6 @@
   margin: 27px 0 0;
   color: var(--muted-foreground);
 }
-.editorial-auth__signature {
-  font-size: 0.75rem;
-  color: var(--muted-foreground);
-  margin: 30px 0 0;
-}
 .editorial-auth .auth-layout__body {
   border-left: 1px solid var(--auth-rule);
   width: 100%;
@@ -203,8 +198,14 @@
   font-size: 0.875rem;
   font-weight: 400;
   gap: 4px;
-  text-decoration: underline;
+  text-decoration: none;
   text-underline-offset: 4px;
+}
+.editorial-auth .login-tabs .ui-tabs-trigger[data-state="inactive"]:hover,
+.editorial-auth
+  .login-tabs
+  .ui-tabs-trigger[data-state="inactive"]:focus-visible {
+  text-decoration: underline;
 }
 .editorial-auth .login-tabs .ui-tabs-trigger[data-state="active"] {
   font: 700 clamp(1.75rem, 2.8vw, 2.5rem)/1.4 var(--auth-serif);
@@ -328,10 +329,6 @@
   .editorial-auth__identity {
     font-size: 0.84rem;
     margin-top: 12px;
-  }
-  .editorial-auth__signature {
-    font-size: 0.68rem;
-    margin-top: 8px;
   }
   .editorial-auth .auth-layout__body {
     align-items: flex-start;
