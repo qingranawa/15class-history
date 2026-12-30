@@ -1185,7 +1185,7 @@ export async function handleReview(request, env, recordId) {
   if (separated && body.action === "approve")
     reviewStatements.push(
       env.DB.prepare(
-        "INSERT INTO record_publication_reviews(record_id,reviewer_id,review_revision,major_dispute) SELECT ?,?,?,? WHERE changes()=1 ON CONFLICT(record_id) DO UPDATE SET reviewer_id=excluded.reviewer_id,review_revision=excluded.review_revision,major_dispute=excluded.major_dispute,reviewed_at=datetime('now'),published_at=NULL,published_by=NULL,published_revision=NULL,decision_reference_sha256=NULL,collective_confirmed=NULL,policy_reference_sha256=NULL",
+        "INSERT INTO record_publication_reviews(record_id,reviewer_id,review_revision,major_dispute) SELECT ?,?,?,? WHERE changes()=1 ON CONFLICT(record_id) DO UPDATE SET reviewer_id=excluded.reviewer_id,review_revision=excluded.review_revision,major_dispute=excluded.major_dispute,reviewed_at=datetime('now'),published_at=NULL,published_by=NULL,published_revision=NULL,decision_reference=NULL,decision_reference_sha256=NULL,collective_confirmed=NULL,policy_reference_sha256=NULL",
       ).bind(
         recordId,
         auth.user.id,
@@ -1283,7 +1283,8 @@ async function handlePublish(request, env, recordId) {
     typeof body.collective_confirmed !== "boolean" ||
     typeof body.decision_reference !== "string" ||
     !body.decision_reference.trim() ||
-    body.decision_reference.length > 500
+    body.decision_reference.length > 500 ||
+    /[\x00-\x1f\x7f]/.test(body.decision_reference)
   )
     return errorResponse("须如实确认正式收录依据", 400);
   if (review.major_dispute && !body.collective_confirmed)
@@ -1305,10 +1306,11 @@ async function handlePublish(request, env, recordId) {
       "UPDATE record_versions SET status='published',revision=revision+1,updated_at=datetime('now') WHERE record_id=? AND is_original=1 AND status='draft' AND EXISTS(SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)",
     ).bind(recordId, recordId, token),
     env.DB.prepare(
-      "UPDATE record_publication_reviews SET published_by=?,published_at=datetime('now'),published_revision=?,decision_reference_sha256=?,collective_confirmed=?,policy_reference_sha256=? WHERE record_id=? AND review_revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)",
+      "UPDATE record_publication_reviews SET published_by=?,published_at=datetime('now'),published_revision=?,decision_reference=?,decision_reference_sha256=?,collective_confirmed=?,policy_reference_sha256=? WHERE record_id=? AND review_revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)",
     ).bind(
       auth.user.id,
       row.revision + 1,
+      body.decision_reference.trim(),
       await hashReference(body.decision_reference.trim()),
       Number(body.collective_confirmed),
       await hashReference(env.EDITORIAL_PUBLICATION_POLICY_REFERENCE.trim()),

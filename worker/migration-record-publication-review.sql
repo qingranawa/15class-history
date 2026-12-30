@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS record_publication_reviews (
  published_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
  published_at TEXT,
  published_revision INTEGER,
+ decision_reference TEXT,
  decision_reference_sha256 TEXT,
  collective_confirmed INTEGER CHECK(collective_confirmed IN (0,1)),
  policy_reference_sha256 TEXT

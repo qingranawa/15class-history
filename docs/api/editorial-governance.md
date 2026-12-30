@@ -30,7 +30,7 @@
 
 - 独立增量 `worker/migration-record-publication-review.sql` 不改变 records 既有状态约束、历史数据或既有出版结果。审核通过待正式收录仍以 pending_review 为底层状态，由真实有效的 `publication_review` 独立投影区分，原文阅读版本仍 draft。只有获准正式发布才原子转为 approved/published。
 - 审核 POST /api/records/:id/review，仍遵循原作者禁止自审。开启时 approve 要求明确 major_dispute 布尔值；拒回保留旧行为。投影仅在管理/本人授权稿件范围内返回 publication_separated，及有效 publication_review: reviewer_id, review_revision, major_dispute, can_publish（服务端根据当前实际授权计算；任何客户端不得猜测角色权限）。历史数据不虚构审批。
-- POST /api/records/:id/publish：If-Match 当前目标revision + 幂等键，`{decision_reference,publication_confirmed:true,collective_confirmed:boolean}`。须真实站内权限、现有正式管理角色中已由实际正式制度明确批准的名单 `EDITORIAL_PUBLICATION_ROLES`（JSON数组）和真实制度引用 `EDITORIAL_PUBLICATION_POLICY_REFERENCE`；空缺不开放发布。重大争议须明确已有集体审议。第30条未明定审核人/发布人必须两人，不能自创额外程序；已禁止作者自行审核。执行原子校验当前权限、会话、名册和目标修订。重复启闭配置不能使有效待收录绕回旧自动发布；正式修改稿件需重新审核。
+- POST /api/records/:id/publish：If-Match 当前目标revision + 幂等键，`{decision_reference,publication_confirmed:true,collective_confirmed:boolean}`。须真实站内权限、现有正式管理角色中已由实际正式制度明确批准的名单 `EDITORIAL_PUBLICATION_ROLES`（JSON数组）和真实制度引用 `EDITORIAL_PUBLICATION_POLICY_REFERENCE`；空缺不开放发布。重大争议须明确已有集体审议。第30条未明定审核人/发布人必须两人，不能自创额外程序；已禁止作者自行审核。执行原子校验当前权限、会话、名册和目标修订，仅留必要、无个人信息的真实制度/决定登记引用（加摘要），不得填入稿件正文或申请人资料。非空引用及摘要不能自动证明外部决议或集体审议真实存在，正式开启前应核定实际登记及查证规则。重复启闭配置不能使有效待收录绕回旧自动发布；正式修改稿件需重新审核。
 - 配置开启前须确认实际正式岗位职责、通过必要授权，以及书面办理程序，先核验Pages和Worker同源；不要把工程配置当成制度批准。暂缓、不予收录意见与既有驳回语义的进一步组织制度确认仍待办理。
 - 委史 DELETE 现有语义为正式受权归档，不产生法定个人信息擦除结果。现有权利决定服务端精确绑定的是 records.id，而非 committee_history.id；没有可核实专属委史决定时不提供伪擦除/绕过入口。需另行确定实际权利办理对应委史对象及各数据载体的合法决定、执行和核验契约，不能以归档替代依法应删，也不可自行删除实际数据。
 

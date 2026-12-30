@@ -28,7 +28,7 @@ for (const [name, load] of [
             "INSERT INTO users(id,username,password_hash,role) VALUES(?,?,?,?)",
           )
           .run(id, "SYNTHETIC-" + id, "synthetic", role);
-      for (const id of [10, 11, 12]) {
+      for (const id of [10, 11, 12, 13]) {
         db.database
           .prepare(
             "INSERT INTO records(id,title,grade,content,author_id,status,revision) VALUES(?,'SYNTHETIC','八上','SYNTHETIC pending',2,'pending_review',1)",
@@ -140,6 +140,11 @@ for (const [name, load] of [
         409,
       );
       assert.equal(record(11).status, "pending_review");
+      const disabledView = await call("GET", "/api/records/11", 1);
+      assert.equal(
+        (await disabledView.json()).publication_review.can_publish,
+        false,
+      );
       env.EDITORIAL_PUBLICATION_SEPARATED = "true";
       const body = {
         decision_reference: "SYNTHETIC recorded collective",
@@ -180,6 +185,14 @@ for (const [name, load] of [
       assert.equal(published.status, 200, await published.clone().text());
       assert.equal(record(11).status, "approved");
       assert.equal(original(11), "published");
+      assert.equal(
+        db.database
+          .prepare(
+            "SELECT decision_reference FROM record_publication_reviews WHERE record_id=11",
+          )
+          .get().decision_reference,
+        body.decision_reference,
+      );
       assert.equal((await call("GET", "/api/records/11", null)).status, 200);
       assert.equal(
         (
@@ -207,6 +220,37 @@ for (const [name, load] of [
         409,
       );
       assert.equal(record(12).status, "pending_review");
+      assert.equal(
+        (
+          await call("POST", "/api/records/13/review", 3, {
+            action: "approve",
+            major_dispute: false,
+          })
+        ).status,
+        200,
+      );
+      const beforeBatch = db.batch.bind(db);
+      db.batch = async (stmts) => {
+        db.batch = beforeBatch;
+        db.database
+          .prepare("UPDATE users SET session_epoch=session_epoch+1 WHERE id=1")
+          .run();
+        return beforeBatch(stmts);
+      };
+      assert.equal(
+        (await call("POST", "/api/records/13/publish", 1, body, 2)).status,
+        409,
+      );
+      assert.equal(record(13).status, "pending_review");
+      assert.equal(original(13), "draft");
+      assert.equal(
+        db.database
+          .prepare(
+            "SELECT published_at FROM record_publication_reviews WHERE record_id=13",
+          )
+          .get().published_at,
+        null,
+      );
     } finally {
       db.close();
     }
