@@ -133,9 +133,10 @@ export function GovernancePanel({
   protection?: { value: number; max: number } | undefined;
 }) {
   const version = base.startsWith("/api/record-versions/");
+  const committee = base.startsWith("/api/committee-history/");
   const operations = {
-    revise: version ? "修订阅读版本" : "修订原文",
-    delete: version ? "删除阅读版本" : "删除史事",
+    revise: version ? "修订阅读版本" : committee ? "修订委员会史" : "修订原文",
+    delete: version ? "删除阅读版本" : committee ? "归档委员会史" : "删除史事",
     publish: version ? "发布阅读版本" : "发布委员会史",
   };
   const { identity, write, markDirty, confirmDiscard } = useEditor();
@@ -154,6 +155,11 @@ export function GovernancePanel({
     <section className="editorial-form__section editorial-governance">
       <h3>审定及修订程序</h3>
       <p>正式内容按宪章申请、审定、执行；案件不得自行审定。</p>
+      {committee && (
+        <p>
+          归档不等于依法擦除。归档只移出当前展示及管理列表，保留档案及相关历史记录。涉及个人信息的擦除要求须另行受理并核实准确目标；目前尚无委员会史专用擦除接口。
+        </p>
+      )}
       {items === undefined ? (
         <EditorQueryState query={query} label="审定记录" />
       ) : (
@@ -221,7 +227,9 @@ export function GovernancePanel({
                   request === "protect"
                     ? "确认收紧公开范围"
                     : request === "delete"
-                      ? "提交删除申请"
+                      ? committee
+                        ? "提交归档申请"
+                        : "提交删除申请"
                       : "提交发布申请"
                 }
                 cancel={() => {
@@ -301,7 +309,11 @@ export function GovernancePanel({
                       <Textarea name="reason" required maxLength={500} />
                     </label>
                     {request === "delete" && (
-                      <p>删除申请须核验真实制度依据，不会立即删除内容。</p>
+                      <p>
+                        {committee
+                          ? "归档申请须核验真实制度依据，不会立即移除内容，也不属于依法擦除。"
+                          : "删除申请须核验真实制度依据，不会立即删除内容。"}
+                      </p>
                     )}
                     <label className="editorial-check">
                       <Checkbox name="majorDispute" />{" "}
@@ -508,9 +520,11 @@ export function GovernancePanel({
                             ? beforeExecute()
                             : confirmDiscard()) ||
                           !window.confirm(
-                            "确认执行已审定的" +
-                              operations[item.operation] +
-                              "？",
+                            committee && item.operation === "delete"
+                              ? "确认依审定决定归档委员会史？此操作将移出当前列表并保留历史档案，不等于个人信息擦除。"
+                              : "确认执行已审定的" +
+                                  operations[item.operation] +
+                                  "？",
                           )
                         )
                           return;

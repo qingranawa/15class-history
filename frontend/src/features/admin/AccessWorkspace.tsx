@@ -68,6 +68,7 @@ const recordSchema = z.array(
     grade: z.string(),
     type: z.string(),
     status: z.string(),
+    publication_review: z.unknown().nullish(),
     revision,
     access_level: z.number().int().min(0).max(6),
   }),
@@ -597,7 +598,12 @@ export function AccessWorkspace() {
               status: {
                 label: "筛选审核状态",
                 value: status,
-                options: filterOptions(statuses, "全部状态"),
+                options: filterOptions(
+                  records.some((row) => row.publication_review)
+                    ? { ...statuses, pending_review: "待审核／待正式收录" }
+                    : statuses,
+                  "全部状态",
+                ),
               },
               level: {
                 label: "筛选史事等级",
@@ -736,7 +742,10 @@ export function AccessWorkspace() {
                         {categories[row.type] ?? "未知栏目"}
                       </td>
                       <td role="cell" data-label="审核状态">
-                        {statuses[row.status] ?? "未知状态"}
+                        {row.status === "pending_review" &&
+                        row.publication_review
+                          ? "待正式收录"
+                          : (statuses[row.status] ?? "未知状态")}
                       </td>
                       <td role="cell" data-label="访问等级">
                         Lv.{row.access_level}

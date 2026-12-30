@@ -657,6 +657,10 @@ export function EditorialSection({
                           revision={row.revision}
                           current={row.fields}
                           canRequestPublish={row.fields.status !== "published"}
+                          canRequestDelete={
+                            row.fields.status !== "draft" &&
+                            roleAtLeast(identity.role, "SupervisorGeneral")
+                          }
                           protection={
                             row.fields.status !== "draft"
                               ? { value: row.level, max: maxLevel }

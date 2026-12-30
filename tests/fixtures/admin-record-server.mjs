@@ -12,6 +12,7 @@ globalThis.crypto ??= webcrypto;
 export async function startAdminRecordFixture(
   port = 0,
   materialAttachments = false,
+  { separatedPublicationRoles = [] } = {},
 ) {
   const db = new IsolatedD1();
   const secret = "local-synthetic-admin-record-fixture";
@@ -37,6 +38,16 @@ export async function startAdminRecordFixture(
     JWT_SECRET: secret,
     ALLOW_RESTRICTED_RECORD_ACCESS: "true",
     PUBLIC_ARTIFACT_RELEASE_APPROVED: "true",
+    ...(separatedPublicationRoles.length
+      ? {
+          EDITORIAL_PUBLICATION_SEPARATED: "true",
+          EDITORIAL_PUBLICATION_POLICY_REFERENCE:
+            "SYNTHETIC test authorization only",
+          EDITORIAL_PUBLICATION_ROLES: JSON.stringify(
+            separatedPublicationRoles,
+          ),
+        }
+      : {}),
     ...(materialAttachments
       ? {
           MATERIAL_ATTACHMENT_UPLOAD_ENABLED: "true",

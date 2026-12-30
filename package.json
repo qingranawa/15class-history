@@ -22,7 +22,7 @@
     "build:pages:development": "node scripts/build-pages.mjs development",
     "build:pages:release": "node scripts/build-pages.mjs release",
     "build:pages:react": "npm --prefix frontend ci && npm --prefix frontend run build:pages:deployment",
-    "test:editorial-workflow": "npm --prefix frontend run test:e2e -- tests/business-lifecycle.spec.ts tests/formal-record-lifecycle.spec.ts tests/formal-admin-functions.spec.ts tests/admin-record-edit.spec.ts tests/formal-public-chapters.spec.ts tests/editorial-governance.spec.ts",
+    "test:editorial-workflow": "npm --prefix frontend run test:e2e -- tests/business-lifecycle.spec.ts tests/formal-record-lifecycle.spec.ts tests/formal-admin-functions.spec.ts tests/admin-record-edit.spec.ts tests/formal-public-chapters.spec.ts tests/editorial-governance.spec.ts tests/editorial-publication-stage.spec.ts",
     "test:editorial-cross-engine": "node scripts/test-editorial-engines.mjs",
     "check": "npm run check:js && npm run check:css && npm run check:html && npm run format:check && npm run check:type && npm run check:architecture && npm run test:unit && npm run test:integration && npm run check:public-artifact",
     "test:browser": "npm --prefix frontend run test:e2e --",
