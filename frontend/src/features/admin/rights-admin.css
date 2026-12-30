@@ -286,3 +286,35 @@
     flex-wrap: nowrap;
   }
 }
+
+.rights-policy-config .rights-policy-fingerprints {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.rights-policy-config .rights-person-options {
+  list-style: none;
+  padding: 0;
+}
+
+.rights-policy-config .rights-person-options label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+.rights-policy-config .rights-policy-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+}
+
+.rights-policy-config .rights-detail__section > button {
+  justify-self: start;
+}
+
+.rights-policy-config .rights-detail__section > h3 {
+  font-weight: 650;
+}

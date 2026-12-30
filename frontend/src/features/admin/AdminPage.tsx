@@ -97,6 +97,12 @@ const RightsAdminPage = lazy(() =>
   })),
 );
 
+const RightsPolicyConfig = lazy(() =>
+  import("./RightsPolicyConfig").then(({ RightsPolicyConfig }) => ({
+    default: RightsPolicyConfig,
+  })),
+);
+
 const PublicationWorkspace = lazy(() =>
   import("@/features/publications/PublicationWorkspace").then(
     ({ PublicationWorkspace }) => ({ default: PublicationWorkspace }),
@@ -127,6 +133,7 @@ function AdminWorkspace() {
   const navigate = useRouteNavigate();
   const toggle = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
 
   const [loggingOut, setLoggingOut] = useState(false);
   const directors = isHighestCommitteeRole(identity.role);
@@ -152,6 +159,12 @@ function AdminWorkspace() {
     (search.tab === "published" && roleAtLeast(identity.role, "Reviewer")
       ? "published"
       : "dashboard");
+  const showPolicy = active === "tickets" && directors && policyOpen;
+  useEffect(() => {
+    if (active !== "tickets" || !directors) {
+      setPolicyOpen(false);
+    }
+  }, [active, directors]);
   const location = useLocation();
   const navigationType = useNavigationType();
   const main = useRef<HTMLElement>(null);
@@ -349,6 +362,12 @@ function AdminWorkspace() {
         )}
       </Dialog>
 
+      {showPolicy && (
+        <Suspense fallback={<LoadingState label="正在加载制度配置" />}>
+          <RightsPolicyConfig close={() => setPolicyOpen(false)} />
+        </Suspense>
+      )}
+
       <main
         id="admin-main-content"
         tabIndex={-1}
@@ -382,6 +401,11 @@ function AdminWorkspace() {
             <RightsAdminPage
               key={active}
               mode={active}
+              openPolicy={
+                directors && active === "tickets"
+                  ? () => setPolicyOpen(true)
+                  : undefined
+              }
               initialStatus={
                 typeof search.status === "string" ? search.status : ""
               }

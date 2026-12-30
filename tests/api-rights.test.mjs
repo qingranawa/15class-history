@@ -202,9 +202,31 @@ for (const [name, load] of roots) {
           (await call("PUT", "/api/rights/admin/config", 2, conf, 1)).status,
           403,
         );
+        // The configuration picker remains restricted to current eligible staff,
+        // never ordinary users, inactive accounts or unrelated roster attributes.
+        d.database.prepare("UPDATE users SET is_active=0 WHERE id=5").run();
+        for (const user of [1, 4]) {
+          const initial = await call("GET", "/api/rights/admin/config", user);
+          assert.equal(initial.status, 200);
+          const config = await initial.json();
+          assert.deepEqual(config.eligible_handlers, [
+            { id: 1, username: "synthetic-1", role: "Chairperson" },
+            { id: 3, username: "synthetic-3", role: "SupervisorGeneral" },
+            { id: 4, username: "synthetic-4", role: "ExecutiveDeputyChair" },
+          ]);
+          assert.equal(config.open, false);
+          assert.equal(config.retention_days, 0);
+        }
+        assert.equal(
+          (await call("GET", "/api/rights/admin/config", 3)).status,
+          403,
+        );
+        d.database.prepare("UPDATE users SET is_active=1 WHERE id=5").run();
         const cfg = await call("PUT", "/api/rights/admin/config", 1, conf, 1);
         assert.equal(cfg.status, 200, await cfg.clone().text());
-        assert.equal((await cfg.json()).open, true);
+        const savedConfig = await cfg.json();
+        assert.equal(savedConfig.open, true);
+        assert.equal(savedConfig.eligible_handlers.length, 4);
         delete env.RIGHTS_PRIVACY_APPROVED;
         assert.equal(
           (

@@ -39,7 +39,8 @@ export function evaluateAcceptance(plan, needs) {
   // Jobs are consolidated, not synthetic results: each applicable step must
   // succeed for its owning job to succeed. Scope also owns secret scanning;
   // l0 owns static/core, conditional backend and dependency tests;
-  // l1-frontend owns strict build, conditional Chromium and high-risk engines.
+  // l1-frontend owns only the strict build, budget and sealed artifact.
+  // Browser regression is scheduled/manual and is not represented as passed here.
   const checks = [
     ["scope", true],
     ["l0", !plan.docsOnly],

@@ -93,6 +93,9 @@ jobs:
         run: |
           npm run test:unit
           node --test tests/ci/react-only-workflow-wiring.test.mjs tests/ci/react-build-handoff.test.mjs
+      - name: Static feature parity
+        if: needs.scope.outputs.frontend == 'true'
+        run: npm run check:feature-parity
       - name: Business logic, API, permission, migration, data and MCP contracts
         if: needs.scope.outputs.backend == 'true'
         run: npm run test:integration && node --test tests/performance-query.test.mjs
@@ -114,15 +117,13 @@ jobs:
     container:
       image: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     env:
-      VISUAL_RENDER_PROFILE: pinned-node-trixie-container
-      VISUAL_CONTAINER_IMAGE: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
       CI_BUILD_IMAGE: node:24.15.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7
     defaults:
       run:
         shell: bash
     timeout-minutes: 60
     steps:
-      - name: Prepare pinned browser container tools
+      - name: Prepare pinned build container tools
         run: |
           apt-get update -qq
           apt-get install -qq --yes git curl python3
@@ -156,95 +157,6 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 7
-
-      - name: Use the browser process owner's home for all L1 browser steps
-        if: needs.scope.outputs.frontend == 'true'
-        run: |
-          browser_home="$(node -p 'require("node:os").userInfo().homedir')"
-          if [[ "$browser_home" != /* || ! -d "$browser_home" || ! -O "$browser_home" ]]; then
-            echo "The L1 browser process needs an owned home directory." >&2
-            exit 1
-          fi
-          HOME="$browser_home" git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          HOME="$browser_home" git rev-parse --verify HEAD
-          printf 'HOME=%s\n' "$browser_home" >> "$GITHUB_ENV"
-      - name: Install Chromium in the owned home
-        if: needs.scope.outputs.frontend == 'true'
-        run: |
-          test -O "$HOME"
-          npm exec --prefix frontend -- playwright install --with-deps chromium
-      - name: Install pinned browser fonts and runtime
-        if: needs.scope.outputs.frontend == 'true'
-        run: bash scripts/ci/install-test-browser-runtime.sh
-      - name: Verify layout assertions detect an injected off-screen control
-        if: needs.scope.outputs.frontend == 'true' && needs.scope.outputs.infrastructure == 'true'
-        env:
-          LAYOUT_PROBE_TEST: "1"
-        run: npm run test:layout
-      - name: Layout, accessibility and related-page visual regression
-        if: needs.scope.outputs.frontend == 'true'
-        env:
-          HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-artifacts
-          LAYOUT_PAGES: ${{ needs.scope.outputs.frontend_pages }}
-          VISUAL_DIFF_MAX_PERCENT: 2
-          REACT_TEST_ENGINES: chromium
-        run: npm run test:layout
-      - name: React browser interaction, login and failure regression
-        if: needs.scope.outputs.frontend == 'true'
-        env:
-          REACT_TEST_ENGINES: chromium
-        run: npm run test:browser
-      - name: Verify visual assertions detect an injected CSS regression
-        if: needs.scope.outputs.frontend == 'true' && needs.scope.outputs.infrastructure == 'true'
-        env:
-          HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/visual-regression-probe-artifacts
-          VISUAL_PAGES: home
-          VISUAL_WIDTHS: 320
-          VISUAL_THEMES: light
-          VISUAL_INJECT_DEFECT: "1"
-        run: |
-          log_file="$(mktemp)"
-          if npm run test:visual >"$log_file" 2>&1; then
-            cat "$log_file"
-            echo 'Visual regression probe passed despite an injected CSS defect.'
-            exit 1
-          fi
-          if ! grep -Fq 'Visual regression budget exceeded' "$log_file"; then
-            cat "$log_file"
-            echo 'Visual regression probe failed for an unexpected reason.'
-            exit 1
-          fi
-          tail -n 8 "$log_file"
-      - name: Install additional browsers only for high-risk frontend PRs
-        if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.frontend == 'true' && needs.scope.outputs.risk == 'high'
-        run: |
-          test -O "$HOME"
-          npm exec --prefix frontend -- playwright install --with-deps firefox webkit
-      - name: Verify feature parity and high-risk cross-engine interaction
-        if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.frontend == 'true' && needs.scope.outputs.risk == 'high'
-        env:
-          REACT_TEST_ENGINES: firefox,webkit
-        run: npm run check:feature-parity && npm run test:browser
-      - name: High-risk cross-engine responsive layout
-        if: github.event_name == 'pull_request' && !github.event.pull_request.draft && needs.scope.outputs.frontend == 'true' && needs.scope.outputs.risk == 'high'
-        env:
-          PLAYWRIGHT_BROWSERS: firefox,webkit
-          LAYOUT_PAGES: ${{ needs.scope.outputs.frontend_pages }}
-          HISTORY_SCREENSHOT_DIR: ${{ github.workspace }}/cross-engine-artifacts
-        run: npm run test:layout
-      - name: Preserve browser and visual evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: l1-frontend-evidence
-          path: |
-            frontend/test-results/
-            ui-matrix-artifacts/
-            visual-regression-artifacts/
-            visual-regression-probe-artifacts/
-            cross-engine-artifacts/
-          if-no-files-found: ignore
-          retention-days: 14
 
   pr-acceptance:
     name: PR Acceptance

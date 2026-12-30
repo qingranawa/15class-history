@@ -174,17 +174,6 @@ export const detailSchema = z.extend(row, {
     record_revision: z.nullable(revision),
   }),
 });
-export const configSchema = z.object({
-  requested_open: z.boolean(),
-  notice_version: z.string(),
-  privacy_notice: z.string(),
-  retention_days: z.nullable(z.int().check(z.positive())),
-  allowed_handler_ids: z.array(id),
-  approved_policy_reference: z.string(),
-  anonymous_submission_enabled: z.boolean(),
-  revision,
-  open: z.optional(z.boolean()),
-});
 export const recordSchema = z.object({ id, title: z.string(), revision });
 export const versionSchema = z.array(
   z.object({
