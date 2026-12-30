@@ -128,7 +128,7 @@ test("login deep link returns to the explicit Agent consent before any authoriza
   await expect(page).toHaveURL(/\/login\?redirect=/);
   await page.getByLabel("用户名", { exact: true }).fill("synthetic_agent_user");
   await page.getByLabel("密码", { exact: true }).fill("synthetic-password");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "登录账户", exact: true }).click();
   await expect(page).toHaveURL(/\/authorize-agent\?request=/);
   await expect(
     page.getByText("Synthetic Agent", { exact: true }),

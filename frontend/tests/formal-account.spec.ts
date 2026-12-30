@@ -98,13 +98,13 @@ test("legacy login registration uses only public username/password and clears pa
     },
   );
   await page.goto("/history/login.html");
-  await page.getByRole("tab", { name: "注册", exact: true }).click();
+  await page.getByRole("tab", { name: "注册账户", exact: true }).click();
   await page.getByLabel("用户名", { exact: true }).fill("synthetic_new");
   await page.getByLabel("密码", { exact: true }).fill("Synthetic-pass-01");
   await page.getByRole("button", { name: "注册账户" }).click();
   await expect(page.getByText("注册成功，请登录。")).toBeVisible();
   await expect(
-    page.getByRole("tab", { name: "登录", exact: true }),
+    page.getByRole("tab", { name: "登录账户", exact: true }),
   ).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("用户名", { exact: true })).toHaveValue(
     "synthetic_new",
@@ -593,7 +593,7 @@ test("login retains the destination of a canonical account entry", async ({
     page.waitForURL((url) => url.pathname + url.search + url.hash === target, {
       waitUntil: "commit",
     }),
-    page.getByRole("button", { name: "登录", exact: true }).click(),
+    page.getByRole("button", { name: "登录账户", exact: true }).click(),
   ]);
   await expect(page.getByRole("heading", { name: "新手指南" })).toBeVisible();
 });
@@ -625,7 +625,7 @@ test("failed site sign-in neither installs a session nor retains the password", 
   const password = page.getByLabel("密码", { exact: true });
   await username.fill("synthetic_wrong_password_user");
   await password.fill("Synthetic-wrong-password");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "登录账户", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("用户名或密码错误");
   await expect(page.getByRole("alert")).toContainText("旧版共享密码");
   await expect(page.getByText("synthetic-service-detail")).toHaveCount(0);
