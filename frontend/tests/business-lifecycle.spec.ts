@@ -1013,7 +1013,7 @@ test("素材附件只生成安全 HTTP 链接，原始文本按字面显示", as
   await page.goto(origin + "/admin?tab=materials");
   await page.getByRole("button", { name: "查看素材：合成 HTTPS 附件" }).click();
   const https = page.getByRole("dialog", { name: "素材详情" });
-  const link = https.getByRole("link", { name: "打开附件（新窗口）" });
+  const link = https.getByRole("link", { name: "打开外部附件链接（新窗口）" });
   await expect(link).toHaveAttribute("href", "https://example.test/paper.pdf");
   await expect(link).toHaveAttribute("rel", /\bnoopener\b/);
   await expect(https.getByText(common.content, { exact: true })).toBeVisible();
@@ -1318,7 +1318,7 @@ test("素材工作区适配窄屏、深色、文字缩放和键盘操作", async
     dialog.getByRole("button", { name: "加载图片预览" }),
   ).toBeVisible();
   await expect(
-    dialog.getByRole("link", { name: "打开附件（新窗口）" }),
+    dialog.getByRole("link", { name: "打开外部附件链接（新窗口）" }),
   ).toHaveAttribute("href", "https://example.test/image.png");
   await page.route("https://example.test/image.png", (route) =>
     route.fulfill({

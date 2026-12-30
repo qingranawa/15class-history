@@ -5,11 +5,16 @@ import { z } from "zod";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ApiError } from "@/api/client";
 import {
-  COMMITTEE_ROLE_LEVELS,
+  canAssignCommitteeRole,
+  canManageCommitteeUser,
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import { permissionLabel } from "@/session/staff-roles";
-import { auditActionLabel, auditActionOptions } from "./audit-labels";
+import {
+  auditActionLabel,
+  auditActionOptions,
+  personnelAuditSummary,
+} from "./audit-labels";
 import "./access-workspace.css";
 import "./admin-directory-table.css";
 import {
@@ -94,7 +99,6 @@ const config = z.object({
   configRevision: count,
 });
 class VerifiedCreationMismatch extends Error {}
-const level = (role: string) => COMMITTEE_ROLE_LEVELS[role] ?? 0;
 
 function useAction() {
   const { runPending } = useEditor();
@@ -207,14 +211,11 @@ function UserWorkspace() {
   );
   // Match the approved server role boundary. Access level is a separate dimension.
   const canAssignRole = (role: (typeof roles)[number]) =>
-    identity.role === "Chairperson" ||
-    (identity.role === "ExecutiveDeputyChair"
-      ? role !== "Chairperson"
-      : level(role) < level(identity.role));
+    canAssignCommitteeRole(identity.role, role);
   const creationRoles = roles.filter(canAssignRole);
   const editingRoles = creationRoles;
   function canManage(user: z.infer<typeof users>[number]) {
-    return user.id !== identity.id && canAssignRole(user.role);
+    return canManageCommitteeUser(identity, user);
   }
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -577,13 +578,20 @@ function UserWorkspace() {
                         </label>
                         <p>
                           原职务：{labels[row.role]} → 新职务：
-                          {labels[roleChoice]}。内容等级与班级身份保持独立。
+                          {labels[roleChoice]}
+                          。内容等级与班级身份保持独立。当前修订 {edit.revision}
+                          ；保存时由服务端重新核验权限并登记前后变化。
                         </p>
                         <Button
                           variant="outline"
                           size="sm"
                           type="submit"
-                          disabled={action.busy || action.stale || list.isError}
+                          disabled={
+                            action.busy ||
+                            action.stale ||
+                            list.isError ||
+                            roleChoice === row.role
+                          }
                         >
                           保存角色
                         </Button>
@@ -813,7 +821,21 @@ function LogsWorkspace() {
             </dd>
             <dt>审计详情</dt>
             <dd className="editorial-prose">
-              {detail.details || "无详细记录"}
+              {(() => {
+                const change = personnelAuditSummary(detail.details);
+                return change ? (
+                  <dl className="system-log-details">
+                    <dt>{change.field}</dt>
+                    <dd>{change.change}</dd>
+                    <dt>服务端办理依据</dt>
+                    <dd>{change.basis}</dd>
+                    <dt>基准修订</dt>
+                    <dd>{change.revision}</dd>
+                  </dl>
+                ) : (
+                  detail.details || "无详细记录"
+                );
+              })()}
             </dd>
           </dl>
         </Dialog>

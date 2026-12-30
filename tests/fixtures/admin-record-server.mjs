@@ -9,7 +9,10 @@ import { signJWT } from "../../worker/src/utils.js";
 globalThis.crypto ??= webcrypto;
 
 // 仅监听回环地址，所有账户和史事均为合成数据。
-export async function startAdminRecordFixture(port = 0) {
+export async function startAdminRecordFixture(
+  port = 0,
+  materialAttachments = false,
+) {
   const db = new IsolatedD1();
   const secret = "local-synthetic-admin-record-fixture";
   db.database.exec(
@@ -34,6 +37,19 @@ export async function startAdminRecordFixture(port = 0) {
     JWT_SECRET: secret,
     ALLOW_RESTRICTED_RECORD_ACCESS: "true",
     PUBLIC_ARTIFACT_RELEASE_APPROVED: "true",
+    ...(materialAttachments
+      ? {
+          MATERIAL_ATTACHMENT_UPLOAD_ENABLED: "true",
+          MATERIAL_ATTACHMENT_POLICY_APPROVED: "true",
+          MATERIAL_ATTACHMENT_RETENTION_APPROVED: "true",
+          MATERIAL_ATTACHMENT_MAX_GLOBAL_BYTES: "65536",
+          MATERIAL_ATTACHMENT_POLICY_REFERENCE: "isolated-test-only",
+          MATERIAL_ATTACHMENT_DATA_KEY: "7a".repeat(32),
+          MATERIAL_ATTACHMENT_MAX_BYTES: "1024",
+          MATERIAL_ATTACHMENT_MAX_TOTAL_BYTES: "4096",
+          MATERIAL_ATTACHMENT_RETENTION_DAYS: "5",
+        }
+      : {}),
   };
   const server = createServer(async (incoming, outgoing) => {
     try {

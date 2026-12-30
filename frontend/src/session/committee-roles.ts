@@ -36,3 +36,43 @@ export function recordManagementLevel(
     ? 6
     : effectiveContentAccessLevel(identity);
 }
+
+// UI mirrors the server canManageUser boundary; it never grants permission.
+// Management routes still verify the actual live actor and target.
+export function canAssignCommitteeRole(actorRole: string, targetRole: string) {
+  if (
+    !roleAtLeast(actorRole, "SupervisorGeneral") ||
+    COMMITTEE_ROLE_LEVELS[targetRole] === undefined
+  )
+    return false;
+  if (actorRole === "Chairperson") return true;
+  if (actorRole === "ExecutiveDeputyChair") return targetRole !== "Chairperson";
+  return COMMITTEE_ROLE_LEVELS[targetRole]! < COMMITTEE_ROLE_LEVELS[actorRole]!;
+}
+export function canManageCommitteeUser(
+  actor: { id: number; role: string },
+  target: { id: number; role: string },
+) {
+  return (
+    actor.id !== target.id && canAssignCommitteeRole(actor.role, target.role)
+  );
+}
+export function mayAdjustCommitteeAccess(
+  actor: { id: number; role: string },
+  target: { id: number; role: string; access_level: number },
+) {
+  return (
+    roleAtLeast(actor.role, "SupervisorGeneral") &&
+    (actor.id === target.id
+      ? target.access_level > 0
+      : canManageCommitteeUser(actor, target))
+  );
+}
+export function committeeAccessLevelOptions(
+  actorId: number,
+  target: { id: number; access_level: number },
+) {
+  return [0, 1, 2, 3, 4, 5].filter(
+    (n) => actorId !== target.id || n <= target.access_level,
+  );
+}

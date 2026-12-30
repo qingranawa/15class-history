@@ -400,3 +400,26 @@ a.dashboard-metric:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.dashboard-task-status,
+.dashboard-intake-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.7rem;
+  padding-block: 0.25rem;
+  min-width: 0;
+}
+.dashboard-task-status small,
+.dashboard-intake-status small {
+  color: var(--muted-foreground);
+  line-height: 1.55;
+}
+.dashboard-intake-status {
+  border-bottom: 1px solid var(--border);
+  padding-block-end: 0.65rem;
+}
+.dashboard-task-status button,
+.dashboard-intake-status button {
+  min-height: 32px;
+}

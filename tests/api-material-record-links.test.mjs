@@ -271,3 +271,6 @@ for (const kind of ["worker", "pages"])
       }
     },
   );
+
+// Verify independent controlled-text attachment behavior in the existing integration gate.
+import "./api-material-attachments.test.mjs";

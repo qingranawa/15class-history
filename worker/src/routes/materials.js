@@ -1,4 +1,8 @@
 // ===================== 素材资料路由 =====================
+import {
+  handleMaterialAttachment,
+  purgeExpiredMaterialAttachments,
+} from "./material-attachments.js";
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 import {
   withAuth,
@@ -32,7 +36,7 @@ async function materialRevision(db, materialId) {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS revision FROM audit_logs WHERE target_type='material' AND target_id=?
-    AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record')`,
+    AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record','attach_material_file','detach_material_file')`,
     )
     .bind(materialId)
     .first();
@@ -50,7 +54,7 @@ export async function handleListMaterials(request, env) {
 
   let sql = `SELECT m.*, u.username as submitter_name,
     (SELECT COUNT(*) FROM audit_logs l WHERE l.target_type='material' AND l.target_id=m.id
-      AND l.action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record')) AS revision
+      AND l.action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record','attach_material_file','detach_material_file')) AS revision
     FROM materials m LEFT JOIN users u ON m.submitter_id = u.id WHERE 1=1`;
   const binds = [];
 
@@ -71,7 +75,7 @@ export async function handleListMaterials(request, env) {
   return page.response ?? page.respond();
 }
 
-/** POST /api/materials —— 上传素材（任何登录用户均可投稿） */
+/** POST /api/materials —— 登记素材（正文及外部附件链接；任何登录用户均可投稿） */
 export async function handleCreateMaterial(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
@@ -101,7 +105,7 @@ export async function handleCreateMaterial(request, env) {
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
       VALUES (?, 'create_material', 'material', last_insert_rowid(), ?)`,
-    ).bind(auth.user.id, `上传素材「${body.title}」`),
+    ).bind(auth.user.id, "登记素材及外部附件链接"),
   ]);
 
   return jsonResponse(
@@ -163,7 +167,7 @@ export async function handleUpdateMaterial(request, env, matId) {
     env.DB.prepare(
       `UPDATE materials SET title=?, content=?, material_type=?, file_url=?, status=?, updated_at=datetime('now')
       WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-        AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?`,
+        AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record','attach_material_file','detach_material_file'))=?`,
     ).bind(
       title,
       content,
@@ -223,7 +227,7 @@ export async function handleUpdateMaterialDecision(request, env, matId) {
     env.DB.prepare(
       `UPDATE materials SET decision=?, decision_by=?, decision_at=datetime('now'), updated_at=datetime('now')
       WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-        AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?`,
+        AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record','attach_material_file','detach_material_file'))=?`,
     ).bind(decision, auth.user.id, matId, matId, expected.value ?? revision),
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
@@ -277,7 +281,7 @@ export async function handleDeleteMaterial(request, env, matId) {
   const deleted = await env.DB.batch([
     env.DB.prepare(
       `DELETE FROM materials WHERE id=? AND (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=?
-      AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?`,
+      AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record','attach_material_file','detach_material_file'))=?`,
     ).bind(matId, matId, expected.value ?? revision),
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
@@ -421,7 +425,7 @@ async function handleMaterialRecordLinks(request, env, materialId, recordId) {
     )
       return errorResponse("关联状态已变化，请重新读取", 409);
     const guard = `EXISTS(SELECT 1 FROM materials m WHERE m.id=? ${request.method === "PUT" ? "AND m.decision='accepted'" : ""} AND
-      (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=m.id AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record'))=?)
+      (SELECT COUNT(*) FROM audit_logs WHERE target_type='material' AND target_id=m.id AND action IN ('create_material','update_material','update_material_decision','delete_material','link_material_record','unlink_material_record','attach_material_file','detach_material_file'))=?)
       AND EXISTS(SELECT 1 FROM records r WHERE r.id=? AND r.revision=? AND r.author_id IS ? AND r.status=? AND r.access_level=?)
       AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.is_active=1 AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ?)`;
     const args = [
@@ -469,6 +473,21 @@ async function handleMaterialRecordLinks(request, env, materialId, recordId) {
 /** 路由分发 */
 async function dispatchMaterialsRoute(request, env, path) {
   const method = request.method;
+  if (method === "POST" && path === "/api/materials/attachments/purge-expired")
+    return purgeExpiredMaterialAttachments(request, env);
+  const attachment = path.match(
+    /^\/api\/materials\/(\d+)\/attachment(?:\/(content))?$/,
+  );
+  if (
+    attachment &&
+    (method === "GET" ||
+      (!attachment[2] && ["POST", "DELETE"].includes(method)))
+  ) {
+    const id = Number(attachment[1]);
+    if (!Number.isSafeInteger(id) || id < 1)
+      return errorResponse("无效标识", 400);
+    return handleMaterialAttachment(request, env, id, !!attachment[2]);
+  }
   const links = path.match(/^\/api\/materials\/(\d+)\/records(?:\/(\d+))?$/);
   if (
     links &&
@@ -514,7 +533,34 @@ async function dispatchMaterialsRoute(request, env, path) {
 
 export async function handleMaterialsRoute(request, env, path) {
   const method = request.method;
+  const attachmentMutation =
+    ["POST", "DELETE"].includes(method) &&
+    /^\/api\/materials\/\d+\/attachment$/.test(path);
+  if (attachmentMutation) {
+    const auth = await withAuth(request, env);
+    if (auth.error) return errorResponse(auth.error, auth.status);
+    if (auth.credentialType === "plugin")
+      return errorResponse("请在网站内办理附件", 403);
+    if (!request.headers.has("Idempotency-Key"))
+      return errorResponse("需要幂等键", 400);
+    if (method === "POST") {
+      const reader = request.clone().body?.getReader();
+      let size = 0;
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > 180000) {
+            void reader.cancel();
+            return errorResponse("附件超出限额", 413);
+          }
+        }
+      }
+    }
+  }
   const mutating =
+    attachmentMutation ||
     (method === "POST" && path === "/api/materials") ||
     ((method === "PUT" || method === "DELETE") &&
       /^\/api\/materials\/\d+$/.test(path)) ||
