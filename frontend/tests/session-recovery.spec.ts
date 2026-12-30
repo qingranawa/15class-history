@@ -237,7 +237,7 @@ test("a sign-in module load failure is actionable before any credential is sent"
   await page.goto(origin + "/login.html");
   await page.getByLabel("用户名", { exact: true }).fill("restore-first");
   await page.getByLabel("密码", { exact: true }).fill("synthetic-password");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "登录账户", exact: true }).click();
   await expect(
     page.getByText("登录组件未能加载。已暂停读取账户资料。"),
   ).toBeVisible();
@@ -248,7 +248,7 @@ test("a sign-in module load failure is actionable before any credential is sent"
   broken = false;
   await page.getByRole("button", { name: "重新载入页面" }).click();
   await expect(
-    page.getByRole("button", { name: "登录", exact: true }),
+    page.getByRole("button", { name: "登录账户", exact: true }),
   ).toBeVisible();
   expect(loginAttempts).toBe(0);
 });

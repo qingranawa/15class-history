@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useRouteSearch } from "@/app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
 import { SessionNotice } from "@/components/shared/SessionNotice";
@@ -39,7 +39,7 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
         <Link className="auth-layout__back" to="/">
           <ArrowLeft size={18} aria-hidden="true" /> 返回首页
         </Link>
-        <span>{volumeIdentity.verticalTitle} · 账户入口</span>
+        <span>{volumeIdentity.verticalTitle} · 账户服务</span>
       </header>
       <div className="editorial-auth__spread">
         <section className="editorial-auth__brand" aria-label="班史编纂理念">
@@ -54,17 +54,21 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
             <br />
             以文存真<span>。</span>
           </p>
-          <p className="editorial-auth__lead">{volumeIdentity.purpose}</p>
-          <h1 className="editorial-auth__identity">{volumeIdentity.title}</h1>
+          <h1
+            className="editorial-auth__identity"
+            aria-label={volumeIdentity.title}
+          >
+            {volumeIdentity.verticalTitle} · 账户服务
+          </h1>
           <p className="editorial-auth__signature">
-            {volumeIdentity.className} · {volumeIdentity.span}
+            {volumeIdentity.committee}
           </p>
         </section>
         <div className="auth-layout__body">{children}</div>
       </div>
       <footer className="editorial-auth__colophon">
         <span>{volumeIdentity.committee}</span>
-        <span>卷外 · 账户事务</span>
+        <span>秉笔直书 · 存史留真　{volumeIdentity.era}</span>
       </footer>
     </main>
   );
@@ -165,22 +169,15 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
           <header className="login-brand">
             <p className="editorial-auth__number">
               <span lang="en">01 / ACCOUNT ACCESS</span>
-              <span>账户事务</span>
+              <span>卷外事务</span>
             </p>
-            <h2 id={`${id}-title`}>
+            <h2 className="sr-only" id={`${id}-title`}>
               {mode === "admin"
                 ? "管理登录"
                 : tab === "login"
                   ? "登录账户"
                   : "注册账户"}
             </h2>
-            <p className="account-secondary">
-              {mode === "admin"
-                ? "登录管理工作台，继续班史编纂。"
-                : tab === "register"
-                  ? "注册账户，开启你的班史之旅。"
-                  : "登录账户，继续你的班史之旅。"}
-            </p>
           </header>
           {(mode === "admin" || snapshot.fault === "module") && (
             <SessionNotice />
@@ -203,10 +200,20 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                 <TabsList className="login-tabs">
                   {tabs.map(([name, label]) => (
                     <TabsTrigger key={name} value={name} disabled={pending}>
-                      {label}
+                      {mode === "admin" ? "管理登录" : `${label}账户`}
+                      {name !== tab && (
+                        <ArrowUpRight size={14} aria-hidden="true" />
+                      )}
                     </TabsTrigger>
                   ))}
                 </TabsList>
+                <p className="account-secondary">
+                  {mode === "admin"
+                    ? "登录管理工作台，继续班史编纂。"
+                    : tab === "register"
+                      ? "注册账户，开启你的班史之旅。"
+                      : "欢迎回到十五班史记。"}
+                </p>
                 {tabs.map(([name]) => (
                   <TabsContent
                     key={name}
@@ -289,7 +296,9 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                             {pending
                               ? "处理中…"
                               : tab === "login"
-                                ? "登录"
+                                ? mode === "admin"
+                                  ? "登录"
+                                  : "登录账户"
                                 : "注册账户"}
                             <ArrowRight size={18} aria-hidden="true" />
                           </Button>

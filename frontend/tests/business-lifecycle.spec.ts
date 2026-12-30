@@ -132,7 +132,7 @@ test("site credential login preserves old return URL and does not change staff c
   await page
     .getByLabel("密码", { exact: true })
     .fill("synthetic-password/not-real");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "登录账户", exact: true }).click();
   await expect(page).toHaveURL(origin + "/account?source=synthetic");
   await expect(page.locator(".account-menu > summary")).toContainText(
     site.username,
@@ -164,7 +164,7 @@ test("anonymous legacy submission returns to the canonical form after site login
   await page
     .getByLabel("密码", { exact: true })
     .fill("synthetic-password/not-real");
-  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await page.getByRole("button", { name: "登录账户", exact: true }).click();
   await expect(page).toHaveURL(origin + returnPath);
   await expect(page.getByLabel("稿件标题")).toBeVisible();
   await expect(page.getByLabel("稿件正文")).toBeVisible();
