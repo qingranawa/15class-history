@@ -144,6 +144,7 @@ const row = z.object({
   ),
   created_at: z.string(),
   updated_at: z.string(),
+  expires_at: z.optional(z.string()),
   revision: z.int().check(z.nonnegative()),
 });
 const detailSchema = z.extend(row, {
@@ -517,6 +518,25 @@ function ReviewForm({
           </dd>
           <dt>申请时间</dt>
           <dd>{current.created_at}</dd>
+          {current.expires_at && (
+            <>
+              <dt>
+                {["accepted", "rejected", "withdrawn"].includes(
+                  current.workflow_status ?? current.status,
+                )
+                  ? "保存期限"
+                  : "办理复核提醒"}
+              </dt>
+              <dd>
+                {current.expires_at}
+                {!["accepted", "rejected", "withdrawn"].includes(
+                  current.workflow_status ?? current.status,
+                ) &&
+                  Date.parse(current.expires_at) <= Date.now() &&
+                  " · 请及时复核或联系申请人，不自动结案"}
+              </dd>
+            </>
+          )}
           <dt>申请理由</dt>
           <dd className="editorial-prose">{current.reason}</dd>
           <dt>个人经历与特长</dt>

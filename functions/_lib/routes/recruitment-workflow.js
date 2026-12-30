@@ -188,7 +188,7 @@ async function rowOf(e, id) {
       workflowFields +
       " FROM recruitment_applications a JOIN recruitment_mail_outbox m ON m.application_id=a.application_id" +
       workflowSelection +
-      " WHERE a.application_id=? AND a.expires_at>?",
+      " WHERE a.application_id=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
     id,
     at(),
   );
@@ -516,7 +516,7 @@ async function mutate(
         (erase
           ? ",name='',email='',wechat='',reason='',experience='',notes='',review_note='',internal_note='',erased_at=?"
           : ",internal_note=COALESCE(?,internal_note)") +
-        " WHERE application_id=? AND revision=? AND status<>'withdrawn' AND expires_at>? AND " +
+        " WHERE application_id=? AND revision=? AND status<>'withdrawn' AND (status NOT IN ('accepted','rejected','withdrawn') OR expires_at>?) AND " +
         guard.sql +
         identity +
         assignGuard +
@@ -671,7 +671,7 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
         e,
         "SELECT COALESCE(w.workflow_status,a.status) status,COUNT(*) n FROM recruitment_applications a" +
           workflowSelection +
-          " WHERE a.expires_at>? GROUP BY COALESCE(w.workflow_status,a.status)",
+          " WHERE (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?) GROUP BY COALESCE(w.workflow_status,a.status)",
         at(),
       ))
         counts[x.status] = x.n;
@@ -754,7 +754,7 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
         e,
         "INSERT INTO recruitment_application_workflow(application_id,owner_id,workflow_status,updated_at) SELECT ?,?,?,? WHERE " +
           guard.sql +
-          " AND EXISTS(SELECT 1 FROM recruitment_applications WHERE application_id=? AND withdrawal_hash=? AND expires_at>?) ON CONFLICT(application_id) DO UPDATE SET owner_id=excluded.owner_id WHERE owner_id IS NULL",
+          " AND EXISTS(SELECT 1 FROM recruitment_applications WHERE application_id=? AND withdrawal_hash=? AND (status NOT IN ('accepted','rejected','withdrawn') OR expires_at>?)) ON CONFLICT(application_id) DO UPDATE SET owner_id=excluded.owner_id WHERE owner_id IS NULL",
         row.application_id,
         u.id,
         workflowState(row),
@@ -790,7 +790,9 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
       n > 100
     )
       return err("分页参数无效");
-    const clause = workflowSelection + " WHERE w.owner_id=? AND a.expires_at>?",
+    const clause =
+        workflowSelection +
+        " WHERE w.owner_id=? AND (a.status NOT IN ('accepted','rejected','withdrawn') OR a.expires_at>?)",
       time = at(),
       rows = await all(
         e,
