@@ -1,23 +1,47 @@
 .people-graph {
   --graph-bg: #f7f3e9;
-  --graph-node: #b9ad98;
-  --graph-node-stroke: #84776a;
+  --graph-normal-fill: #e4dac8;
+  --graph-normal-stroke: #91816b;
+  --graph-normal-ring: #ad9c81;
+  --graph-normal-glyph: #574838;
+  --graph-normal-label: #302c24;
+  --graph-selected-fill: #a24637;
+  --graph-selected-stroke: #a24637;
+  --graph-selected-ring: #e8bc9f;
+  --graph-selected-glyph: #fff8e9;
+  --graph-selected-label: #943e34;
+  --graph-related-fill: #e8d9bb;
+  --graph-related-stroke: #98733e;
+  --graph-related-ring: #b9985e;
+  --graph-related-glyph: #644824;
+  --graph-related-label: #735321;
   --graph-text: #302c24;
   --graph-edge: #aa9b85;
   --graph-primary: #a24637;
-  --graph-copper: #9c7748;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 :root[data-theme="dark"] .people-graph {
   --graph-bg: #20201d;
-  --graph-node: #7e776a;
-  --graph-node-stroke: #b4a997;
+  --graph-normal-fill: #464139;
+  --graph-normal-stroke: #a59781;
+  --graph-normal-ring: #786b59;
+  --graph-normal-glyph: #e9dfcc;
+  --graph-normal-label: #eee8da;
+  --graph-selected-fill: #a44e3e;
+  --graph-selected-stroke: #d0836c;
+  --graph-selected-ring: #e7be9e;
+  --graph-selected-glyph: #fff5e5;
+  --graph-selected-label: #e8a58f;
+  --graph-related-fill: #514635;
+  --graph-related-stroke: #c3a36d;
+  --graph-related-ring: #9d8051;
+  --graph-related-glyph: #f0ddaf;
+  --graph-related-label: #dac292;
   --graph-text: #eee8da;
   --graph-edge: #8e8170;
   --graph-primary: #c47862;
-  --graph-copper: #b8a074;
 }
 .ui-dialog:has(.people-graph) {
   width: min(68rem, calc(100vw - 2rem));
@@ -77,23 +101,55 @@
 .people-graph-plot:active {
   cursor: grabbing;
 }
-.people-graph-plot circle {
-  fill: var(--graph-node);
-  stroke: var(--graph-node-stroke);
-  stroke-width: 1;
+.people-graph-plot .is-normal {
+  --mark-fill: var(--graph-normal-fill);
+  --mark-stroke: var(--graph-normal-stroke);
+  --mark-ring: var(--graph-normal-ring);
+  --mark-glyph: var(--graph-normal-glyph);
+  --mark-label: var(--graph-normal-label);
+  --mark-weight: 400;
+  --mark-outline-width: 1.2;
 }
-.people-graph-plot .is-selected circle {
-  fill: var(--graph-primary);
-  stroke: var(--graph-primary);
+.people-graph-plot .is-selected {
+  --mark-fill: var(--graph-selected-fill);
+  --mark-stroke: var(--graph-selected-stroke);
+  --mark-ring: var(--graph-selected-ring);
+  --mark-glyph: var(--graph-selected-glyph);
+  --mark-label: var(--graph-selected-label);
+  --mark-weight: 600;
+  --mark-outline-width: 1.7;
 }
-.people-graph-plot .is-related circle {
-  fill: var(--graph-copper);
+.people-graph-plot .is-related {
+  --mark-fill: var(--graph-related-fill);
+  --mark-stroke: var(--graph-related-stroke);
+  --mark-ring: var(--graph-related-ring);
+  --mark-glyph: var(--graph-related-glyph);
+  --mark-label: var(--graph-related-label);
+  --mark-weight: 600;
+  --mark-outline-width: 1.7;
 }
-.people-graph-plot text {
-  fill: var(--graph-text);
-  font:
-    14px var(--font-display),
-    serif;
+.people-graph-node-disc {
+  fill: var(--mark-fill);
+  stroke: var(--mark-stroke);
+  stroke-width: var(--mark-outline-width);
+}
+.people-graph-node-ring {
+  fill: none;
+  stroke: var(--mark-ring);
+  stroke-width: 0.8;
+  pointer-events: none;
+}
+.people-graph-node-mark {
+  fill: var(--mark-glyph);
+  font-family: var(--font-display);
+  font-weight: 600;
+  pointer-events: none;
+}
+.people-graph-node-label {
+  fill: var(--mark-label);
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: var(--mark-weight);
   paint-order: stroke;
   stroke: var(--graph-bg);
   stroke-width: 3px;

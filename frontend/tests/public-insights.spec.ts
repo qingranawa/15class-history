@@ -479,7 +479,11 @@ test("graph review: synthetic eight-person dataset renders in both themes, respo
       await page.getByRole("button", { name: "关系图谱", exact: true }).click();
       const graph = page.getByRole("dialog", { name: "人物关系图谱" });
       await expect(graph.getByText("8 位人物，11 条关系。")).toBeVisible();
-      await expect(graph.locator(".people-graph-plot circle")).toHaveCount(8);
+      await expect(graph.locator(".people-graph-node-disc")).toHaveCount(8);
+      await expect(graph.locator(".people-graph-node-ring")).toHaveCount(8);
+      await expect(
+        graph.locator('[data-person-id="801"] .people-graph-node-label'),
+      ).toHaveText("合成人物甲");
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
       await page.evaluate(() => document.fonts.ready);
       await graph.screenshot({
@@ -501,6 +505,21 @@ test("graph review: synthetic eight-person dataset renders in both themes, respo
       await expect(graph.locator(".people-graph-plot .is-active")).toHaveCount(
         6,
       );
+      const selectedNode = graph.locator(".people-graph-plot .is-selected");
+      await expect(selectedNode.locator(".people-graph-node-label")).toHaveText(
+        "合成人物甲",
+      );
+      await expect(selectedNode.locator(".people-graph-node-mark")).toHaveText(
+        "甲",
+      );
+      const selectedStyle = await selectedNode
+        .locator(".people-graph-node-disc")
+        .evaluate((disc) => getComputedStyle(disc).fill);
+      const relatedStyle = await graph
+        .locator(".is-related .people-graph-node-disc")
+        .first()
+        .evaluate((disc) => getComputedStyle(disc).fill);
+      expect(selectedStyle).not.toBe(relatedStyle);
       if (width === 390 && theme === "dark") {
         await graph.screenshot({
           path: info.outputPath("graph-mobile-search.png"),

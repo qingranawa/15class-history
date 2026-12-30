@@ -19,6 +19,7 @@ import {
   networkBounds,
   nodeRadius,
   NETWORK_FONT,
+  NETWORK_EMPHASIS_FONT,
   type Point,
 } from "./force-network";
 import { readPublicInsights, usePublicArchiveData } from "./public-insights";
@@ -132,32 +133,55 @@ function relatedIds(graph: Network, selected: number | null) {
         ],
   );
 }
-function palette(dark: boolean) {
-  return dark
-    ? {
-        bg: "#20201d",
-        text: "#eee8da",
-        normal: "#7e776a",
-        stroke: "#b4a997",
-        primary: "#c47862",
-        copper: "#b8a074",
-        edge: "#8e8170",
-      }
-    : {
-        bg: "#f7f3e9",
-        text: "#302c24",
-        normal: "#b9ad98",
-        stroke: "#84776a",
-        primary: "#a24637",
-        copper: "#9c7748",
-        edge: "#aa9b85",
-      };
+type MarkState = "normal" | "selected" | "related";
+const markState = (
+  id: number,
+  selected: number | null,
+  related: ReadonlySet<number>,
+): MarkState =>
+  id === selected ? "selected" : related.has(id) ? "related" : "normal";
+
+function markGlyph(name: string) {
+  // A decorative initial from the already public display name only. Never
+  // derive a mark from hidden identifiers, account details, or aliases.
+  return (
+    [...name.trim()]
+      .reverse()
+      .find((letter) => /[\p{Script=Han}A-Za-z]/u.test(letter)) ?? ""
+  );
+}
+const markRingRadius = (radius: number) => radius - 2.7;
+const markFontSize = (radius: number) => Math.max(12, radius * 0.98);
+const markFont = (radius: number) =>
+  NETWORK_EMPHASIS_FONT.replace("14px", markFontSize(radius) + "px");
+
+function readPlotPalette(element: HTMLElement) {
+  const css = getComputedStyle(element);
+  const color = (name: string) =>
+    css.getPropertyValue("--graph-" + name).trim();
+  const mark = (state: MarkState) => ({
+    fill: color(state + "-fill"),
+    stroke: color(state + "-stroke"),
+    ring: color(state + "-ring"),
+    glyph: color(state + "-glyph"),
+    label: color(state + "-label"),
+  });
+  return {
+    bg: color("bg"),
+    text: color("text"),
+    primary: color("primary"),
+    edge: color("edge"),
+    stroke: color("normal-stroke"),
+    normal: mark("normal"),
+    selected: mark("selected"),
+    related: mark("related"),
+  };
 }
 async function renderPlot(
   graph: Network,
   selected: number | null,
   offsets: Readonly<Record<number, Point>>,
-  dark: boolean,
+  colors: ReturnType<typeof readPlotPalette>,
 ) {
   await document.fonts.ready;
   const positions = displaced(graph, offsets);
@@ -170,7 +194,6 @@ async function renderPlot(
   canvas.height = Math.max(850, Math.ceil(worldHeight * scale)) + 144;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("canvas unavailable");
-  const colors = palette(dark);
   ctx.fillStyle = colors.bg;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = colors.text;
@@ -216,23 +239,32 @@ async function renderPlot(
   for (const node of graph.nodes) {
     const { x, y } = positions.get(node.id)!;
     ctx.globalAlpha = selected === null || related.has(node.id) ? 1 : 0.35;
-    ctx.fillStyle =
-      node.id === selected
-        ? colors.primary
-        : related.has(node.id)
-          ? colors.copper
-          : colors.normal;
-    ctx.strokeStyle = colors.stroke;
-    ctx.lineWidth = 1;
+    const state = markState(node.id, selected, related);
+    const mark = colors[state];
+    const radius = nodeRadius(node.count);
+    ctx.fillStyle = mark.fill;
+    ctx.strokeStyle = mark.stroke;
+    ctx.lineWidth = state === "normal" ? 1.2 : 1.7;
     ctx.beginPath();
-    ctx.arc(x, y, nodeRadius(node.count), 0, Math.PI * 2);
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = colors.text;
+    ctx.strokeStyle = mark.ring;
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(x, y, markRingRadius(radius), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = markFont(radius);
+    ctx.fillStyle = mark.glyph;
+    ctx.textBaseline = "middle";
+    ctx.fillText(markGlyph(node.name), x, y);
+    ctx.textBaseline = "alphabetic";
+    ctx.font = state === "normal" ? NETWORK_FONT : NETWORK_EMPHASIS_FONT;
+    ctx.fillStyle = mark.label;
     ctx.strokeStyle = colors.bg;
     ctx.lineWidth = 3;
-    ctx.strokeText(node.name, x, y + nodeRadius(node.count) + 17);
-    ctx.fillText(node.name, x, y + nodeRadius(node.count) + 17);
+    ctx.strokeText(node.name, x, y + radius + 17);
+    ctx.fillText(node.name, x, y + radius + 17);
   }
   ctx.restore();
   return new Promise<Blob | null>((resolve) =>
@@ -481,11 +513,12 @@ export function PeopleGraph({
       }
       // Export only the freshly anonymous authorized labels and edges; offsets
       // may reposition surviving IDs but never supply any previous node data.
+      if (!canvasRef.current) return;
       const blob = await renderPlot(
         verified,
         verified.positions.has(selection ?? -1) ? selection : null,
         offsets,
-        document.documentElement.dataset.theme === "dark",
+        readPlotPalette(canvasRef.current),
       );
       if (request.signal.aborted) return;
       if (!blob) throw new Error("PNG unavailable");
@@ -625,17 +658,17 @@ export function PeopleGraph({
                         camera.scale >= 0.8 ||
                         (camera.scale >= 0.5 && node.count >= 3) ||
                         nodes.length <= 12;
-                      const state =
-                        selected?.id === node.id
-                          ? "is-selected"
-                          : related.has(node.id)
-                            ? "is-related"
-                            : "";
+                      const state = markState(
+                        node.id,
+                        selected?.id ?? null,
+                        related,
+                      );
+                      const ring = markRingRadius(radius);
                       return (
                         <g
                           key={node.id}
                           data-person-id={node.id}
-                          className={state}
+                          className={`is-${state}`}
                           opacity={!selected || related.has(node.id) ? 1 : 0.32}
                         >
                           <rect
@@ -645,9 +678,35 @@ export function PeopleGraph({
                             height={44}
                             fill="transparent"
                           />
-                          <circle cx={x} cy={y} r={radius} />
+                          <circle
+                            className="people-graph-node-disc"
+                            cx={x}
+                            cy={y}
+                            r={radius}
+                          />
+                          <path
+                            className="people-graph-node-ring"
+                            d={`M ${x - ring} ${y} a ${ring} ${ring} 0 1 0 ${ring * 2} 0 a ${ring} ${ring} 0 1 0 ${-ring * 2} 0`}
+                          />
+                          {radius * 2 * camera.scale >= 14 && (
+                            <text
+                              className="people-graph-node-mark"
+                              x={x}
+                              y={y}
+                              fontSize={markFontSize(radius)}
+                              dominantBaseline="central"
+                              textAnchor="middle"
+                            >
+                              {markGlyph(node.name)}
+                            </text>
+                          )}
                           {showLabel && (
-                            <text x={x} y={y + radius + 17} textAnchor="middle">
+                            <text
+                              className="people-graph-node-label"
+                              x={x}
+                              y={y + radius + 17}
+                              textAnchor="middle"
+                            >
                               {node.name}
                             </text>
                           )}

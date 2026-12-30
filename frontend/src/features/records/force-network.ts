@@ -16,6 +16,7 @@ type Connection = { a: number; b: number; count: number };
 type Body = NetworkPerson & SimulationNodeDatum & { collision: number };
 type Link = SimulationLinkDatum<Body> & { count: number };
 export const NETWORK_FONT = '14px Georgia, "Noto Serif SC", serif';
+export const NETWORK_EMPHASIS_FONT = "600 " + NETWORK_FONT;
 
 export function nodeRadius(count: number) {
   return Math.min(24, 9 + Math.sqrt(count) * 3);
@@ -44,7 +45,7 @@ export function forceNetwork(
 ) {
   const context = document.createElement("canvas").getContext("2d");
   if (context) {
-    context.font = NETWORK_FONT;
+    context.font = NETWORK_EMPHASIS_FONT;
     context.textAlign = "center";
   }
   const nodes: Body[] = [...people]
@@ -114,7 +115,7 @@ export function networkBounds(
 ) {
   const context = document.createElement("canvas").getContext("2d");
   if (context) {
-    context.font = NETWORK_FONT;
+    context.font = NETWORK_EMPHASIS_FONT;
     context.textAlign = "center";
   }
   let left = Infinity,
