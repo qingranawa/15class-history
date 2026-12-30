@@ -129,52 +129,21 @@ test("unknown paths expand to both application suites", () => {
 
 test("acceptance distinguishes pass, failure, cancellation, skip, and not applicable", () => {
   const plan = analyzePaths(["worker/src/routes/records.js"]);
-  const needs = {
-    scope: { result: "success" },
-    l0: { result: "success" },
-    "react-build": { result: "success" },
-    "secret-scan": { result: "success" },
-    "l1-frontend": { result: "skipped" },
-    "l1-backend": { result: "success" },
-    "dependency-review": { result: "skipped" },
-    "l2-frontend": { result: "skipped" },
-    "l2-cross-browser": { result: "success" },
-  };
-  const passed = evaluateAcceptance(plan, needs, {
-    eventName: "pull_request",
-    draft: false,
-  });
-  assert.equal(passed.passed, true);
-  assert.equal(
-    passed.checks.find((check) => check.name === "l2-backend").reusedFrom,
-    "l1-backend",
+  const needs = Object.fromEntries(
+    ["scope", "l0", "l1-frontend"].map((name) => [name, { result: "success" }]),
   );
-  assert.equal(
-    passed.checks.find((check) => check.name === "l1-frontend").state,
-    "not-applicable",
-  );
-  needs["l1-backend"].result = "skipped";
-  const skippedRequired = evaluateAcceptance(plan, needs, {
-    eventName: "pull_request",
-    draft: false,
-  });
-  assert.equal(skippedRequired.passed, false);
-  assert.equal(
-    skippedRequired.checks.find((check) => check.name === "l2-backend").state,
-    "skipped",
-  );
-  needs["l1-backend"].result = "cancelled";
-  assert.equal(
-    evaluateAcceptance(plan, needs, { eventName: "pull_request", draft: false })
-      .passed,
-    false,
-  );
-  needs["l1-backend"].result = "failure";
-  assert.equal(
-    evaluateAcceptance(plan, needs, { eventName: "pull_request", draft: false })
-      .passed,
-    false,
-  );
+  const context = { eventName: "pull_request", draft: false };
+  assert.equal(evaluateAcceptance(plan, needs, context).passed, true);
+  for (const result of ["skipped", "cancelled", "failure", "missing"]) {
+    if (result === "missing") delete needs.l0;
+    else needs.l0 = { result };
+    const outcome = evaluateAcceptance(plan, needs, context);
+    assert.equal(outcome.passed, false);
+    assert.equal(
+      outcome.checks.find((check) => check.name === "l0").result,
+      result,
+    );
+  }
 });
 
 test("documentation-only acceptance records code suites as not applicable", () => {
@@ -184,60 +153,39 @@ test("documentation-only acceptance records code suites as not applicable", () =
     {
       scope: { result: "success" },
       l0: { result: "skipped" },
-      "react-build": { result: "skipped" },
-      "secret-scan": { result: "success" },
       "l1-frontend": { result: "skipped" },
-      "l1-backend": { result: "skipped" },
-      "dependency-review": { result: "skipped" },
-      "l2-frontend": { result: "skipped" },
-      "l2-cross-browser": { result: "skipped" },
     },
-    { eventName: "pull_request", draft: false },
+    {},
   );
   assert.equal(result.passed, true);
   assert.equal(
-    result.checks.find((check) => check.name === "secret-scan").state,
+    result.checks.find((check) => check.name === "scope").state,
     "passed",
   );
   assert.ok(
     result.checks
-      .filter((check) => !["scope", "secret-scan"].includes(check.name))
+      .filter((check) => check.name !== "scope")
       .every((check) => check.state === "not-applicable"),
   );
 });
 
-test("acceptance rejects missing required states and leaves draft L2 suites not applicable", () => {
+test("draft PRs retain required consolidated core and strict artifact checks", () => {
   const plan = analyzePaths(["worker/src/routes/records.js"]);
   const needs = {
     scope: { result: "success" },
     l0: { result: "success" },
-    "react-build": { result: "success" },
-    "secret-scan": { result: "success" },
-    "l1-frontend": { result: "skipped" },
-    "l1-backend": { result: "success" },
-    "dependency-review": { result: "skipped" },
-    "l2-frontend": { result: "skipped" },
-    "l2-cross-browser": { result: "skipped" },
+    "l1-frontend": { result: "success" },
   };
-  const draftResult = evaluateAcceptance(plan, needs, {
-    eventName: "pull_request",
-    draft: true,
-  });
-  assert.equal(draftResult.passed, true);
   assert.equal(
-    draftResult.checks.find((check) => check.name === "l2-backend").state,
-    "not-applicable",
+    evaluateAcceptance(plan, needs, { eventName: "pull_request", draft: true })
+      .passed,
+    true,
   );
-
-  delete needs["l1-backend"];
-  const missingResult = evaluateAcceptance(plan, needs, {
-    eventName: "pull_request",
-    draft: false,
-  });
-  assert.equal(missingResult.passed, false);
+  delete needs.l0;
   assert.equal(
-    missingResult.checks.find((check) => check.name === "l1-backend").state,
-    "missing",
+    evaluateAcceptance(plan, needs, { eventName: "pull_request", draft: true })
+      .passed,
+    false,
   );
 });
 
@@ -253,45 +201,36 @@ test("admin UI quality evidence cannot be classified as ordinary documentation",
   );
 });
 
-test("component state and stress results are directly required on frontend acceptance", () => {
+test("frontend consolidated results cannot be missing, failed, cancelled or skipped", () => {
   const plan = analyzePaths(["frontend/tests/admin-usability.spec.ts"]);
-  const needs = {
-    scope: { result: "success" },
-    l0: { result: "success" },
-    "react-build": { result: "success" },
-    "secret-scan": { result: "success" },
-    "l1-frontend": { result: "success" },
-    "l1-backend": { result: "skipped" },
-    "dependency-review": { result: "skipped" },
-    "l2-frontend": { result: "success" },
-    "l2-cross-browser": { result: "success" },
-  };
-  const context = { eventName: "pull_request", draft: false };
+  const needs = { scope: { result: "success" }, l0: { result: "success" } };
   for (const result of ["missing", "failure", "cancelled", "skipped"]) {
-    if (result === "missing") delete needs["l1-component-states"];
-    else needs["l1-component-states"] = { result };
-    const outcome = evaluateAcceptance(plan, needs, context);
-    assert.equal(outcome.passed, false, result);
+    if (result === "missing") delete needs["l1-frontend"];
+    else needs["l1-frontend"] = { result };
+    const outcome = evaluateAcceptance(plan, needs, {});
+    assert.equal(outcome.passed, false);
     assert.equal(
-      outcome.checks.find((check) => check.name === "l1-component-states")
-        .result,
+      outcome.checks.find((check) => check.name === "l1-frontend").result,
       result,
     );
   }
-  needs["l1-component-states"] = { result: "success" };
-  assert.equal(evaluateAcceptance(plan, needs, context).passed, true);
+  needs["l1-frontend"] = { result: "success" };
+  assert.equal(evaluateAcceptance(plan, needs, {}).passed, true);
 });
 
-test("PR acceptance reads the existing component state job directly without adding a job", () => {
+test("PR acceptance requires all three actual jobs and PR CI has four jobs", () => {
   const source = readFileSync(
     new URL("../.github/workflows/ci.yml", import.meta.url),
     "utf8",
   );
-  const acceptance = source.split("\n  pr-acceptance:\n")[1];
-  assert.ok(acceptance);
-  const needs = acceptance.split("\n    runs-on:")[0];
-  assert.match(needs, /(?:^|\n)\s*l1-component-states,\s*(?:\n|$)/);
-  assert.equal((source.match(/^  l1-component-states:$/gm) || []).length, 1);
+  const jobs = [
+    ...source.split("jobs:\n")[1].matchAll(/^  ([a-z][a-z0-9-]+):$/gm),
+  ].map((match) => match[1]);
+  assert.deepEqual(jobs, ["scope", "l0", "l1-frontend", "pr-acceptance"]);
+  assert.match(
+    source.split("\n  pr-acceptance:\n")[1],
+    /needs: \[scope, l0, l1-frontend\]/,
+  );
 });
 
 test("missing or internally inconsistent scope plans cannot waive a quality check", () => {
@@ -299,12 +238,7 @@ test("missing or internally inconsistent scope plans cannot waive a quality chec
   const needs = {
     scope: { result: "success" },
     l0: { result: "success" },
-    "react-build": { result: "success" },
-    "secret-scan": { result: "success" },
-    "l1-component-states": { result: "success" },
     "l1-frontend": { result: "success" },
-    "l2-frontend": { result: "success" },
-    "l2-cross-browser": { result: "success" },
   };
   const context = { eventName: "pull_request", draft: false };
   const partial = { ...plan };
@@ -314,6 +248,7 @@ test("missing or internally inconsistent scope plans cannot waive a quality chec
     partial,
     { ...plan, l1Frontend: false },
     { ...plan, l2Required: false },
+    { ...plan, risk: "low" },
     { ...plan, docsOnly: true },
     { ...plan, frontend: "true" },
   ];
@@ -359,25 +294,14 @@ test("failure screenshots use the managed fixture preview, never an external bas
   });
 });
 
-test("the single strict artifact result is mandatory wherever the original L0 build was required", () => {
+test("strict artifact result is mandatory even for backend-only changes", () => {
   const plan = analyzePaths(["worker/src/routes/records.js"]);
-  const needs = {
-    scope: { result: "success" },
-    l0: { result: "success" },
-    "secret-scan": { result: "success" },
-    "l1-backend": { result: "success" },
-  };
-  const context = { eventName: "pull_request", draft: false };
+  const needs = { scope: { result: "success" }, l0: { result: "success" } };
   for (const result of ["failure", "cancelled", "skipped", "missing"]) {
-    if (result === "missing") delete needs["react-build"];
-    else needs["react-build"] = { result };
-    const outcome = evaluateAcceptance(plan, needs, context);
-    assert.equal(outcome.passed, false, result);
-    assert.equal(
-      outcome.checks.find((check) => check.name === "react-build").result,
-      result,
-    );
+    if (result === "missing") delete needs["l1-frontend"];
+    else needs["l1-frontend"] = { result };
+    assert.equal(evaluateAcceptance(plan, needs, {}).passed, false);
   }
-  needs["react-build"] = { result: "success" };
-  assert.equal(evaluateAcceptance(plan, needs, context).passed, true);
+  needs["l1-frontend"] = { result: "success" };
+  assert.equal(evaluateAcceptance(plan, needs, {}).passed, true);
 });

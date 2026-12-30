@@ -20,10 +20,9 @@ test("the existing CI statuses route frontend work to the React gates", () => {
   const ci = read(".github/workflows/ci.yml");
   const circle = read(".circleci/config.yml");
   for (const name of [
-    "L0 core quality",
-    "L1 component states and content stress",
-    "L1 frontend regression",
-    "L2 full frontend acceptance",
+    "Core quality and backend",
+    "Strict artifact and frontend",
+    "Scope and security",
     "PR Acceptance",
   ]) {
     assert.ok(ci.includes("name: " + name), name);
@@ -206,7 +205,6 @@ test("container jobs persist checkout trust in the run-step HOME", () => {
   const locations = [
     [".github/workflows/quality-manual.yml", "manual-validation"],
     [".github/workflows/ci.yml", "l1-frontend"],
-    [".github/workflows/ci.yml", "l2-frontend"],
     [".github/workflows/quality-inspection.yml", "recurring-visual-regression"],
   ];
   for (const [file, job] of locations) {
@@ -366,55 +364,37 @@ test("archived installs ignore the parent npm script workspace and prefix", () =
   );
 });
 
-test("L2 installs, probes and runs every browser under the same HOME", () => {
+test("one pinned frontend job sets HOME before browser installation with high-risk extensions", () => {
   const source = read(".github/workflows/ci.yml")
-    .split("  l2-frontend:\n")[1]
-    .split("\n  l2-")[0];
-  assert.ok(source);
+    .split("  l1-frontend:\n")[1]
+    .split("\n  pr-acceptance:")[0];
   assert.doesNotMatch(source, /^\s*HOME:/m);
   const configure = source.indexOf("Use the browser process owner's home");
-  const install = source.indexOf(
-    "playwright install --with-deps chromium firefox webkit",
+  const install = source.indexOf("playwright install --with-deps chromium");
+  const extended = source.indexOf(
+    "playwright install --with-deps firefox webkit",
   );
-  const probe = source.indexOf("Verify every installed browser launches");
-  const full = source.indexOf(
-    "Full React E2E in Firefox and WebKit (Chromium verified in L1)",
-  );
-  const visual = source.indexOf("Run full visual regression comparison");
-  assert.ok(
-    configure >= 0 &&
-      configure < install &&
-      install < probe &&
-      probe < full &&
-      full < visual,
-  );
+  assert.ok(configure >= 0 && configure < install && install < extended);
   assert.match(source, /userInfo\(\)\.homedir/);
   assert.match(source, /! -O "\$browser_home"/);
   assert.match(
     source,
-    /printf 'HOME=%s\\n' "\$browser_home" >> "\$GITHUB_ENV"/,
-  );
-  assert.match(
-    source,
-    /HOME="\$browser_home" git config --global --add safe.directory "\$GITHUB_WORKSPACE"/,
-  );
-  assert.match(
-    source,
     /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install/,
   );
-  assert.match(source, /test -O "\$HOME"\s+node --input-type=module/);
   assert.match(
     source,
-    /for \(const \[name, engine\] of Object.entries\(browserEngines\)\)/,
+    /risk == 'high'[\s\S]*REACT_TEST_ENGINES: firefox,webkit/,
   );
-  assert.match(source, /engine.launch\(\{ headless: true \}\)/);
-  assert.match(source, /REACT_TEST_ENGINES: firefox,webkit/);
+  assert.match(
+    source,
+    /risk == 'high'[\s\S]*PLAYWRIGHT_BROWSERS: firefox,webkit/,
+  );
 });
 
 test("L2 refuses a missing browser home and persists only an exact trusted workspace", () => {
   const step = read(".github/workflows/ci.yml")
-    .split("Use the browser process owner's home for all L2 browser steps")[1]
-    .split("- name: Install all three browsers")[0]
+    .split("Use the browser process owner's home for all L1 browser steps")[1]
+    .split("- name: Install Chromium in the owned home")[0]
     .split("run: |")[1];
   const dir = mkdtempSync(path.join(os.tmpdir(), "l2-browser-home-test-"));
   try {
@@ -684,7 +664,6 @@ test("reviewed source must be a strict ancestor with the recorded tree", async (
 test("pinned render profiles are applied to layout as well as visual comparison", () => {
   for (const [file, job] of [
     [".github/workflows/ci.yml", "l1-frontend"],
-    [".github/workflows/ci.yml", "l2-frontend"],
     [".github/workflows/quality-manual.yml", "manual-validation"],
     [".github/workflows/quality-inspection.yml", "recurring-visual-regression"],
   ]) {
@@ -1062,49 +1041,36 @@ test("only Linux hosted WebKit visual browser receives the native date anchor", 
   );
 });
 
-test("stage one preserves each required browser profile and shares one verified strict artifact", () => {
+test("consolidated workflow builds and seals once and runs Chromium only once", () => {
   const ci = read(".github/workflows/ci.yml");
   const section = (id) =>
     ci.split("\n  " + id + ":\n")[1].split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
+  const front = section("l1-frontend");
   assert.equal((ci.match(/npm run build:pages:release/g) || []).length, 1);
-  assert.match(section("react-build"), /npm run build:pages:release/);
-  assert.match(section("react-build"), /react-build-handoff\.mjs seal/);
-  for (const job of ["l1-component-states", "l1-frontend", "l2-frontend"]) {
-    assert.match(section(job), /react-build-handoff\.mjs install/);
-    assert.match(section(job), /ci-react-build-\$\{\{ github\.run_id \}\}/);
-    assert.doesNotMatch(section(job), /npm run build(?::| --)/);
-  }
   assert.match(
-    section("l1-component-states"),
-    /REACT_TEST_ENGINES: chromium[\s\S]*npm run test:browser/,
+    front,
+    /npm run build:pages:release[\s\S]*react-build-handoff\.mjs seal[\s\S]*REACT_TEST_ENGINES: chromium[\s\S]*npm run test:browser/,
   );
+  assert.equal((front.match(/REACT_TEST_ENGINES: chromium/g) || []).length, 2); // layout and one E2E
+  assert.equal((front.match(/npm run test:browser/g) || []).length, 2); // Chromium and high-risk extra engines
+  assert.match(section("scope"), /gitleaks/);
   assert.match(
-    section("l1-frontend"),
-    /npm run test:layout[\s\S]*REACT_TEST_ENGINES: chromium[\s\S]*npm run test:browser/,
+    section("l0"),
+    /npm run test:integration && node --test tests\/performance-query\.test\.mjs/,
   );
+  assert.match(section("l0"), /npm audit --audit-level=high/);
+  assert.match(section("pr-acceptance"), /needs: \[scope, l0, l1-frontend\]/);
+  const periodic = read(".github/workflows/quality-inspection.yml");
+  assert.match(periodic, /REACT_TEST_ENGINES: chromium,firefox,webkit/);
+  assert.match(periodic, /VISUAL_WIDTHS: 320,360,390,430,768,1024,1440,1920/);
   assert.match(
-    section("l2-frontend"),
-    /REACT_TEST_ENGINES: firefox,webkit[\s\S]*npm run test:browser/,
-  );
-  assert.match(
-    section("l2-frontend"),
-    /VISUAL_WIDTHS: 320,360,390,430,768,1024,1440,1920/,
-  );
-  assert.match(section("l2-cross-browser"), /shared_build: true/);
-  assert.match(
-    read(".github/workflows/editorial-cross-engine.yml"),
-    /if: inputs.shared_build[\s\S]*react-build-handoff\.mjs install/,
+    periodic,
+    /uses: \.\/.github\/workflows\/editorial-cross-engine.yml/,
   );
   assert.doesNotMatch(
     read(".github/workflows/react-foundation.yml"),
     /^\s{2}(push|pull_request):/m,
   );
-  assert.match(
-    section("l1-backend"),
-    /npm run test:integration && node --test tests\/performance-query\.test\.mjs/,
-  );
-  assert.doesNotMatch(ci, /^  l2-backend:/m);
-  assert.match(section("pr-acceptance"), /react-build,/);
   const rootPackage = JSON.parse(read("package.json"));
   const componentFiles = rootPackage.scripts["test:components"].match(
     /tests\/[^ ]+\.spec\.ts/g,
@@ -1118,28 +1084,20 @@ test("stage one preserves each required browser profile and shares one verified 
     assert.ok(read("frontend/" + file).length > 0);
 });
 
-test("fixed-container Chromium reused by L2 has the identical owned HOME setup and engine lock", () => {
+test("consolidated pinned frontend retains engine and Node locks", () => {
   const ci = read(".github/workflows/ci.yml");
-  const section = (id) =>
-    ci.split("\n  " + id + ":\n")[1].split(/^  [a-z][a-z0-9-]+:\s*$/m)[0];
-  const script = (job) =>
-    section(job)
-      .split("browser process owner's home for all ")[1]
-      .split("\n      - name:")[0]
-      .split("        run: |\n")[1]
-      .replace(/The L[12] browser process/g, "The browser process");
-  assert.equal(script("l1-frontend"), script("l2-frontend"));
-  for (const job of ["l1-frontend", "l2-frontend"]) {
-    assert.match(
-      section(job),
-      /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install --with-deps chromium/,
-    );
-    assert.match(section(job), /node-version: 24\.24\.0/);
-    assert.match(
-      section(job),
-      /node:24\.15\.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7/,
-    );
-  }
+  const source = ci
+    .split("\n  l1-frontend:\n")[1]
+    .split("\n  pr-acceptance:")[0];
+  assert.match(
+    source,
+    /test -O "\$HOME"\s+npm exec --prefix frontend -- playwright install --with-deps chromium/,
+  );
+  assert.match(source, /node-version: 24\.24\.0/);
+  assert.match(
+    source,
+    /node:24\.15\.0-trixie-slim@sha256:291be77873bc04731968cacf82f0fcef17cee8cf200c6b6951e2bcab41560eb7/,
+  );
 });
 
 test("PR81 only twelve approved responsive scenes replace the exact reference", async () => {
