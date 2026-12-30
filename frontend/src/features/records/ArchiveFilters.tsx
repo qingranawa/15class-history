@@ -187,12 +187,22 @@ export function ArchiveFilters({
       <Button
         type="button"
         className="archive-mobile-trigger"
-        variant="outline"
-        aria-label={`当前浏览状态：${state.label}，打开浏览档案`}
+        variant="unstyled"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`切换卷目，当前浏览状态：${state.label}，打开浏览档案`}
         onClick={openSelector}
       >
-        <span>{state.label}</span>
-        <span className="archive-filter-chevron" aria-hidden="true" />
+        <span className="archive-catalog-current">
+          <strong>{state.view === "grade" ? "正史" : state.label}</strong>
+          {state.grade && (
+            <span className="archive-catalog-grade"> · {state.grade}</span>
+          )}
+        </span>
+        <span className="archive-catalog-switch">
+          切换卷目
+          <span className="archive-filter-chevron" aria-hidden="true" />
+        </span>
       </Button>
 
       <Dialog open={open} onOpenChange={setOpen} title="浏览档案">

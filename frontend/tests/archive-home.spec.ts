@@ -215,7 +215,7 @@ test("empty archive, search, filter, load failure and access restriction keep di
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.screenshot({ path: "test-results/archive-empty-desktop-light.png", fullPage: true });
 
-  await page.getByRole("button", { name: /搜索/ }).first().click();
+  await page.getByRole("button", { name: /检索/ }).first().click();
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill("不存在的史事");
   await expect(search.getByRole("heading", { name: "未寻得相关史事" })).toBeVisible();
@@ -932,7 +932,7 @@ test("mobile archive sheet stages, confirms and cancels category and term change
   await expect(trigger).toBeFocused();
 
   await trigger.click();
-  await sheet.getByRole("button", { name: "正史" }).click();
+  await sheet.getByRole("button", { name: "正史", exact: true }).click();
   await expect(sheet.getByRole("button", { name: "查看全部正史" })).toBeVisible();
   await sheet.getByRole("button", { name: "七下" }).click();
   await expect(sheet.getByRole("button", { name: "查看七下正史" })).toBeVisible();
@@ -942,7 +942,7 @@ test("mobile archive sheet stages, confirms and cancels category and term change
   await expect(trigger).toBeFocused();
 
   await trigger.click();
-  await sheet.getByRole("button", { name: "正史" }).click();
+  await sheet.getByRole("button", { name: "正史", exact: true }).click();
   await sheet.getByRole("button", { name: "七下" }).click();
   await sheet.getByRole("button", { name: "查看七下正史" }).click();
   await expect(page).toHaveURL(/view=grade/);
@@ -1042,7 +1042,7 @@ test("legacy search, random reading and closed online comments are interactive",
 }) => {
   await routeArchive(page).attach;
   await page.goto(baseURL + "/?view=zhengshi");
-  await page.getByRole("button", { name: "搜索全部史事" }).click();
+  await page.getByRole("button", { name: "检索全部史事" }).click();
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   await search.getByRole("searchbox", { name: "搜索史事关键词" }).fill(a.title);
   await expect(
@@ -1094,7 +1094,7 @@ test("the search date range is inclusive and excludes invalid calendar dates", a
     select: (type) => (type === "zhengshi" ? [a, b, invalid] : []),
   }).attach;
   await page.goto(baseURL + "/?view=zhengshi");
-  await page.getByRole("button", { name: "搜索全部史事" }).click();
+  await page.getByRole("button", { name: "检索全部史事" }).click();
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   const hits = search.getByRole("list", { name: "搜索结果" }).getByRole("link");
   await search.getByRole("radio", { name: "时间" }).click();
@@ -1171,7 +1171,7 @@ test("search keeps criteria through reading and reopening only until clear or an
   });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi");
-  const trigger = page.getByRole("button", { name: "搜索全部史事" });
+  const trigger = page.getByRole("button", { name: "检索全部史事" });
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   const box = search.getByRole("searchbox", { name: "搜索史事关键词" });
   const gradeMode = search.getByRole("radio", { name: "年级", exact: true });
@@ -1397,7 +1397,7 @@ test("search ranks a matching body excerpt and restores the result list scroll a
   });
   await api.attach;
   await page.goto(baseURL + "/?view=zhengshi");
-  await page.getByRole("button", { name: "搜索全部史事" }).click();
+  await page.getByRole("button", { name: "检索全部史事" }).click();
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   const input = search.getByRole("searchbox", { name: "搜索史事关键词" });
   await input.fill("特别命中词");

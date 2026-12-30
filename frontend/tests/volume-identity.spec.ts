@@ -45,7 +45,7 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   await page.keyboard.press("Escape");
   await expect(header.getByText("九上卷", { exact: true })).toBeVisible();
   await expect(
-    catalog.getByRole("button", { name: "搜索全部史事" }),
+    catalog.getByRole("button", { name: "检索全部史事" }),
   ).toBeVisible();
   expect(catalogRequests.some((path) => /ArchiveCatalog/.test(path))).toBe(
     true,
@@ -59,7 +59,7 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   await expect(header.getByText("岁在丙午", { exact: true })).toBeVisible();
   await expect(end.getByText("岁在丙午", { exact: true })).toBeVisible();
   await expect(
-    catalog.getByRole("button", { name: /搜索全部史事/ }),
+    catalog.getByRole("button", { name: /检索全部史事/ }),
   ).toBeVisible();
   await expect(catalog.getByRole("button", { name: "随机品读" })).toBeVisible();
   await expect(header.getByRole("button")).toHaveCount(0);
@@ -69,7 +69,7 @@ test("volume binding follows the current grade and leaves the catalog interactiv
   await end.scrollIntoViewIfNeeded();
   await expect(end.getByText("九上卷", { exact: true })).toBeVisible();
   expect(gradeRequests).toBeGreaterThan(0);
-  await catalog.getByRole("button", { name: /搜索全部史事/ }).click();
+  await catalog.getByRole("button", { name: /检索全部史事/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
 

@@ -99,6 +99,9 @@ export default function ArchiveCatalog({
       </div>
       {(hasTerms || showOrdering) && (
         <div className="archive-catalog__controls">
+          <span className="archive-catalog-context">
+            {state.view === "grade" ? "正史" : state.label}
+          </span>
           {hasTerms && (
             <Suspense
               fallback={<div className="archive-term" aria-hidden="true" />}

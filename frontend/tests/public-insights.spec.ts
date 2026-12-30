@@ -175,7 +175,7 @@ test("搜索重置筛选保留关键词，搜索结果截图呈现高亮", async
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(origin + "/?view=zhengshi");
-  await page.getByRole("button", { name: "搜索全部史事" }).click();
+  await page.getByRole("button", { name: "检索全部史事" }).click();
   const search = page.getByRole("dialog", { name: "史海钩沉" });
   await expect(search.getByRole("status", { name: "正在加载搜索资料" })).toBeVisible();
   await page.screenshot({ path: "test-results/uiux-search-skeleton-desktop-light.png" });

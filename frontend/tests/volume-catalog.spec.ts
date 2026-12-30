@@ -46,7 +46,7 @@ test("卷目按真实阅读顺序分组、检索及学期与排序同一行", as
       expect(groups[1].x + groups[1].width).toBeLessThanOrEqual(
         groups[2].x + 1,
       );
-      const search = page.getByRole("button", { name: "搜索全部史事" });
+      const search = page.getByRole("button", { name: "检索全部史事" });
       const random = page.getByRole("button", { name: "随机品读" });
       const term = page.getByRole("group", { name: "选择学期" });
       const sort = page.getByRole("combobox", { name: "排序方式" });
@@ -129,7 +129,7 @@ test("移动端卷目保留共享浏览选择器及原学期状态", async ({ pa
         catalog.getByRole("navigation", { name: "史事与栏目" }),
       ).toBeHidden();
       await expect(
-        catalog.getByRole("button", { name: "搜索全部史事" }),
+        catalog.getByRole("button", { name: "检索全部史事" }),
       ).toBeVisible();
       await expect(
         catalog.getByRole("combobox", { name: "排序方式" }),
@@ -137,6 +137,32 @@ test("移动端卷目保留共享浏览选择器及原学期状态", async ({ pa
       await expect(
         catalog.getByRole("button", { name: "当前升序，切换为降序" }),
       ).toBeVisible();
+      const switcher = catalog.getByRole("button", { name: /切换卷目/ });
+      await expect(switcher).toContainText("正史");
+      await expect(switcher).toContainText("八上");
+      await expect(catalog.locator(".archive-catalog-context")).toHaveText(
+        "正史",
+      );
+      const search = catalog.getByRole("button", { name: "检索全部史事" });
+      const random = catalog.getByRole("button", { name: "随机品读" });
+      const sort = catalog.getByRole("combobox", { name: "排序方式" });
+      const direction = catalog.getByRole("button", {
+        name: "当前升序，切换为降序",
+      });
+      for (const control of [switcher, search, random, sort, direction]) {
+        await expect(control).toHaveCSS("border-radius", "0px");
+        expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(
+          44,
+        );
+      }
+      const [selectionBox, searchBox, randomBox, sortBox] = await Promise.all(
+        [switcher, search, random, sort].map((control) =>
+          control.boundingBox(),
+        ),
+      );
+      expect(selectionBox!.y + selectionBox!.height).toBeLessThan(searchBox!.y);
+      expect(Math.abs(searchBox!.y - randomBox!.y)).toBeLessThanOrEqual(1);
+      expect(searchBox!.y + searchBox!.height).toBeLessThan(sortBox!.y);
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
       ).toBeLessThanOrEqual(width);
