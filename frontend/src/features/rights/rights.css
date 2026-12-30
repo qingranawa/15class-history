@@ -1,12 +1,3 @@
-/* Noto Serif CJK SC Bold; renamed OFL subset for actual mobile glyphs.
-   License: /licenses/OFL-RightsEditorialHeadings.txt. */
-@font-face {
-  font-family: "Rights Editorial Headings";
-  src: url("./fonts/rights-editorial-headings.woff") format("woff");
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-}
 /* SIL OFL 1.1 single-character subset; see /licenses/OFL-RightsEditorialMark.txt. */
 @font-face {
   font-family: "Rights Editorial Mark";
