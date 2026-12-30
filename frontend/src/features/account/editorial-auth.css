@@ -73,7 +73,6 @@
 .editorial-auth__brand {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -83,6 +82,14 @@
 }
 .editorial-auth__mark {
   z-index: -1;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+.editorial-auth__mark::before {
+  content: "史";
   position: absolute;
   color: var(--auth-mark);
   font:
@@ -307,7 +314,7 @@
   .editorial-auth__brand {
     padding: 24px 0 19px;
   }
-  .editorial-auth__mark {
+  .editorial-auth__mark::before {
     font-size: clamp(160px, 50vw, 225px);
     right: 0;
     top: 50%;

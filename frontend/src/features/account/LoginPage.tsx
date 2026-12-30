@@ -33,8 +33,9 @@ const validUsername = (value: string) =>
   !/[\u3400-\u4dbf\u4e00-\u9fff]/.test(value);
 
 function AuthLayout({ children }: { children: React.ReactNode }) {
+  const brandTitle = useId();
   return (
-    <main className="auth-layout editorial-auth">
+    <main className="auth-layout editorial-auth" aria-labelledby={brandTitle}>
       <header className="editorial-auth__mast">
         <Link className="auth-layout__back" to="/">
           <ArrowLeft size={18} aria-hidden="true" /> 返回首页
@@ -43,9 +44,7 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
       </header>
       <div className="editorial-auth__spread">
         <section className="editorial-auth__brand" aria-label="班史编纂理念">
-          <span className="editorial-auth__mark" aria-hidden="true">
-            史
-          </span>
+          <span className="editorial-auth__mark" aria-hidden="true" />
           <p className="editorial-auth__eyebrow" lang="en">
             THE EDITORIAL OFFICE
           </p>
@@ -56,6 +55,7 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
           </p>
           <h1
             className="editorial-auth__identity"
+            id={brandTitle}
             aria-label={volumeIdentity.title}
           >
             {volumeIdentity.verticalTitle} · 账户服务
@@ -161,20 +161,25 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
 
   return (
     <AuthLayout>
-      <section className="login-page" aria-labelledby={`${id}-title`}>
+      <section
+        className="login-page"
+        aria-labelledby={
+          snapshot.status === "restoring" && !snapshot.fault
+            ? undefined
+            : `${id}-title`
+        }
+        aria-label={
+          snapshot.status === "restoring" && !snapshot.fault
+            ? "账户操作"
+            : undefined
+        }
+      >
         <div className="login-card">
           <header className="login-brand">
             <p className="editorial-auth__number">
               <span lang="en">01 / ACCOUNT ACCESS</span>
               <span>卷外事务</span>
             </p>
-            <h2 className="sr-only" id={`${id}-title`}>
-              {mode === "admin"
-                ? "管理登录"
-                : tab === "login"
-                  ? "登录账户"
-                  : "注册账户"}
-            </h2>
           </header>
           {(mode === "admin" || snapshot.fault === "module") && (
             <SessionNotice />
@@ -197,7 +202,9 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                 <TabsList className="login-tabs">
                   {tabs.map(([name, label]) => (
                     <TabsTrigger key={name} value={name} disabled={pending}>
-                      {mode === "admin" ? "管理登录" : `${label}账户`}
+                      <span id={name === tab ? `${id}-title` : undefined}>
+                        {mode === "admin" ? "管理登录" : `${label}账户`}
+                      </span>
                       {name !== tab && (
                         <ArrowUpRight size={14} aria-hidden="true" />
                       )}
