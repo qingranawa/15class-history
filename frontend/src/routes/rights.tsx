@@ -44,7 +44,7 @@ import {
   type RightsNotice,
 } from "@/features/rights/rights-model";
 import "@/features/rights/rights.css";
-import "@/features/rights/rights-overview-font.css";
+import "@/features/rights/rights-overview.css";
 
 const rightsNotices = [
   {
