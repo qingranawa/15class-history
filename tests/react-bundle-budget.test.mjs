@@ -221,8 +221,24 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
       policy.nonReaderLimits.largestDynamicRouteGzipBytes,
       policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
     ],
-    [391900, 133000, 116800],
+    [391900, 133600, 117100],
   );
+  const p1 = policy.reviewedInitialPublicationRouteHeadroomRevision;
+  assert.deepEqual(Object.values(p1.previousLimits), [391900, 133000, 116800]);
+  assert.equal(
+    policy.nonReaderLimits.largestDynamicRouteRawBytes,
+    p1.previousLimits.largestDynamicRouteRawBytes,
+  );
+  for (const [observed, key] of [
+    [p1.observedRouteGzipBytes, "largestDynamicRouteGzipBytes"],
+    [p1.observedRouteBrotliBytes, "largestDynamicRouteBrotliBytes"],
+  ]) {
+    assert.ok(
+      observed > p1.previousLimits[key] &&
+        policy.nonReaderLimits[key] >= observed &&
+        policy.nonReaderLimits[key] - observed < 200,
+    );
+  }
   const approved = policy.reviewedEditorialRouteHeadroomRevision;
   assert.deepEqual(
     Object.values(approved.previousLimits),
@@ -235,8 +251,8 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
   ]) {
     assert.ok(observed > approved.previousLimits[key]);
     assert.ok(
-      observed <= policy.nonReaderLimits[key] &&
-        policy.nonReaderLimits[key] - observed < 300,
+      observed <= p1.previousLimits[key] &&
+        p1.previousLimits[key] - observed < 300,
     );
   }
   assert.equal(

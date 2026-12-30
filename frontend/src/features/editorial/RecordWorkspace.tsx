@@ -26,7 +26,8 @@ import {
   RecordSelection,
   recordsSchema,
   versionsSchema,
-  statuses,
+  recordStatusLabel,
+  awaitingPublication,
   typeNames,
   type Mode,
   type RecordRow,
@@ -290,7 +291,9 @@ export function RecordWorkspace({
       ? "pending_review"
       : mode === "published"
         ? "approved"
-        : filter;
+        : filter === "pending_publication"
+          ? "pending_review"
+          : filter;
   const query = useEditorQuery(
     ["record-lifecycle", mode, status],
     `/api/records${status ? `?status=${status}` : ""}`,
@@ -308,12 +311,27 @@ export function RecordWorkspace({
               ? ["draft", "rejected", "pending_review", "approved"].includes(
                   row.status,
                 )
-              : row.status === "draft" || row.status === "rejected") &&
+              : row.status === "draft" ||
+                row.status === "rejected" ||
+                awaitingPublication(row)) &&
+          (filter === "pending_publication"
+            ? awaitingPublication(row)
+            : filter === "pending_review"
+              ? !awaitingPublication(row)
+              : true) &&
           (mode !== "drafts" ||
-            identity.role !== "DraftWriter" ||
-            row.author_id === identity.id),
+            (awaitingPublication(row)
+              ? row.author_id === identity.id
+              : identity.role !== "DraftWriter" ||
+                row.author_id === identity.id)),
       )
     : undefined;
+  const separated =
+    !!recordRows?.some(
+      (row) => row.publication_separated || awaitingPublication(row),
+    ) ||
+    filter === "pending_publication" ||
+    (mode === "review" && filter === "pending_review");
   const match = keyword.trim().toLocaleLowerCase();
   const displayedRows = rows?.filter(
     (row) =>
@@ -327,7 +345,7 @@ export function RecordWorkspace({
         row.grade,
         row.date,
         typeNames[row.type],
-        statuses[row.status],
+        recordStatusLabel(row),
       ].some((value) =>
         String(value ?? "")
           .toLocaleLowerCase()
@@ -464,8 +482,8 @@ export function RecordWorkspace({
               }}
               meta={
                 <>
-                  {row.grade} · {typeNames[row.type]} · {statuses[row.status]} ·
-                  Lv.{row.access_level}
+                  {row.grade} · {typeNames[row.type]} · {recordStatusLabel(row)}{" "}
+                  · Lv.{row.access_level}
                   {row.author_name ? ` · ${row.author_name}` : ""}
                   {row.date ? ` · ${row.date}` : ""}
                 </>
@@ -518,7 +536,9 @@ export function RecordWorkspace({
         <h2>
           {mode === "all" && filter === "approved"
             ? headings.published
-            : headings[mode]}
+            : mode === "review" && separated
+              ? "审核与正式收录"
+              : headings[mode]}
         </h2>
       </header>
       {governanceNotice && <p role="status">{governanceNotice}</p>}
@@ -542,25 +562,52 @@ export function RecordWorkspace({
               value: keyword,
               placeholder: "标题、正文、编号、作者、学期……",
             },
-            ...(mode === "drafts" || mode === "all"
+            ...(mode === "drafts" ||
+            mode === "all" ||
+            (mode === "review" && separated)
               ? {
                   status: {
                     label: "稿件状态",
                     value: filter,
                     options:
-                      mode === "drafts"
+                      mode === "review"
                         ? [
-                            ["", "草稿与退回"],
-                            ["draft", "草稿"],
-                            ["rejected", "已驳回"],
-                          ]
-                        : [
-                            ["", "全部状态"],
-                            ["draft", "草稿"],
-                            ["rejected", "已驳回"],
+                            ["", "全部审定及待收录"],
                             ["pending_review", "待审核"],
-                            ["approved", "已发布"],
-                          ],
+                            ["pending_publication", "待正式收录"],
+                          ]
+                        : mode === "drafts"
+                          ? [
+                              [
+                                "",
+                                separated ? "草稿、退回及待收录" : "草稿与退回",
+                              ],
+                              ["draft", "草稿"],
+                              ["rejected", "已驳回"],
+                              ...(separated
+                                ? [
+                                    [
+                                      "pending_publication",
+                                      "待正式收录",
+                                    ] as const,
+                                  ]
+                                : []),
+                            ]
+                          : [
+                              ["", "全部状态"],
+                              ["draft", "草稿"],
+                              ["rejected", "已驳回"],
+                              ["pending_review", "待审核"],
+                              ...(separated
+                                ? [
+                                    [
+                                      "pending_publication",
+                                      "待正式收录",
+                                    ] as const,
+                                  ]
+                                : []),
+                              ["approved", "已发布"],
+                            ],
                   },
                 }
               : {}),

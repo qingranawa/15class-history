@@ -19,6 +19,15 @@ const recordSchema = z.object({
   author_name: z.string().nullish(),
   content: z.string().nullish(),
   review_comment: z.string().nullish(),
+  publication_separated: z.boolean().optional(),
+  publication_review: z
+    .object({
+      reviewer_id: id,
+      review_revision: revision,
+      major_dispute: z.boolean(),
+      can_publish: z.boolean(),
+    })
+    .nullish(),
   related_character_ids: z.union([z.string(), z.array(id)]).nullish(),
 });
 export const recordsSchema = z.array(recordSchema);
@@ -52,6 +61,18 @@ export const statuses: Record<string, string> = {
   published: "已发布",
   withdrawn: "已撤回",
 };
+export function awaitingPublication(row: RecordRow) {
+  return (
+    row.status === "pending_review" &&
+    !!row.publication_review &&
+    row.publication_review.review_revision === row.revision
+  );
+}
+export function recordStatusLabel(row: RecordRow) {
+  return awaitingPublication(row)
+    ? "审核通过 · 待正式收录"
+    : (statuses[row.status] ?? row.status);
+}
 export const get = (data: FormData, key: string) => String(data.get(key) ?? "");
 export const bool = (data: FormData, key: string) => data.has(key);
 

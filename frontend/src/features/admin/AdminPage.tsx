@@ -121,6 +121,7 @@ const titles = new Map([
 const counts = z.array(
   z.object({
     status: z.string(),
+    publication_review: z.unknown().nullish(),
     access_level: z.number().int().min(0).max(6),
   }),
 );
@@ -241,6 +242,12 @@ function AdminWorkspace() {
     counts,
     roleAtLeast(identity.role, "Reviewer"),
   );
+  const hasPendingPublication = !!queryData(review)?.some(
+    (row) =>
+      row.status === "pending_review" &&
+      row.publication_review &&
+      row.access_level <= recordManagementLevel(identity),
+  );
   const pending =
     queryData(review)?.filter(
       (row) =>
@@ -312,7 +319,9 @@ function AdminWorkspace() {
                   aria-current={active === id ? "page" : undefined}
                 >
                   <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
-                  {text}
+                  {id === "review" && hasPendingPublication
+                    ? "审核与收录"
+                    : text}
                   {id === "review" && pending > 0 && (
                     <span className="admin-badge">{pending}</span>
                   )}

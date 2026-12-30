@@ -302,6 +302,11 @@ function RecordForm({
       }
       disabled={save.blocked || recordSaved}
     >
+      {record?.status === "pending_review" && record.publication_review && (
+        <p role="note">
+          修改待正式收录稿件将使原审定意见失效，须重新审核后方可正式收录。
+        </p>
+      )}
       <section className="record-editor__section record-editor__basics">
         <h3>基本信息</h3>
         <label className="record-editor__title-field">

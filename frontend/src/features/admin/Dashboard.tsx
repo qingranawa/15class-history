@@ -47,6 +47,7 @@ const recordsSchema = z.array(
     id: z.number(),
     title: z.string(),
     status: z.string(),
+    publication_review: z.unknown().nullish(),
     access_level: z.number(),
     grade: z.string().nullish(),
     type: z.string().nullish(),
@@ -360,6 +361,10 @@ export function Dashboard() {
     ?.filter((row) => row.updated_at)
     .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))
     .slice(0, 5);
+  const pendingPublication =
+    visible?.filter(
+      (r) => r.status === "pending_review" && r.publication_review,
+    ).length ?? 0;
   const metrics = visible && [
     {
       label: "史事总数",
@@ -375,10 +380,22 @@ export function Dashboard() {
     },
     {
       label: "待审核",
-      value: visible.filter((r) => r.status === "pending_review").length,
+      value: visible.filter(
+        (r) => r.status === "pending_review" && !r.publication_review,
+      ).length,
       icon: ClipboardCheck,
       tab: "review",
     },
+    ...(pendingPublication
+      ? [
+          {
+            label: "待正式收录",
+            value: pendingPublication,
+            icon: BookOpen,
+            tab: "review",
+          },
+        ]
+      : []),
     {
       label: "草稿",
       value: visible.filter((r) => r.status === "draft").length,
@@ -451,13 +468,25 @@ export function Dashboard() {
             <p>
               <Link to="/admin?tab=review">
                 待审核稿件 ·{" "}
-                {visible.filter((r) => r.status === "pending_review").length}
+                {
+                  visible.filter(
+                    (r) =>
+                      r.status === "pending_review" && !r.publication_review,
+                  ).length
+                }
               </Link>
             </p>
           ) : visible ? (
             <p>暂无可处理的审核事项。</p>
           ) : (
             <EditorQueryState query={records} label="待办事项" />
+          )}
+          {pendingPublication > 0 && roleAtLeast(identity.role, "Reviewer") && (
+            <p>
+              <Link to="/admin?tab=review">
+                审核通过待正式收录 · {pendingPublication}
+              </Link>
+            </p>
           )}
           {materialRows && (
             <p>

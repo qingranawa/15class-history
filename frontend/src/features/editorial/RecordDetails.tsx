@@ -5,6 +5,8 @@ import {
   revisionRequest,
 } from "./GovernanceRevisionFields";
 import {
+  lazy,
+  Suspense,
   useId,
   useRef,
   useState,
@@ -17,7 +19,13 @@ import { recordManagementLevel } from "@/session/committee-roles";
 import { roleAtLeast, useEditor } from "./lifecycle";
 import type { DirtySnapshot } from "./dirty-forms";
 import { Pencil } from "lucide-react";
-import { Input, NumberInput, Select, Textarea } from "@/components/ui/controls";
+import {
+  Checkbox,
+  Input,
+  NumberInput,
+  Select,
+  Textarea,
+} from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
 import { RecordText } from "@/features/records/RecordText";
 import { RecordBodyPreview } from "./RecordBodyPreview";
@@ -28,10 +36,12 @@ import {
   statuses,
   useSave,
   canEditRecord,
+  awaitingPublication,
   type Mode,
   type RecordRow,
   type Version,
 } from "./record-workspace-common";
+const PublicationForm = lazy(() => import("./PublicationForm"));
 type EditorTarget = "new-version" | number;
 type VersionMutation = (action: () => Promise<void>) => void;
 function VersionForm({
@@ -415,7 +425,8 @@ function ReviewForm({
     if (!(submitter instanceof HTMLButtonElement)) return;
     const action = submitter.value;
     if (action !== "approve" && action !== "reject") return;
-    const comment = get(new FormData(event.currentTarget), "comment").trim();
+    const data = new FormData(event.currentTarget);
+    const comment = get(data, "comment").trim();
     if (action === "reject" && !comment) {
       const input = event.currentTarget.elements.namedItem("comment");
       setReasonRequired(true);
@@ -423,19 +434,40 @@ function ReviewForm({
       return;
     }
     setReasonRequired(false);
-    if (action === "approve" && !window.confirm("确认通过审核并发布原文？"))
+    const separated = row.publication_separated === true;
+    if (
+      action === "approve" &&
+      !window.confirm(
+        separated
+          ? "确认通过审核并转入待正式收录？此操作不会发布。"
+          : "确认通过审核并发布原文？",
+      )
+    )
       return;
     void save.run(() =>
       write(
         `/api/records/${row.id}/review`,
         "POST",
-        { action, comment },
+        {
+          action,
+          comment,
+          ...(separated && action === "approve"
+            ? { major_dispute: data.has("majorDispute") }
+            : {}),
+        },
         row.revision,
       ),
     );
   }
   return (
-    <form className="editorial-form" onSubmit={decide}>
+    <form
+      className={
+        row.publication_separated === true
+          ? "editorial-form editorial-governance"
+          : "editorial-form"
+      }
+      onSubmit={decide}
+    >
       <fieldset disabled={save.blocked}>
         <label>
           审核意见
@@ -451,9 +483,24 @@ function ReviewForm({
             请说明驳回原因。
           </p>
         )}
+        {row.publication_separated === true ? (
+          <>
+            <p>
+              审核通过只是审定意见，原文尚不会载入班史；由获正式授权者另行办理收录及发布手续。
+            </p>
+            <label className="editorial-check">
+              <Checkbox name="majorDispute" />
+              重大争议需经集体审议
+            </label>
+          </>
+        ) : row.publication_separated === false ? (
+          <p>
+            独立收录流程当前尚未启用，现行审核通过将直接发布。请核实后操作。
+          </p>
+        ) : null}
         <div className="editorial-actions">
           <Button type="submit" value="approve">
-            通过并发布
+            {row.publication_separated === true ? "通过审核" : "通过并发布"}
           </Button>
           <Button variant="outline" type="submit" value="reject">
             驳回并退回
@@ -612,10 +659,16 @@ export function RecordDetails({
           ) : (
             <p role="status">没有可读取的原文。未开放原文编辑或审核操作。</p>
           )}
+          {!target && original && awaitingPublication(row) && (
+            <Suspense fallback={<LoadingState label="正在读取正式收录手续" />}>
+              <PublicationForm row={row} finish={finish} />
+            </Suspense>
+          )}
           {!target &&
             original &&
             (mode === "review" || mode === "all") &&
             row.status === "pending_review" &&
+            !awaitingPublication(row) &&
             roleAtLeast(identity.role, "Reviewer") &&
             (mine ? (
               <p role="status">本人提交的稿件须由其他获授权的审定人员审核。</p>
