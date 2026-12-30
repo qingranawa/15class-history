@@ -274,6 +274,13 @@ test("reviewed visual baselines advance only explicitly accepted routes", () => 
       );
       continue;
     }
+    if (route === "login") {
+      assert.equal(
+        reviewedBaselines.login,
+        "2b0934fc253246c49fcd7f8cfce9b345a646f336",
+      );
+      continue;
+    }
     const expected =
       route === "admin"
         ? "87613ad3a3560213bf2ab974abf8c421f254baa6"

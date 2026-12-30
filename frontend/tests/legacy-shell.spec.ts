@@ -68,7 +68,7 @@ test("direct legacy routes survive refresh and preserve entry query parameters",
     page.getByRole("heading", { name: "15班史记", level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "登录", exact: true }),
+    page.getByRole("button", { name: "登录账户", exact: true }),
   ).toBeVisible();
   expect(urlOf(page).pathname).toBe("/login");
   await expect(page.getByRole("navigation")).toHaveCount(0);
@@ -87,7 +87,7 @@ test("trailing slash links keep the right shell and never widen editorial admiss
   await page.goto(`${baseURL}/login/?source=bookmark#form`);
   await expect(page).toHaveURL(`${baseURL}/login?source=bookmark#form`);
   await expect(
-    page.getByRole("button", { name: "登录", exact: true }),
+    page.getByRole("button", { name: "登录账户", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".app-shell")).toHaveCount(0);
   await page.reload();

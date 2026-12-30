@@ -1,0 +1,381 @@
+/* Noto Serif CJK SC (OFL), locally subset to the editorial headline and headings.
+   Source/notice: /licenses/OFL-EditorialTitle.txt; mark reuses the Join History Mark. */
+@font-face {
+  font-family: "Account Editorial Title";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("./fonts/editorial-title.woff") format("woff");
+}
+@font-face {
+  font-family: "Account Editorial Mark";
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url("../information/fonts/noto-serif-sc-shi.woff2") format("woff2");
+  unicode-range: U+53F2;
+}
+.editorial-auth {
+  --auth-accent: #943e34;
+  --auth-button: #943e34;
+  --auth-rule: #d8d2c5;
+  --auth-mark: #e4dfd5;
+  --auth-serif:
+    "Account Editorial Title", "Noto Serif SC", "Noto Serif CJK SC",
+    "Songti SC", SimSun, serif;
+  color: var(--foreground);
+  background: var(--background);
+  width: min(calc(100% - 3rem), var(--public-information-grid-width));
+  margin-inline: auto;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: max(3.75rem, env(safe-area-inset-top)) 0
+    max(3.75rem, env(safe-area-inset-bottom));
+}
+:root[data-theme="dark"] .editorial-auth {
+  --auth-accent: #f09c8a;
+  --auth-button: #a4483c;
+  --auth-rule: #494843;
+  --auth-mark: #30302d;
+}
+.editorial-auth__mast,
+.editorial-auth__colophon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted-foreground);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  border-bottom: 1px solid var(--auth-rule);
+  padding-bottom: 8px;
+}
+.editorial-auth .auth-layout__back {
+  color: var(--foreground);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.editorial-auth .auth-layout__back:hover {
+  color: var(--auth-accent);
+  text-decoration: underline;
+}
+.editorial-auth__colophon {
+  border: 0;
+  border-top: 1px solid var(--auth-rule);
+  padding: 14px 0 0;
+}
+.editorial-auth__spread {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  min-width: 0;
+  align-items: stretch;
+}
+.editorial-auth__brand {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(40px, 6vw, 90px) clamp(30px, 5vw, 70px) clamp(40px, 6vw, 90px)
+    0;
+}
+.editorial-auth__mark {
+  z-index: -1;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+.editorial-auth__mark::before {
+  content: "史";
+  position: absolute;
+  color: var(--auth-mark);
+  font:
+    700 clamp(220px, 26vw, 350px)/1 "Account Editorial Mark",
+    var(--auth-serif);
+  right: 8%;
+  top: 50%;
+  transform: translateY(-48%);
+  user-select: none;
+  pointer-events: none;
+}
+.editorial-auth__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--auth-accent);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  margin: 0 0 24px;
+}
+.editorial-auth__eyebrow::before {
+  content: "";
+  display: block;
+  width: 26px;
+  height: 1px;
+  background: currentColor;
+}
+.editorial-auth__title {
+  font: 700 clamp(2.7rem, 5.2vw, 4.75rem)/1.33 var(--auth-serif);
+  margin: 0;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+}
+.editorial-auth__title span {
+  color: var(--auth-accent);
+}
+.editorial-auth__lead {
+  font-size: 0.96rem;
+  color: var(--muted-foreground);
+  line-height: 1.9;
+  margin: 22px 0 34px;
+  max-width: 29em;
+}
+.editorial-auth__identity {
+  font: 400 0.98rem/1.7 var(--auth-serif);
+  margin: 27px 0 0;
+  color: var(--muted-foreground);
+}
+.editorial-auth .auth-layout__body {
+  border-left: 1px solid var(--auth-rule);
+  width: 100%;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-self: stretch;
+  padding: clamp(36px, 5vw, 70px) 0 clamp(36px, 5vw, 70px)
+    clamp(32px, 5vw, 70px);
+}
+.editorial-auth .login-page {
+  width: 100%;
+  max-width: 28rem;
+  margin: auto;
+}
+.editorial-auth .login-brand {
+  text-align: left;
+  margin-bottom: 0;
+}
+.editorial-auth .login-brand .editorial-auth__number {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--auth-accent);
+  gap: 12px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--auth-rule);
+  padding-bottom: 12px;
+  margin: 0 0 17px;
+  letter-spacing: 0.065em;
+  font-size: 0.75rem;
+}
+.editorial-auth .editorial-auth__number span + span {
+  color: var(--muted-foreground);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.editorial-auth .login-brand h2 {
+  font: 700 clamp(1.75rem, 2.8vw, 2.5rem)/1.4 var(--auth-serif);
+  color: var(--foreground);
+  margin: 0;
+}
+.editorial-auth .login-brand .account-secondary {
+  margin: 7px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+.editorial-auth .login-tabs {
+  width: 100%;
+  margin: 0;
+  padding-inline: 0;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+}
+.editorial-auth .login-tabs .ui-tabs-trigger {
+  min-width: 44px;
+  min-height: 44px;
+  flex: 0 0 auto;
+  padding: 0;
+  color: var(--auth-accent);
+  font-size: 0.875rem;
+  font-weight: 400;
+  gap: 4px;
+  text-decoration: none;
+  text-underline-offset: 4px;
+}
+.editorial-auth .login-tabs .ui-tabs-trigger[data-state="inactive"]:hover,
+.editorial-auth
+  .login-tabs
+  .ui-tabs-trigger[data-state="inactive"]:focus-visible {
+  text-decoration: underline;
+}
+.editorial-auth .login-tabs .ui-tabs-trigger[data-state="active"] {
+  font: 700 clamp(1.75rem, 2.8vw, 2.5rem)/1.4 var(--auth-serif);
+  color: var(--foreground);
+  order: -1;
+  text-decoration: none;
+}
+.editorial-auth .login-tabs .ui-tabs-trigger[data-state="active"]::after {
+  content: none;
+}
+.editorial-auth .ui-tabs > .account-secondary {
+  margin: 2px 0 12px;
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+.editorial-auth .account-form fieldset {
+  gap: 15px;
+}
+.editorial-auth .editorial-auth__field-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 650;
+}
+.editorial-auth .editorial-auth__field-title span {
+  font-weight: 400;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--muted-foreground);
+}
+.editorial-auth .account-form input {
+  border: 0;
+  border-bottom: 1px solid var(--auth-rule);
+  border-radius: 0;
+  background: transparent;
+  padding: 0.55rem 0;
+  box-shadow: none;
+}
+.editorial-auth .account-form input:focus {
+  border-color: var(--auth-accent);
+}
+.editorial-auth .account-form .password-input {
+  border-bottom: 1px solid var(--auth-rule);
+}
+.editorial-auth .account-form .password-input:focus-within {
+  border-color: var(--auth-accent);
+}
+.editorial-auth .account-form .password-input input {
+  border: 0;
+}
+.editorial-auth .account-form .password-input > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.editorial-auth .account-form label small {
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.editorial-auth .account-form .login-submit {
+  min-height: 48px;
+  border-radius: 6px;
+  background: var(--auth-button);
+  color: #fffefa;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  font-size: 1rem;
+  margin-top: 5px;
+}
+.editorial-auth .account-form .login-submit:hover {
+  filter: brightness(0.93);
+}
+.editorial-auth .account-form .account-secondary {
+  margin-top: 12px;
+  font-size: 0.82rem;
+}
+@media (max-width: 850px) {
+  .editorial-auth {
+    width: 100%;
+    padding: max(14px, env(safe-area-inset-top))
+      max(24px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom))
+      max(24px, env(safe-area-inset-left));
+  }
+  .editorial-auth__mast,
+  .editorial-auth__colophon {
+    font-size: 0.68rem;
+  }
+  .editorial-auth__mast {
+    padding-bottom: 3px;
+  }
+  .editorial-auth__spread {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .editorial-auth__brand {
+    padding: 24px 0 19px;
+  }
+  .editorial-auth__mark::before {
+    font-size: clamp(160px, 50vw, 225px);
+    right: 0;
+    top: 50%;
+  }
+  .editorial-auth__eyebrow {
+    margin-bottom: 10px;
+    font-size: 0.67rem;
+    gap: 8px;
+  }
+  .editorial-auth__title {
+    font-size: clamp(2.05rem, 10.5vw, 3rem);
+    line-height: 1.2;
+  }
+  .editorial-auth__lead {
+    font-size: 0.77rem;
+    line-height: 1.65;
+    margin: 11px 0 12px;
+  }
+  .editorial-auth__identity {
+    font-size: 0.84rem;
+    margin-top: 12px;
+  }
+  .editorial-auth .auth-layout__body {
+    align-items: flex-start;
+    border-left: 0;
+    border-top: 1px solid var(--auth-rule);
+    padding: 18px 0 20px;
+  }
+  .editorial-auth .login-page {
+    max-width: none;
+    margin: 0;
+  }
+  .editorial-auth .login-brand .editorial-auth__number {
+    padding-bottom: 8px;
+    margin-bottom: 9px;
+  }
+  .editorial-auth .login-brand h2 {
+    font-size: 1.75rem;
+  }
+  .editorial-auth .login-brand .account-secondary {
+    margin-top: 2px;
+    font-size: 0.8rem;
+  }
+  .editorial-auth .login-tabs {
+    margin-top: 5px;
+    margin-bottom: 0;
+  }
+  .editorial-auth .login-tab-panel {
+    padding-block-start: 11px;
+  }
+  .editorial-auth .account-form fieldset {
+    gap: 10px;
+  }
+  .editorial-auth .account-form label {
+    gap: 2px;
+  }
+  .editorial-auth .account-form .login-submit {
+    margin-top: 2px;
+    min-height: 46px;
+  }
+  .editorial-auth__colophon {
+    padding-top: 10px;
+  }
+}
