@@ -141,6 +141,10 @@ function isEditorialWrite(method, apiPath) {
       )) ||
     ((method === "PUT" || method === "DELETE") &&
       /^\/records\/\d+$/.test(path)) ||
+    ((method === "POST" || method === "PUT") &&
+      /^\/(?:records|committee-history|record-versions)\/\d+\/governance(?:\/[^/]+\/(?:review|follow-up))?$/.test(
+        path,
+      )) ||
     (method === "PUT" && path === "/records/access-level") ||
     (method === "PUT" && path === "/config") ||
     (method === "POST" &&
@@ -249,6 +253,7 @@ async function appCall(
   options = {},
 ) {
   const headers = new Headers();
+  if (options.management) headers.set("X-Record-Management", "true");
   if (userId !== null)
     headers.set("Authorization", `Bearer ${implementation.tokens[userId]}`);
   if (body !== undefined) headers.set("Content-Type", "application/json");
@@ -366,6 +371,49 @@ async function appCall(
     .split("/")
     .filter(Boolean);
   return implementation.app.onRequest({ request, env, params: { path } });
+}
+
+async function approveGovernance(
+  call,
+  base,
+  actor,
+  reviewer,
+  operation,
+  changes,
+  ifMatch,
+) {
+  const requested = await call(
+    "POST",
+    base + "/governance",
+    actor,
+    {
+      operation,
+      changes,
+      reason: "SYNTHETIC formal decision fixture",
+      major_dispute: false,
+    },
+    { ifMatch, idempotencyKey: crypto.randomUUID(), management: true },
+  );
+  assert.equal(requested.status, 201, await requested.clone().text());
+  const item = await requested.json();
+  const reviewed = await call(
+    "PUT",
+    base + "/governance/" + item.id + "/review",
+    reviewer,
+    {
+      action: "approve",
+      decision_reference: "SYNTHETIC independent decision fixture",
+      review_confirmed: true,
+      collective_confirmed: false,
+    },
+    {
+      ifMatch: item.revision,
+      idempotencyKey: crypto.randomUUID(),
+      management: true,
+    },
+  );
+  assert.equal(reviewed.status, 200, await reviewed.clone().text());
+  return { ...changes, governance_request_id: item.id };
 }
 
 for (const root of roots) {
@@ -518,11 +566,20 @@ for (const root of roots) {
         false,
       );
 
+      const withdrawApproval = await approveGovernance(
+        call,
+        `/record-versions/${restrictedVersion.id}`,
+        6,
+        1,
+        "revise",
+        { status: "withdrawn" },
+        1,
+      );
       const withdraw = await call(
         "PUT",
         `/record-versions/${restrictedVersion.id}`,
         6,
-        { status: "withdrawn" },
+        withdrawApproval,
         { idempotencyKey: "fixture-withdraw-default-version", ifMatch: 1 },
       );
       assert.equal(withdraw.status, 200);
@@ -545,11 +602,20 @@ for (const root of roots) {
         { idempotencyKey: "fixture-set-visible-default", ifMatch: 3 },
       );
       assert.equal(setVisibleDefault.status, 200);
+      const deletingApproval = await approveGovernance(
+        call,
+        `/record-versions/${alternateId}`,
+        5,
+        1,
+        "delete",
+        {},
+        1,
+      );
       const deletingDefault = await call(
         "DELETE",
         `/record-versions/${alternateId}`,
         5,
-        undefined,
+        deletingApproval,
         { idempotencyKey: "synthetic-delete-default-001", ifMatch: 1 },
       );
       assert.equal(
@@ -798,17 +864,46 @@ for (const root of roots) {
           body: "SYNTHETIC ALTERNATE BODY",
           notes: "SYNTHETIC ALTERNATE NOTES",
           commentary: "SYNTHETIC ALTERNATE HONORIFIC",
-          status: "published",
+          status: "draft",
           accessLevel: 0,
         },
       );
       assert.equal(alternateResponse.status, 201);
       const alternate = await alternateResponse.json();
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            "/record-versions/" + alternate.id,
+            5,
+            { status: "published" },
+            { ifMatch: 1 },
+          )
+        ).status,
+        409,
+      );
+      const publish = await approveGovernance(
+        call,
+        "/record-versions/" + alternate.id,
+        5,
+        6,
+        "publish",
+        { status: "published" },
+        1,
+      );
+      const published = await call(
+        "PUT",
+        "/record-versions/" + alternate.id,
+        5,
+        publish,
+        { ifMatch: 1 },
+      );
+      assert.equal(published.status, 200, await published.clone().text());
       const switchDefault = await call(
         "PUT",
         `/records/${recordId}/default-version`,
         5,
-        { versionId: alternate.id, versionRevision: 1 },
+        { versionId: alternate.id, versionRevision: 2 },
         { idempotencyKey: "fixture-switch-default-alt", ifMatch: 1 },
       );
       assert.equal(switchDefault.status, 200);
@@ -864,11 +959,25 @@ for (const root of roots) {
         )
         .run(recordId);
 
+      assert.equal(
+        (await call("DELETE", `/records/${recordId}`, 5, {}, { ifMatch: 3 }))
+          .status,
+        409,
+      );
+      const deletionDecision = await approveGovernance(
+        call,
+        `/records/${recordId}`,
+        5,
+        1,
+        "delete",
+        {},
+        3,
+      );
       const deletion = await call(
         "DELETE",
         `/records/${recordId}`,
         5,
-        undefined,
+        deletionDecision,
         { idempotencyKey: "synthetic-delete-event-0001", ifMatch: 3 },
       );
       assert.equal(deletion.status, 200);
@@ -877,7 +986,7 @@ for (const root of roots) {
         "DELETE",
         `/records/${recordId}`,
         5,
-        undefined,
+        deletionDecision,
         { idempotencyKey: "synthetic-delete-event-0001", ifMatch: 3 },
       );
       assert.equal(repeatedDeletion.status, 200);
@@ -921,8 +1030,23 @@ for (const root of roots) {
             "SELECT COUNT(*) AS count FROM biography_revisions WHERE biography_id=(SELECT id FROM biographies WHERE owner_user_id=3)",
           )
           .get().count,
-        1,
+        0,
+        "formal deletion must not create a new snapshot containing a deleted association",
       );
+      assert.equal(
+        adapter.database
+          .prepare("SELECT revision FROM biographies WHERE owner_user_id=3")
+          .get().revision,
+        2,
+        "clearing the related record still advances the linked biography revision",
+      );
+      const formalDeletion = adapter.database
+        .prepare(
+          "SELECT status,changes_json FROM editorial_governance WHERE id=?",
+        )
+        .get(deletionDecision.governance_request_id);
+      assert.equal(formalDeletion.status, "executed");
+      assert.equal(formalDeletion.changes_json, null);
       assert.equal(
         adapter.database
           .prepare(
@@ -4170,12 +4294,21 @@ for (const root of roots) {
         ).status,
         409,
       );
+      const committeeDecision = await approveGovernance(
+        call,
+        "/committee-history/70",
+        5,
+        1,
+        "delete",
+        {},
+        1,
+      );
       const key = "synthetic-committee-delete";
       const result = await call(
         "DELETE",
         "/committee-history/70",
         5,
-        undefined,
+        committeeDecision,
         { ifMatch: 1, idempotencyKey: key },
       );
       assert.equal(result.status, 200);
@@ -4188,7 +4321,7 @@ for (const root of roots) {
         "DELETE",
         "/committee-history/70",
         5,
-        undefined,
+        committeeDecision,
         { ifMatch: 1, idempotencyKey: key },
       );
       assert.equal(replay.status, 200);
@@ -4650,13 +4783,30 @@ for (const root of roots) {
       assert.equal(oldList.length, 110);
       env.ALLOW_RESTRICTED_RECORD_ACCESS = "true";
       env.PUBLIC_ARTIFACT_RELEASE_APPROVED = "true";
-      const updated = await appCall(
+      const rejected = await appCall(
         impl,
         env,
         "PUT",
         "/records/access-level",
         1,
         { recordIds: ids, accessLevel: 1 },
+      );
+      assert.equal(rejected.status, 409);
+      assert.equal(
+        adapter.database
+          .prepare(
+            "SELECT COUNT(*) AS n FROM records WHERE id>=1000 AND access_level=1",
+          )
+          .get().n,
+        0,
+      );
+      const updated = await appCall(
+        impl,
+        env,
+        "PUT",
+        "/records/access-level",
+        1,
+        { recordIds: ids, accessLevel: 3 },
       );
       assert.equal(updated.status, 200);
       assert.equal((await updated.json()).updated, 110);
@@ -4671,7 +4821,7 @@ for (const root of roots) {
       assert.equal(
         adapter.database
           .prepare(
-            "SELECT COUNT(*) AS n FROM record_versions WHERE record_id>=1000 AND access_level=1",
+            "SELECT COUNT(*) AS n FROM record_versions WHERE record_id>=1000 AND access_level=3",
           )
           .get().n,
         110,

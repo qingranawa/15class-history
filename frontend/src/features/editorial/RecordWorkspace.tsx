@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import {
   lazy,
@@ -130,7 +131,7 @@ function SelectedRecord({
   close: () => void;
   startEditing: boolean;
   onEditOriginal: () => void;
-  onSaved: () => void;
+  onSaved: (message?: string) => void;
   query: UseQueryResult<Version[]>;
 }) {
   const { identity } = useEditor();
@@ -166,9 +167,9 @@ function SelectedRecord({
               row={row}
               original={original}
               cancel={close}
-              finish={async () => {
+              finish={async (message) => {
                 await refresh();
-                onSaved();
+                onSaved(message);
               }}
             />
           </Suspense>
@@ -249,7 +250,9 @@ export function RecordWorkspace({
       )
       ?.focus();
   }, [selection]);
+  const [governanceNotice, setGovernanceNotice] = useState("");
   function select(id: number | null, edit = false, returnToDetails = false) {
+    if (edit) setGovernanceNotice("");
     const next = id === null ? null : { id, edit, returnToDetails };
     current.current = next;
     focusOnOpen.current = next !== null;
@@ -397,8 +400,9 @@ export function RecordWorkspace({
           onEditOriginal={() => {
             if (confirmDiscard()) select(row.id, true, true);
           }}
-          onSaved={() => {
+          onSaved={(message) => {
             if (isCurrent()) {
+              if (message) setGovernanceNotice(message);
               if (independentEdit && selection?.edit) {
                 closeDetails(true);
                 return;
@@ -517,6 +521,18 @@ export function RecordWorkspace({
             : headings[mode]}
         </h2>
       </header>
+      {governanceNotice && <p role="status">{governanceNotice}</p>}
+      {mode === "review" && (
+        <Link
+          to="/admin?tab=published"
+          onClick={(event) => {
+            if (!confirmDiscard()) event.preventDefault();
+          }}
+          className="text-link"
+        >
+          审定已发布史事的修订申请 →
+        </Link>
+      )}
       {!editingOriginal && (
         <SearchToolbar
           title="稿件"

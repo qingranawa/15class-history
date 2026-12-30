@@ -12,6 +12,11 @@ import {
   getRecordAccessLevel,
 } from "../middleware.js";
 import {
+  governancePath,
+  handleGovernance,
+  governanceMutation,
+} from "./governance.js";
+import {
   collectionRows,
   executeIdempotentMutation,
   expectedRevision,
@@ -636,6 +641,29 @@ export async function handleUpdateRecord(request, env, recordId) {
     }
   }
 
+  const formalChange =
+    record.status === "approved" &&
+    (accessLevel < Number(record.access_level || 0) ||
+      title !== record.title ||
+      grade !== record.grade ||
+      content !== record.content ||
+      honorific !== record.honorific ||
+      notes !== record.notes ||
+      date !== record.date ||
+      type !== record.type ||
+      (relation && relation.value !== record.related_character_ids));
+  const governance = formalChange
+    ? await governanceMutation(
+        request,
+        env,
+        auth,
+        "records",
+        record,
+        "revise",
+        body,
+      )
+    : null;
+  if (governance?.response) return governance.response;
   const fields = [
     title,
     grade,
@@ -656,6 +684,7 @@ export async function handleUpdateRecord(request, env, recordId) {
   }
   sql += `, revision=revision+1, last_mutation_token=?, updated_at=datetime('now') WHERE id=? AND revision=?
     AND EXISTS (SELECT 1 FROM record_versions WHERE record_id=? AND is_original=1)`;
+  if (governance) sql += " AND " + governance.sql;
   const originalChanged =
     content !== record.content ||
     notes !== record.notes ||
@@ -663,12 +692,14 @@ export async function handleUpdateRecord(request, env, recordId) {
     accessLevel !== Number(record.access_level || 0) ||
     status !== record.status;
   const updateStatements = [
+    ...(governance ? [governance.statement] : []),
     env.DB.prepare(sql).bind(
       ...fields,
       mutationToken,
       recordId,
       expected.value,
       recordId,
+      ...(governance?.args || []),
     ),
   ];
   if (originalChanged) {
@@ -704,7 +735,9 @@ export async function handleUpdateRecord(request, env, recordId) {
     ).bind(
       auth.user.id,
       recordId,
-      `更新史事「${title}」`,
+      governance
+        ? `依治理事项 ${governance.id} 执行正式修订`
+        : `更新史事「${title}」`,
       recordId,
       mutationToken,
     ),
@@ -738,8 +771,13 @@ export async function handleUpdateRecord(request, env, recordId) {
     );
   }
 
+  updateStatements.push(
+    env.DB.prepare(
+      `UPDATE editorial_governance SET status='stale',changes_json=NULL,reason='原目标修订已经变化',decision_reference=NULL,revision=revision+1 WHERE status IN ('pending','approved') AND ((target_type='record' AND target_id=?) OR (target_type='record_version' AND target_id IN (SELECT id FROM record_versions WHERE record_id=?))) AND EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`,
+    ).bind(recordId, recordId, recordId, mutationToken),
+  );
   const results = await env.DB.batch(updateStatements);
-  if (Number(results[0].meta?.changes || 0) !== 1) {
+  if (Number(results[governance ? 1 : 0].meta?.changes || 0) !== 1) {
     const latest = await env.DB.prepare(
       "SELECT revision FROM records WHERE id=?",
     )
@@ -748,7 +786,11 @@ export async function handleUpdateRecord(request, env, recordId) {
     return revisionConflict(latest?.revision);
   }
 
-  return jsonResponse({ message: "更新成功", revision: expected.value + 1 });
+  return jsonResponse({
+    message: "更新成功",
+    revision: expected.value + 1,
+    ...(governance ? { governance_id: governance.id } : {}),
+  });
 }
 
 /** DELETE /api/records/:id —— 删除史事 */
@@ -759,9 +801,7 @@ export async function handleDeleteRecord(request, env, recordId) {
   const roleErr = requireRole(auth.user, "SupervisorGeneral");
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
 
-  const record = await env.DB.prepare(
-    "SELECT title, access_level, revision FROM records WHERE id = ?",
-  )
+  const record = await env.DB.prepare("SELECT * FROM records WHERE id = ?")
     .bind(recordId)
     .first();
   if (!record) return errorResponse("记录不存在", 404);
@@ -780,19 +820,42 @@ export async function handleDeleteRecord(request, env, recordId) {
   if (expected.value !== Number(record.revision))
     return revisionConflict(record.revision);
 
+  const governance =
+    record.status === "approved"
+      ? await governanceMutation(
+          request,
+          env,
+          auth,
+          "records",
+          record,
+          "delete",
+          (await parseBody(request)) || {},
+        )
+      : null;
+  if (governance?.response) return governance.response;
   const actorId = auth.user.id;
   const revision = expected.value;
   const mutationGate =
-    "EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)";
+    "EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)" +
+    (governance ? " AND " + governance.sql : "");
+  const mutationArgs = governance?.args || [];
   const statements = [
+    ...(governance ? [governance.statement] : []),
     env.DB.prepare(
       `INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
       SELECT b.id, ?, 'committee', json_object('characterId', b.character_id, 'title', b.title, 'body', b.body,
         'relatedRecordIds', json(b.related_record_ids), 'accessLevel', b.access_level, 'status', b.status)
       FROM biographies b WHERE b.deleted_at IS NULL AND json_valid(b.related_record_ids)
         AND EXISTS (SELECT 1 FROM json_each(b.related_record_ids) WHERE CAST(value AS INTEGER)=?)
-        AND ${mutationGate}`,
-    ).bind(actorId, recordId, recordId, revision),
+        AND ${mutationGate} AND ?=0`,
+    ).bind(
+      actorId,
+      recordId,
+      recordId,
+      revision,
+      ...mutationArgs,
+      governance ? 1 : 0,
+    ),
     env.DB.prepare(
       `UPDATE biographies AS b SET related_record_ids=(
         SELECT json_group_array(value) FROM json_each(b.related_record_ids) WHERE CAST(value AS INTEGER)<>?),
@@ -800,7 +863,7 @@ export async function handleDeleteRecord(request, env, recordId) {
       WHERE b.deleted_at IS NULL AND json_valid(b.related_record_ids)
         AND EXISTS (SELECT 1 FROM json_each(b.related_record_ids) WHERE CAST(value AS INTEGER)=?)
         AND ${mutationGate}`,
-    ).bind(recordId, recordId, recordId, revision),
+    ).bind(recordId, recordId, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `UPDATE committee_history AS h SET related_record_ids=(
         SELECT json_group_array(value) FROM json_each(h.related_record_ids) WHERE CAST(value AS INTEGER)<>?),
@@ -808,7 +871,7 @@ export async function handleDeleteRecord(request, env, recordId) {
       WHERE h.deleted_at IS NULL AND json_valid(h.related_record_ids)
         AND EXISTS (SELECT 1 FROM json_each(h.related_record_ids) WHERE CAST(value AS INTEGER)=?)
         AND ${mutationGate}`,
-    ).bind(recordId, recordId, recordId, revision),
+    ).bind(recordId, recordId, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `UPDATE commemorations AS c SET related_record_ids=(
         SELECT json_group_array(value) FROM json_each(c.related_record_ids) WHERE CAST(value AS INTEGER)<>?),
@@ -816,49 +879,71 @@ export async function handleDeleteRecord(request, env, recordId) {
       WHERE c.deleted_at IS NULL AND json_valid(c.related_record_ids)
         AND EXISTS (SELECT 1 FROM json_each(c.related_record_ids) WHERE CAST(value AS INTEGER)=?)
         AND ${mutationGate}`,
-    ).bind(recordId, recordId, recordId, revision),
+    ).bind(recordId, recordId, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
       SELECT ?, 'remove_deleted_record_from_topic', 'topic', tr.topic_id, ? FROM topic_records tr
       WHERE tr.record_id=? AND ${mutationGate}`,
     ).bind(
       actorId,
-      `删除史事「${record.title}」后清除专题关联`,
+      governance
+        ? "依正式删除决定清理专题关联"
+        : `删除史事「${record.title}」后清除专题关联`,
       recordId,
       recordId,
       revision,
+      ...mutationArgs,
     ),
     env.DB.prepare(
       `UPDATE topics SET revision=revision+1, updated_at=datetime('now')
       WHERE deleted_at IS NULL AND id IN (SELECT topic_id FROM topic_records WHERE record_id=?) AND ${mutationGate}`,
-    ).bind(recordId, recordId, revision),
+    ).bind(recordId, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `DELETE FROM topic_records WHERE record_id=? AND ${mutationGate}`,
-    ).bind(recordId, recordId, revision),
+    ).bind(recordId, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `UPDATE timeline_entries SET removed_at=datetime('now'), revision=revision+1
       WHERE source_type='record' AND source_id=? AND removed_at IS NULL AND ${mutationGate}`,
-    ).bind(recordId, recordId, revision),
+    ).bind(recordId, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `DELETE FROM record_relations WHERE (source_record_id=? OR target_record_id=?) AND ${mutationGate}`,
-    ).bind(recordId, recordId, recordId, revision),
+    ).bind(recordId, recordId, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `DELETE FROM record_default_versions WHERE record_id=? AND ${mutationGate}`,
-    ).bind(recordId, recordId, revision),
+    ).bind(recordId, recordId, revision, ...mutationArgs),
+    ...(governance
+      ? [
+          env.DB.prepare(
+            `UPDATE editorial_governance SET changes_json=NULL,decision_reference=NULL,reason='原史事依法删除',status=CASE WHEN status IN ('pending','approved','follow_up_pending') THEN 'stale' ELSE status END WHERE target_type='record_version' AND target_id IN (SELECT id FROM record_versions WHERE record_id=?) AND ${mutationGate}`,
+          ).bind(recordId, recordId, revision, ...mutationArgs),
+        ]
+      : []),
     env.DB.prepare(
       `DELETE FROM record_versions WHERE record_id=? AND ${mutationGate}`,
-    ).bind(recordId, recordId, revision),
-    env.DB.prepare("DELETE FROM records WHERE id=? AND revision=?").bind(
-      recordId,
-      revision,
-    ),
+    ).bind(recordId, recordId, revision, ...mutationArgs),
+    env.DB.prepare(
+      `DELETE FROM records WHERE id=? AND revision=? AND ${mutationGate}`,
+    ).bind(recordId, revision, recordId, revision, ...mutationArgs),
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
       SELECT ?, 'delete_record', 'record', ?, ? WHERE changes()=1`,
-    ).bind(actorId, recordId, `删除史事「${record.title}」并清理版本及关联`),
+    ).bind(
+      actorId,
+      recordId,
+      governance
+        ? `依治理事项 ${governance.id} 完成删除与关联清理`
+        : `删除史事「${record.title}」并清理版本及关联`,
+    ),
+    ...(governance
+      ? [
+          env.DB.prepare(
+            "UPDATE editorial_governance SET changes_json=NULL,decision_reference=NULL,reason=CASE WHEN id=? THEN '依法删除：原理由不另存' ELSE '原史事已删除' END,status=CASE WHEN status IN ('pending','approved','follow_up_pending') THEN 'stale' ELSE status END WHERE target_type='record' AND target_id=? AND NOT EXISTS(SELECT 1 FROM records WHERE id=?)",
+          ).bind(governance.id, recordId, recordId),
+        ]
+      : []),
   ];
   const results = await env.DB.batch(statements);
-  if (Number(results[11].meta?.changes || 0) !== 1) {
+  if (Number(results[governance ? 13 : 11].meta?.changes || 0) !== 1) {
     const latest = await env.DB.prepare(
       "SELECT revision FROM records WHERE id=?",
     )
@@ -1056,7 +1141,7 @@ export async function handleBulkAccessLevel(request, env) {
   if (targetAccessError)
     return errorResponse(targetAccessError.error, targetAccessError.status);
   const { results } = await env.DB.prepare(
-    `SELECT id, title, access_level, revision FROM records
+    `SELECT id, title, access_level, revision, status FROM records
     WHERE id IN (SELECT value FROM json_each(?)) AND access_level<=?`,
   )
     .bind(JSON.stringify(ids), getRecordAccessLevel(auth.user, request))
@@ -1066,6 +1151,17 @@ export async function handleBulkAccessLevel(request, env) {
   const changes = results.filter(
     (record) => Number(record.access_level || 0) !== accessLevel,
   );
+  if (
+    changes.some(
+      (record) =>
+        record.status === "approved" &&
+        accessLevel < Number(record.access_level || 0),
+    )
+  )
+    return errorResponse(
+      "扩大已正式史事公开范围须逐项办理治理，不执行整批",
+      409,
+    );
   if (!changes.length) return jsonResponse({ updated: 0 });
   const token = crypto.randomUUID();
   const statements = [];
@@ -1103,6 +1199,11 @@ export async function handleBulkAccessLevel(request, env) {
       ),
     );
   }
+  statements.push(
+    env.DB.prepare(
+      `UPDATE editorial_governance SET status='stale',changes_json=NULL,reason='原目标修订已经变化',decision_reference=NULL,revision=revision+1 WHERE status IN ('pending','approved') AND ((target_type='record' AND target_id IN (SELECT id FROM records WHERE last_mutation_token=?)) OR (target_type='record_version' AND target_id IN (SELECT v.id FROM record_versions v JOIN records r ON r.id=v.record_id WHERE r.last_mutation_token=?)))`,
+    ).bind(token, token),
+  );
   const applied = await env.DB.batch(statements);
   const updated = changes.filter(
     (_, index) => Number(applied[index * 3]?.meta?.changes || 0) === 1,
@@ -1154,6 +1255,14 @@ async function dispatchRecordsRoute(request, env, path) {
 
 /** 所有史事写操作统一经过当前用户授权、幂等日志和具体路由校验。 */
 export async function handleRecordsRoute(request, env, path) {
+  const governance = governancePath(path);
+  if (governance)
+    return handleGovernance(
+      request,
+      env,
+      governance,
+      executeIdempotentMutation,
+    );
   if (!isRecordMutation(request.method, path))
     return dispatchRecordsRoute(request, env, path);
   const auth = await withAuth(request, env);

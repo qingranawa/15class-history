@@ -532,11 +532,16 @@ for (const [name, load] of roots) {
           ).status,
           409,
         );
+        assert.equal(
+          (await call("DELETE", "/api/records/10", 1, {}, 0, randomUUID()))
+            .status,
+          409,
+        );
         const deleted = await call(
           "DELETE",
           "/api/records/10",
           1,
-          undefined,
+          { rights_case_id: id },
           0,
           randomUUID(),
         );

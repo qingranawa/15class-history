@@ -86,6 +86,36 @@ for (const [name, load] of [
           .status,
         403,
       );
+      async function approveRevision(changes, revision) {
+        const requested = await call(
+          1,
+          "POST",
+          "/records/10/governance",
+          {
+            operation: "revise",
+            changes,
+            reason: "合成正式修订依据",
+            major_dispute: false,
+          },
+          revision,
+        );
+        assert.equal(requested.status, 201, await requested.clone().text());
+        const application = await requested.json();
+        const reviewed = await call(
+          3,
+          "PUT",
+          "/records/10/governance/" + application.id + "/review",
+          {
+            action: "approve",
+            decision_reference: "合成独立审定依据",
+            review_confirmed: true,
+            collective_confirmed: false,
+          },
+          application.revision,
+        );
+        assert.equal(reviewed.status, 200, await reviewed.clone().text());
+        return { ...changes, governance_request_id: application.id };
+      }
       const payload = {
         title: "修改标题",
         grade: "九下",
@@ -97,7 +127,17 @@ for (const [name, load] of [
         accessLevel: 6,
         related_character_ids: [],
       };
-      const saved = await call(1, "PUT", "/records/10", payload, 0);
+      assert.equal(
+        (await call(1, "PUT", "/records/10", payload, 0)).status,
+        409,
+      );
+      const saved = await call(
+        1,
+        "PUT",
+        "/records/10",
+        await approveRevision(payload, 0),
+        0,
+      );
       assert.equal(saved.status, 200, await saved.clone().text());
       const stored = db.database
         .prepare("SELECT * FROM records WHERE id=10")
@@ -141,10 +181,15 @@ for (const [name, load] of [
         (await call(1, "PUT", "/records/10", { status: "draft" }, 1)).status,
         403,
       );
-      const concurrent = await Promise.all([
-        call(1, "PUT", "/records/10", { title: "并发甲" }, 1),
-        call(1, "PUT", "/records/10", { title: "并发乙" }, 1),
-      ]);
+      const concurrentlyApproved = [
+        await approveRevision({ title: "并发甲" }, 1),
+        await approveRevision({ title: "并发乙" }, 1),
+      ];
+      const concurrent = await Promise.all(
+        concurrentlyApproved.map((body) =>
+          call(1, "PUT", "/records/10", body, 1),
+        ),
+      );
       assert.deepEqual(
         concurrent.map((response) => response.status).sort(),
         [200, 409],
@@ -202,6 +247,18 @@ for (const [name, load] of [
             recordIds: [10],
             accessLevel: 4,
           })
+        ).status,
+        409,
+      );
+      assert.equal(
+        (
+          await call(
+            1,
+            "PUT",
+            "/records/10",
+            await approveRevision({ accessLevel: 4 }, 2),
+            2,
+          )
         ).status,
         200,
       );

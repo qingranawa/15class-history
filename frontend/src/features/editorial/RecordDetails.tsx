@@ -1,4 +1,10 @@
 import {
+  GovernancePanel,
+  RevisionPolicyFields,
+  isGovernanceLeader,
+  revisionRequest,
+} from "./GovernancePanel";
+import {
   useId,
   useRef,
   useState,
@@ -42,6 +48,7 @@ function VersionForm({
   runVersionMutation: VersionMutation;
 }) {
   const { identity, write, beginFormSave, commitFormSave } = useEditor();
+  const [urgentRevision, setUrgentRevision] = useState(false);
   const submitted = useRef<DirtySnapshot | null>(null);
   const confirmed = useRef(false);
   const acknowledgement = useRef<DirtySnapshot | null>(null);
@@ -78,22 +85,40 @@ function VersionForm({
       submitted.current = beginFormSave(form);
       confirmed.current = false;
       return save.run(async () => {
-        await write(
-          row
-            ? `/api/record-versions/${row.id}`
-            : `/api/records/${parent.id}/versions`,
-          row ? "PUT" : "POST",
-          {
-            name,
-            sortOrder,
-            body: get(data, "body"),
-            notes: get(data, "notes"),
-            commentary: get(data, "commentary"),
-            accessLevel: Number(get(data, "level")),
-            status: get(data, "status"),
-          },
-          row?.revision,
-        );
+        const payload = {
+          name,
+          sortOrder,
+          body: get(data, "body"),
+          notes: get(data, "notes"),
+          commentary: get(data, "commentary"),
+          accessLevel: Number(get(data, "level")),
+          status:
+            row?.status === "published"
+              ? get(data, "status")
+              : (row?.status ?? "draft"),
+        };
+        if (row && row.status !== "draft") {
+          const request = revisionRequest(
+            data,
+            payload,
+            isGovernanceLeader(identity.role),
+            row.access_level,
+          );
+          await write(
+            `/api/record-versions/${row.id}${request.urgent ? "" : "/governance"}`,
+            request.urgent ? "PUT" : "POST",
+            request.body,
+            row.revision,
+          );
+        } else
+          await write(
+            row
+              ? `/api/record-versions/${row.id}`
+              : `/api/records/${parent.id}/versions`,
+            row ? "PUT" : "POST",
+            payload,
+            row?.revision,
+          );
         confirmed.current = true;
       });
     });
@@ -135,16 +160,33 @@ function VersionForm({
           max={recordManagementLevel(identity)}
           value={row?.access_level ?? parent.access_level}
         />
-        <label>
-          状态
-          <Select name="status" defaultValue={row?.status ?? "draft"}>
-            <option value="draft">草稿</option>
-            <option value="published">发布</option>
-            <option value="withdrawn">撤回</option>
-          </Select>
-        </label>
+        {row && row.status !== "draft" ? (
+          <>
+            <RevisionPolicyFields
+              leader={isGovernanceLeader(identity.role)}
+              onUrgentChange={setUrgentRevision}
+            />
+            {row.status === "published" && (
+              <label>
+                拟变更发布状态
+                <Select name="status" defaultValue="published">
+                  <option value="published">保持发布</option>
+                  <option value="withdrawn">申请撤回</option>
+                </Select>
+              </label>
+            )}
+          </>
+        ) : (
+          <p>先保存未发布版本，再申请正式审定。</p>
+        )}
         <Button variant="unstyled" type="submit">
-          {row ? "保存阅读版本" : "添加阅读版本"}
+          {row && row.status !== "draft"
+            ? urgentRevision
+              ? "确认先行修订"
+              : "提交修订"
+            : row
+              ? "保存阅读版本"
+              : "添加阅读版本"}
         </Button>
       </fieldset>
       {save.note}
@@ -175,7 +217,7 @@ function VersionCard({
   busy: boolean;
   runVersionMutation: VersionMutation;
 }) {
-  const { write } = useEditor();
+  const { write, identity } = useEditor();
   const save = useSave(finish);
   const [compare, setCompare] = useState(false);
   const compareId = useId();
@@ -252,6 +294,34 @@ function VersionCard({
           {row.notes && <p className="editorial-prose">{row.notes}</p>}
         </>
       )}
+      {!row.is_original && !busy && (
+        <GovernancePanel
+          base={`/api/record-versions/${row.id}`}
+          revision={row.revision}
+          current={{
+            name: row.name,
+            body: row.body,
+            notes: row.notes,
+            commentary: row.commentary,
+            accessLevel: row.access_level,
+            status: row.status,
+            sortOrder: row.sort_order,
+          }}
+          canRequestPublish={editable && row.status !== "published"}
+          canRequestDelete={editable && row.status !== "draft"}
+          canExecute={editable}
+          protection={
+            editable && row.status !== "draft"
+              ? {
+                  value: row.access_level,
+                  max: recordManagementLevel(identity),
+                }
+              : undefined
+          }
+          refresh={finish}
+          beforeExecute={leaveEditor}
+        />
+      )}
       {editable && (
         <div className="editorial-actions">
           {!row.is_original && (
@@ -288,7 +358,7 @@ function VersionCard({
                 设为默认阅读版本
               </Button>
             )}
-          {!row.is_original && (
+          {!row.is_original && row.status === "draft" && (
             <Button
               variant="unstyled"
               type="button"
@@ -506,7 +576,8 @@ export function RecordDetails({
             disabled={versionBusy}
             onClick={onEditOriginal}
           >
-            <Pencil size={16} aria-hidden="true" /> 编辑原文
+            <Pencil size={16} aria-hidden="true" />{" "}
+            {row.status === "approved" ? "申请修订原文" : "编辑原文"}
           </Button>
         )}
       </div>
@@ -646,7 +717,26 @@ export function RecordDetails({
           )}
         </>
       )}
-      {supervisor && mode !== "review" && (
+      {row.status === "approved" && !target && !versionBusy && (
+        <GovernancePanel
+          base={`/api/records/${row.id}`}
+          revision={row.revision}
+          current={{
+            title: row.title,
+            grade: row.grade,
+            type: row.type,
+            date: row.date,
+            content: original?.body,
+            notes: original?.notes,
+            honorific: original?.commentary,
+            accessLevel: row.access_level,
+          }}
+          canRequestDelete={supervisor}
+          canExecute={supervisor}
+          refresh={finish}
+        />
+      )}
+      {row.status !== "approved" && supervisor && mode !== "review" && (
         <Button
           variant="unstyled"
           type="button"

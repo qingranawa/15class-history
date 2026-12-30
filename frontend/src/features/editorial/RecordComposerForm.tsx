@@ -1,4 +1,9 @@
 import {
+  RevisionPolicyFields,
+  isGovernanceLeader,
+  revisionRequest,
+} from "./GovernancePanel";
+import {
   useEffect,
   useLayoutEffect,
   useRef,
@@ -69,7 +74,7 @@ function RecordForm({
 }: {
   record?: RecordRow;
   original?: Version;
-  finish: () => Promise<unknown>;
+  finish: (message?: string) => Promise<unknown>;
   relation?: { editor: ReactNode; saveRelations: () => Promise<void> };
   cancel?: () => void;
 }) {
@@ -82,9 +87,11 @@ function RecordForm({
     confirmDiscard,
   } = useEditor();
   const [recordSaved, setRecordSaved] = useState(false);
+  const [urgentRevision, setUrgentRevision] = useState(false);
   const savedRef = useRef(false);
+  const resultMessage = useRef<string | undefined>(undefined);
   const save = useSave(async () => {
-    await finish();
+    await finish(resultMessage.current);
     clearDirty();
     refreshQueries();
   }, !!relation);
@@ -205,13 +212,31 @@ function RecordForm({
       return;
     void save.run(async () => {
       if (!savedRef.current) {
-        await write(
-          record ? `/api/records/${record.id}` : "/api/records",
-          record ? "PUT" : "POST",
-          payload,
-          record?.revision,
-          true,
-        );
+        if (record?.status === "approved") {
+          const request = revisionRequest(
+            data,
+            payload,
+            isGovernanceLeader(identity.role),
+            record.access_level,
+          );
+          await write(
+            `/api/records/${record.id}${request.urgent ? "" : "/governance"}`,
+            request.urgent ? "PUT" : "POST",
+            request.body,
+            record.revision,
+            true,
+          );
+          resultMessage.current = request.urgent
+            ? "先行修订已确认执行；仍须登记独立后续审议。"
+            : "修订申请已提交，尚未改变原文。打开史事详情查看审定进度。";
+        } else
+          await write(
+            record ? `/api/records/${record.id}` : "/api/records",
+            record ? "PUT" : "POST",
+            payload,
+            record?.revision,
+            true,
+          );
         if (relation) {
           savedRef.current = true;
           setRecordSaved(true);
@@ -256,7 +281,15 @@ function RecordForm({
             save.blocked || (manual && (!people.isSuccess || people.isFetching))
           }
         >
-          {recordSaved ? "继续保存关联" : record ? "保存史事原文" : "创建稿件"}
+          {recordSaved
+            ? "继续保存关联"
+            : record?.status === "approved"
+              ? urgentRevision
+                ? "确认先行修订"
+                : "提交修订申请"
+              : record
+                ? "保存史事原文"
+                : "创建稿件"}
         </Button>
       }
       status={
@@ -472,14 +505,21 @@ function RecordForm({
             创建后直接提交审核
           </label>
         )}
+        {record?.status === "approved" && (
+          <RevisionPolicyFields
+            leader={isGovernanceLeader(identity.role)}
+            onUrgentChange={setUrgentRevision}
+          />
+        )}
         {relation?.editor}
       </section>
     </EditorialComposer>
   );
 }
-type ComposerProps = { finish: () => Promise<unknown>; cancel: () => void } & (
-  { row: RecordRow; original: Version } | { row?: never; original?: never }
-);
+type ComposerProps = {
+  finish: (message?: string) => Promise<unknown>;
+  cancel: () => void;
+} & ({ row: RecordRow; original: Version } | { row?: never; original?: never });
 export default function RecordComposer({
   row,
   original,
@@ -487,6 +527,15 @@ export default function RecordComposer({
   finish,
 }: ComposerProps) {
   if (!row || !original) return <RecordForm cancel={cancel} finish={finish} />;
+  if (row.status === "approved")
+    return (
+      <RecordForm
+        record={row}
+        original={original}
+        cancel={cancel}
+        finish={finish}
+      />
+    );
   return (
     <RecordRelationEditor recordId={row.id} loading={<RecordEditorSkeleton />}>
       {(relation) => (
