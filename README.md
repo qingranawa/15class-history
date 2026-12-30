@@ -10,22 +10,22 @@
 
 ## 页面与入口
 
-| 路由                                                                 | 用途                                                 |
-| -------------------------------------------------------------------- | ---------------------------------------------------- |
-| `/`                                                                  | 史事、搜索、学期、人物、列传、年表、专题与统计等栏目 |
-| `/records/:recordId`                                                 | 史事深层链接                                         |
-| `/login`、`/account`                                                 | 登录注册、账户与身份绑定（账号中心含我的工单）       |
-| `/submit`、`/editorial`、`/admin`                                    | 投稿、编纂与管理（按服务端权限及入口条件）           |
-| `/admin?tab=materials`                                               | 素材列表、搜索筛选、详情预览与整理操作               |
-| `/admin?tab=recruitment`、`/admin?tab=tickets`、`/admin?tab=reports` | 招募管理、权利事项办理与监护核验（仅相应授权人员）   |
-| `/principle`、`/guide`、`/contribute`                                | 编纂宪章、使用指南、投稿指南                         |
-| `/joinus`                                                            | 岗位详情、咨询与负责人联系入口                       |
-| `/joinus/apply`、`/joinus/apply/:id`                                 | 独立岗位申请、本人申请进度、补充材料与撤回           |
-| `/rights`                                                            | 权利告知、六类权益事务及服务导航                     |
-| `/rights/ticket`、`/rights/records`                                  | 专用工单办理、本人史事授权查询                       |
-| `/rights/query`、`/rights/report`                                    | 凭账号或安全凭证查工单、独立监督举报                 |
-| `/account?tab=tickets`                                               | 本人提交的工单与办理时间线                           |
-| `/mcp-connect`                                                       | Agent MCP 自助接入                                   |
+| 路由                                                                 | 用途                                                             |
+| -------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `/`                                                                  | 史事、搜索、学期、人物（关系图谱）、列传、年表、专题与统计等栏目 |
+| `/records/:recordId`                                                 | 史事深层链接                                                     |
+| `/login`、`/account`                                                 | 登录注册、账户与身份绑定（账号中心含我的工单）                   |
+| `/submit`、`/editorial`、`/admin`                                    | 投稿、编纂与管理（按服务端权限及入口条件）                       |
+| `/admin?tab=materials`                                               | 素材列表、搜索筛选、详情预览与整理操作                           |
+| `/admin?tab=recruitment`、`/admin?tab=tickets`、`/admin?tab=reports` | 招募管理、权利事项办理与监护核验（仅相应授权人员）               |
+| `/principle`、`/guide`、`/contribute`                                | 编纂宪章、使用指南、投稿指南                                     |
+| `/joinus`                                                            | 岗位详情、咨询与负责人联系入口                                   |
+| `/joinus/apply`、`/joinus/apply/:id`                                 | 独立岗位申请、本人申请进度、补充材料与撤回                       |
+| `/rights`                                                            | 权利告知、六类权益事务及服务导航                                 |
+| `/rights/ticket`、`/rights/records`                                  | 专用工单办理、本人史事授权查询                                   |
+| `/rights/query`、`/rights/report`                                    | 凭账号或安全凭证查工单、独立监督举报                             |
+| `/account?tab=tickets`                                               | 本人提交的工单与办理时间线                                       |
+| `/mcp-connect`                                                       | Agent MCP 自助接入                                               |
 
 | `/announcements`、`/announcements/:id` | 公告与文件中心、正式公告详情 |
 | `/announcements/documents`、`/announcements/documents/:id` | 委员会文件目录、正文及版本 |

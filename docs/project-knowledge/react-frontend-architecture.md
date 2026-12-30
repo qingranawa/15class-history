@@ -59,6 +59,14 @@ Canvas 只用于 `PeopleGraph` 的关系图绘制和 `ShareRecord` 的分享图�
 `npm run check:feature-parity`，业务行为证据列于
 [`feature-parity-contract.json`](../qa/feature-parity-contract.json)。
 
+史事分享在原 `ShareRecord` 入口独立以匿名请求重新核查母史事及可公开阅读版本，
+仅为已审定的零级母史事与已发布的零级版本生成图片。独立本地 Canvas 史页模板
+使用 1200 px 版心、随内容自动增高、卷首/卷身/卷末三段装帧，并输出该公开版本的
+正文、非空史评及史官注释；原文二维码在浏览器内编码，不请求第三方服务。
+单页不超过 4096 px；超长内容分页并将完整 PNG 页合为一个 ZIP 下载，
+避免移动浏览器拦截多个自动下载。输出字体复用本机可用中文宋体/无衬线字体与
+页面字体加载状态，不联网下载字体，也不将界面导航及评论控件导出。
+
 ## 生产构建
 
 根命令 `npm run build:pages:react` 安装前端 lockfile 并执行严格类型检查、Vite

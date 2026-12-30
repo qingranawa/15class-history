@@ -632,6 +632,14 @@ async function mutate(request, env, c, a, id, withdraw) {
       : await projection(env, updated, "admin", c, a),
   );
 }
+// Scheduler-specific revalidation: an isolated flag cannot authorize deletion.
+export async function runScheduledCommentRetention(env) {
+  if (env.RECORD_COMMENTS_RETENTION_APPROVED !== "true") return false;
+  const current = await policy(env);
+  if (!current.policy_approved) return false;
+  await purgeExpiredComments(env);
+  return true;
+}
 export async function purgeExpiredComments(env) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM record_comments WHERE expires_at<=?").bind(

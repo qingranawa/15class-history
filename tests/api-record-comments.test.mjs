@@ -110,6 +110,51 @@ for (const [name, load] of roots)
       env.RECORD_COMMENTS_RETENTION_APPROVED = "true";
       env.RECORD_COMMENTS_ENABLED = "true";
       assert.equal((await (await pub()).json()).posting_open, true);
+      if (name === "Worker") {
+        const tick = async (settings) => {
+          const tasks = [];
+          await app.scheduled({}, settings, {
+            waitUntil: (task) => tasks.push(task),
+          });
+          await Promise.all(tasks);
+        };
+        const expired = () =>
+          d.database
+            .prepare(
+              "SELECT count(*) AS n FROM record_comment_rate WHERE bucket='expired-synthetic'",
+            )
+            .get().n;
+        d.database.exec(
+          "INSERT INTO record_comment_rate VALUES('expired-synthetic',1,0,'synth'),('live-synthetic',1,4102444800,'synth')",
+        );
+        await tick({ ...env, RECORD_COMMENTS_RETENTION_APPROVED: "false" });
+        assert.equal(expired(), 1, "no retention opt in");
+        await tick({ ...env, RECORD_COMMENTS_POLICY_SHA256: "0".repeat(64) });
+        assert.equal(
+          expired(),
+          1,
+          "stale policy pin must not authorize scheduled cleanup",
+        );
+        await tick({ ...env, RECORD_COMMENTS_POLICY_APPROVED: "false" });
+        assert.equal(expired(), 1, "no policy approval");
+        await tick({ ...env, RECORD_COMMENTS_DATA_KEY: "" });
+        assert.equal(expired(), 1, "missing data key");
+        await tick({ ...env, RECORD_COMMENTS_ENABLED: "false" });
+        assert.equal(
+          expired(),
+          0,
+          "approved cleanup remains possible with intake closed",
+        );
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT count(*) AS n FROM record_comment_rate WHERE bucket='live-synthetic'",
+            )
+            .get().n,
+          1,
+        );
+      }
+
       d.database.exec("UPDATE users SET role='user' WHERE id IN (1,3,5)");
       assert.equal((await (await pub()).json()).posting_open, false);
       assert.equal((await post(b("synthetic absent moderator"))).status, 503);

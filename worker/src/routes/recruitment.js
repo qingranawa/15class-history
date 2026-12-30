@@ -3,5 +3,6 @@
 export {
   handleRecruitmentRoute,
   purgeExpiredRecruitment,
+  runScheduledRecruitmentRetention,
   reconcileRecruitmentMailEvent,
 } from "../../../functions/_lib/routes/recruitment.js";

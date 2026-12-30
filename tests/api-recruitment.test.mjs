@@ -13,6 +13,85 @@ const migration = readFileSync(
   new URL("../worker/migration-recruitment.sql", import.meta.url),
   "utf8",
 );
+const retentionMigration = readFileSync(
+  new URL("../worker/migration-recruitment-retention.sql", import.meta.url),
+  "utf8",
+);
+test("retention migration preserves legacy rows, locks approved duration, and never rewrites on repetition", () => {
+  const db = new IsolatedD1(),
+    fresh = new IsolatedD1();
+  try {
+    db.database.exec(schema.replace(retentionMigration, ""));
+    const insert = db.database.prepare(
+      "INSERT INTO recruitment_applications(application_id,idempotency_hash,request_hash,withdrawal_hash,name,role_id,email,reason,notice_version,notice_hash,age_attested,status,created_at,updated_at,expires_at) VALUES (?,?,?,?,?,'collector',?,'synthetic','test','synthetic',1,?,?,?,?)",
+    );
+    const at = Math.floor(Date.now() / 1000) - 40 * 86400;
+    for (const [n, status] of [
+      [1, "reviewing"],
+      [2, "accepted"],
+    ]) {
+      insert.run(
+        "APP-synthetic-" + n,
+        "i" + n,
+        "r" + n,
+        "w" + n,
+        "synthetic",
+        "fixture@example.invalid",
+        status,
+        at,
+        at + 86400,
+        at + 30 * 86400,
+      );
+    }
+    const before = db.database
+      .prepare("SELECT * FROM recruitment_applications ORDER BY application_id")
+      .all();
+    db.database.exec(retentionMigration);
+    db.database.exec(retentionMigration);
+    assert.deepEqual(
+      db.database
+        .prepare(
+          "SELECT * FROM recruitment_applications ORDER BY application_id",
+        )
+        .all(),
+      before,
+    );
+    fresh.database.exec(schema);
+    const objects = (d) =>
+      d.database
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE name LIKE 'recruitment_retention_%' ORDER BY name",
+        )
+        .all();
+    assert.deepEqual(objects(db), objects(fresh));
+    const reviewDue = before[0].expires_at;
+    const current = Math.floor(Date.now() / 1000);
+    const update = db.database.prepare(
+      "UPDATE recruitment_applications SET status=?,updated_at=? WHERE application_id='APP-synthetic-1'",
+    );
+    const expiry = () =>
+      db.database
+        .prepare(
+          "SELECT expires_at FROM recruitment_applications WHERE application_id='APP-synthetic-1'",
+        )
+        .get().expires_at;
+    update.run("accepted", current);
+    assert.equal(expiry(), current + 30 * 86400);
+    update.run("reviewing", current + 1);
+    assert.equal(expiry(), reviewDue);
+    update.run("rejected", current + 2);
+    assert.equal(expiry(), current + 2 + 30 * 86400);
+    update.run("withdrawn", current + 3);
+    assert.equal(expiry(), current + 2 + 30 * 86400);
+    assert.equal(
+      db.database.prepare("PRAGMA foreign_key_check").all().length,
+      0,
+    );
+  } finally {
+    db.close();
+    fresh.close();
+  }
+});
 const hash = (v) => createHash("sha256").update(v).digest("hex");
 const envTemplate = {
   JWT_SECRET: "isolated-test-jwt",
@@ -273,6 +352,54 @@ for (const [name, load] of implementations) {
         assert.equal(cfgResult.status, 200, await cfgResult.clone().text());
         const cfg1 = await cfgResult.json();
         assert.equal(cfg1.open, true);
+        if (name === "Worker") {
+          const tick = async (settings) => {
+            const tasks = [];
+            await app.default.scheduled({}, settings, {
+              waitUntil: (task) => tasks.push(task),
+            });
+            await Promise.all(tasks);
+          };
+          const expired = () =>
+            db.database
+              .prepare(
+                "SELECT count(*) AS n FROM recruitment_rate_limits WHERE bucket_hash='expired-synthetic'",
+              )
+              .get().n;
+          db.database.exec(
+            "INSERT INTO recruitment_rate_limits VALUES('expired-synthetic',1,0),('live-synthetic',1,4102444800)",
+          );
+          await tick({ ...env, RECRUITMENT_RETENTION_APPROVED: "false" });
+          assert.equal(expired(), 1, "no retention opt in");
+          await tick({ ...env, RECRUITMENT_POLICY_SHA256: "0".repeat(64) });
+          assert.equal(
+            expired(),
+            1,
+            "stale policy pin must not authorize scheduled cleanup",
+          );
+          await tick({
+            ...env,
+            RECRUITMENT_PRIVACY_NOTICE_SHA256: "0".repeat(64),
+          });
+          assert.equal(expired(), 1, "stale notice pin");
+          await tick({ ...env, RECRUITMENT_SECRET: "" });
+          assert.equal(expired(), 1, "missing data key");
+          await tick({ ...env, RECRUITMENT_ENABLED: "false" });
+          assert.equal(
+            expired(),
+            0,
+            "approved cleanup remains possible with intake closed",
+          );
+          assert.equal(
+            db.database
+              .prepare(
+                "SELECT count(*) AS n FROM recruitment_rate_limits WHERE bucket_hash='live-synthetic'",
+              )
+              .get().n,
+            1,
+          );
+        }
+
         assert.equal(cfg1.revision, config.revision + 1);
         assert.deepEqual((await (await call("GET", "")).json()).contacts, []);
         env.RECRUITMENT_CONTACTS_APPROVED = "true";
@@ -427,6 +554,23 @@ for (const [name, load] of implementations) {
         );
         const audit = await (await getAdmin(appPath)).json();
         assert.equal(audit.revision, 2);
+        // A live reviewing case may be overdue for administrative review but
+        // must not disappear or be silently deleted before actual disposition.
+        const aged = Math.floor(Date.now() / 1000) - 1;
+        db.database
+          .prepare(
+            "UPDATE recruitment_applications SET expires_at=? WHERE application_id=?",
+          )
+          .run(aged, a.application_id);
+        assert.equal((await getAdmin(appPath)).status, 200);
+        const activePurge = await call(
+          "POST",
+          "/admin/purge-expired",
+          {},
+          chair,
+        );
+        assert.equal((await activePurge.json()).removed, 0);
+        const acceptedAt = Math.floor(Date.now() / 1000);
         const accept = await mutate(
           appPath + "/review",
           { status: "accepted", review_note: "合成审核" },
@@ -434,6 +578,14 @@ for (const [name, load] of implementations) {
         );
         assert.equal(accept.status, 200);
         assert.equal((await accept.json()).status, "accepted");
+        const end = db.database
+          .prepare(
+            "SELECT expires_at FROM recruitment_applications WHERE application_id=?",
+          )
+          .get(a.application_id).expires_at;
+        assert.ok(
+          end >= acceptedAt + 30 * 86400 && end <= acceptedAt + 30 * 86400 + 5,
+        );
         assert.equal(
           db.database.prepare("SELECT COUNT(*) n FROM users").get().n,
           3,
@@ -1240,6 +1392,25 @@ for (const [name, load] of implementations) {
             "UPDATE plugin_credentials SET revoked_at=NULL WHERE token_hash=?",
           )
           .run(hash(plugin));
+        const overdue = Math.floor(Date.now() / 1000) - 1;
+        db.database
+          .prepare(
+            "UPDATE recruitment_applications SET expires_at=? WHERE application_id=?",
+          )
+          .run(overdue, child.application_id);
+        db.database
+          .prepare(
+            "UPDATE recruitment_guardian_grants SET retirement_at=? WHERE grant_id=?",
+          )
+          .run(overdue, grant.grant_id);
+        const overduePurge = await call(
+          "POST",
+          "/admin/purge-expired",
+          {},
+          chair,
+        );
+        assert.equal(overduePurge.status, 200);
+        assert.equal((await overduePurge.json()).removed, 0);
         env.RECRUITMENT_ENABLED = "false";
         assert.equal(
           (
