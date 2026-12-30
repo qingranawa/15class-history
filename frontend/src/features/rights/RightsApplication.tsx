@@ -535,10 +535,32 @@ export function RightsApplication({
             </Link>
             。
           </p>
-          <details className="rights-notice-disclosure">
-            <summary>个人信息处理说明</summary>
-            <p>{notice.privacy_notice}</p>
-          </details>
+          <div className="rights-privacy-notice">
+            <strong>个人信息处理说明</strong>
+            <ul>
+              <li>仅收集办理必要资料，由获准且无利益冲突的人员保密处理。</li>
+              <li>
+                可凭本人账号或安全查询凭证查询进度；按必要最短期限留存及清理。
+              </li>
+              <li>
+                未满14周岁须先完成监护关系及同意核验。
+                {notice.confirmed_contact && (
+                  <> 正式联系：{notice.confirmed_contact}。</>
+                )}
+              </li>
+            </ul>
+            <details className="rights-notice-disclosure">
+              <summary>阅读完整个人信息处理说明</summary>
+              <div className="rights-privacy-full">
+                {notice.privacy_notice
+                  .split(/(?<=[。！？])/u)
+                  .filter(Boolean)
+                  .map((paragraph, index) => (
+                    <p key={index}>{paragraph}</p>
+                  ))}
+              </div>
+            </details>
+          </div>
 
           <div
             className="rights-actions"
