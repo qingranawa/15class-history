@@ -17,6 +17,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { EditorialHero } from "@/features/information/EditorialHero";
 import { Select, FormField } from "@/components/ui/controls";
+import {
+  services,
+  serviceForSlug,
+  serviceHref,
+  type Service,
+} from "@/features/rights/rights-services";
 import { NotFoundPage } from "./not-found";
 import { RightsRecords } from "@/features/rights/RightsRecords";
 import {
@@ -25,6 +31,7 @@ import {
 } from "@/features/rights/GuardianConfirmation";
 import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
 import { useSession } from "@/session/session-context";
+import { appBrowserCredentials } from "@/session/browser-credentials";
 import {
   ReceiptPanel,
   RightsApplication,
@@ -211,13 +218,7 @@ function RightsOverview({ notice }: { notice: RightsNotice | null }) {
               return (
                 <li key={item.id}>
                   <Button variant="unstyled" className="rights-service" asChild>
-                    <Link
-                      to={
-                        item.id === "record_access"
-                          ? "/rights/records"
-                          : ticketHref(item.id)
-                      }
-                    >
+                    <Link to={ticketHref(item.id)}>
                       <Icon size={22} aria-hidden="true" />
                       <span>
                         <strong>{item.name}</strong>
@@ -404,116 +405,274 @@ function ServiceShell({
   kicker,
   lead,
   children,
+  ticket = false,
 }: {
   title: string;
   kicker: string;
   lead: string;
   children: React.ReactNode;
+  ticket?: boolean;
 }) {
   return (
     <div className="rights-page rights-service-page editorial-page-grid">
-      <HomeReturnLink />
-      <Link className="rights-text-link" to="/rights">
-        返回权利保障
-      </Link>
+      {ticket ? (
+        <nav className="rights-breadcrumb" aria-label="面包屑">
+          <Link to="/rights">权利保障</Link>
+          <ChevronRight size={15} aria-hidden="true" />
+          <Link to="/rights/ticket">业务大厅</Link>
+          <ChevronRight size={15} aria-hidden="true" />
+          <span aria-current="page">{title}</span>
+        </nav>
+      ) : (
+        <>
+          <HomeReturnLink />
+          <Link className="rights-text-link" to="/rights">
+            返回权利保障
+          </Link>
+        </>
+      )}
       <header className="rights-service-header">
         <p className="rights-kicker">{kicker}</p>
         <h1>{title}</h1>
         <p className="rights-lead">{lead}</p>
       </header>
       {children}
-      <TicketNavigation />
+      {!ticket && <TicketNavigation />}
     </div>
   );
 }
 
-function TicketPage({
+function TicketHall({ notice }: { notice: RightsNotice | null }) {
+  return (
+    <ServiceShell
+      ticket
+      title="权利工单办理大厅"
+      kicker="RIGHTS SERVICES"
+      lead="根据你的实际需求选择办理事项。权利行使不以网站访问等级或委员会成员身份为条件。"
+    >
+      <div className="rights-hall">
+        {["史事查阅与核实", "个人权益保护", "处理结果与救济"].map(
+          (title, group) => (
+            <section key={title} className="rights-hall-group">
+              <header>
+                <p className="rights-kicker">0{group + 1} / SERVICE</p>
+                <h2>{title}</h2>
+              </header>
+              <ul>
+                {services
+                  .filter((service) => service.group === group)
+                  .map((service) => (
+                    <li key={service.slug}>
+                      <Link
+                        to={serviceHref(service.slug)}
+                        className="rights-hall-entry"
+                      >
+                        <span>
+                          <strong>{service.title}</strong>
+                          <small>{service.lead}</small>
+                        </span>
+                        <ArrowRight size={18} aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                {group === 2 &&
+                  [
+                    [
+                      "工单查询",
+                      "凭本人账户或安全查询凭证查看进度及结果。",
+                      "/rights/query",
+                    ],
+                    [
+                      "我的工单",
+                      "查询本人历史登记的事项及反馈。",
+                      "/account?tab=tickets",
+                    ],
+                    [
+                      "监督与举报",
+                      "反映涉嫌违规编纂、侵害权益及其他不当行为。",
+                      "/rights/report",
+                    ],
+                  ].map(([label, detail, path]) => (
+                    <li key={path}>
+                      <Link to={path!} className="rights-hall-entry">
+                        <span>
+                          <strong>{label}</strong>
+                          <small>{detail}</small>
+                        </span>
+                        <ArrowRight size={18} aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ),
+        )}
+      </div>
+      <aside className="rights-hall-foot">
+        <strong>办理说明</strong>
+        <p>
+          依《15班史记》编纂宪章第十七条，依法提出的查阅、更正、删除及其他申请应在五个工作日内受理；并非承诺办结时限。
+        </p>
+        {notice?.confirmed_contact && (
+          <p>已确认的办理渠道：{notice.confirmed_contact}</p>
+        )}
+        <Link to="/principle" className="rights-text-link">
+          查阅完整编纂宪章
+        </Link>
+      </aside>
+    </ServiceShell>
+  );
+}
+function ServicePage({
+  service,
+  notice,
+  record,
+  appealCase,
+  originalProof,
+  originalDecision,
+  onReceipt,
+}: {
+  service: Service;
+  notice: RightsNotice | null;
+  record?: number | undefined;
+  appealCase?: string | undefined;
+  originalProof?: string | undefined;
+  originalDecision?: string | undefined;
+  onReceipt: (receipt: Receipt) => void;
+}) {
+  return (
+    <ServiceShell
+      ticket
+      title={service.title}
+      kicker="RIGHTS SERVICE"
+      lead={service.lead}
+    >
+      <aside className="rights-service-basis">
+        <Link to="/principle">编纂宪章 {service.basis}</Link>
+        <h2>办理条件与材料</h2>
+        <p>{service.materials}</p>
+      </aside>
+      {service.slug === "access" && (
+        <RightsRecords notice={notice} inlineManual />
+      )}
+      {service.slug === "withdraw-consent" && (
+        <section
+          className="rights-revocation-section"
+          aria-label="已有监护同意的独立撤回"
+        >
+          <h2>已有原核验凭证</h2>
+          <GuardianRevocation standalone />
+          <p>无原核验凭证时，可通过下方人工核查入口提出请求。</p>
+        </section>
+      )}
+      <RightsApplication
+        key={service.slug}
+        type={service.type}
+        service={service.slug}
+        linkedRecord={record}
+        notice={notice}
+        report={false}
+        appealCase={appealCase}
+        originalProof={originalProof}
+        originalDecision={originalDecision}
+        onReceipt={onReceipt}
+      />
+      <aside className="rights-hall-foot">
+        <strong>办理及后续查询</strong>
+        <p>
+          依宪章第十七条，依法提出的申请应在五个工作日内受理。受理不等于办结；办理结果可凭安全查询凭证或本人账户核验。
+        </p>
+        <div className="rights-secondary-links">
+          <Link to="/rights/query">查询工单</Link>
+          <Link to="/account?tab=tickets">我的工单</Link>
+          <Link to="/rights/ticket">返回业务大厅</Link>
+        </div>
+      </aside>
+    </ServiceShell>
+  );
+}
+function ReportPage({
   type,
   record,
   notice,
-  report,
-  appealCase,
+  onReceipt,
 }: {
   type: IssueType | "";
   record?: number | undefined;
   notice: RightsNotice | null;
-  report: boolean;
-  appealCase?: string | undefined;
+  onReceipt: (receipt: Receipt) => void;
 }) {
   const navigate = useNavigate();
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
-  const choices = issueTypes.filter(
-    (item) => supervisionType(item.id) === report,
-  );
-  const selected = report && !type ? "record_report" : type;
-  function select(value: IssueType | "") {
-    setReceipt(null);
-    void navigate(
-      value
-        ? ticketHref(value, record)
-        : report
-          ? "/rights/report"
-          : "/rights/ticket",
-      { replace: true, preventScrollReset: true },
-    );
-  }
+  const selected = type || "record_report";
   return (
     <ServiceShell
-      title={report ? "监督与举报" : "提交工单"}
-      kicker={report ? "SUPERVISION & REPORTING" : "SUBMIT A TICKET"}
-      lead={
-        report
-          ? "对涉嫌违反宪章、侵害权利及不当行为提出举报、投诉或申诉。举报资料按正式制度保密，相关对象不得自行办理。"
-          : "选择需要办理的具体事务，了解其适用范围并提交必要资料。受理不代表已经办结；相关权益依编纂宪章保障。"
-      }
+      title="监督与举报"
+      kicker="SUPERVISION & REPORTING"
+      lead="对涉嫌违反宪章、侵害权利及不当行为提出举报、投诉。举报资料按正式制度保密，相关对象不得自行办理。"
     >
-      {receipt ? (
-        <>
-          <ReceiptPanel
-            receipt={receipt}
-            type={selected}
-            onTrack={() => {
-              void navigate("/rights/query");
-            }}
-          />
-          <Button variant="outline" onClick={() => setReceipt(null)}>
-            办理其他工单
-          </Button>
-        </>
-      ) : (
-        <>
-          <div className="rights-form rights-kind-select">
-            <FormField label={report ? "监督事项类型" : "工单类型"}>
-              <Select
-                value={selected}
-                onChange={(event) =>
-                  select(issueType(event.currentTarget.value))
-                }
-              >
-                {!report && <option value="">请选择工单类型</option>}
-                {choices.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </Select>
-            </FormField>
-            {!report && selected === "record_access" && (
-              <Link to="/rights/records">先查询涉及本人的史事</Link>
-            )}
-          </div>
-          <RightsApplication
-            type={selected}
-            linkedRecord={record}
-            appealCase={appealCase}
-            notice={notice}
-            report={report}
-            onReceipt={setReceipt}
-          />
-        </>
-      )}
+      <FormField label="监督事项类型">
+        <Select
+          value={selected}
+          onChange={(event) =>
+            void navigate(
+              ticketHref(issueType(event.currentTarget.value), record),
+              { replace: true },
+            )
+          }
+        >
+          {issueTypes
+            .filter((item) => supervisionType(item.id) && item.id !== "appeal")
+            .map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+        </Select>
+      </FormField>
+      <RightsApplication
+        key={selected}
+        type={selected}
+        report
+        linkedRecord={record}
+        notice={notice}
+        onReceipt={onReceipt}
+      />
     </ServiceShell>
   );
+}
+
+// The root Outlet deliberately remounts on pathname changes. Transfer a
+// receipt only to its intended next screen, in JS memory, never in history
+// state or browser storage. Bind the short-lived handoff to credential epoch.
+type ReceiptHandoff = {
+  path: string;
+  epoch: number;
+  at: number;
+  receipt?: Receipt;
+  review?: {
+    caseId: string;
+    token?: string | undefined;
+    decision?: string | undefined;
+  };
+};
+let handoff: ReceiptHandoff | null = null;
+function stageHandoff(
+  path: string,
+  data: Pick<ReceiptHandoff, "receipt" | "review">,
+) {
+  handoff = {
+    path,
+    epoch: appBrowserCredentials.credentialEpoch,
+    at: Date.now(),
+    ...data,
+  };
+}
+function readHandoff(path: string) {
+  return handoff?.path === path &&
+    handoff.epoch === appBrowserCredentials.credentialEpoch &&
+    Date.now() - handoff.at < 60_000
+    ? handoff
+    : null;
 }
 
 function RightsRouter() {
@@ -523,6 +682,30 @@ function RightsRouter() {
   const path = location.pathname.replace(/\/+$/, "");
   const params = new URLSearchParams(location.search);
   const type = issueType(params.get("type"));
+  const service = path.startsWith("/rights/ticket/")
+    ? serviceForSlug(path.slice("/rights/ticket/".length))
+    : undefined;
+  const [receiptResult, setReceiptResult] = useState<Receipt | null>(
+    () => readHandoff(path)?.receipt ?? null,
+  );
+  const [reviewProof] = useState(() => readHandoff(path)?.review ?? null);
+  useEffect(() => {
+    if (handoff?.path === path) handoff = null;
+    const off = appBrowserCredentials.subscribe(() => {
+      handoff = null;
+      setReceiptResult(null);
+    });
+    return off;
+  }, [path]);
+  function showReceipt(receipt: Receipt) {
+    stageHandoff("/rights/ticket/result", { receipt });
+    void navigate("/rights/ticket/result", { replace: true });
+  }
+  function queryReceipt() {
+    if (receiptResult)
+      stageHandoff("/rights/query", { receipt: receiptResult });
+    void navigate("/rights/query");
+  }
   const record = recordId(params.get("record"));
   const { notice, error, retry } = useRightsNotice();
   const state = location.state as { appealCase?: unknown } | null;
@@ -532,15 +715,19 @@ function RightsRouter() {
       ? state.appealCase
       : undefined;
   const tab = params.get("tab");
-  const title = path.endsWith("/ticket")
-    ? "提交工单"
-    : path.endsWith("/query")
-      ? "工单查询"
-      : path.endsWith("/records")
-        ? "查询涉及本人的史事"
-        : path.endsWith("/report")
-          ? "监督与举报"
-          : "权利保障";
+  const title =
+    service?.title ??
+    (path.endsWith("/result")
+      ? "工单提交结果"
+      : path.endsWith("/ticket")
+        ? "权利工单办理大厅"
+        : path.endsWith("/query")
+          ? "工单查询"
+          : path.endsWith("/records")
+            ? "查询涉及本人的史事"
+            : path.endsWith("/report")
+              ? "监督与举报"
+              : "权利保障");
   useEffect(() => {
     const previous = document.title;
     document.title = `${title} · 15班史记`;
@@ -562,18 +749,8 @@ function RightsRouter() {
   if (path === "/rights" && tab !== null)
     return <Navigate replace to="/rights" />;
   if (path === "/rights") return <RightsPage notice={notice} />;
-  if (path === "/rights/ticket" && supervisionType(type))
-    return <Navigate replace to={ticketHref(type, record)} />;
-  if (path === "/rights/report" && type && !supervisionType(type))
-    return <Navigate replace to={ticketHref(type, record)} />;
-  if (path === "/rights/ticket" || path === "/rights/report") {
-    const clean = type
-      ? ticketHref(type, record)
-      : path === "/rights/report"
-        ? record
-          ? ticketHref("record_report", record)
-          : path
-        : ticketHref("", record);
+  if ((path === "/rights/ticket" || path === "/rights/report") && type) {
+    const clean = ticketHref(type, record);
     if (clean !== path + location.search || location.hash)
       return (
         <Navigate
@@ -583,6 +760,53 @@ function RightsRouter() {
         />
       );
   }
+  if (path === "/rights/ticket" && (location.search || location.hash))
+    return <Navigate replace to="/rights/ticket" />;
+  if (
+    service &&
+    (location.search !== (record ? "?record=" + record : "") || location.hash)
+  )
+    return (
+      <Navigate
+        replace
+        to={serviceHref(service.slug, record)}
+        state={appealCase ? { appealCase } : null}
+      />
+    );
+  if (path === "/rights/guardian/revoke")
+    return <Navigate replace to="/rights/ticket/withdraw-consent" />;
+  if (path === "/rights/ticket/result" && (location.search || location.hash))
+    return <Navigate replace to="/rights/ticket/result" />;
+  if (path === "/rights/ticket/result")
+    return (
+      <ServiceShell
+        ticket
+        title="工单提交结果"
+        kicker="TICKET RECEIPT"
+        lead="登记结果与后续查询"
+      >
+        {receiptResult ? (
+          <ReceiptPanel
+            receipt={receiptResult}
+            type={issueType(receiptResult.type)}
+            onTrack={queryReceipt}
+          />
+        ) : (
+          <p role="status">
+            当前页面没有本次登记凭证。请使用已保存的安全查询凭证或本人账户查询，不要重复提交。
+          </p>
+        )}
+        <div className="rights-secondary-links">
+          <Button variant="unstyled" type="button" onClick={queryReceipt}>
+            查询工单
+          </Button>
+          <Link to="/account?tab=tickets">我的工单</Link>
+          <Link to="/rights/ticket" onClick={() => setReceiptResult(null)}>
+            返回业务大厅
+          </Link>
+        </div>
+      </ServiceShell>
+    );
   if (
     [
       "/rights/query",
@@ -616,29 +840,55 @@ function RightsRouter() {
               监护确认线上核验尚未获准启用；已有同意仍可依原凭证撤回。
             </p>
           )}
-          <GuardianRevocation />
+          <Link
+            className="rights-text-link"
+            to="/rights/ticket/withdraw-consent"
+          >
+            监护人撤销同意
+          </Link>
         </div>
       </ServiceShell>
     );
-  if (path === "/rights/ticket" || path === "/rights/report")
+  if (path === "/rights/ticket" || path === "/rights/report" || service)
     return (
       <>
         {error && (
-          <p className="rights-inline-note" role="status">
+          <p role="status" className="rights-inline-note">
             暂时无法取得办理配置。
             <Button variant="outline" onClick={retry}>
               重新读取
             </Button>
           </p>
         )}
-        <TicketPage
-          key={`${path}:${type}:${record ?? ""}:${appealCase ?? ""}`}
-          type={type}
-          record={record}
-          notice={notice}
-          report={path.endsWith("/report")}
-          appealCase={appealCase}
-        />
+        {service ? (
+          <ServicePage
+            key={`${service.slug}:${record ?? ""}:${appealCase ?? ""}`}
+            service={service}
+            notice={notice}
+            record={record}
+            appealCase={appealCase}
+            originalProof={
+              reviewProof?.caseId === appealCase
+                ? reviewProof?.token
+                : undefined
+            }
+            originalDecision={
+              reviewProof?.caseId === appealCase
+                ? reviewProof?.decision
+                : undefined
+            }
+            onReceipt={showReceipt}
+          />
+        ) : path === "/rights/report" ? (
+          <ReportPage
+            type={type}
+            record={record}
+            notice={notice}
+            onReceipt={showReceipt}
+          />
+        ) : (
+          <TicketHall notice={notice} />
+        )}
       </>
     );
   if (path === "/rights/query")
@@ -651,9 +901,12 @@ function RightsRouter() {
         <RightsTracking
           mode="query"
           active
-          receipt={null}
+          receipt={receiptResult}
           notice={notice}
-          onAppeal={(caseId) => {
+          onAppeal={(caseId, token, decision) => {
+            stageHandoff("/rights/ticket/review", {
+              review: { caseId, token, decision },
+            });
             void navigate(ticketHref("appeal"), {
               state: { appealCase: caseId },
             });

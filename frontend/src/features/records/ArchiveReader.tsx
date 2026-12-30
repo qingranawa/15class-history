@@ -325,9 +325,7 @@ export function ArchiveReader({
           <nav className="archive-reader-links" aria-label="阅读页辅助导航">
             <Link to="/principle">编纂宪章</Link>
             <Link to="/joinus">加入我们</Link>
-            <Link
-              to={`/rights/ticket?type=record_objection&record=${result.record.id}`}
-            >
+            <Link to={`/rights/ticket/objection?record=${result.record.id}`}>
               权利保障与异议举报
             </Link>
           </nav>

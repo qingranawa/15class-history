@@ -462,3 +462,191 @@
     inset-block-start: 0.2rem;
   }
 }
+
+/* The business hall is a service catalogue, not a collection of form cards. */
+.rights-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--muted-foreground);
+}
+.rights-breadcrumb a,
+.rights-secondary-links a {
+  color: var(--rights-accent);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.rights-breadcrumb a:hover,
+.rights-secondary-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.rights-service-page:has(.rights-hall) {
+  max-inline-size: min(66rem, 100%);
+}
+.rights-hall {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(1rem, 3vw, 2.5rem);
+  padding-block: 1.8rem;
+}
+.rights-hall-group {
+  min-width: 0;
+}
+.rights-hall-group h2 {
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+}
+.rights-hall-group .rights-kicker {
+  margin-bottom: 0.45rem;
+}
+.rights-hall-group ul,
+.rights-option-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  border-top: 1px solid var(--border);
+}
+.rights-hall-group li,
+.rights-option-list li {
+  border-bottom: 1px solid var(--border);
+}
+.rights-hall-entry {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  padding-block: 1rem;
+  color: var(--foreground);
+  min-height: 44px;
+}
+.rights-hall-entry strong,
+.rights-hall-entry small {
+  display: block;
+}
+.rights-hall-entry small {
+  font-size: 0.85rem;
+  color: var(--muted-foreground);
+  line-height: 1.65;
+  margin-top: 0.45rem;
+}
+.rights-hall-entry svg {
+  color: var(--rights-accent);
+  margin-top: 0.25rem;
+}
+.rights-hall-entry:hover strong {
+  color: var(--rights-accent);
+}
+.rights-hall-foot,
+.rights-service-basis {
+  padding-block: 1.15rem;
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 0.5rem;
+}
+.rights-service-basis {
+  border-top: 0;
+}
+.rights-service-basis > a {
+  color: var(--rights-accent);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+.rights-service-basis h2,
+.rights-revocation-section h2 {
+  font-size: 1.25rem;
+}
+.rights-hall-foot p,
+.rights-service-basis p {
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+}
+.rights-secondary-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.5rem;
+}
+.rights-option-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.65rem;
+}
+.rights-option-picker > :not(.ui-form-field, button) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.rights-option-list {
+  margin: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+}
+.rights-option-list button {
+  white-space: normal;
+  min-height: 44px;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  text-align: start;
+  padding-inline: 0.4rem;
+  gap: 0.5rem;
+}
+.rights-option-list small {
+  color: var(--muted-foreground);
+}
+.rights-selected-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--rights-accent);
+  border-bottom: 1px solid var(--border);
+}
+.rights-original-decision,
+.rights-revocation-section {
+  display: grid;
+  gap: 0.8rem;
+  padding-block: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.rights-revocation-section .rights-guardian-confirm,
+.rights-revocation-section .rights-guardian {
+  border: 0;
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .rights-hall {
+    grid-template-columns: 1fr;
+    gap: 1.6rem;
+  }
+  .rights-option-picker {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+  .rights-option-picker > button {
+    justify-self: start;
+  }
+  .rights-service-page .rights-actions[role="group"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rights-service-page .rights-actions[role="group"] button {
+    min-height: 44px;
+    white-space: normal;
+  }
+}
+
+/* The intake body uses a single reading grid without repeated dividers. */
+.rights-service-page:has(.rights-breadcrumb) .rights-form {
+  margin-block: 0.75rem;
+}
+.rights-service-page:has(.rights-breadcrumb) .rights-form + .rights-hall-foot {
+  border-top: 0;
+}
+@media (max-width: 760px) {
+  .rights-service-page:has(.rights-breadcrumb) {
+    padding-inline: 0.5rem;
+  }
+}

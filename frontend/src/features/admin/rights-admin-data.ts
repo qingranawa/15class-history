@@ -13,6 +13,22 @@ export const labels = {
   appeal: "申诉",
 } as const;
 
+export const formKindLabels = {
+  access: "查询涉及本人的史事",
+  objection: "史事异议",
+  correction: "事实更正",
+  anonymize: "匿名及个人信息保护",
+  restrict: "限制公开范围",
+  delete: "史事删除",
+  review: "复核申请",
+  "withdraw-consent": "撤回同意",
+} as const;
+export function caseTypeLabel(row: {
+  type: keyof typeof labels;
+  form_kind?: keyof typeof formKindLabels | null | undefined;
+}) {
+  return row.form_kind ? formKindLabels[row.form_kind] : labels[row.type];
+}
 export const statuses = {
   pending: "待受理",
   accepted: "已受理",
@@ -87,6 +103,14 @@ const action = z.enum(
 const row = z.object({
   case_id: z.string(),
   type,
+  form_kind: z.nullish(
+    z.enum(
+      Object.keys(formKindLabels) as [
+        keyof typeof formKindLabels,
+        ...(keyof typeof formKindLabels)[],
+      ],
+    ),
+  ),
   status,
   record_id: z.nullable(id),
   created_at: z.string(),
@@ -174,7 +198,12 @@ export const detailSchema = z.extend(row, {
     record_revision: z.nullable(revision),
   }),
 });
-export const recordSchema = z.object({ id, title: z.string(), revision });
+export const recordSchema = z.object({
+  id,
+  title: z.string(),
+  revision,
+  content: z.nullish(z.string()),
+});
 export const versionSchema = z.array(
   z.object({
     id,
@@ -213,6 +242,7 @@ export function caseListPath(filters: {
   category: string;
   status: string;
   type?: string;
+  formKind?: string;
   search: string;
   sort: string;
   page: number;
@@ -224,6 +254,7 @@ export function caseListPath(filters: {
   });
   if (filters.category) search.set("category", filters.category);
   if (filters.type) search.set("type", filters.type);
+  if (filters.formKind) search.set("form_kind", filters.formKind);
   if (filters.status) search.set("status", filters.status);
   if (filters.search.trim()) search.set("search", filters.search.trim());
   return "/api/rights/admin/cases?" + search;

@@ -1,4 +1,5 @@
 import { z } from "zod/mini";
+import { serviceForSlug, serviceForType, serviceHref } from "./rights-services";
 import { createApiClient, type ApiClient } from "@/api/client";
 
 export const issueTypes = [
@@ -113,9 +114,10 @@ export const supervisionType = (type: IssueType | "") =>
     (item) => item.id === type && item.category === "supervision",
   );
 export function ticketHref(type: IssueType | "" = "", record?: number) {
+  const service = serviceForType(type);
+  if (service) return serviceHref(service.slug, record);
   const params = new URLSearchParams();
-  if (type)
-    params.set("type", type === "privacy" ? "privacy_protection" : type);
+  if (type) params.set("type", type);
   if (record) params.set("record", String(record));
   return `/rights/${supervisionType(type) ? "report" : "ticket"}${params.size ? `?${params}` : ""}`;
 }
@@ -128,8 +130,37 @@ export const reportCategories = [
   ["rights_handling_misconduct", "权利保障事务处理不当"],
   ["other", "其他需要委员会调查的事项"],
 ] as const;
-export const issueName = (value: string) =>
-  issueTypes.find((item) => item.id === value)?.name ?? "权利保障事项";
+export const issueName = (value: string, formKind?: string | null) =>
+  (formKind ? serviceForSlug(formKind)?.title : undefined) ??
+  issueTypes.find((item) => item.id === value)?.name ??
+  "权利保障事项";
+
+export function caseFieldLabels(
+  type: string,
+  formKind?: string | null,
+): readonly (readonly [string, string])[] {
+  const existing = issueTypes.find((item) => item.id === type)?.fields ?? [];
+  const labels: Record<string, readonly (readonly [string, string])[]> = {
+    objection: [["factual_basis", "相关事实及证据"]],
+    anonymize: [
+      ["suggested_alias", "建议称谓"],
+      ["related_content", "需要处理的关联内容"],
+    ],
+    restrict: [
+      ["desired_scope", "希望限制的公开范围"],
+      ["urgent_risk", "紧急权益风险"],
+    ],
+    delete: [["deletion_detail", "涉及的删除内容"]],
+    review: [["decision_objection", "对原处理决定的异议"]],
+    "withdraw-consent": [
+      ["consent_subject", "涉及人员及监护关系线索"],
+      ["consent_reference", "原同意事项"],
+      ["withdrawal_scope", "拟撤销范围"],
+      ["additional_notes", "核查说明"],
+    ],
+  };
+  return [...existing, ...(labels[formKind ?? ""] ?? [])];
+}
 
 export function recordId(value: string | null): number | undefined {
   if (!value || !/^[1-9][0-9]*$/.test(value)) return undefined;
@@ -159,6 +190,7 @@ export type RightsNotice = z.infer<typeof noticeSchema>;
 const caseSummarySchema = z.looseObject({
   case_id: z.string(),
   type: z.string(),
+  form_kind: z.nullish(z.string()),
   status: z.string(),
   created_at: z.string(),
   updated_at: z.optional(z.string()),
@@ -176,6 +208,7 @@ const attachmentSchema = z.looseObject({
 export const caseSchema = z.looseObject({
   case_id: z.string(),
   type: z.string(),
+  form_kind: z.nullish(z.string()),
   status: z.string(),
   created_at: z.string(),
   updated_at: z.optional(z.string()),
@@ -208,6 +241,15 @@ export const caseSchema = z.looseObject({
       subject: z.optional(z.string()),
       report_category: z.optional(z.string()),
       related_persons: z.optional(z.string()),
+      suggested_alias: z.optional(z.string()),
+      related_content: z.optional(z.string()),
+      desired_scope: z.optional(z.string()),
+      urgent_risk: z.optional(z.string()),
+      deletion_detail: z.optional(z.string()),
+      decision_objection: z.optional(z.string()),
+      consent_subject: z.optional(z.string()),
+      consent_reference: z.optional(z.string()),
+      withdrawal_scope: z.optional(z.string()),
     }),
   ),
   feedback: z.optional(z.nullable(z.string())),

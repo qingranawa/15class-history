@@ -227,6 +227,53 @@ for (const [name, load] of roots) {
         const savedConfig = await cfg.json();
         assert.equal(savedConfig.open, true);
         assert.equal(savedConfig.eligible_handlers.length, 4);
+        // Dedicated form contracts: test on an independent projection, before any new submission.
+        const options = await call(
+          "POST",
+          "/api/rights/options/records",
+          null,
+          { query: "synthetic", page_size: 2 },
+        );
+        assert.equal(
+          options.status,
+          200,
+          "visitor can select only readable published records",
+        );
+        const optionData = await options.json();
+        assert.equal(optionData.items.length, 2);
+        assert(
+          optionData.items.every(
+            (r) =>
+              Object.keys(r).sort().join(",") ===
+              "access_level,date,grade,id,title,type",
+          ),
+        );
+        assert.equal(
+          (
+            await call("POST", "/api/rights/options/people", null, {
+              query: "synthetic",
+            })
+          ).status,
+          401,
+        );
+        assert.equal(
+          (await call("POST", "/api/rights/options/cases", null, {})).status,
+          401,
+        );
+        assert.equal(
+          (
+            await call(
+              "POST",
+              "/api/rights/options/records",
+              null,
+              { query: "synthetic" },
+              null,
+              null,
+              { Origin: "https://outside.example" },
+            )
+          ).status,
+          403,
+        );
         delete env.RIGHTS_PRIVACY_APPROVED;
         assert.equal(
           (
@@ -2350,5 +2397,350 @@ test("rights scheduled and manual retention require pinned policy, terminal age 
     assert.deepEqual(d.database.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     d.close();
+  }
+});
+
+for (const [name, load] of roots)
+  test(
+    name +
+      " dedicated rights forms: typed metadata, private search and linked-case ownership",
+    async () => {
+      const d = setup();
+      try {
+        const app = await load();
+        const conf = {
+          notice_version: "synthetic-form-v1",
+          privacy_notice: "synthetic reviewed form notice",
+          retention_days: 30,
+          allowed_handler_ids: [1, 3, 4],
+          conflict_screener_ids: [3],
+          approved_policy_reference: "synthetic-form-decision",
+          anonymous_submission_enabled: false,
+          guardian_consent_enabled: false,
+          guardian_verifier_ids: [],
+        };
+        const env = {
+          DB: d,
+          JWT_SECRET: SECRET,
+          RIGHTS_DATA_KEY: key,
+          RIGHTS_POLICY_SHA256: createHash("sha256")
+            .update(JSON.stringify(conf))
+            .digest("hex"),
+          RIGHTS_ACCEPTANCE_ENABLED: "true",
+          RIGHTS_PRIVACY_APPROVED: "true",
+          RIGHTS_RECUSAL_POLICY_APPROVED: "true",
+          RIGHTS_NOTIFICATION_CHANNEL_APPROVED: "true",
+        };
+        d.database
+          .prepare(
+            "UPDATE rights_config SET requested_open=1,notice_version=?,privacy_notice=?,retention_days=?,allowed_handler_ids=?,conflict_screener_ids=?,approved_policy_reference=?,revision=2 WHERE id=1",
+          )
+          .run(
+            conf.notice_version,
+            conf.privacy_notice,
+            conf.retention_days,
+            JSON.stringify(conf.allowed_handler_ids),
+            JSON.stringify(conf.conflict_screener_ids),
+            conf.approved_policy_reference,
+          );
+        d.database.exec(
+          `INSERT INTO characters(id,name) VALUES(1,'SYNTHETIC-OWN'),(2,'SYNTHETIC-OTHER'); INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251501','SYNTHETIC-OWN',datetime('now')); UPDATE users SET roster_exam_no='0424251501' WHERE id=2; INSERT INTO roster_character_bindings(exam_no,character_id,verified_by) VALUES('0424251501',1,1); UPDATE records SET related_character_ids='[1,2]' WHERE id=10; UPDATE records SET access_level=6,title='SYNTHETIC-HIDDEN' WHERE id=11; UPDATE record_versions SET status='published', access_level=6 WHERE record_id=11; UPDATE record_versions SET status='draft' WHERE record_id=12;`,
+        );
+        const token = {
+          2: await signJWT({ userId: 2 }, SECRET),
+          3: await signJWT({ userId: 3 }, SECRET),
+        };
+        async function call(
+          method,
+          path,
+          user = null,
+          body,
+          idem = randomUUID(),
+        ) {
+          const headers = {
+            "CF-Connecting-IP": "192.0.2.88",
+            "X-Record-Management": "true",
+          };
+          if (user) headers.Authorization = "Bearer " + token[user];
+          if (body) {
+            headers["Content-Type"] = "application/json";
+            headers["Idempotency-Key"] = idem;
+          }
+          const request = new Request("https://synthetic.example" + path, {
+            method,
+            headers,
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+          return name === "Worker"
+            ? app.fetch(request, env, {})
+            : app.onRequest({
+                request,
+                env,
+                params: {
+                  path: new URL(request.url).pathname.slice(5).split("/"),
+                },
+                waitUntil() {},
+              });
+        }
+        const req = (type, form_kind, fields, extra = {}) => ({
+          type,
+          form_kind,
+          fields,
+          consent: true,
+          age_confirmed_14_plus: true,
+          notice_version: conf.notice_version,
+          receipt_token: receipt(),
+          ...extra,
+        });
+        const select = async (kind, user, query = "") =>
+          (
+            await call("POST", "/api/rights/options/" + kind, user, { query })
+          ).json();
+        assert.deepEqual(
+          (await select("records", null)).items.map((x) => x.id),
+          [10],
+        );
+        assert.deepEqual(
+          (await select("records", 3)).items.map((x) => x.id),
+          [10],
+          "management flag cannot widen options",
+        );
+        assert.deepEqual((await select("people", 2)).items, [
+          { id: 1, name: "SYNTHETIC-OWN" },
+        ]);
+        assert.equal((await select("people", 2, "SYNTHETIC-OTHER")).total, 0);
+        const b = req(
+          "privacy",
+          "anonymize",
+          { protection_measure: "匿名化", suggested_alias: "SYNTHETIC" },
+          { person_id: 1 },
+        );
+        const idem = randomUUID();
+        const first = await call("POST", "/api/rights/cases", 2, b, idem);
+        assert.equal(first.status, 201, await first.clone().text());
+        const created = await first.json();
+        assert.equal(created.form_kind, "anonymize");
+        const retry = await call("POST", "/api/rights/cases", 2, b, idem);
+        assert.equal(retry.status, 200);
+        assert.equal((await retry.json()).case_id, created.case_id);
+        assert.equal(
+          (
+            await call(
+              "POST",
+              "/api/rights/cases",
+              2,
+              { ...b, form_kind: "restrict" },
+              idem,
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(
+              "POST",
+              "/api/rights/cases",
+              2,
+              req(
+                "privacy",
+                "anonymize",
+                { protection_measure: "匿名化" },
+                { person_id: 2 },
+              ),
+            )
+          ).status,
+          404,
+        );
+        assert.equal(
+          (
+            await call(
+              "POST",
+              "/api/rights/cases",
+              2,
+              req("privacy", "restrict", {
+                protection_measure: "限制公开范围",
+              }),
+            )
+          ).status,
+          400,
+        );
+        const review = req("appeal", "review", {
+          original_case_id: created.case_id,
+          decision_objection: "synthetic",
+        });
+        assert.equal(
+          (await call("POST", "/api/rights/cases", 3, review)).status,
+          404,
+        );
+        const reviewResponse = await call(
+          "POST",
+          "/api/rights/cases",
+          2,
+          review,
+        );
+        assert.equal(
+          reviewResponse.status,
+          201,
+          await reviewResponse.clone().text(),
+        );
+        const rr = await reviewResponse.json();
+        const detail = await (
+          await call("GET", "/api/rights/cases/" + rr.case_id, 2)
+        ).json();
+        assert.equal(detail.form_kind, "review");
+        assert.equal(detail.related_case_id, created.case_id);
+        assert.equal((await select("cases", 3)).total, 0);
+        assert.equal((await select("cases", 2)).total, 2);
+        const list = await (
+          await call("GET", "/api/rights/mine?form_kind=anonymize", 2)
+        ).json();
+        assert.equal(list.total, 1);
+        assert.equal(list.items[0].form_kind, "anonymize");
+        const manual = await call(
+          "POST",
+          "/api/rights/cases",
+          2,
+          req("other_rights", "withdraw-consent", {
+            subject: "撤回同意",
+            withdrawal_scope: "synthetic manual request",
+          }),
+        );
+        assert.equal(manual.status, 201);
+        assert.equal(
+          (
+            await call(
+              "POST",
+              "/api/rights/cases",
+              null,
+              req(
+                "record_deletion",
+                "delete",
+                { deletion_scope: "整篇史事" },
+                { record_id: 99999 },
+              ),
+            )
+          ).status,
+          201,
+          "unreadable or unknown record reference is a request, never an existence leak or reason requirement",
+        );
+        for (const [type, kind, fields] of [
+          ["record_access", "access", { scope: "synthetic" }],
+          [
+            "record_objection",
+            "objection",
+            { objection_type: "真实性", factual_basis: "synthetic" },
+          ],
+          [
+            "record_correction",
+            "correction",
+            {
+              original_content: "synthetic",
+              proposed_correction: "synthetic corrected",
+            },
+          ],
+          [
+            "privacy",
+            "restrict",
+            {
+              protection_measure: "限制公开范围",
+              desired_scope: "停止对外公开",
+              urgent_risk: "是",
+            },
+          ],
+        ]) {
+          const response = await call(
+            "POST",
+            "/api/rights/cases",
+            2,
+            req(type, kind, fields, { record_id: 10 }),
+          );
+          assert.equal(response.status, 201, await response.clone().text());
+          assert.equal((await response.json()).form_kind, kind);
+        }
+        assert.equal(
+          (
+            await call(
+              "POST",
+              "/api/rights/cases",
+              2,
+              req(
+                "record_objection",
+                "objection",
+                { objection_type: "arbitrary" },
+                { record_id: 10 },
+              ),
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await call(
+              "POST",
+              "/api/rights/cases",
+              2,
+              req(
+                "privacy",
+                "restrict",
+                {
+                  protection_measure: "限制公开范围",
+                  urgent_risk: "arbitrary",
+                },
+                { record_id: 10 },
+              ),
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          d.database
+            .prepare("SELECT count(*) AS n FROM rights_case_forms")
+            .get().n,
+          8,
+        );
+        assert.equal(
+          d.database.prepare("PRAGMA foreign_key_check").all().length,
+          0,
+        );
+      } finally {
+        d.close();
+      }
+    },
+  );
+test("dedicated form metadata migration is additive and repeatable", () => {
+  const d = new IsolatedD1(),
+    fresh = new IsolatedD1();
+  try {
+    const marker = "-- Independent dedicated-form metadata";
+    const change = fs.readFileSync(
+      new URL(
+        "../worker/migration-rights-dedicated-forms.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    d.database.exec(schema.split(marker)[0]);
+    fresh.database.exec(schema);
+    d.database.exec(
+      "INSERT INTO rights_cases(case_id,type,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,retention_days) VALUES('QR-00000000000000000000000000000001','record_access','old-receipt','old-key','old-digest','old','old','old',30)",
+    );
+    const before = d.database.prepare("SELECT * FROM rights_cases").all();
+    d.database.exec(change);
+    d.database.exec(change);
+    assert.deepEqual(
+      d.database.prepare("SELECT * FROM rights_cases").all(),
+      before,
+    );
+    assert.deepEqual(
+      d.database.prepare("PRAGMA table_info(rights_case_forms)").all(),
+      fresh.database.prepare("PRAGMA table_info(rights_case_forms)").all(),
+    );
+    assert.equal(
+      d.database.prepare("PRAGMA foreign_key_check").all().length,
+      0,
+    );
+  } finally {
+    d.close();
+    fresh.close();
   }
 });

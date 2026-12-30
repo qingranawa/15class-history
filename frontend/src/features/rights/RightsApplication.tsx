@@ -1,11 +1,9 @@
 import { useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Checkbox, FormField, Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
-import {
-  GuardianConfirmation,
-  GuardianRevocation,
-} from "./GuardianConfirmation";
+import { typedForm, serviceForSlug, type ServiceSlug } from "./rights-services";
 import { TicketFields, ReportFields } from "./RightsFields";
 import { useSession } from "@/session/session-context";
 import {
@@ -96,11 +94,19 @@ export function ReceiptPanel({
       aria-labelledby="rights-receipt-heading"
     >
       <h2 id="rights-receipt-heading">工单已登记</h2>
+      {!["record_report", "staff_report"].includes(type) && (
+        <p className="rights-muted">
+          依据编纂宪章第十七条，权利保障申请应于五个工作日内予以受理；受理并非办结。
+        </p>
+      )}
       <p>
         工单编号：<strong>{receipt.case_id}</strong>
       </p>
       <p>
-        事项类型：{issueName(receipt.type ?? type)}
+        事项类型：
+        {(typeof receipt.form_kind === "string"
+          ? serviceForSlug(receipt.form_kind)?.title
+          : undefined) ?? issueName(receipt.type ?? type)}
         <br />
         当前状态：{statusLabel(receipt.display_status || receipt.status)} ·{" "}
         {displayTime(receipt.created_at)}
@@ -145,8 +151,14 @@ export function RightsApplication({
   appealCase,
   notice,
   onReceipt,
+  service,
+  originalProof,
+  originalDecision,
 }: {
   type: IssueType | "";
+  service?: ServiceSlug | undefined;
+  originalProof?: string | undefined;
+  originalDecision?: string | undefined;
   report: boolean;
   linkedRecord?: number | undefined;
   appealCase?: string | undefined;
@@ -158,6 +170,9 @@ export function RightsApplication({
   const [record, setRecord] = useState(
     linkedRecord ? String(linkedRecord) : "",
   );
+  const [recordAccess, setRecordAccess] = useState<number | undefined>();
+  const [person, setPerson] = useState("");
+  const [originalReceipt, setOriginalReceipt] = useState(originalProof ?? "");
   const [anonymous, setAnonymous] = useState(false);
   const [related, setRelated] = useState("");
   const [description, setDescription] = useState("");
@@ -202,6 +217,8 @@ export function RightsApplication({
   const ageReady = age === "self" || guardianReady;
   function clearDraft() {
     setDetails({});
+    setPerson("");
+    setOriginalReceipt(originalProof ?? "");
     setRelated("");
     setDescription("");
     setAction("");
@@ -340,9 +357,27 @@ export function RightsApplication({
     setBusy(true);
     setError("");
     try {
+      const dedicated = typedForm(service);
+      const extraFields: Partial<Record<ServiceSlug, string[]>> = {
+        objection: ["factual_basis"],
+        anonymize: ["suggested_alias", "related_content"],
+        restrict: ["desired_scope", "urgent_risk"],
+        delete: ["deletion_detail"],
+        review: ["decision_objection"],
+        "withdraw-consent": [
+          "consent_subject",
+          "consent_reference",
+          "withdrawal_scope",
+          "additional_notes",
+        ],
+      };
+      const keys = [
+        ...selected.fields.map(([key]) => key),
+        ...(service ? (extraFields[service] ?? []) : []),
+      ];
       const fields = Object.fromEntries(
-        selected.fields
-          .map(([key]) => [
+        keys
+          .map((key) => [
             key,
             (key === "original_case_id"
               ? (details[key] ?? appealCase ?? "")
@@ -353,6 +388,7 @@ export function RightsApplication({
       );
       if (
         !resolvedRecord &&
+        !person &&
         ![
           related,
           description,
@@ -362,11 +398,51 @@ export function RightsApplication({
             .map(([, value]) => value),
         ].some((value) => typeof value === "string" && value.trim())
       ) {
-        setError("请提供可识别的事项或史事；无需提交证据或说明删除理由。");
+        setError(
+          service === "delete"
+            ? "请提供可定位的史事或内容；无需提交证据或说明删除理由。"
+            : "请提供可识别的事项、史事或必要办理线索。",
+        );
         return;
       }
+      if (
+        service === "review" &&
+        fields.original_case_id &&
+        !snapshot.identity &&
+        !originalReceipt.trim()
+      ) {
+        setError(
+          "访客如需关联原工单，请输入其安全凭证，或清空编号并提供线索。",
+        );
+        return;
+      }
+      if (
+        service === "review" &&
+        fields.original_case_id &&
+        !/^QR-[a-f0-9]{32}$/.test(fields.original_case_id)
+      ) {
+        setError("原工单编号格式有误，请核对或清空并提供线索。");
+        return;
+      }
+      if (
+        originalReceipt.trim() &&
+        (!fields.original_case_id || !isReceiptToken(originalReceipt.trim()))
+      ) {
+        setError("请同时核对原工单及其安全查询凭证，或改为提供线索。");
+        return;
+      }
+      if (service === "anonymize") fields.protection_measure = "匿名化";
+      if (service === "restrict") fields.protection_measure = "限制公开范围";
+      if (service === "withdraw-consent") fields.subject = "撤回同意";
       const body = {
         type,
+        ...(dedicated ? { form_kind: dedicated } : {}),
+        ...(service === "anonymize" && person
+          ? { person_id: Number(person) }
+          : {}),
+        ...(service === "review" && originalReceipt.trim()
+          ? { original_case_receipt_token: originalReceipt.trim() }
+          : {}),
         ...(resolvedRecord ? { record_id: resolvedRecord } : {}),
         related_matter: related.trim(),
         description: description.trim(),
@@ -405,7 +481,11 @@ export function RightsApplication({
       setContact("");
       setFiles([]);
       setConsent(false);
-      onReceipt(received);
+      onReceipt({
+        ...received,
+        type: received.type ?? type,
+        ...(dedicated ? { form_kind: dedicated } : {}),
+      });
     } catch (failure) {
       // Preserve all entered values and the idempotency key on an uncertain outcome.
       setError(safeError(failure));
@@ -422,7 +502,12 @@ export function RightsApplication({
       }}
     >
       <h2>{report ? "监督事项办理" : "工单办理"}</h2>
-      {!notice?.open && (
+      {!report && (
+        <p className="rights-muted">
+          依据编纂宪章第十七条，权利保障申请应于五个工作日内予以受理；受理并非办结。
+        </p>
+      )}
+      {notice && !notice.open && (
         <p role="status" className="rights-inline-note">
           线上受理所需的正式配置尚未满足，当前不会接收或保存申请资料。
         </p>
@@ -430,22 +515,25 @@ export function RightsApplication({
       {notice?.open && !notice.privacy_notice.trim() && (
         <p role="status">个人信息处理说明尚未确认，当前不会接收申请资料。</p>
       )}
-      {notice && (
-        <GuardianConfirmation key={notice.notice_version} notice={notice} />
+      {!notice && (
+        <p role="status">正在读取受理配置；确认前不会收集或发送申请资料。</p>
       )}
-      <GuardianRevocation />
-      {selected && (
-        <p className="rights-inline-note">
-          {issueName(type)}：{selected.description}
-        </p>
+      {notice?.open && !allowed && (
+        <p role="status">此业务当前未达到受理条件。请使用已确认的办理渠道。</p>
       )}
       {linkedRecord && (
-        <p className="rights-linked-record">已关联史事编号：{linkedRecord}</p>
+        <p className="rights-linked-record">
+          已关联当前史事；权限仍由服务端核验。
+        </p>
       )}
       {notice?.open && allowed && (
         <section className="rights-fields" aria-label="线上个人信息处理核验">
           <p className="rights-muted">
-            年龄及监护同意核验仅用于线上个人信息处理，不构成权利行使资格限制。
+            年龄及监护同意核验仅用于线上个人信息处理，不构成权利行使资格限制。需要独立监护确认时，请使用{" "}
+            <Link to="/rights/guardian/confirm" target="_blank" rel="noopener">
+              监护人确认入口
+            </Link>
+            。
           </p>
           <details className="rights-notice-disclosure">
             <summary>个人信息处理说明</summary>
@@ -549,6 +637,14 @@ export function RightsApplication({
             <ReportFields
               {...{
                 type,
+                service,
+                recordAccess,
+                setRecordAccess,
+                person,
+                setPerson,
+                originalReceipt,
+                setOriginalReceipt,
+                originalDecision,
                 fields: details,
                 setField: (key, value) =>
                   setDetails((previous) => ({ ...previous, [key]: value })),
@@ -567,6 +663,14 @@ export function RightsApplication({
             <TicketFields
               {...{
                 type,
+                service,
+                recordAccess,
+                setRecordAccess,
+                person,
+                setPerson,
+                originalReceipt,
+                setOriginalReceipt,
+                originalDecision,
                 fields: details,
                 setField: (key, value) =>
                   setDetails((previous) => ({ ...previous, [key]: value })),

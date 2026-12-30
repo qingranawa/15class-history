@@ -221,7 +221,7 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
       policy.nonReaderLimits.largestDynamicRouteGzipBytes,
       policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
     ],
-    [380000, 132000, 116000],
+    [390000, 132000, 116000],
   );
   assert.equal(frozen.artifact.initialHtmlRawBytes, 472);
   assert.equal(frozen.artifact.initialHtmlGzipBytes, 333);

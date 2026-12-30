@@ -15,7 +15,12 @@ const TYPES = [
 ].map(([id, name, category]) => ({ id, name, category }));
 const FIELDS = {
   record_access: ["scope"],
-  record_objection: ["disputed_content", "objection_reason", "objection_type"],
+  record_objection: [
+    "disputed_content",
+    "objection_reason",
+    "objection_type",
+    "factual_basis",
+  ],
   record_correction: [
     "original_content",
     "proposed_correction",
@@ -27,9 +32,19 @@ const FIELDS = {
     "protection_measure",
     "related_page",
     "additional_notes",
+    "suggested_alias",
+    "related_content",
+    "desired_scope",
+    "urgent_risk",
   ],
-  record_deletion: ["deletion_scope"],
-  other_rights: ["subject"],
+  record_deletion: ["deletion_scope", "deletion_detail"],
+  other_rights: [
+    "subject",
+    "consent_subject",
+    "consent_reference",
+    "withdrawal_scope",
+    "additional_notes",
+  ],
   record_report: [
     "reported_object",
     "alleged_behavior",
@@ -43,7 +58,18 @@ const FIELDS = {
     "related_persons",
   ],
   complaint: ["complaint_object"],
-  appeal: ["original_case_id", "appeal_reason"],
+  appeal: ["original_case_id", "appeal_reason", "decision_objection"],
+};
+// The new dedicated forms map to existing legal case types; legacy data is untouched.
+const FORM_TYPES = {
+  access: "record_access",
+  objection: "record_objection",
+  correction: "record_correction",
+  anonymize: "privacy",
+  restrict: "privacy",
+  delete: "record_deletion",
+  review: "appeal",
+  "withdraw-consent": "other_rights",
 };
 const REPORT_CATEGORIES = [
   "charter_violation",
@@ -368,8 +394,8 @@ async function sessionGuard(request, a, role = "any", scope = null) {
   return {
     sql:
       userSQL +
-      " AND NOT EXISTS(SELECT 1 FROM revoked_session_tokens WHERE token_hash=?)",
-    args: [a.user.id, tokenHash],
+      " AND EXISTS(SELECT 1 FROM users su WHERE su.id=? AND su.session_epoch=?) AND NOT EXISTS(SELECT 1 FROM revoked_session_tokens WHERE token_hash=?)",
+    args: [a.user.id, a.user.id, a.user.session_epoch ?? 0, tokenHash],
   };
 }
 function requestOriginAllowed(request, env) {
@@ -559,7 +585,10 @@ async function eventStatement(
     ...args,
   );
 }
-const metaFields = `COALESCE((SELECT supervision FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id),0) AS supervision,
+const metaFields = `(SELECT form_kind FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id) AS form_kind,
+  (SELECT person_id FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id) AS person_id,
+  (SELECT related_case_id FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id) AS related_case_id,
+  COALESCE((SELECT supervision FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id),0) AS supervision,
   (SELECT disposition FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id) AS disposition,
   COALESCE((SELECT json_group_array(id) FROM (SELECT value AS id FROM rights_ticket_meta m JOIN json_each(m.conflict_ids) WHERE m.case_id=rights_cases.case_id UNION SELECT rr.author_id FROM rights_ticket_meta m JOIN records rr ON rr.id=rights_cases.record_id WHERE m.case_id=rights_cases.case_id AND m.supervision=1 UNION SELECT rr.reviewer_id FROM rights_ticket_meta m JOIN records rr ON rr.id=rights_cases.record_id WHERE m.case_id=rights_cases.case_id AND m.supervision=1 AND rr.reviewer_id IS NOT NULL)), '[]') AS conflict_ids`;
 const conflictSQL = (alias = "rights_cases") =>
@@ -575,6 +604,7 @@ function summary(row, admin = false) {
   return {
     case_id: row.case_id,
     type: row.type,
+    form_kind: row.form_kind ?? null,
     status: row.status,
     disposition:
       row.disposition || (row.status === "closed" ? "completed" : null),
@@ -764,6 +794,12 @@ async function detail(
     description: payload.description || "",
     requested_action: payload.requested_action || "",
     fields: payload.fields || {},
+    ...(row.form_kind
+      ? {
+          person_id: row.person_id ?? null,
+          related_case_id: row.related_case_id ?? null,
+        }
+      : {}),
     feedback: payload.feedback || "",
     timeline,
     attachments: await Promise.all(
@@ -1154,10 +1190,15 @@ async function guardianSelfRevoke(env, b) {
       .first();
   }
   if (!row) return notFound();
+  const proof = await sealJSON(
+    env,
+    row.consent_id + ":revoke",
+    "凭原独立安全凭证主动撤销监护同意",
+  );
   await env.DB.prepare(
-    "UPDATE rights_guardian_consents SET revoked_at=COALESCE(revoked_at,?) WHERE consent_id=?",
+    "UPDATE rights_guardian_consents SET revoked_at=?,revoke_payload=? WHERE consent_id=? AND revoked_at IS NULL",
   )
-    .bind(now(), row.consent_id)
+    .bind(now(), proof, row.consent_id)
     .run();
   return jsonResponse({ revoked: true });
 }
@@ -1233,12 +1274,105 @@ async function submit(request, env, c, b, a, dedicated = false) {
     if (!optionalText(b[key], max)) return err("事项字段无效");
   const fields = b.fields ?? {};
   if (
+    b.form_kind != null &&
+    (typeof b.form_kind !== "string" ||
+      !Object.hasOwn(FORM_TYPES, b.form_kind) ||
+      FORM_TYPES[b.form_kind] !== b.type ||
+      dedicated)
+  )
+    return err("专属办理类型与事项不一致");
+  if (
+    b.person_id != null &&
+    (b.form_kind !== "anonymize" || !isId(b.person_id))
+  )
+    return err("人物关联标识无效");
+  if (
+    b.original_case_receipt_token != null &&
+    (b.form_kind !== "review" || !RECEIPT.test(b.original_case_receipt_token))
+  )
+    return err("原工单凭证无效");
+  if (
     !asObject(fields) ||
     Object.entries(fields).some(
       ([k, v]) => !FIELDS[b.type].includes(k) || !safeText(v, 5000),
     )
   )
     return err("事项专属字段无效");
+  if (b.form_kind === "anonymize" && fields.protection_measure !== "匿名化")
+    return err("匿名化须采用专属保护措施");
+  if (
+    b.form_kind === "restrict" &&
+    fields.protection_measure !== "限制公开范围"
+  )
+    return err("限制公开须采用专属保护措施");
+  if (b.form_kind === "withdraw-consent" && fields.subject !== "撤回同意")
+    return err("撤回同意须明确事项");
+  const checkChoices = (key, values) =>
+    !fields[key]?.trim() || values.includes(fields[key]);
+  if (
+    b.form_kind === "objection" &&
+    !checkChoices("objection_type", [
+      "真实性",
+      "准确性",
+      "表达方式",
+      "权益侵害",
+      "其他符合宪章的异议",
+    ])
+  )
+    return err("异议类型无效");
+  if (
+    b.form_kind === "restrict" &&
+    (!checkChoices("desired_scope", [
+      "停止对外公开",
+      "仅向有权查阅的人员开放",
+      "其他适当范围",
+    ]) ||
+      !checkChoices("urgent_risk", ["是", "否"]))
+  )
+    return err("公开范围或紧急风险选项无效");
+  if (
+    b.form_kind === "delete" &&
+    !checkChoices("deletion_scope", [
+      "整篇史事",
+      "特定段落",
+      "特定个人信息",
+      "其他范围",
+    ])
+  )
+    return err("删除范围无效");
+  if (
+    b.form_kind === "anonymize" &&
+    (fields.desired_scope?.trim() || fields.urgent_risk?.trim())
+  )
+    return err("匿名化不接受限制公开专属字段");
+  if (
+    b.form_kind === "restrict" &&
+    (fields.suggested_alias?.trim() || fields.related_content?.trim())
+  )
+    return err("限制公开不接受匿名化专属字段");
+  if (
+    b.form_kind === "review" &&
+    fields.original_case_id &&
+    !CASE_ID.test(fields.original_case_id)
+  )
+    return err("原工单编号无效；无法验证可填写人工核查线索");
+  if (
+    b.form_kind &&
+    b.record_id == null &&
+    b.person_id == null &&
+    ![
+      b.related_matter,
+      b.description,
+      b.requested_action,
+      ...Object.entries(fields)
+        .filter(
+          ([k]) =>
+            !["protection_measure", "subject", "deletion_scope"].includes(k),
+        )
+        .map(([, v]) => v),
+    ].some((v) => typeof v === "string" && v.trim())
+  )
+    return err("请提供可识别的办理事项或人工核查线索");
   if (
     REPORT_TYPES.includes(b.type) &&
     fields.report_category != null &&
@@ -1322,6 +1456,9 @@ async function submit(request, env, c, b, a, dedicated = false) {
       ...(dedicated
         ? { supervision, anonymous: b.anonymous === true, recusalIds }
         : {}),
+      ...(b.form_kind
+        ? { form_kind: b.form_kind, person_id: b.person_id ?? null }
+        : {}),
       attachments: b.attachments ?? [],
     }),
   );
@@ -1335,11 +1472,62 @@ async function submit(request, env, c, b, a, dedicated = false) {
       ? jsonResponse({
           case_id: prior.case_id,
           type: b.type,
+          ...(b.form_kind ? { form_kind: b.form_kind } : {}),
           status: prior.status,
           created_at: prior.created_at,
           receipt_token: b.receipt_token,
         })
       : err("凭证或幂等标识已用于不同事项", 409);
+  // A dedicated review links only a proven prior case, never a guessed ID.
+  let relatedCase = null,
+    relatedGuard = "",
+    relatedArgs = [];
+  if (b.form_kind === "review" && fields.original_case_id) {
+    const original = await findCase(env, fields.original_case_id);
+    const ownership = await owner(
+      request,
+      env,
+      original,
+      b.original_case_receipt_token,
+    );
+    if (!ownership) return notFound();
+    relatedCase = original.case_id;
+    relatedGuard =
+      " AND EXISTS(SELECT 1 FROM rights_cases prior WHERE prior.case_id=? AND (prior.expires_at IS NULL OR prior.expires_at>?) AND " +
+      (ownership.receipt_hash
+        ? "prior.receipt_hash=?"
+        : "prior.applicant_user_id=?") +
+      ")";
+    relatedArgs = [
+      relatedCase,
+      now(),
+      ownership.receipt_hash ?? ownership.user.id,
+    ];
+  }
+  // A selected person must be the applicant's currently verified, readable association.
+  let personGuard = "",
+    personArgs = [];
+  if (b.person_id != null) {
+    if (!a.user) return notFound();
+    const g = await sessionGuard(request, a);
+    const pq = personSelection(g.sql);
+    personArgs = [
+      a.user.id,
+      a.user.role,
+      a.user.access_level,
+      ...g.args,
+      b.person_id,
+      getAccessLevel(a.user),
+      getAccessLevel(a.user),
+    ];
+    if (
+      !(await env.DB.prepare("SELECT 1 " + pq)
+        .bind(...personArgs)
+        .first())
+    )
+      return notFound();
+    personGuard = " AND EXISTS(SELECT 1 " + pq + ")";
+  }
   const ticket = b.age_confirmed_14_plus
     ? null
     : await guardianTicket(env, c, b);
@@ -1380,7 +1568,7 @@ async function submit(request, env, c, b, a, dedicated = false) {
   const stmts = [
     env.DB.prepare(
       `INSERT INTO rights_cases(case_id,type,record_id,applicant_user_id,reported_user_hint,subject_user_id,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,guardian_consent_id,retention_days)
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=? AND requested_open=1) AND ${actorGuard.sql}${guardianGuard} ON CONFLICT DO NOTHING`,
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=? AND requested_open=1) AND ${actorGuard.sql}${guardianGuard}${relatedGuard}${personGuard} ON CONFLICT DO NOTHING`,
     ).bind(
       caseId,
       b.type,
@@ -1406,7 +1594,16 @@ async function submit(request, env, c, b, a, dedicated = false) {
             c.notice_version,
           ]
         : []),
+      ...relatedArgs,
+      ...personArgs,
     ),
+    ...(b.form_kind
+      ? [
+          env.DB.prepare(
+            "INSERT INTO rights_case_forms(case_id,form_kind,person_id,related_case_id) SELECT case_id,?,?,? FROM rights_cases WHERE case_id=?",
+          ).bind(b.form_kind, b.person_id ?? null, relatedCase, caseId),
+        ]
+      : []),
     ...(supervision
       ? [
           env.DB.prepare(
@@ -1440,6 +1637,7 @@ async function submit(request, env, c, b, a, dedicated = false) {
     {
       case_id: row.case_id,
       type: b.type,
+      ...(b.form_kind ? { form_kind: b.form_kind } : {}),
       status: row.status,
       created_at: row.created_at,
       receipt_token: b.receipt_token,
@@ -1495,10 +1693,12 @@ async function list(env, request, a, c, admin = false) {
           : url.searchParams.get("status"),
       type = canonicalType(url.searchParams.get("type")),
       category = url.searchParams.get("category"),
+      formKind = url.searchParams.get("form_kind"),
       search = url.searchParams.get("search");
     if (
       (status && !STATUSES.includes(status) && status !== "not_accepted") ||
       (type && !Object.hasOwn(FIELDS, type)) ||
+      (formKind && !Object.hasOwn(FORM_TYPES, formKind)) ||
       (category &&
         category !== "non_report" &&
         !TYPES.some((t) => t.category === category)) ||
@@ -1534,6 +1734,12 @@ async function list(env, request, a, c, admin = false) {
     if (type) {
       predicates.push("type=?");
       params.push(type);
+    }
+    if (formKind) {
+      predicates.push(
+        "EXISTS(SELECT 1 FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id AND f.form_kind=?)",
+      );
+      params.push(formKind);
     }
     if (search) {
       predicates.push("instr(lower(case_id),lower(?))>0");
@@ -1817,6 +2023,11 @@ async function ownerMutation(env, request, row, b, action, ownership, c) {
     ),
   ];
   if (action === "withdraw") {
+    stmts.push(
+      env.DB.prepare(
+        "UPDATE rights_case_forms SET person_id=NULL,related_case_id=NULL WHERE case_id=? AND EXISTS(SELECT 1 FROM rights_cases WHERE case_id=? AND mutation_token=?)",
+      ).bind(row.case_id, row.case_id, token),
+    );
     stmts.push(
       env.DB.prepare(
         "DELETE FROM rights_attachments WHERE case_id=? AND EXISTS (SELECT 1 FROM rights_cases WHERE case_id=? AND mutation_token=?)",
@@ -2823,6 +3034,82 @@ async function ownRecords(request, env, c, a) {
     page_size: size,
   });
 }
+// Option searches use ordinary reading rights, never management override.
+// Their query is posted privately and the projections contain no body or identity credentials.
+const selectableRecord = (alias = "r") =>
+  `${alias}.status='approved' AND ${alias}.access_level<=? AND EXISTS(SELECT 1 FROM record_versions v WHERE v.record_id=${alias}.id AND v.status='published' AND v.access_level>=${alias}.access_level AND v.access_level<=?)`;
+const personSelection = (guard) =>
+  `FROM users u JOIN class_roster cr ON cr.exam_no=u.roster_exam_no JOIN roster_character_bindings rb ON rb.exam_no=cr.exam_no JOIN characters ch ON ch.id=rb.character_id WHERE u.id=? AND u.role=? AND u.access_level=? AND u.is_active=1 AND cr.bound_at IS NOT NULL AND cr.revoked_at IS NULL AND ${guard} AND ch.id=? AND EXISTS(SELECT 1 FROM records r WHERE ${selectableRecord()} AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(r.related_character_ids) THEN r.related_character_ids ELSE '[]' END) WHERE CAST(value AS INTEGER)=ch.id))`;
+async function options(request, env, c, a, kind) {
+  if (!c.open) return err("线上受理尚未开放", 503, "not_open");
+  if (a.credentialType === "plugin") return err("请使用站内安全办理渠道", 403);
+  if (kind !== "records" && !a.user) return err("需要本人站内认证", 401);
+  const b = await bodyJSON(request),
+    query = b.query ?? "",
+    page = b.page ?? 1,
+    size = b.page_size ?? 20;
+  if (
+    !safeText(query, 100) ||
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 100 ||
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    size > 40
+  )
+    return err("查询条件无效");
+  if (!(await rate(env, request, "rights-options-" + kind, 40, 600, 1000)))
+    return err("请求过于频繁", 429);
+  const g = await sessionGuard(request, a),
+    level = getAccessLevel(a.user);
+  const configGuard =
+    "EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=? AND requested_open=1)";
+  const actorGuard = a.user
+    ? "EXISTS(SELECT 1 FROM users o WHERE o.id=? AND o.is_active=1 AND o.role=? AND o.access_level=?) AND " +
+      g.sql
+    : "1=1";
+  const actorArgs = a.user
+    ? [a.user.id, a.user.role, a.user.access_level, ...g.args]
+    : [];
+  let sql, args, order;
+  if (kind === "records") {
+    sql = `SELECT r.id,r.title,r.date,r.grade,r.type,r.access_level FROM records r WHERE ${selectableRecord()} AND ${configGuard} AND ${actorGuard} AND (?='' OR instr(r.title,?)>0)`;
+    args = [level, level, c.revision, ...actorArgs, query.trim(), query.trim()];
+    order = "date DESC,id DESC";
+  } else if (kind === "people") {
+    sql = `SELECT ch.id,ch.name FROM users u JOIN class_roster cr ON cr.exam_no=u.roster_exam_no JOIN roster_character_bindings rb ON rb.exam_no=cr.exam_no JOIN characters ch ON ch.id=rb.character_id WHERE u.id=? AND cr.bound_at IS NOT NULL AND cr.revoked_at IS NULL AND ${configGuard} AND ${actorGuard} AND (?='' OR instr(ch.name,?)>0) AND EXISTS(SELECT 1 FROM records r WHERE ${selectableRecord()} AND EXISTS(SELECT 1 FROM json_each(CASE WHEN json_valid(r.related_character_ids) THEN r.related_character_ids ELSE '[]' END) WHERE CAST(value AS INTEGER)=ch.id))`;
+    args = [
+      a.user.id,
+      c.revision,
+      ...actorArgs,
+      query.trim(),
+      query.trim(),
+      level,
+      level,
+    ];
+    order = "ch.id";
+  } else {
+    if (query && !/^QR-[a-f0-9]*$/i.test(query))
+      return err("仅可查询本人事项编号");
+    sql = `SELECT case_id,type,status,created_at,revision FROM rights_cases WHERE applicant_user_id=? AND (expires_at IS NULL OR expires_at>?) AND ${configGuard} AND ${actorGuard} AND (?='' OR instr(lower(case_id),lower(?))=1)`;
+    args = [a.user.id, now(), c.revision, ...actorArgs, query, query];
+    order = "created_at DESC,case_id DESC";
+  }
+  const [count, rows] = await env.DB.batch([
+    env.DB.prepare("SELECT count(*) AS n FROM (" + sql + ")").bind(...args),
+    env.DB.prepare(sql + " ORDER BY " + order + " LIMIT ? OFFSET ?").bind(
+      ...args,
+      size,
+      (page - 1) * size,
+    ),
+  ]);
+  return jsonResponse({
+    items: rows.results,
+    total: count.results[0].n,
+    page,
+    page_size: size,
+  });
+}
 export async function handleRights(request, env, path) {
   try {
     const c = await config(env);
@@ -2830,6 +3117,13 @@ export async function handleRights(request, env, path) {
       return err("请求来源无效", 403);
     if (path === "/api/rights" && request.method === "GET")
       return jsonResponse(publicConfig(c));
+    const optionMatch = path.match(
+      /^\/api\/rights\/options\/(records|people|cases)$/,
+    );
+    if (optionMatch && request.method === "POST") {
+      const a = await auth(request, env, optionMatch[1] === "records");
+      return a.response || (await options(request, env, c, a, optionMatch[1]));
+    }
     if (path.startsWith("/api/rights/admin/"))
       return await adminRoute(request, env, path, c);
     if (path === "/api/rights/guardian/verify" && request.method === "POST") {
