@@ -544,7 +544,7 @@ export function RightsApplication({
               </li>
               <li>
                 未满14周岁须先完成监护关系及同意核验。
-                {notice.confirmed_contact && (
+                {notice.confirmed_contact && age !== "guardian" && (
                   <> 正式联系：{notice.confirmed_contact}。</>
                 )}
               </li>
