@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useRouteSearch } from "@/app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
 import { SessionNotice } from "@/components/shared/SessionNotice";
@@ -11,6 +11,8 @@ import { ApiError } from "@/api/transport";
 import { accountReturnPath } from "./return-url";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
+import "./editorial-auth.css";
+import { volumeIdentity } from "@/components/shared/volume-identity";
 
 import { Input } from "@/components/ui/controls";
 
@@ -32,14 +34,38 @@ const validUsername = (value: string) =>
 
 function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <main className="auth-layout">
-      <Link className="auth-layout__back" to="/">
-        <ArrowLeft size={18} aria-hidden="true" /> 返回首页
-      </Link>
-      <div className="auth-layout__body">
-        {children}
-        <p className="auth-layout__motto">笔落惊风雨，史成泣鬼神</p>
+    <main className="auth-layout editorial-auth">
+      <header className="editorial-auth__mast">
+        <Link className="auth-layout__back" to="/">
+          <ArrowLeft size={18} aria-hidden="true" /> 返回首页
+        </Link>
+        <span>{volumeIdentity.verticalTitle} · 账户入口</span>
+      </header>
+      <div className="editorial-auth__spread">
+        <section className="editorial-auth__brand" aria-label="班史编纂理念">
+          <span className="editorial-auth__mark" aria-hidden="true">
+            史
+          </span>
+          <p className="editorial-auth__eyebrow" lang="en">
+            THE EDITORIAL OFFICE
+          </p>
+          <p className="editorial-auth__title">
+            执笔记史，
+            <br />
+            以文存真<span>。</span>
+          </p>
+          <p className="editorial-auth__lead">{volumeIdentity.purpose}</p>
+          <h1 className="editorial-auth__identity">{volumeIdentity.title}</h1>
+          <p className="editorial-auth__signature">
+            {volumeIdentity.className} · {volumeIdentity.span}
+          </p>
+        </section>
+        <div className="auth-layout__body">{children}</div>
       </div>
+      <footer className="editorial-auth__colophon">
+        <span>{volumeIdentity.committee}</span>
+        <span>卷外 · 账户事务</span>
+      </footer>
     </main>
   );
 }
@@ -137,12 +163,23 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
       <section className="login-page" aria-labelledby={`${id}-title`}>
         <div className="login-card">
           <header className="login-brand">
-            <p>2025级十五班 · 数字班史</p>
-            <h1 id={`${id}-title`}>15班史记</h1>
+            <p className="editorial-auth__number">
+              <span lang="en">01 / ACCOUNT ACCESS</span>
+              <span>账户事务</span>
+            </p>
+            <h2 id={`${id}-title`}>
+              {mode === "admin"
+                ? "管理登录"
+                : tab === "login"
+                  ? "登录账户"
+                  : "注册账户"}
+            </h2>
             <p className="account-secondary">
               {mode === "admin"
                 ? "登录管理工作台，继续班史编纂。"
-                : "登录账户，继续你的班史之旅。"}
+                : tab === "register"
+                  ? "注册账户，开启你的班史之旅。"
+                  : "登录账户，继续你的班史之旅。"}
             </p>
           </header>
           {(mode === "admin" || snapshot.fault === "module") && (
@@ -187,8 +224,14 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                       >
                         <fieldset disabled={pending}>
                           <label>
-                            用户名
+                            <span className="editorial-auth__field-title">
+                              用户名{" "}
+                              <span lang="en" aria-hidden="true">
+                                USERNAME
+                              </span>
+                            </span>
                             <Input
+                              aria-label="用户名"
                               name="username"
                               type="text"
                               placeholder="请输入用户名"
@@ -200,10 +243,25 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                               defaultValue={tab === "login" ? prefill : ""}
                               ref={tab === "login" ? loginUser : undefined}
                               required
+                              aria-describedby={
+                                tab === "register"
+                                  ? `${id}-username-guide`
+                                  : undefined
+                              }
                             />
+                            {tab === "register" && (
+                              <small id={`${id}-username-guide`}>
+                                2–50 个字符，不能包含中文。
+                              </small>
+                            )}
                           </label>
                           <label>
-                            密码
+                            <span className="editorial-auth__field-title">
+                              密码{" "}
+                              <span lang="en" aria-hidden="true">
+                                PASSWORD
+                              </span>
+                            </span>
                             <PasswordInput
                               name="password"
                               aria-label="密码"
@@ -214,8 +272,18 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                                   : "new-password"
                               }
                               minLength={tab === "register" ? 6 : undefined}
+                              aria-describedby={
+                                tab === "register"
+                                  ? `${id}-password-guide`
+                                  : undefined
+                              }
                               required
                             />
+                            {tab === "register" && (
+                              <small id={`${id}-password-guide`}>
+                                至少 6 位。
+                              </small>
+                            )}
                           </label>
                           <Button type="submit" className="login-submit">
                             {pending
@@ -223,12 +291,12 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
                               : tab === "login"
                                 ? "登录"
                                 : "注册账户"}
+                            <ArrowRight size={18} aria-hidden="true" />
                           </Button>
                         </fieldset>
                         {tab === "register" && (
                           <p className="account-secondary">
-                            用户名不能包含中文，密码至少 6
-                            位。注册后可在账户页激活班级身份。
+                            注册后可在账户页激活班级身份。
                           </p>
                         )}
                         {notice && (
