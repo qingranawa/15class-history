@@ -1,5 +1,10 @@
 import { errorResponse, jsonResponse, parseBody } from "../utils.js";
 import {
+  governancePath,
+  handleGovernance,
+  governanceMutation,
+} from "./governance.js";
+import {
   withAuth,
   requireRole,
   requireAccessLevel,
@@ -37,7 +42,7 @@ function deletionTarget(path) {
 async function authorizeDeletion(env, user, target) {
   const [table] = target.fields;
   const row = await env.DB.prepare(
-    `SELECT id, access_level, revision, deleted_at${target.key === "biographies" ? ", owner_user_id" : ""} FROM ${table} WHERE id=?`,
+    `SELECT ${target.key === "committee-history" ? "*" : "id, access_level, revision, deleted_at" + (target.key === "biographies" ? ", owner_user_id" : "")} FROM ${table} WHERE id=?`,
   )
     .bind(target.id)
     .first();
@@ -75,11 +80,25 @@ async function deleteEditorial(request, env, target) {
   if (row.deleted_at !== null) return errorResponse("内容不存在", 404);
   if (expected.value !== Number(row.revision))
     return revisionConflict(row.revision);
+  const governance =
+    target.key === "committee-history" &&
+    ["published", "withdrawn"].includes(row.status)
+      ? await governanceMutation(
+          request,
+          env,
+          auth,
+          "committee-history",
+          row,
+          "delete",
+          (await parseBody(request)) || {},
+        )
+      : null;
+  if (governance?.response) return governance.response;
   // Keep archive and historical revisions. In the same atomic D1 batch check
   // the revision and actor's actual current role/level/binding before effects.
   const actorGuard = `EXISTS (SELECT 1 FROM users u WHERE u.id=? AND u.is_active=1 AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ?
     ${owner ? "AND EXISTS (SELECT 1 FROM class_roster r WHERE r.exam_no=u.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL)" : ""})`;
-  const guard = `EXISTS (SELECT 1 FROM ${table} WHERE id=? AND revision=? AND deleted_at IS NULL AND access_level<=? AND ${actorGuard})`;
+  const guard = `EXISTS (SELECT 1 FROM ${table} WHERE id=? AND revision=? AND deleted_at IS NULL AND access_level<=? AND ${actorGuard})${governance ? " AND " + governance.sql : ""}`;
   const gate = [
     target.id,
     expected.value,
@@ -88,8 +107,9 @@ async function deleteEditorial(request, env, target) {
     user.role,
     user.access_level,
     user.roster_exam_no ?? null,
+    ...(governance?.args || []),
   ];
-  const batch = [];
+  const batch = governance ? [governance.statement] : [];
   if (target.key === "committee-history") {
     batch.push(
       env.DB.prepare(
@@ -120,15 +140,29 @@ async function deleteEditorial(request, env, target) {
   batch.push(
     env.DB.prepare(
       `UPDATE ${table} SET deleted_at=datetime('now'), revision=revision+1, updated_at=datetime('now')
-    WHERE id=? AND revision=? AND deleted_at IS NULL AND access_level<=? AND ${actorGuard}`,
+    WHERE id=? AND revision=? AND deleted_at IS NULL AND access_level<=? AND ${actorGuard}${governance ? " AND " + governance.sql : ""}`,
     ).bind(...gate),
   );
   batch.push(
     env.DB.prepare(
       `INSERT INTO audit_logs(user_id, action, target_type, target_id, details)
-    SELECT ?, ?, ?, ?, '删除内容并归档历史' WHERE changes()=1`,
-    ).bind(user.id, action, type, target.id),
+    SELECT ?, ?, ?, ?, ? WHERE changes()=1`,
+    ).bind(
+      user.id,
+      action,
+      type,
+      target.id,
+      governance
+        ? "依治理事项 " + governance.id + " 归档；非个人信息擦除"
+        : "删除内容并归档历史",
+    ),
   );
+  if (type === "committee_history")
+    batch.push(
+      env.DB.prepare(
+        "UPDATE editorial_governance SET status='stale',changes_json=NULL,reason='原目标已归档',decision_reference=NULL,revision=revision+1 WHERE changes()=1 AND target_type='committee_history' AND target_id=? AND status IN ('pending','approved')",
+      ).bind(target.id),
+    );
   const results = await env.DB.batch(batch);
   if (Number(results[updateIndex]?.meta?.changes || 0) !== 1) {
     return errorResponse("权限或内容修订已变更，请重新读取", 409);
@@ -860,8 +894,8 @@ async function committeeHistoryRoute(request, env, path) {
     if (related.error || characters.error)
       return errorResponse(related.error || characters.error, 400);
     const status = body.status || "draft";
-    if (!["draft", "published", "withdrawn"].includes(status))
-      return errorResponse("发布状态无效", 400);
+    if (status !== "draft")
+      return errorResponse("委员会史须先创建草稿，经独立审定后发布", 409);
     const result = await env.DB.prepare(
       `INSERT INTO committee_history
       (title, body, event_date, notes, commentary, related_character_ids, related_record_ids, access_level, status, author_id)
@@ -938,25 +972,74 @@ async function committeeHistoryRoute(request, env, path) {
     if (expected.response) return expected.response;
     if (expected.value !== Number(old.revision))
       return revisionConflict(old.revision);
-    const result = await env.DB.prepare(
+    const publish = old.status !== "published" && status === "published";
+    const revise =
+      !publish &&
+      ["published", "withdrawn"].includes(old.status) &&
+      (Number(access.value) < Number(old.access_level || 0) ||
+        status !== old.status ||
+        (body.title !== undefined && body.title !== old.title) ||
+        (body.body !== undefined && body.body !== old.body) ||
+        (body.eventDate !== undefined && body.eventDate !== old.event_date) ||
+        (body.notes !== undefined && body.notes !== old.notes) ||
+        (body.commentary !== undefined && body.commentary !== old.commentary) ||
+        (body.relatedCharacterIds !== undefined &&
+          JSON.stringify(characters.value || []) !==
+            old.related_character_ids) ||
+        (body.relatedRecordIds !== undefined &&
+          JSON.stringify(related.value || []) !== old.related_record_ids));
+    const governance =
+      publish || revise
+        ? await governanceMutation(
+            request,
+            env,
+            auth,
+            "committee-history",
+            old,
+            publish ? "publish" : "revise",
+            body,
+          )
+        : null;
+    if (governance?.response) return governance.response;
+    const update = env.DB.prepare(
       `UPDATE committee_history SET title=?, body=?, event_date=?, notes=?, commentary=?,
       related_character_ids=?, related_record_ids=?, access_level=?, status=?, revision=revision+1,
-      updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL`,
-    )
-      .bind(
-        body.title ?? old.title,
-        body.body ?? old.body,
-        body.eventDate ?? old.event_date,
-        body.notes ?? old.notes,
-        body.commentary ?? old.commentary,
-        JSON.stringify(characters.value || []),
-        JSON.stringify(related.value || []),
-        access.value,
-        status,
-        id,
-        expected.value,
-      )
-      .run();
+      updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL${governance ? " AND " + governance.sql : ""}`,
+    ).bind(
+      body.title ?? old.title,
+      body.body ?? old.body,
+      body.eventDate ?? old.event_date,
+      body.notes ?? old.notes,
+      body.commentary ?? old.commentary,
+      JSON.stringify(characters.value || []),
+      JSON.stringify(related.value || []),
+      access.value,
+      status,
+      id,
+      expected.value,
+      ...(governance?.args || []),
+    );
+    const statements = governance
+      ? [
+          governance.statement,
+          update,
+          env.DB.prepare(
+            "INSERT INTO audit_logs(user_id,action,target_type,target_id,details) SELECT ?,?,'committee_history',?,? WHERE changes()=1",
+          ).bind(
+            auth.user.id,
+            publish ? "publish_committee_history" : "update_committee_history",
+            id,
+            "依治理事项 " + governance.id + " 执行",
+          ),
+        ]
+      : [update];
+    statements.push(
+      env.DB.prepare(
+        "UPDATE editorial_governance SET status='stale',changes_json=NULL,reason='原目标修订已经变化',decision_reference=NULL,revision=revision+1 WHERE changes()=1 AND target_type='committee_history' AND target_id=? AND status IN ('pending','approved')",
+      ).bind(id),
+    );
+    const out = await env.DB.batch(statements);
+    const result = out[governance ? 1 : 0];
     if (Number(result.meta?.changes || 0) !== 1) {
       const current = await env.DB.prepare(
         "SELECT revision FROM committee_history WHERE id=?",
@@ -965,23 +1048,25 @@ async function committeeHistoryRoute(request, env, path) {
         .first();
       return revisionConflict(current?.revision);
     }
-    await createAuditLog(
-      env.DB,
-      auth.user.id,
-      access.value !== old.access_level
-        ? "change_access_level"
-        : "update_committee_history",
-      "committee_history",
-      id,
-      access.value !== old.access_level
-        ? `访问等级 ${old.access_level} → ${access.value}`
-        : "更新委员会史",
-    );
+    if (!governance)
+      await createAuditLog(
+        env.DB,
+        auth.user.id,
+        access.value !== old.access_level
+          ? "change_access_level"
+          : "update_committee_history",
+        "committee_history",
+        id,
+        access.value !== old.access_level
+          ? `访问等级 ${old.access_level} → ${access.value}`
+          : "更新委员会史",
+      );
     return jsonResponse({
       id,
       revision: expected.value + 1,
       status,
       accessLevel: access.value,
+      ...(governance ? { governance_id: governance.id } : {}),
     });
   }
   return errorResponse("路由不存在", 404);
@@ -1040,8 +1125,8 @@ async function recordRelatedRoute(request, env, path) {
       if (requireRecordAccessLevel(auth.user, access.value, request))
         return errorResponse("无权设置访问等级", 403);
       const status = body.status || "draft";
-      if (!["draft", "published", "withdrawn"].includes(status))
-        return errorResponse("发布状态无效", 400);
+      if (status !== "draft")
+        return errorResponse("新阅读版本须先保存草稿，再经独立审定发布", 409);
       const result = await env.DB.prepare(
         `INSERT INTO record_versions
         (record_id, name, body, notes, commentary, sort_order, access_level, status)
@@ -1338,23 +1423,41 @@ async function recordRelatedRoute(request, env, path) {
         .first();
       if (!original)
         return errorResponse("原文版本缺失，无法安全移除当前版本", 409);
+      const governance = ["published", "withdrawn"].includes(version.status)
+        ? await governanceMutation(
+            request,
+            env,
+            auth,
+            "record-versions",
+            version,
+            "delete",
+            (await parseBody(request)) || {},
+          )
+        : null;
+      if (governance?.response) return governance.response;
+      const guard = governance ? " AND " + governance.sql : "",
+        args = governance?.args || [];
       const deleted = await env.DB.batch([
+        ...(governance ? [governance.statement] : []),
         env.DB.prepare(
           `UPDATE record_default_versions SET version_id=?, revision=revision+1, updated_at=datetime('now')
-          WHERE record_id=? AND version_id=? AND EXISTS (SELECT 1 FROM records r WHERE r.id=? AND r.access_level<=?)`,
+          WHERE record_id=? AND version_id=? AND EXISTS (SELECT 1 FROM records r WHERE r.id=? AND r.access_level<=?) AND EXISTS(SELECT 1 FROM record_versions v WHERE v.id=? AND v.revision=?)${guard}`,
         ).bind(
           original.id,
           version.record_id,
           id,
           version.record_id,
           getRecordAccessLevel(auth.user, request),
+          id,
+          expected.value,
+          ...args,
         ),
         env.DB.prepare(
           `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
           SELECT ?, 'delete_record_version', 'record_version', ?, '删除史事阅读版本'
           WHERE EXISTS (SELECT 1 FROM record_versions v WHERE v.id=? AND v.revision=? AND v.access_level<=?)
             AND EXISTS (SELECT 1 FROM records r WHERE r.id=? AND r.access_level<=?)
-            AND NOT EXISTS (SELECT 1 FROM record_default_versions WHERE record_id=? AND version_id=?)`,
+            AND NOT EXISTS (SELECT 1 FROM record_default_versions WHERE record_id=? AND version_id=?)${guard}`,
         ).bind(
           auth.user.id,
           id,
@@ -1365,11 +1468,12 @@ async function recordRelatedRoute(request, env, path) {
           getRecordAccessLevel(auth.user, request),
           version.record_id,
           id,
+          ...args,
         ),
         env.DB.prepare(
           `DELETE FROM record_versions WHERE id=? AND revision=? AND access_level<=?
           AND EXISTS (SELECT 1 FROM records r WHERE r.id=? AND r.access_level<=?)
-          AND NOT EXISTS (SELECT 1 FROM record_default_versions WHERE record_id=? AND version_id=?)`,
+          AND NOT EXISTS (SELECT 1 FROM record_default_versions WHERE record_id=? AND version_id=?)${guard}`,
         ).bind(
           id,
           expected.value,
@@ -1378,9 +1482,17 @@ async function recordRelatedRoute(request, env, path) {
           getRecordAccessLevel(auth.user, request),
           version.record_id,
           id,
+          ...args,
         ),
+        ...(governance
+          ? [
+              env.DB.prepare(
+                "UPDATE editorial_governance SET changes_json=NULL,decision_reference=NULL,reason='原阅读版本依法删除',status=CASE WHEN status IN ('pending','approved','follow_up_pending') THEN 'stale' ELSE status END WHERE target_type='record_version' AND target_id=? AND NOT EXISTS(SELECT 1 FROM record_versions WHERE id=?)",
+              ).bind(id, id),
+            ]
+          : []),
       ]);
-      if (Number(deleted[2]?.meta?.changes || 0) !== 1)
+      if (Number(deleted[governance ? 3 : 2]?.meta?.changes || 0) !== 1)
         return databaseRevisionConflict(env.DB, "record_versions", id);
       return jsonResponse({
         id,
@@ -1407,32 +1519,79 @@ async function recordRelatedRoute(request, env, path) {
     if (expected.response) return expected.response;
     if (expected.value !== Number(version.revision))
       return revisionConflict(version.revision);
-    const updated = await env.DB.prepare(
+    const publish = version.status !== "published" && status === "published";
+    const revise =
+      !publish &&
+      ["published", "withdrawn"].includes(version.status) &&
+      (Number(access.value) < Number(version.access_level || 0) ||
+        status !== version.status ||
+        (body.name !== undefined && body.name !== version.name) ||
+        (body.body !== undefined && body.body !== version.body) ||
+        (body.notes !== undefined && body.notes !== version.notes) ||
+        (body.commentary !== undefined &&
+          body.commentary !== version.commentary) ||
+        (Number.isInteger(body.sortOrder) &&
+          body.sortOrder !== version.sort_order));
+    const governance =
+      publish || revise
+        ? await governanceMutation(
+            request,
+            env,
+            auth,
+            "record-versions",
+            version,
+            publish ? "publish" : "revise",
+            body,
+          )
+        : null;
+    if (governance?.response) return governance.response;
+    const update = env.DB.prepare(
       `UPDATE record_versions SET name=?, body=?, notes=?, commentary=?, sort_order=?,
-      access_level=?, status=?, revision=revision+1, updated_at=datetime('now') WHERE id=? AND revision=?`,
-    )
-      .bind(
-        body.name ?? version.name,
-        body.body ?? version.body,
-        body.notes ?? version.notes,
-        body.commentary ?? version.commentary,
-        Number.isInteger(body.sortOrder) ? body.sortOrder : version.sort_order,
-        access.value,
-        status,
-        id,
-        expected.value,
-      )
-      .run();
+      access_level=?, status=?, revision=revision+1, updated_at=datetime('now') WHERE id=? AND revision=?${governance ? " AND " + governance.sql : ""}`,
+    ).bind(
+      body.name ?? version.name,
+      body.body ?? version.body,
+      body.notes ?? version.notes,
+      body.commentary ?? version.commentary,
+      Number.isInteger(body.sortOrder) ? body.sortOrder : version.sort_order,
+      access.value,
+      status,
+      id,
+      expected.value,
+      ...(governance?.args || []),
+    );
+    const updates = governance
+      ? [
+          governance.statement,
+          update,
+          env.DB.prepare(
+            "INSERT INTO audit_logs(user_id,action,target_type,target_id,details) SELECT ?,?,'record_version',?,? WHERE changes()=1",
+          ).bind(
+            auth.user.id,
+            publish ? "publish_record_version" : "update_record_version",
+            id,
+            "依治理事项 " + governance.id + " 执行",
+          ),
+        ]
+      : [update];
+    updates.push(
+      env.DB.prepare(
+        "UPDATE editorial_governance SET status='stale',changes_json=NULL,reason='原目标修订已经变化',decision_reference=NULL,revision=revision+1 WHERE changes()=1 AND target_type='record_version' AND target_id=? AND status IN ('pending','approved')",
+      ).bind(id),
+    );
+    const result = await env.DB.batch(updates);
+    const updated = result[governance ? 1 : 0];
     if (Number(updated.meta?.changes || 0) !== 1)
       return databaseRevisionConflict(env.DB, "record_versions", id);
-    await createAuditLog(
-      env.DB,
-      auth.user.id,
-      "update_record_version",
-      "record_version",
-      id,
-      `更新史事 ${version.record_id} 的阅读版本`,
-    );
+    if (!governance)
+      await createAuditLog(
+        env.DB,
+        auth.user.id,
+        "update_record_version",
+        "record_version",
+        id,
+        `更新史事 ${version.record_id} 的阅读版本`,
+      );
     if (access.value !== Number(version.access_level || 0)) {
       await createAuditLog(
         env.DB,
@@ -1443,7 +1602,12 @@ async function recordRelatedRoute(request, env, path) {
         `访问等级 ${version.access_level} → ${access.value}`,
       );
     }
-    return jsonResponse({ id, revision: expected.value + 1, status });
+    return jsonResponse({
+      id,
+      revision: expected.value + 1,
+      status,
+      ...(governance ? { governance_id: governance.id } : {}),
+    });
   }
 
   if (relationIdMatch && request.method === "PUT") {
@@ -2671,6 +2835,14 @@ async function dispatchEditorialRoute(request, env, path) {
 }
 
 export async function handleEditorialRoute(request, env, path) {
+  const governance = governancePath(path);
+  if (governance)
+    return handleGovernance(
+      request,
+      env,
+      governance,
+      executeIdempotentMutation,
+    );
   if (!isEditorialMutation(request.method, path))
     return dispatchEditorialRoute(request, env, path);
   const authorization = await authorizeEditorialMutation(request, env, path);

@@ -1,0 +1,16 @@
+/* These forms live inside the management workbench, not the old editorial-shell wrapper. */
+.editorial-governance label.editorial-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-block-size: 44px;
+}
+.editorial-governance label.editorial-check > input {
+  flex: 0 0 auto;
+}
+.editorial-governance .editorial-prose {
+  overflow-wrap: anywhere;
+}
+.editorial-governance > .editorial-form__section > h4 {
+  margin: 0;
+}

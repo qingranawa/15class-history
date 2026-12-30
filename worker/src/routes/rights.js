@@ -3239,3 +3239,85 @@ export async function handleRights(request, env, path) {
     return err("事项暂时无法办理，请稍后重试", 503, "rights_unavailable");
   }
 }
+
+// A previously adjudicated rights decision can authorize its exact existing
+// execution without requiring a redundant second committee approval. No private
+// case contents, applicant identity or lookup credential leave this helper.
+export async function verifiedEditorialRightsDecision(
+  env,
+  auth,
+  caseId,
+  record,
+  operation,
+  changes,
+) {
+  if (
+    !CASE_ID.test(caseId || "") ||
+    auth.credentialType === "plugin" ||
+    !["revise", "delete"].includes(operation)
+  )
+    return null;
+  const c = await config(env);
+  const row = await findCase(env, caseId);
+  if (
+    !row ||
+    visibility(c, auth, row) !== "full" ||
+    row.status !== "execution" ||
+    row.record_id !== record.id ||
+    row.policy_sha256 !== env.RIGHTS_POLICY_SHA256 ||
+    row.notice_version !== c.notice_version
+  )
+    return null;
+  const payload = await unsealJSON(env, row.case_id + ":case", row.payload);
+  const e = payload.execution;
+  if (
+    !e?.required ||
+    e.verified ||
+    e.record_id !== record.id ||
+    e.record_revision !== Number(record.revision)
+  )
+    return null;
+  if (operation === "delete") {
+    if (
+      row.type !== "record_deletion" ||
+      e.action !== "deletion" ||
+      Object.keys(changes).length
+    )
+      return null;
+  } else {
+    if (
+      row.type !== "record_correction" ||
+      e.action !== "correction" ||
+      Object.keys(changes).some((k) => !["content", "title"].includes(k)) ||
+      changes.content !== e.expected_record_content ||
+      (e.expected_record_title == null
+        ? changes.title !== undefined && changes.title !== record.title
+        : changes.title !== e.expected_record_title)
+    )
+      return null;
+  }
+  const event = await env.DB.prepare(
+    "SELECT id,actor_id FROM rights_events WHERE case_id=? AND action='decision' AND actor_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+  )
+    .bind(caseId)
+    .first();
+  if (!event) return null;
+  return {
+    decisionActor: event.actor_id,
+    reference: "rights-case:" + caseId,
+    sql: "EXISTS(SELECT 1 FROM rights_cases rc WHERE rc.case_id=? AND rc.revision=? AND rc.status='execution' AND rc.record_id=? AND rc.policy_sha256=? AND rc.notice_version=? AND (rc.expires_at IS NULL OR rc.expires_at>?)) AND EXISTS(SELECT 1 FROM rights_config cfg WHERE cfg.id=1 AND cfg.revision=? AND EXISTS(SELECT 1 FROM json_each(cfg.allowed_handler_ids) WHERE value=?)) AND EXISTS(SELECT 1 FROM rights_events re WHERE re.id=? AND re.case_id=? AND re.action='decision' AND re.actor_id=?)",
+    args: [
+      caseId,
+      row.revision,
+      record.id,
+      row.policy_sha256,
+      row.notice_version,
+      now(),
+      c.revision,
+      auth.user.id,
+      event.id,
+      caseId,
+      event.actor_id,
+    ],
+  };
+}

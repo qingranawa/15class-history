@@ -274,7 +274,7 @@ test("a long admin list opens inline details in view and returns keyboard focus 
   await expect(body).toBeInViewport();
   await expect.poll(() => versionReads).toBe(3);
   phase = "open-editor";
-  await main.getByRole("button", { name: "编辑原文" }).click();
+  await main.getByRole("button", { name: "申请修订原文" }).click();
   const dialog = page.getByRole("region", { name: "编辑史事" });
   const input = dialog.getByLabel("原文正文");
   await input.fill("合成尚未保存正文");

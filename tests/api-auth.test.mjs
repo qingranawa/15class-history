@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { IsolatedD1 } from "./helpers/d1-adapter.mjs";
 
 for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
   test(`${root} rejects unauthenticated protected operations before database access`, async () => {
@@ -232,12 +235,87 @@ for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
   });
 }
 
+// These former SQL mocks could not represent a real independently approved
+// formal revision. Retain the same role and field assertions against both
+// actual handlers and an isolated SQLite database.
+async function editorialFixture(root, role, run) {
+  const db = new IsolatedD1();
+  const JWT_SECRET = "synthetic-auth-governance";
+  const { signJWT } = await import(root + "utils.js");
+  const worker = root === "../worker/src/";
+  const app = worker
+    ? (await import("../worker/src/index.js")).default
+    : await import("../functions/api/[[path]].js");
+  try {
+    db.database.exec(
+      readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8"),
+    );
+    const user = db.database.prepare(
+      "INSERT INTO users(id,username,password_hash,role,access_level) VALUES(?,?,?, ?,0)",
+    );
+    user.run(1, "synthetic-actor", "synthetic", role);
+    user.run(2, "synthetic-independent-reviewer", "synthetic", "Reviewer");
+    db.database.exec(
+      "INSERT INTO characters(id,name) VALUES(2,'synthetic character'),(3,'synthetic original relation'); INSERT INTO records(id,title,grade,content,type,status,author_id,related_character_ids) VALUES(71,'old','八上','old','zhengshi','approved',1,'[3]'); INSERT INTO record_versions(record_id,name,body,is_original,status) VALUES(71,'synthetic original','old',1,'published');",
+    );
+    const tokens = [
+      null,
+      await signJWT({ userId: 1 }, JWT_SECRET),
+      await signJWT({ userId: 2 }, JWT_SECRET),
+    ];
+    const env = { DB: db, JWT_SECRET };
+    async function call(method, path, userId, body, revision = 0) {
+      const request = new Request("https://test.invalid/api" + path, {
+        method,
+        headers: {
+          Authorization: "Bearer " + tokens[userId],
+          "X-Record-Management": "true",
+          "Content-Type": "application/json",
+          "If-Match": '"' + revision + '"',
+          "Idempotency-Key": randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+      return worker
+        ? app.fetch(request, env, {})
+        : app.onRequest({
+            request,
+            env,
+            params: { path: path.slice(1).split("/") },
+          });
+    }
+    async function approve(changes) {
+      const requested = await call("POST", "/records/71/governance", 1, {
+        operation: "revise",
+        changes,
+        reason: "synthetic formal change",
+        major_dispute: false,
+      });
+      assert.equal(requested.status, 201, await requested.clone().text());
+      const item = await requested.json();
+      const reviewed = await call(
+        "PUT",
+        "/records/71/governance/" + item.id + "/review",
+        2,
+        {
+          action: "approve",
+          decision_reference: "synthetic independent decision",
+          review_confirmed: true,
+          collective_confirmed: false,
+        },
+        item.revision,
+      );
+      assert.equal(reviewed.status, 200, await reviewed.clone().text());
+      return { ...changes, governance_request_id: item.id };
+    }
+    await run(db, call, approve);
+  } finally {
+    db.close();
+  }
+}
+
 for (const root of ["../worker/src/", "../functions/_lib/"]) {
-  test(`${root} only administrators can directly update published records`, async () => {
-    const { handleUpdateRecord } = await import(root + "routes/records.js");
-    const { signJWT } = await import(root + "utils.js");
-    const JWT_SECRET = "test-only";
-    const token = await signJWT({ userId: 1 }, JWT_SECRET);
+  test(`${root} only administrators can execute independently approved published record revisions`, async () => {
     for (const role of [
       "user",
       "MaterialCollector",
@@ -248,80 +326,58 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
       "Chairperson",
       "ExecutiveDeputyChair",
     ]) {
-      const queries = [];
-      const env = {
-        JWT_SECRET,
-        DB: {
-          batch(statements) {
-            return Promise.all(statements.map((statement) => statement.run()));
-          },
-          prepare(sql) {
-            return {
-              bind() {
-                return {
-                  async first() {
-                    if (sql.includes("revoked_session_tokens")) return null;
-                    if (sql.includes("FROM users"))
-                      return { id: 1, username: "test", role };
-                    return {
-                      id: 71,
-                      author_id: 1,
-                      status: "approved",
-                      title: "old",
-                      grade: "八上",
-                      type: "zhengshi",
-                      content: "old",
-                      revision: 0,
-                    };
-                  },
-                  async run() {
-                    queries.push(sql);
-                    return {
-                      meta: {
-                        changes: sql.startsWith("UPDATE records") ? 1 : 0,
-                      },
-                    };
-                  },
-                };
-              },
-            };
-          },
-        },
-      };
-      const request = new Request("https://test.invalid/api/records/71", {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ title: "new" }),
+      await editorialFixture(root, role, async (db, call, approve) => {
+        const changes = { title: "new" };
+        const allowed = [
+          "SupervisorGeneral",
+          "DeputySupervisor",
+          "Chairperson",
+          "ExecutiveDeputyChair",
+        ].includes(role);
+        const direct = await call("PUT", "/records/71", 1, changes);
+        assert.equal(direct.status, allowed ? 409 : 403, role);
+        assert.equal(
+          db.database.prepare("SELECT title FROM records WHERE id=71").get()
+            .title,
+          "old",
+        );
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM audit_logs WHERE action='update_record' AND target_id=71",
+            )
+            .get().n,
+          0,
+        );
+        if (allowed) {
+          const body = await approve(changes);
+          const response = await call("PUT", "/records/71", 1, body);
+          assert.equal(response.status, 200, await response.clone().text());
+          assert.equal(
+            db.database.prepare("SELECT title FROM records WHERE id=71").get()
+              .title,
+            "new",
+          );
+          assert.equal(
+            db.database
+              .prepare(
+                "SELECT COUNT(*) n FROM audit_logs WHERE action='update_record' AND target_id=71",
+              )
+              .get().n,
+            1,
+          );
+          assert.equal(
+            db.database
+              .prepare("SELECT status FROM editorial_governance WHERE id=?")
+              .get(body.governance_request_id).status,
+            "executed",
+          );
+        }
       });
-      const response = await handleUpdateRecord(request, env, 71);
-      const allowed = [
-        "SupervisorGeneral",
-        "DeputySupervisor",
-        "Chairperson",
-        "ExecutiveDeputyChair",
-      ].includes(role);
-      assert.equal(response.status, allowed ? 200 : 403, role);
-      assert.equal(
-        queries.some((sql) => sql.includes("UPDATE records")),
-        allowed,
-      );
-      assert.equal(
-        queries.some((sql) => sql.includes("INSERT INTO audit_logs")),
-        allowed,
-      );
     }
   });
-}
 
-for (const root of ["../worker/src/", "../functions/_lib/"]) {
   test(`${root} validates and persists manual character IDs`, async () => {
-    const { handleUpdateRecord } = await import(root + "routes/records.js");
-    const { signJWT } = await import(root + "utils.js");
-    const JWT_SECRET = "test-only";
-    const token = await signJWT({ userId: 1 }, JWT_SECRET);
     for (const [ids, expected, stored] of [
       [[2, 2], 200, "[2]"],
       [[], 200, "[]"],
@@ -330,74 +386,61 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
       [["2"], 400, undefined],
       ["[2]", 400, undefined],
     ]) {
-      const updates = [];
-      const env = {
-        JWT_SECRET,
-        DB: {
-          batch(statements) {
-            return Promise.all(statements.map((statement) => statement.run()));
+      await editorialFixture(root, "Chairperson", async (db, call, approve) => {
+        const changes = { related_character_ids: ids };
+        const direct = await call("PUT", "/records/71", 1, changes);
+        assert.equal(direct.status, expected === 200 ? 409 : 400);
+        assert.deepEqual(
+          {
+            ...db.database
+              .prepare(
+                "SELECT related_character_ids,revision FROM records WHERE id=71",
+              )
+              .get(),
           },
-          prepare(sql) {
-            return {
-              bind(...args) {
-                return {
-                  async first() {
-                    if (sql.includes("revoked_session_tokens")) return null;
-                    if (sql.includes("FROM users"))
-                      return { id: 1, role: "Chairperson" };
-                    return {
-                      id: 71,
-                      author_id: 1,
-                      status: "approved",
-                      title: "old",
-                      grade: "八上",
-                      type: "zhengshi",
-                      content: "old",
-                      revision: 1,
-                    };
-                  },
-                  async all() {
-                    assert.match(sql, /json_each\(\?\)/);
-                    assert.equal(args.length, 1);
-                    return {
-                      results: JSON.parse(args[0])
-                        .filter((id) => id === 2)
-                        .map((id) => ({ id })),
-                    };
-                  },
-                  async run() {
-                    if (sql.startsWith("UPDATE records"))
-                      updates.push({ sql, args });
-                    return {
-                      meta: {
-                        changes: sql.startsWith("UPDATE records") ? 1 : 0,
-                      },
-                    };
-                  },
-                };
-              },
-            };
-          },
-        },
-      };
-      const request = new Request("https://test.invalid/api/records/71", {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ related_character_ids: ids }),
+          { related_character_ids: "[3]", revision: 0 },
+        );
+        if (expected === 200) {
+          const response = await call(
+            "PUT",
+            "/records/71",
+            1,
+            await approve(changes),
+          );
+          assert.equal(
+            response.status,
+            expected,
+            await response.clone().text(),
+          );
+          assert.deepEqual(
+            {
+              ...db.database
+                .prepare(
+                  "SELECT related_character_ids,revision FROM records WHERE id=71",
+                )
+                .get(),
+            },
+            { related_character_ids: stored, revision: 1 },
+          );
+          assert.equal(
+            db.database
+              .prepare(
+                "SELECT COUNT(*) n FROM audit_logs WHERE action='update_record' AND target_id=71",
+              )
+              .get().n,
+            1,
+          );
+        } else {
+          assert.equal(
+            db.database
+              .prepare(
+                "SELECT COUNT(*) n FROM audit_logs WHERE action='update_record' AND target_id=71",
+              )
+              .get().n,
+            0,
+          );
+        }
       });
-      assert.equal(
-        (await handleUpdateRecord(request, env, 71)).status,
-        expected,
-      );
-      if (expected === 200) {
-        assert.equal(updates.length, 1);
-        assert.match(updates[0].sql, /related_character_ids=\?/);
-        assert.match(updates[0].sql, /revision=revision\+1/);
-        assert.equal(updates[0].args[9], stored);
-      } else assert.equal(updates.length, 0);
     }
   });
 }

@@ -46,6 +46,7 @@ async function harness(
   reviewer = false,
   creationReadback?: Promise<void>,
   includeNeighbor = false,
+  approveFromFixture?: { approve?: () => void },
 ) {
   await page.addInitScript(
     (value) => localStorage.setItem("admin_token", value),
@@ -56,6 +57,16 @@ async function harness(
   let defaultId = original.id;
   let defaultRevision = 5;
   const writes: Write[] = [];
+  const governance: Record<string, unknown>[] = [];
+  if (approveFromFixture)
+    approveFromFixture.approve = () => {
+      const pending = governance.findLast((row) => row.status === "pending");
+      if (!pending) throw Error("No synthetic pending decision");
+      pending.status = "approved";
+      pending.revision = 2;
+      pending.reviewer_id = 20;
+      pending.decision_reference = "合成独立审定记录";
+    };
 
   await page.route(
     (url) => url.pathname.startsWith("/api/"),
@@ -94,6 +105,11 @@ async function harness(
               : [],
           );
         }
+        if (path.endsWith("/governance"))
+          return respond({
+            items:
+              path === "/api/record-versions/502/governance" ? governance : [],
+          });
         if (path === "/api/records/120/versions")
           return respond([
             ...versions.map((row) => ({
@@ -126,19 +142,45 @@ async function harness(
         body,
       });
       if (reviewer) return respond({}, 403);
+      if (method === "POST" && path === "/api/record-versions/502/governance") {
+        const id = crypto.randomUUID();
+        governance.push({
+          id,
+          operation: body.operation,
+          status: "pending",
+          revision: 1,
+          base_revision: Number(headers["if-match"]?.replaceAll('"', "")),
+          requester_id: 10,
+          major_dispute: body.major_dispute,
+          reason: body.reason,
+          changes: body.changes,
+        });
+        return respond({ id, status: "pending", revision: 1 });
+      }
       if (method === "POST" && path === "/api/records/120/versions") {
         versions = [...versions, { ...alternate, status: body.status }];
         return respond({ id: 502, revision: 1 }, 201);
       }
       if (method === "PUT" && path === "/api/record-versions/502") {
+        if (body.governance_request_id) {
+          const decision = governance.find(
+            (row) =>
+              row.id === body.governance_request_id &&
+              row.status === "approved",
+          );
+          if (!decision) return respond({}, 403);
+          decision.status = "executed";
+          decision.revision = 3;
+          decision.changes = null;
+        }
         versions = versions.map((row) =>
           row.id === 502
             ? {
                 ...row,
                 revision: row.revision + 1,
-                body: body.body,
-                status: body.status,
-                sort_order: body.sortOrder,
+                body: body.body ?? row.body,
+                status: body.status ?? row.status,
+                sort_order: body.sortOrder ?? row.sort_order,
               }
             : row,
         );
@@ -171,11 +213,19 @@ async function harness(
 test("published alternate versions carry version and default revisions through the complete editing lifecycle", async ({
   page,
 }) => {
+  test.setTimeout(120000);
   let releaseReadback!: () => void;
   const readback = new Promise<void>((resolve) => {
     releaseReadback = resolve;
   });
-  const writes = await harness(page, false, readback);
+  const syntheticIndependentReviewer: { approve?: () => void } = {};
+  const writes = await harness(
+    page,
+    false,
+    readback,
+    false,
+    syntheticIndependentReviewer,
+  );
   const discardPrompts: string[] = [];
   page.on("dialog", (dialog) => {
     if (dialog.message().includes("尚未保存")) {
@@ -220,35 +270,77 @@ test("published alternate versions carry version and default revisions through t
     .getByRole("textbox", { name: "正文", exact: true })
     .fill("第二次合成异文");
   await editor.getByLabel("显示顺序").fill("7");
-  await selectSharedOption(
+  await expect(
     editor.getByRole("combobox", { name: "状态", exact: true }),
-    "published",
-  );
+  ).toHaveCount(0);
   await editor.getByRole("button", { name: "保存阅读版本" }).click();
-  await versions.getByText(/^合成版本乙 · 已发布/).click();
+  await expect(versions.getByText(/^合成版本乙 · 草稿/)).toBeVisible();
+  const openAlternate = async () => {
+    const entry = versions
+      .locator("details.editorial-card")
+      .filter({ has: page.locator("summary", { hasText: /^合成版本乙 ·/ }) });
+    if (!(await entry.evaluate((node) => (node as HTMLDetailsElement).open)))
+      await entry.locator(":scope > summary").click();
+    return entry;
+  };
+  const draftCard = await openAlternate();
+  await draftCard.getByRole("button", { name: "提交发布审定" }).click();
+  await draftCard.getByLabel("申请理由及依据").fill("合成发布依据");
+  await draftCard.getByRole("button", { name: "提交发布申请" }).click();
+  await expect(draftCard.getByText("发布阅读版本 · 待独立审定")).toBeVisible();
+  syntheticIndependentReviewer.approve?.();
+  await draftCard.getByRole("button", { name: "刷新审定记录" }).click();
+  const reviewedCard = await openAlternate();
+  page.once("dialog", (dialog) => dialog.accept());
+  await reviewedCard
+    .getByRole("button", { name: "执行已审定发布阅读版本" })
+    .click();
+  await expect(versions.getByText(/^合成版本乙 · 已发布/)).toBeVisible();
+  await openAlternate();
   await versions.getByRole("button", { name: "设为默认阅读版本" }).click();
   await expect(
     versions.getByText(/^合成版本乙 · 已发布 · Lv.1 · 默认版本$/),
   ).toBeVisible();
   const alternateCard = versions
-    .locator("details")
-    .filter({ hasText: "合成版本乙" });
+    .locator("details.editorial-card")
+    .filter({ has: page.locator("summary", { hasText: /^合成版本乙 ·/ }) });
   if (
     !(await alternateCard.evaluate((node) => (node as HTMLDetailsElement).open))
   )
     await alternateCard.locator("summary").click();
   await alternateCard.getByRole("button", { name: "编辑阅读版本" }).click();
   await selectSharedOption(
-    editor.getByRole("combobox", { name: "状态", exact: true }),
+    editor.getByRole("combobox", { name: "拟变更发布状态", exact: true }),
     "withdrawn",
   );
-  await editor.getByRole("button", { name: "保存阅读版本" }).click();
-  await versions.getByText(/^合成版本乙 · 已撤回/).click();
+  await editor.getByLabel("修订理由及依据").fill("合成撤回依据");
+  await editor.getByRole("button", { name: "提交修订" }).click();
+  await expect(versions.getByText("修订阅读版本 · 待独立审定")).toBeVisible();
+  syntheticIndependentReviewer.approve?.();
+  await alternateCard.getByRole("button", { name: "刷新审定记录" }).click();
+  const withdrawalCard = await openAlternate();
+  page.once("dialog", (dialog) => dialog.accept());
+  await withdrawalCard
+    .getByRole("button", { name: "执行已审定修订阅读版本" })
+    .click();
+  await expect(versions.getByText(/^合成版本乙 · 已撤回/)).toBeVisible();
+  await openAlternate();
   await expect(
     alternateCard.getByRole("button", { name: "设为默认阅读版本" }),
   ).toHaveCount(0);
+  await alternateCard.getByRole("button", { name: "申请删除阅读版本" }).click();
+  await alternateCard.getByLabel("申请理由及依据").fill("合成删除依据");
+  await alternateCard.getByRole("button", { name: "提交删除申请" }).click();
+  await expect(
+    alternateCard.getByText("删除阅读版本 · 待独立审定"),
+  ).toBeVisible();
+  syntheticIndependentReviewer.approve?.();
+  await alternateCard.getByRole("button", { name: "刷新审定记录" }).click();
+  const deletionCard = await openAlternate();
   page.once("dialog", (dialog) => dialog.accept());
-  await alternateCard.getByRole("button", { name: "删除阅读版本" }).click();
+  await deletionCard
+    .getByRole("button", { name: "执行已审定删除阅读版本" })
+    .click();
   await expect(versions.getByText(/合成版本乙/)).toHaveCount(0);
   await expect(
     versions.getByText(/^原文 · 已发布 · Lv.1 · 默认版本$/),
@@ -271,33 +363,70 @@ test("published alternate versions carry version and default revisions through t
       path: "/api/record-versions/502",
       tag: '"1"',
       body: expect.objectContaining({
-        status: "published",
+        status: "draft",
         sortOrder: 7,
         body: "第二次合成异文",
+      }),
+    }),
+    expect.objectContaining({
+      method: "POST",
+      path: "/api/record-versions/502/governance",
+      tag: '"2"',
+      body: expect.objectContaining({
+        operation: "publish",
+        changes: { status: "published" },
+      }),
+    }),
+    expect.objectContaining({
+      method: "PUT",
+      path: "/api/record-versions/502",
+      tag: '"2"',
+      body: expect.objectContaining({
+        status: "published",
+        governance_request_id: expect.any(String),
       }),
     }),
     expect.objectContaining({
       method: "PUT",
       path: "/api/records/120/default-version",
       tag: '"5"',
-      body: { versionId: 502, versionRevision: 2 },
+      body: { versionId: 502, versionRevision: 3 },
+    }),
+    expect.objectContaining({
+      method: "POST",
+      path: "/api/record-versions/502/governance",
+      tag: '"3"',
+      body: expect.objectContaining({
+        operation: "revise",
+        changes: expect.objectContaining({ status: "withdrawn" }),
+      }),
     }),
     expect.objectContaining({
       method: "PUT",
       path: "/api/record-versions/502",
-      tag: '"2"',
-      body: expect.objectContaining({ status: "withdrawn" }),
+      tag: '"3"',
+      body: expect.objectContaining({
+        status: "withdrawn",
+        governance_request_id: expect.any(String),
+      }),
+    }),
+    expect.objectContaining({
+      method: "POST",
+      path: "/api/record-versions/502/governance",
+      tag: '"4"',
+      body: expect.objectContaining({ operation: "delete", changes: {} }),
     }),
     expect.objectContaining({
       method: "DELETE",
       path: "/api/record-versions/502",
-      tag: '"3"',
+      tag: '"4"',
+      body: { governance_request_id: expect.any(String) },
     }),
   ]);
   expect(
     writes.every((write) => /^[-a-f0-9]{36}$/i.test(write.key ?? "")),
   ).toBe(true);
-  expect(new Set(writes.map((write) => write.key)).size).toBe(5);
+  expect(new Set(writes.map((write) => write.key)).size).toBe(9);
   expect(discardPrompts).toEqual([]);
 });
 

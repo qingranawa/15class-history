@@ -808,14 +808,13 @@ for (const section of [
       await page
         .getByRole("checkbox", { name: "合成关联人物", exact: true })
         .check();
-      await selectSharedOption(
+      await expect(
         page.getByRole("combobox", { name: "发布状态" }),
-        "published",
-      );
+      ).toHaveCount(0);
       expected = {
         body: "合成委员会史正文",
         eventDate: "2026-12-10",
-        status: "published",
+        status: "draft",
         relatedRecordIds: [41],
         relatedCharacterIds: [4],
       };

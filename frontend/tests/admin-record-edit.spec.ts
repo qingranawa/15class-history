@@ -180,7 +180,7 @@ for (const [theme, width, height] of [
         expect(scrollGeometry.mainScroll).toBeLessThanOrEqual(1);
         expect(scrollGeometry.fieldsScroll).toBeGreaterThan(0);
         expect(scrollGeometry.toolsReachable).toBe(true);
-        const save = mobileDialog.getByRole("button", { name: "保存史事原文" });
+        const save = mobileDialog.getByRole("button", { name: "提交修订申请" });
         const cancel = mobileDialog.getByRole("button", {
           name: "退出编辑",
           exact: true,
@@ -213,7 +213,14 @@ for (const [theme, width, height] of [
           fullPage: false,
         });
       }
-      await dialog.getByRole("button", { name: "保存史事原文" }).click();
+      await dialog
+        .getByLabel("修订理由及依据")
+        .fill("合成紧急事实错误的先行修订依据");
+      await dialog.getByLabel("先行修订（仅紧急情形）").check();
+      await dialog
+        .getByLabel("本人已确认符合宪章第三十三条的先行修订条件。")
+        .check();
+      await dialog.getByRole("button", { name: "确认先行修订" }).click();
       await expect(dialog).toHaveCount(0);
       await expect(page.locator(".admin-main")).toHaveCSS("overflow-y", "auto");
       const row = fixture.db.database
@@ -368,8 +375,8 @@ test("record edit preserves the draft after a revision conflict", async ({
       const url = new URL(route.request().url());
       if (!url.pathname.startsWith("/api/")) return route.continue();
       if (
-        url.pathname === "/api/records/10" &&
-        route.request().method() === "PUT"
+        url.pathname === "/api/records/10/governance" &&
+        route.request().method() === "POST"
       ) {
         return route.fulfill({
           status: 409,
@@ -389,7 +396,8 @@ test("record edit preserves the draft after a revision conflict", async ({
     const dialog = page.getByRole("region", { name: "编辑史事" });
     const body = dialog.getByLabel("原文正文");
     await body.fill("版本冲突后仍保留的正文");
-    await dialog.getByRole("button", { name: "保存史事原文" }).click();
+    await dialog.getByLabel("修订理由及依据").fill("合成并发冲突测试");
+    await dialog.getByRole("button", { name: "提交修订申请" }).click();
     await expect(dialog.getByRole("alert")).toContainText(
       "服务器的数据可能已变化",
     );

@@ -1,3 +1,9 @@
+import { GovernancePanel } from "./GovernancePanel";
+import {
+  RevisionPolicyFields,
+  revisionRequest,
+  isGovernanceLeader,
+} from "./GovernanceRevisionFields";
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useRef, useState } from "react";
 import { EditorialComposerToolbar } from "./EditorialComposerToolbar";
@@ -135,6 +141,8 @@ export function EditorialSection({
   );
   const [form, setForm] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [committeeUrgent, setCommitteeUrgent] = useState(false);
+  const [committeeNotice, setCommitteeNotice] = useState("");
   const [searchText, setSearchText] = useState("");
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(
@@ -270,6 +278,8 @@ export function EditorialSection({
   const maxLevel = Math.min(5, effectiveContentAccessLevel(identity));
   function select(next: typeof item) {
     if (!discard()) return;
+    setCommitteeUrgent(false);
+    if (next) setCommitteeNotice("");
     if (!next) restoreTrigger.current = item?.id ?? 0;
     setCreating(false);
     setItem(next && { id: next.id, revision: next.revision });
@@ -301,7 +311,10 @@ export function EditorialSection({
         notes: str("notes"),
         commentary: str("commentary"),
         eventDate: str("eventDate"),
-        status: str("status"),
+        status:
+          get("status", "draft") === "published"
+            ? str("status") || "published"
+            : get("status", "draft"),
         relatedRecordIds: formIds(data, "relatedRecordIds"),
         relatedCharacterIds: formIds(data, "relatedCharacterIds"),
       };
@@ -351,6 +364,26 @@ export function EditorialSection({
         displayUntil: str("displayUntil"),
       };
     }
+    if (mode === "committee" && item && get("status") !== "draft") {
+      const request = revisionRequest(
+        data,
+        body,
+        isGovernanceLeader(identity.role),
+        Number(get("accessLevel", 0)),
+      );
+      await write(
+        `${base}/${item.id}${request.urgent ? "" : "/governance"}`,
+        request.urgent ? "PUT" : "POST",
+        request.body,
+        item.revision,
+      );
+      setCommitteeNotice(
+        request.urgent
+          ? "先行修订已执行，仍须提交独立后续审议。"
+          : "委员会史修订申请已提交，尚未改变现行内容。",
+      );
+      return;
+    }
     await write(
       item ? `${base}/${item.id}` : base,
       item ? "PUT" : "POST",
@@ -398,6 +431,9 @@ export function EditorialSection({
   }
   return (
     <>
+      {committeeNotice && mode === "committee" && (
+        <p role="status">{committeeNotice}</p>
+      )}
       {!item && (
         <section className="editorial-panel">
           <header className="admin-workspace-heading">
@@ -615,6 +651,28 @@ export function EditorialSection({
                           <RecordText value={String(row.fields.notes)} />
                         </section>
                       )}
+                      {mode === "committee" && (
+                        <GovernancePanel
+                          base={`${base}/${row.id}`}
+                          revision={row.revision}
+                          current={row.fields}
+                          canRequestPublish={row.fields.status !== "published"}
+                          protection={
+                            row.fields.status !== "draft"
+                              ? { value: row.level, max: maxLevel }
+                              : undefined
+                          }
+                          canExecute={roleAtLeast(
+                            identity.role,
+                            "SupervisorGeneral",
+                          )}
+                          refresh={async () => {
+                            await historiesQuery.refetch({
+                              throwOnError: true,
+                            });
+                          }}
+                        />
+                      )}
                       {row.fields.commentary && (
                         <section>
                           <h4>史评</h4>
@@ -675,6 +733,13 @@ export function EditorialSection({
             <SafeForm
               key={form}
               save={save}
+              label={
+                mode === "committee" && item && get("status") !== "draft"
+                  ? committeeUrgent
+                    ? "确认先行修订"
+                    : "提交修订申请"
+                  : "保存"
+              }
               dirty={dirty}
               onUnavailable={clearUnavailable}
               renderToolbar={(actions) => (
@@ -851,6 +916,26 @@ export function EditorialSection({
                     changed={dirty}
                   />
                 </>
+              ) : mode === "committee" ? (
+                item && get("status") !== "draft" ? (
+                  <>
+                    <RevisionPolicyFields
+                      leader={isGovernanceLeader(identity.role)}
+                      onUrgentChange={setCommitteeUrgent}
+                    />
+                    {get("status") === "published" && (
+                      <label>
+                        拟变更发布状态
+                        <Select name="status" defaultValue="published">
+                          <option value="published">保持发布</option>
+                          <option value="withdrawn">申请撤回</option>
+                        </Select>
+                      </label>
+                    )}
+                  </>
+                ) : (
+                  <p>当前内容为未发布状态，保存后可通过审定程序申请发布。</p>
+                )
               ) : (
                 <label>
                   发布状态

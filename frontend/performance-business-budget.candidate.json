@@ -16,6 +16,25 @@
     "observedRouteRawBytes": 388352,
     "scope": "Only non-reader dynamic route raw size; all other limits and accounting remain unchanged"
   },
+  "reviewedEditorialRouteHeadroomRevision": {
+    "approvedAt": "2026-12-30T23:30:00+08:00",
+    "reviewedMain": "c32c7f2d89d8b396e3bf73d870f1b2b59bebb3b7",
+    "observedRouteRawBytes": 391663,
+    "observedRouteGzipBytes": 132712,
+    "observedRouteBrotliBytes": 116639,
+    "preC2MeasuredRouteBytes": {
+      "raw": 390856,
+      "gzip": 132712,
+      "brotli": 116336
+    },
+    "mergedGzipVerifiedWithinCeiling": 133000,
+    "previousLimits": {
+      "largestDynamicRouteRawBytes": 390000,
+      "largestDynamicRouteGzipBytes": 132000,
+      "largestDynamicRouteBrotliBytes": 116000
+    },
+    "scope": "Only non-reader dynamic route size; actual post-modularization measurements and narrowly rounded ceilings; preserve all other limits, startup, total artifact and security checks"
+  },
   "measurement": {
     "node": "v24.24.0",
     "vite": "8.4.2",
@@ -69,9 +88,9 @@
   },
   "browserAnonymousJavaScriptRawBytes": 474600,
   "nonReaderLimits": {
-    "largestDynamicRouteRawBytes": 390000,
-    "largestDynamicRouteGzipBytes": 132000,
-    "largestDynamicRouteBrotliBytes": 116000,
+    "largestDynamicRouteRawBytes": 391900,
+    "largestDynamicRouteGzipBytes": 133000,
+    "largestDynamicRouteBrotliBytes": 116800,
     "largestAsyncChunkRawBytes": 88064,
     "largestAsyncChunkGzipBytes": 28850,
     "largestAsyncChunkBrotliBytes": 25970

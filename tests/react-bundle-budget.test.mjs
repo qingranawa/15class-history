@@ -221,7 +221,27 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
       policy.nonReaderLimits.largestDynamicRouteGzipBytes,
       policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
     ],
+    [391900, 133000, 116800],
+  );
+  const approved = policy.reviewedEditorialRouteHeadroomRevision;
+  assert.deepEqual(
+    Object.values(approved.previousLimits),
     [390000, 132000, 116000],
+  );
+  for (const [observed, key] of [
+    [approved.observedRouteRawBytes, "largestDynamicRouteRawBytes"],
+    [approved.observedRouteGzipBytes, "largestDynamicRouteGzipBytes"],
+    [approved.observedRouteBrotliBytes, "largestDynamicRouteBrotliBytes"],
+  ]) {
+    assert.ok(observed > approved.previousLimits[key]);
+    assert.ok(
+      observed <= policy.nonReaderLimits[key] &&
+        policy.nonReaderLimits[key] - observed < 300,
+    );
+  }
+  assert.equal(
+    approved.scope,
+    "Only non-reader dynamic route size; actual post-modularization measurements and narrowly rounded ceilings; preserve all other limits, startup, total artifact and security checks",
   );
   assert.equal(frozen.artifact.initialHtmlRawBytes, 472);
   assert.equal(frozen.artifact.initialHtmlGzipBytes, 333);

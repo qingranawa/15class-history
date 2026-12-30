@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, webcrypto } from "node:crypto";
+import { createHash, randomUUID, webcrypto } from "node:crypto";
 import fs from "node:fs";
 import { IsolatedD1 } from "./helpers/d1-adapter.mjs";
 
@@ -349,6 +349,48 @@ for (const implementation of implementations) {
     const reviewer = seedCredential(db, 5, 2, ["records:review"]);
     const chair = seedCredential(db, 6, 3, ["records:update"]);
 
+    const { signJWT } = await import("../worker/src/utils.js");
+    const siteChair = await signJWT({ userId: 3 }, JWT_SECRET);
+    const siteReviewer = await signJWT({ userId: 2 }, JWT_SECRET);
+    async function siteApprove(base, operation, changes, revision) {
+      const requested = await call(
+        implementation,
+        app,
+        env,
+        base + "/governance",
+        "POST",
+        siteChair,
+        {
+          operation,
+          changes,
+          reason: "SYNTHETIC formal change",
+          major_dispute: false,
+        },
+        { "If-Match": '"' + revision + '"', "Idempotency-Key": randomUUID() },
+      );
+      assert.equal(requested.status, 201, await requested.clone().text());
+      const item = await requested.json();
+      const reviewed = await call(
+        implementation,
+        app,
+        env,
+        base + "/governance/" + item.id + "/review",
+        "PUT",
+        siteReviewer,
+        {
+          action: "approve",
+          decision_reference: "SYNTHETIC independent decision",
+          review_confirmed: true,
+          collective_confirmed: false,
+        },
+        {
+          "If-Match": '"' + item.revision + '"',
+          "Idempotency-Key": randomUUID(),
+        },
+      );
+      assert.equal(reviewed.status, 200, await reviewed.clone().text());
+      return { ...changes, governance_request_id: item.id };
+    }
     const created = await call(
       implementation,
       app,
@@ -536,7 +578,7 @@ for (const implementation of implementations) {
       {
         name: "SYNTHETIC-ALTERNATE-READING",
         body: "SYNTHETIC-ALTERNATE-CONTENT",
-        status: "published",
+        status: "draft",
       },
       { "Idempotency-Key": "synthetic-plugin-version-create-001" },
     );
@@ -562,6 +604,42 @@ for (const implementation of implementations) {
       200,
       "records:update scope authorizes reading-version updates",
     );
+    const deniedImmediatePublish = await call(
+      implementation,
+      app,
+      env,
+      `/record-versions/${versionId}`,
+      "PUT",
+      versionWriter,
+      { status: "published" },
+      { "If-Match": '"2"', "Idempotency-Key": randomUUID() },
+    );
+    assert.equal(
+      deniedImmediatePublish.status,
+      403,
+      "plugin scope does not approve formal publication",
+    );
+    const versionApproval = await siteApprove(
+      `/record-versions/${versionId}`,
+      "publish",
+      { status: "published" },
+      2,
+    );
+    const versionPublished = await call(
+      implementation,
+      app,
+      env,
+      `/record-versions/${versionId}`,
+      "PUT",
+      siteChair,
+      versionApproval,
+      { "If-Match": '"2"', "Idempotency-Key": randomUUID() },
+    );
+    assert.equal(
+      versionPublished.status,
+      200,
+      await versionPublished.clone().text(),
+    );
     const defaultedVersion = await call(
       implementation,
       app,
@@ -571,7 +649,7 @@ for (const implementation of implementations) {
       versionWriter,
       {
         versionId,
-        versionRevision: 2,
+        versionRevision: 3,
       },
       {
         "If-Match": '"1"',
@@ -659,7 +737,34 @@ for (const implementation of implementations) {
           },
         )
       ).status,
+      403,
+      "private plugin token may not independently modify a published original",
+    );
+    assertVersionState({
+      content: "SYNTHETIC-EDITED-BEFORE-REVIEW",
+      status: "approved",
+    });
+    const publishedChanges = { content: "SYNTHETIC-EDITED-AFTER-PUBLISH" };
+    const publishedApproval = await siteApprove(
+      `/records/${id}`,
+      "revise",
+      publishedChanges,
+      3,
+    );
+    const approvedPublishedEdit = await call(
+      implementation,
+      app,
+      env,
+      `/records/${id}`,
+      "PUT",
+      siteChair,
+      publishedApproval,
+      { "If-Match": '"3"', "Idempotency-Key": randomUUID() },
+    );
+    assert.equal(
+      approvedPublishedEdit.status,
       200,
+      await approvedPublishedEdit.clone().text(),
     );
     assertVersionState({
       content: "SYNTHETIC-EDITED-AFTER-PUBLISH",

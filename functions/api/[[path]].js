@@ -104,7 +104,7 @@ export async function onRequest(context) {
       path.startsWith("/api/topics") ||
       path.startsWith("/api/timeline") ||
       path.startsWith("/api/commemorations") ||
-      /^\/api\/(?:records\/\d+\/(?:versions|relations|default-version)|record-versions\/\d+|relations\/\d+)$/.test(
+      /^\/api\/(?:records\/\d+\/(?:versions|relations|default-version)|record-versions\/\d+(?:\/governance(?:\/[a-f0-9-]{36}\/(?:review|follow-up))?)?|relations\/\d+)$/.test(
         path,
       )
     ) {

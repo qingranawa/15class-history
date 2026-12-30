@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import "./people-mobile-table.css";
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -216,9 +217,16 @@ export function AccessWorkspace() {
   function canChangeUser(row: User) {
     return mayAdjustCommitteeAccess(identity, row);
   }
+  const wideningPublished =
+    target?.kind === "records" &&
+    level !== "" &&
+    target.rows.some(
+      (row) => row.status === "approved" && Number(level) < row.access_level,
+    );
   async function submit() {
     if (
       !target ||
+      wideningPublished ||
       level === "" ||
       blocked ||
       busyRef.current ||
@@ -794,6 +802,24 @@ export function AccessWorkspace() {
                   该账号尚未完成班级身份认证，无法调整为 Lv.1。
                 </p>
               )}
+            {wideningPublished && (
+              <p role="alert">
+                扩大正式史事的公开范围必须逐项提交独立审定；本次调整不会执行。
+                {target.kind === "records" &&
+                  target.rows.length === 1 &&
+                  target.rows[0] && (
+                    <Link
+                      className="text-link"
+                      to={`/admin?tab=records&editRecord=${target.rows[0].id}`}
+                      onClick={(event) => {
+                        if (!guard.confirmDiscard()) event.preventDefault();
+                      }}
+                    >
+                      前往史事修订申请 →
+                    </Link>
+                  )}
+              </p>
+            )}
             <p>
               确认将
               {target.kind === "user" ? "此账号" : targetCount + " 篇史事"}
@@ -912,6 +938,7 @@ export function AccessWorkspace() {
                 disabled={
                   busy ||
                   blocked ||
+                  wideningPublished ||
                   level === "" ||
                   (target.kind === "user"
                     ? usersQuery.isError

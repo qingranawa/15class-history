@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { FieldSelect } from "@/components/ui/select";
-import { roleAtLeast, useEditor } from "./lifecycle";
+import { EditorialInputError, roleAtLeast, useEditor } from "./lifecycle";
 const id = z.number().int().positive();
 const revision = z.number().int().nonnegative();
 const recordSchema = z.object({
@@ -100,13 +100,15 @@ export function useSave(after: () => Promise<unknown>, retryable = false) {
           setReason(
             error instanceof ApiError && [401, 403, 404].includes(error.status)
               ? "当前账户不能完成此操作，或记录已不可访问。"
-              : error instanceof ApiError &&
-                  error.currentRevision === undefined &&
-                  error.message
+              : error instanceof EditorialInputError
                 ? error.message
-                : conflict
-                  ? "服务器的数据可能已变化。请保留草稿，重新读取后核对；没有自动重试。"
-                  : "请求未确认。请先重新读取核对服务器结果，再决定是否重试。",
+                : error instanceof ApiError &&
+                    error.currentRevision === undefined &&
+                    error.message
+                  ? error.message
+                  : conflict
+                    ? "服务器的数据可能已变化。请保留草稿，重新读取后核对；没有自动重试。"
+                    : "请求未确认。请先重新读取核对服务器结果，再决定是否重试。",
           );
           setStatus(conflict ? "conflict" : "failed");
           return;
