@@ -13,7 +13,7 @@ import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
 import { ErrorState, LoadingState } from "@/components/ui/states";
-import { roleLabel } from "@/session/staff-roles";
+import { isHighestCommitteeRole, roleLabel } from "@/session/staff-roles";
 import {
   EditorQueryState,
   useEditor,
@@ -1136,9 +1136,13 @@ function CaseDetail({
 export function RightsAdminPage({
   mode,
   initialStatus = "",
+  openPolicy,
+  restorePolicyFocus,
 }: {
   mode: "tickets" | "reports";
   initialStatus?: string;
+  openPolicy?: (() => void) | undefined;
+  restorePolicyFocus?: (() => boolean) | undefined;
 }) {
   const [category, setCategory] = useState(
     mode === "reports" ? "report" : "non_report",
@@ -1152,6 +1156,10 @@ export function RightsAdminPage({
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string | null>(null);
   const [guardianOpen, setGuardianOpen] = useState(false);
+  const policyTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (restorePolicyFocus?.()) policyTrigger.current?.focus();
+  }, [restorePolicyFocus]);
   const opener = useRef<HTMLButtonElement | null>(null);
   const previousScroll = useRef(0);
   function openCase(id: string, button: HTMLButtonElement) {
@@ -1232,16 +1240,30 @@ export function RightsAdminPage({
               : "统一权利保障工单受理"}
           </p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            void query.refetch();
-          }}
-          disabled={query.isFetching}
-        >
-          {listDenied ? "重新检查授权" : "刷新"}
-        </Button>
+        <div className="rights-actions">
+          {mode === "tickets" &&
+            openPolicy &&
+            isHighestCommitteeRole(identity.role) && (
+              <Button
+                type="button"
+                variant="outline"
+                ref={policyTrigger}
+                onClick={openPolicy}
+              >
+                权利制度配置
+              </Button>
+            )}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void query.refetch();
+            }}
+            disabled={query.isFetching}
+          >
+            {listDenied ? "重新检查授权" : "刷新"}
+          </Button>
+        </div>
       </header>
       {mode === "tickets" && (
         <div style={selected ? { display: "none" } : undefined}>

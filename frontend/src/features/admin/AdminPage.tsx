@@ -97,6 +97,12 @@ const RightsAdminPage = lazy(() =>
   })),
 );
 
+const RightsPolicyConfig = lazy(() =>
+  import("./RightsPolicyConfig").then(({ RightsPolicyConfig }) => ({
+    default: RightsPolicyConfig,
+  })),
+);
+
 const PublicationWorkspace = lazy(() =>
   import("@/features/publications/PublicationWorkspace").then(
     ({ PublicationWorkspace }) => ({ default: PublicationWorkspace }),
@@ -127,6 +133,8 @@ function AdminWorkspace() {
   const navigate = useRouteNavigate();
   const toggle = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
+  const policyReturn = useRef(false);
 
   const [loggingOut, setLoggingOut] = useState(false);
   const directors = isHighestCommitteeRole(identity.role);
@@ -152,12 +160,20 @@ function AdminWorkspace() {
     (search.tab === "published" && roleAtLeast(identity.role, "Reviewer")
       ? "published"
       : "dashboard");
+  const showPolicy = active === "tickets" && directors && policyOpen;
+  useEffect(() => {
+    if (active !== "tickets" || !directors) {
+      setPolicyOpen(false);
+      policyReturn.current = false;
+    }
+  }, [active, directors]);
   const location = useLocation();
   const navigationType = useNavigationType();
   const main = useRef<HTMLElement>(null);
   const positions = useRef(new Map<string, number>());
-  const view =
-    active === "system" && search.tab === "logs"
+  const view = showPolicy
+    ? "rights-policy"
+    : active === "system" && search.tab === "logs"
       ? "logs"
       : active === "records" && search.tab === "published"
         ? "published"
@@ -378,10 +394,27 @@ function AdminWorkspace() {
             <CommentModerationWorkspace />
           ) : active === "recruitment" ? (
             <RecruitmentWorkspace />
+          ) : showPolicy ? (
+            <RightsPolicyConfig
+              close={() => {
+                policyReturn.current = true;
+                setPolicyOpen(false);
+              }}
+            />
           ) : active === "tickets" || active === "reports" ? (
             <RightsAdminPage
               key={active}
               mode={active}
+              openPolicy={
+                directors && active === "tickets"
+                  ? () => setPolicyOpen(true)
+                  : undefined
+              }
+              restorePolicyFocus={() => {
+                const restore = policyReturn.current;
+                policyReturn.current = false;
+                return restore;
+              }}
               initialStatus={
                 typeof search.status === "string" ? search.status : ""
               }

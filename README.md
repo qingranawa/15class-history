@@ -24,6 +24,7 @@
 | `/rights`                                                            | 权利告知、六类权益事务及服务导航                     |
 | `/rights/ticket`、`/rights/records`                                  | 专用工单办理、本人史事授权查询                       |
 | `/rights/query`、`/rights/report`                                    | 凭账号或安全凭证查工单、独立监督举报                 |
+| `/admin?tab=tickets`                                                 | 工单办理、监护核验及主任/常务副主任制度配置          |
 | `/account?tab=tickets`                                               | 本人提交的工单与办理时间线                           |
 | `/mcp-connect`                                                       | Agent MCP 自助接入                                   |
 

@@ -1864,6 +1864,16 @@ async function staffList(env, c) {
       .all()
   ).results;
 }
+// Configuration managers may choose only currently eligible staff. Do not
+// fetch unrelated account or roster attributes for the policy editor.
+async function configWithEligibleHandlers(env, c) {
+  const eligible_handlers = (
+    await env.DB.prepare(
+      "SELECT id,username,role FROM users WHERE is_active=1 AND role IN ('SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair') ORDER BY id",
+    ).all()
+  ).results;
+  return { ...adminConfig(c), eligible_handlers };
+}
 async function updateConfig(env, request, c, b, a) {
   if (requireRole(a.user, "Chairperson") || a.credentialType === "plugin")
     return err("无权调整制度配置", 403);
@@ -1962,7 +1972,7 @@ async function updateConfig(env, request, c, b, a) {
     ).bind(a.user.id),
   ]);
   if (!result[0].meta.changes) return err("配置已变化，请重新读取", 409);
-  return jsonResponse(adminConfig(await config(env)));
+  return jsonResponse(await configWithEligibleHandlers(env, await config(env)));
 }
 async function recordState(env, row) {
   if (!row.record_id) return null;
@@ -2550,7 +2560,8 @@ async function adminRoute(request, env, path, c) {
   if (path === "/api/rights/admin/config") {
     if (requireRole(a.user, "Chairperson") || a.credentialType === "plugin")
       return err("无权查看制度配置", 403);
-    if (request.method === "GET") return jsonResponse(adminConfig(c));
+    if (request.method === "GET")
+      return jsonResponse(await configWithEligibleHandlers(env, c));
     if (request.method === "PUT")
       return updateConfig(env, request, c, await bodyJSON(request), a);
   }
