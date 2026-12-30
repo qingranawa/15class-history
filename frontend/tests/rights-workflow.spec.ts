@@ -921,3 +921,69 @@ test("personal records query is bound, explicitly consented, body-only and falls
     page.getByRole("link", { name: "申请委员会详细核查" }),
   ).toHaveAttribute("href", "/rights/ticket/access");
 });
+
+test("工单个人信息告知默认摘要，完整原文可键盘阅读且同意不自动勾选", async ({
+  page,
+}, info) => {
+  const full =
+    "合成告知一：仅限必要资料。合成告知二：办理人员保密。合成告知三：按测试期限留存。";
+  await page.route("**/api/**", (route) =>
+    route.fulfill({
+      json: {
+        ...configuration,
+        privacy_notice: full,
+        confirmed_contact: "测试联系渠道（合成）",
+      },
+    }),
+  );
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const [width, scheme] of [
+    [390, "dark"],
+    [390, "light"],
+    [1440, "light"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto("/rights/ticket");
+    await page
+      .locator('main a[href="/rights/ticket/objection"]')
+      .first()
+      .click();
+    const notice = page.locator(".rights-privacy-notice");
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("仅收集办理必要资料");
+    await expect(notice).toContainText("测试联系渠道（合成）");
+    const disclosure = notice.locator("summary");
+    const original = notice.locator(".rights-privacy-full");
+    await expect(original).not.toBeVisible();
+    await expect(notice.locator("details")).not.toHaveAttribute("open");
+    await notice.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: info.outputPath(`notice-${width}-${scheme}-collapsed.png`),
+      animations: "disabled",
+    });
+    await disclosure.focus();
+    await page.keyboard.press("Enter");
+    await expect(original).toBeVisible();
+    expect(await original.textContent()).toBe(full);
+    await expect(original.locator("p")).toHaveCount(3);
+    await page.screenshot({
+      path: info.outputPath(`notice-${width}-${scheme}-expanded.png`),
+      animations: "disabled",
+    });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(original).not.toBeVisible();
+    await page.getByRole("button", { name: "本人已满14周岁" }).click();
+    await expect(
+      page.getByRole("checkbox", { name: "已阅读个人信息处理说明" }),
+    ).not.toBeChecked();
+    await expect(page.getByRole("button", { name: "提交工单" })).toBeDisabled();
+  }
+  expect(errors).toEqual([]);
+});

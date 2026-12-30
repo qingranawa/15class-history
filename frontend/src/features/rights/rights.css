@@ -338,6 +338,30 @@
   margin-top: 0.75rem;
   white-space: pre-wrap;
 }
+.rights-privacy-notice {
+  font-size: 0.9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rights-privacy-notice ul {
+  list-style: disc;
+  padding-inline-start: 1.2rem;
+  margin-block: 0.4rem 0.65rem;
+  line-height: 1.65;
+}
+.rights-privacy-notice summary {
+  min-height: 44px;
+  align-content: center;
+}
+.rights-privacy-full {
+  border-inline-start: 1px solid var(--border);
+  padding-inline-start: 0.9rem;
+  line-height: 1.8;
+}
+.rights-privacy-full p {
+  margin-block: 0.65rem;
+}
+
 .rights-error {
   color: var(--destructive);
 }
