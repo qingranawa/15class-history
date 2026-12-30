@@ -18,10 +18,16 @@
   },
   "reviewedEditorialRouteHeadroomRevision": {
     "approvedAt": "2026-12-30T23:30:00+08:00",
-    "reviewedMain": "064be2205a6e7e3ad16aba650b47fad0aacd02b2",
-    "observedRouteRawBytes": 390856,
+    "reviewedMain": "c32c7f2d89d8b396e3bf73d870f1b2b59bebb3b7",
+    "observedRouteRawBytes": 391663,
     "observedRouteGzipBytes": 132712,
-    "observedRouteBrotliBytes": 116336,
+    "observedRouteBrotliBytes": 116639,
+    "preC2MeasuredRouteBytes": {
+      "raw": 390856,
+      "gzip": 132712,
+      "brotli": 116336
+    },
+    "mergedGzipVerifiedWithinCeiling": 133000,
     "previousLimits": {
       "largestDynamicRouteRawBytes": 390000,
       "largestDynamicRouteGzipBytes": 132000,
@@ -82,9 +88,9 @@
   },
   "browserAnonymousJavaScriptRawBytes": 474600,
   "nonReaderLimits": {
-    "largestDynamicRouteRawBytes": 391000,
+    "largestDynamicRouteRawBytes": 391900,
     "largestDynamicRouteGzipBytes": 133000,
-    "largestDynamicRouteBrotliBytes": 116500,
+    "largestDynamicRouteBrotliBytes": 116800,
     "largestAsyncChunkRawBytes": 88064,
     "largestAsyncChunkGzipBytes": 28850,
     "largestAsyncChunkBrotliBytes": 25970

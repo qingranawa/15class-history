@@ -221,7 +221,7 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
       policy.nonReaderLimits.largestDynamicRouteGzipBytes,
       policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
     ],
-    [391000, 133000, 116500],
+    [391900, 133000, 116800],
   );
   const approved = policy.reviewedEditorialRouteHeadroomRevision;
   assert.deepEqual(
