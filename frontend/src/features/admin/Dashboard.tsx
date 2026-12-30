@@ -9,6 +9,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { z } from "zod";
+import { ApiError } from "@/api/client";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import {
   EditorQueryState,
@@ -194,6 +195,102 @@ function CategoryChart({ data }: { data: ChartDatum[] }) {
   );
 }
 
+type TaskRequest = {
+  isSuccess: boolean;
+  isError: boolean;
+  error: unknown;
+  refetch: () => Promise<unknown>;
+};
+function deniedTask(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
+}
+function TaskCount({
+  label,
+  href,
+  query,
+  value,
+}: {
+  label: string;
+  href: string;
+  query: TaskRequest;
+  value?: number | undefined;
+}) {
+  if (deniedTask(query.error))
+    return (
+      <p className="dashboard-task-status">
+        <strong>{label}</strong>
+        <small>当前账号未获此事项的办理授权。</small>
+      </p>
+    );
+  return (
+    <div className="dashboard-task-status">
+      {query.isSuccess ? (
+        <Link to={href}>
+          {label} · {value === undefined ? "统计字段暂未提供" : value}
+        </Link>
+      ) : (
+        <>
+          <strong>{label}</strong>
+          <small>
+            {query.isError ? "统计请求失败，数量未确认" : "正在核实数量…"}
+          </small>
+        </>
+      )}
+      {query.isError && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => void query.refetch()}
+        >
+          重试{label}
+        </Button>
+      )}
+    </div>
+  );
+}
+const intakeStatusSchema = z.object({ open: z.boolean() });
+function IntakeStatus({
+  label,
+  query,
+  open,
+  manageHref,
+}: {
+  label: string;
+  query: TaskRequest;
+  open?: boolean | undefined;
+  manageHref?: string | undefined;
+}) {
+  const summary =
+    query.isSuccess && open !== undefined
+      ? open
+        ? "已开放新申请"
+        : "新申请未配置或暂未开放"
+      : query.isError
+        ? "无法核实当前受理配置"
+        : "正在核实受理配置…";
+  return (
+    <p className="dashboard-intake-status">
+      <small>
+        {label} · {summary}
+      </small>
+      {query.isSuccess && !open && manageHref && (
+        <Link to={manageHref}>查看配置</Link>
+      )}
+      {query.isError && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => void query.refetch()}
+        >
+          重试{label}配置
+        </Button>
+      )}
+    </p>
+  );
+}
+
 export function Dashboard() {
   const { identity } = useEditor();
   const records = useEditorQuery(
@@ -227,6 +324,20 @@ export function Dashboard() {
     0,
   );
   const canReadLogs = isHighestCommitteeRole(identity.role);
+  const rightsIntake = useEditorQuery(
+    ["dashboard-rights-intake"],
+    "/api/rights",
+    intakeStatusSchema,
+    canHandleTickets,
+    0,
+  );
+  const recruitmentIntake = useEditorQuery(
+    ["dashboard-recruitment-intake"],
+    "/api/recruitment",
+    intakeStatusSchema,
+    canReadLogs,
+    0,
+  );
   const recruitment = useEditorQuery(
     ["dashboard-recruitment"],
     "/api/recruitment/admin/statistics",
@@ -240,11 +351,11 @@ export function Dashboard() {
     logsSchema,
     canReadLogs,
   );
-  const visible = queryData(records)?.filter(
+  const visible = (records.isError ? undefined : queryData(records))?.filter(
     (row) => row.access_level <= effectiveContentAccessLevel(identity),
   );
-  const personRows = queryData(people);
-  const materialRows = queryData(materials);
+  const personRows = people.isError ? undefined : queryData(people);
+  const materialRows = materials.isError ? undefined : queryData(materials);
   const recent = visible
     ?.filter((row) => row.updated_at)
     .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? ""))
@@ -362,44 +473,71 @@ export function Dashboard() {
           )}
           {canHandleTickets && (
             <>
-              <p>
-                <Link to="/admin?tab=tickets&status=pending">
-                  待受理工单
-                  {pendingTickets.isSuccess
-                    ? ` · ${pendingTickets.data.total}`
-                    : " · 数量待核实"}
-                </Link>
-              </p>
-              <p>
-                <Link to="/admin?tab=reports">
-                  待处理举报
-                  {activeReports.isSuccess &&
-                  activeReports.data.statistics.active !== undefined
-                    ? ` · ${activeReports.data.statistics.active}`
-                    : " · 数量待核实"}
-                </Link>
-              </p>
+              <TaskCount
+                label="待受理工单"
+                href="/admin?tab=tickets&status=pending"
+                query={pendingTickets}
+                value={
+                  pendingTickets.isSuccess
+                    ? pendingTickets.data.total
+                    : undefined
+                }
+              />
+              <TaskCount
+                label="待处理举报"
+                href="/admin?tab=reports"
+                query={activeReports}
+                value={
+                  activeReports.isSuccess
+                    ? activeReports.data.statistics.active
+                    : undefined
+                }
+              />
+              <IntakeStatus
+                label="权利保障受理"
+                query={rightsIntake}
+                open={
+                  rightsIntake.isSuccess ? rightsIntake.data.open : undefined
+                }
+                manageHref={canReadLogs ? "/admin?tab=tickets" : undefined}
+              />
             </>
           )}
           {canReadLogs && (
-            <p>
-              <Link to="/admin?tab=recruitment&status=pending">
-                待受理招募申请
-                {recruitment.isSuccess
-                  ? ` · ${recruitment.data.counts.pending}`
-                  : " · 数量待核实"}
-              </Link>
-            </p>
-          )}
-          {canReadLogs && (
-            <p>
-              <Link to="/admin?tab=recruitment">
-                待办理招募申请
-                {recruitment.isSuccess
-                  ? ` · ${recruitment.data.counts.reviewing + recruitment.data.counts.supplement + recruitment.data.counts.contact}`
-                  : " · 数量待核实"}
-              </Link>
-            </p>
+            <>
+              <TaskCount
+                label="待受理招募申请"
+                href="/admin?tab=recruitment&status=pending"
+                query={recruitment}
+                value={
+                  recruitment.isSuccess
+                    ? recruitment.data.counts.pending
+                    : undefined
+                }
+              />
+              <TaskCount
+                label="待办理招募申请"
+                href="/admin?tab=recruitment"
+                query={recruitment}
+                value={
+                  recruitment.isSuccess
+                    ? recruitment.data.counts.reviewing +
+                      recruitment.data.counts.supplement +
+                      recruitment.data.counts.contact
+                    : undefined
+                }
+              />
+              <IntakeStatus
+                label="招募受理"
+                query={recruitmentIntake}
+                open={
+                  recruitmentIntake.isSuccess
+                    ? recruitmentIntake.data.open
+                    : undefined
+                }
+                manageHref="/admin?tab=recruitment"
+              />
+            </>
           )}
           <h3>快捷操作</h3>
           <div className="dashboard-actions">
@@ -409,7 +547,7 @@ export function Dashboard() {
               </Button>
             )}
             <Button asChild variant="outline">
-              <Link to="/admin?tab=materials&action=create">上传素材</Link>
+              <Link to="/admin?tab=materials&action=create">登记素材</Link>
             </Button>
             {roleAtLeast(identity.role, "Reviewer") && (
               <Button asChild variant="outline">

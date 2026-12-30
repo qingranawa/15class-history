@@ -11,7 +11,8 @@ import { Dialog } from "@/components/ui/dialog";
 import { FieldSelect } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  COMMITTEE_ROLE_LEVELS,
+  mayAdjustCommitteeAccess,
+  committeeAccessLevelOptions,
   isHighestCommitteeRole,
 } from "@/session/committee-roles";
 import {
@@ -177,7 +178,7 @@ export function AccessWorkspace() {
     setBulkLevel("");
   }
   function openUser(row: User) {
-    if (usersQuery.isError) return;
+    if (usersQuery.isError || !canChangeUser(row)) return;
     guard.clearManualDirty();
     setBlocked(false);
     setLevel(String(row.access_level));
@@ -213,10 +214,7 @@ export function AccessWorkspace() {
     setTarget(null);
   }
   function canChangeUser(row: User) {
-    if (row.id === identity.id) return row.access_level > 0;
-    const actor = COMMITTEE_ROLE_LEVELS[identity.role] ?? 0;
-    const other = COMMITTEE_ROLE_LEVELS[row.role] ?? 0;
-    return isHighestCommitteeRole(identity.role) || other < actor;
+    return mayAdjustCommitteeAccess(identity, row);
   }
   async function submit() {
     if (
@@ -230,7 +228,8 @@ export function AccessWorkspace() {
     const value = Number(level);
     if (
       target.kind === "user"
-        ? !userLevels.includes(value)
+        ? !canChangeUser(target.row) ||
+          !committeeAccessLevelOptions(identity.id, target.row).includes(value)
         : !recordLevels.includes(value)
     )
       return;
@@ -366,7 +365,7 @@ export function AccessWorkspace() {
                 );
           if (target.kind === "user") {
             const current = actual as User | undefined;
-            if (!current) {
+            if (!current || !canChangeUser(current)) {
               guard.clearManualDirty();
               setTarget(null);
               setBlocked(false);
@@ -543,15 +542,21 @@ export function AccessWorkspace() {
                         role="cell"
                         className="people-mobile-table__operations"
                       >
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          type="button"
-                          disabled={busy || !canChangeUser(row)}
-                          onClick={() => openUser(row)}
-                        >
-                          <Pencil size={14} aria-hidden="true" /> 调整
-                        </Button>
+                        {canChangeUser(row) ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openUser(row)}
+                          >
+                            <Pencil size={14} aria-hidden="true" /> 调整
+                          </Button>
+                        ) : (
+                          <span className="access-workspace__restricted">
+                            无调整权限
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -777,7 +782,9 @@ export function AccessWorkspace() {
               onChange={updateLevel}
               disabled={busy || blocked}
               options={levelOptions(
-                target.kind === "user" ? userLevels : recordLevels,
+                target.kind === "user"
+                  ? committeeAccessLevelOptions(identity.id, target.row)
+                  : recordLevels,
               )}
             />
             {target.kind === "user" &&
@@ -836,6 +843,19 @@ export function AccessWorkspace() {
                     ? "仅改变内容访问等级，不改变职务和班级身份。"
                     : "仅改变史事公开范围，不改变史事内容及审核状态。"}
                 </p>
+                {target.kind === "user" && (
+                  <p className="access-workspace__restricted">
+                    办理依据：
+                    {target.row.id === identity.id
+                      ? "本人仅可降低访问等级"
+                      : identity.role === "Chairperson"
+                        ? "主任委员管理权限"
+                        : identity.role === "ExecutiveDeputyChair"
+                          ? "常务副主任仅可管理非主任账号"
+                          : "仅可管理较低职务账号"}{" "}
+                    · 当前修订 {target.row.revision}
+                  </p>
+                )}
               </div>
             )}
             {results && (

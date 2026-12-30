@@ -1,4 +1,5 @@
 import { errorResponse, jsonResponse, parseBody } from "../utils.js";
+import { personnelChangeDetails } from "./personnel-audit.js";
 import {
   withAuth,
   requireRole,
@@ -563,6 +564,28 @@ export async function handleUpdateAccessLevel(request, env, userId) {
     async () => {
       if (expected.value !== Number(target.revision))
         return revisionConflict(target.revision);
+      if (accessLevel === Number(target.access_level)) {
+        const current = await env.DB.prepare(
+          "SELECT revision,access_level,role,is_active FROM users WHERE id=?",
+        )
+          .bind(userId)
+          .first();
+        if (
+          !current ||
+          Number(current.revision) !== expected.value ||
+          Number(current.access_level) !== accessLevel ||
+          current.role !== target.role ||
+          current.is_active !== 1
+        )
+          return revisionConflict(current?.revision);
+        return rosterJson({
+          id: userId,
+          message: "访问等级未发生变更",
+          accessLevel,
+          revision: expected.value,
+          unchanged: true,
+        });
+      }
       const key = request.headers.get("Idempotency-Key");
       const result = await env.DB.batch([
         env.DB.prepare(
@@ -571,9 +594,23 @@ export async function handleUpdateAccessLevel(request, env, userId) {
         ).bind(accessLevel, key, userId, target.role, expected.value),
         env.DB.prepare(
           `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-        SELECT ?, 'change_access_level', 'user', ?, '调整账号访问等级'
+        SELECT ?, 'change_access_level', 'user', ?, ?
         WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`,
-        ).bind(auth.user.id, userId, userId, expected.value + 1, key),
+        ).bind(
+          auth.user.id,
+          userId,
+          personnelChangeDetails(
+            auth.user,
+            target,
+            "access_level",
+            Number(target.access_level),
+            accessLevel,
+            expected.value,
+          ),
+          userId,
+          expected.value + 1,
+          key,
+        ),
       ]);
       if (Number(result[0]?.meta?.changes || 0) !== 1) {
         const latest = await env.DB.prepare(
