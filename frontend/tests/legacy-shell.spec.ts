@@ -334,13 +334,19 @@ test("legacy header keeps its navigation groups and responsive row layout", asyn
   const globalNavigation = page.getByRole("navigation", {
     name: "班史辅助导航",
   });
-  await expect(globalNavigation.getByRole("link")).toHaveText([
-    "首页",
-    "公告",
-    "提交草稿",
-    "编纂宪章",
-    "指南",
-  ]);
+  const links = globalNavigation.getByRole("link");
+  const expectedLinks = [
+    ["首页", "/"],
+    ["公告", "/announcements"],
+    ["提交草稿", "/submit"],
+    ["编纂宪章", "/principle"],
+    ["指南", "/guide"],
+  ];
+  await expect(links).toHaveCount(expectedLinks.length);
+  for (const [index, [name, href]] of expectedLinks.entries()) {
+    await expect(links.nth(index)).toHaveAccessibleName(name);
+    await expect(links.nth(index)).toHaveAttribute("href", href);
+  }
   await expect(
     page.getByRole("navigation", { name: "史事与栏目" }).getByRole("link", {
       name: "相关人物",

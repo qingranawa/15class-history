@@ -450,16 +450,15 @@
   margin-top: 0.5rem;
 }
 
-/* The mobile navigation is 58px plus its 1px border, rather than the desktop
-   65px used by the shared frontispiece. Keep the full-volume cover exactly
-   viewport-filling on Firefox as well, without changing its composition. */
+/* Match the recruitment frontispiece's compact mobile composition. The
+   desktop full-volume cover remains unchanged. */
 @media (max-width: 850px) {
   .rights-page .editorial-hero--full {
-    min-height: max(
-      25rem,
-      calc(
-        100svh - 59px - env(safe-area-inset-top, 0px) - clamp(2rem, 6vw, 5rem)
-      )
-    );
+    display: block;
+    min-height: auto;
+    padding-block: 3.25rem 2.5rem;
+  }
+  .rights-page .rights-hero-mark {
+    inset-block-start: 0.2rem;
   }
 }

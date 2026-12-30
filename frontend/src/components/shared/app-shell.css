@@ -84,6 +84,13 @@
   min-width: 0;
 }
 
+.site-navigation__index-label,
+.site-navigation__index-number,
+.site-navigation__index-arrow,
+.site-navigation__index-signature {
+  display: none;
+}
+
 .site-navigation__list {
   display: flex;
   align-items: center;
@@ -154,6 +161,10 @@
 }
 
 @media (max-width: 68rem) {
+  .site-header {
+    --mobile-header-height: calc(59px + env(safe-area-inset-top, 0px));
+  }
+
   .site-header__inner {
     grid-template-columns: minmax(0, 1fr) auto;
     position: relative;
@@ -183,6 +194,7 @@
     position: fixed;
     z-index: 2;
     inset: 0 0 auto;
+    min-height: var(--mobile-header-height);
     border-bottom: 1px solid var(--border);
     background: var(--background);
   }
@@ -195,22 +207,22 @@
   .site-navigation {
     position: fixed;
     z-index: 1;
-    inset: 0;
-    height: 100vh;
-    height: 100dvh;
+    inset: var(--mobile-header-height) 0 auto;
+    height: calc(100vh - var(--mobile-header-height));
+    height: calc(100dvh - var(--mobile-header-height));
     display: flex;
+    flex-direction: column;
     align-items: stretch;
-    justify-content: center;
     overflow: auto;
     overscroll-behavior: contain;
     background: var(--background);
-    padding: calc(58px + env(safe-area-inset-top, 0px))
+    padding: clamp(1.5rem, 4dvh, 2rem)
       max(
-        1.25rem,
+        clamp(1.25rem, 6vw, 3rem),
         env(safe-area-inset-right, 0px),
         env(safe-area-inset-left, 0px)
       )
-      env(safe-area-inset-bottom, 0px);
+      max(1.5rem, env(safe-area-inset-bottom, 0px));
     opacity: 0;
     pointer-events: none;
     transition:
@@ -231,16 +243,31 @@
     visibility: visible;
   }
 
+  .site-navigation__index-label {
+    display: flex;
+    flex: none;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-block-end: 0.75rem;
+    color: color-mix(in srgb, var(--primary) 55%, var(--muted-foreground));
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .site-navigation__index-label [lang="en"] {
+    color: var(--muted-foreground);
+    letter-spacing: 0.06em;
+  }
+
   .site-navigation__list {
     display: grid;
+    flex: none;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(5, minmax(44px, 1fr));
-    justify-content: stretch;
+    grid-template-rows: repeat(5, minmax(clamp(4.5rem, 11dvh, 6rem), auto));
     justify-items: stretch;
     align-items: stretch;
     gap: 0;
     width: 100%;
-    /* Equal-height rows fill the overlay, with a reachable 44px minimum. */
     margin-block: 0;
   }
 
@@ -251,23 +278,63 @@
   }
 
   .site-navigation__link {
-    display: flex;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) 1rem;
     width: 100%;
-    height: 100%;
-    justify-content: center;
+    min-height: 44px;
+    align-items: center;
+    gap: clamp(0.5rem, 3vw, 1rem);
     border: 0;
+    border-block-end: 1px solid var(--border);
     border-radius: 0;
-    padding: 0.5rem 1rem;
+    padding: 0.875rem 0;
     color: var(--foreground);
-    font-size: clamp(2rem, 6vw, 3rem);
+    font-size: clamp(1.75rem, 7.5vw, 2.25rem);
     font-weight: 600;
     letter-spacing: 0;
-    text-align: center;
+    text-align: left;
     white-space: normal;
+  }
+
+  .site-navigation__link-label {
+    justify-self: start;
+  }
+
+  .site-navigation__index-number {
+    display: inline;
+    color: color-mix(in srgb, var(--primary) 55%, var(--muted-foreground));
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 500;
+  }
+
+  .site-navigation__index-arrow {
+    display: block;
+    width: 0.875rem;
+    height: 0.875rem;
+    justify-self: end;
+    color: var(--muted-foreground);
+  }
+
+  .site-navigation__index-signature {
+    display: grid;
+    flex: none;
+    gap: 0.5rem;
+    margin-block-start: auto;
+    padding-block-start: clamp(2rem, 7dvh, 4.5rem);
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+
+  .site-navigation__index-signature [lang="en"] {
+    font-size: 0.75rem;
+    letter-spacing: 0.035em;
   }
 
   .site-navigation__link:hover,
   .site-navigation__link.is-active {
+    border-block-end-color: var(--border);
     color: var(--foreground);
     background: transparent;
   }
@@ -278,6 +345,17 @@
 
   .site-menu-toggle {
     display: inline-flex;
+  }
+}
+
+@media (max-width: 68rem) and (max-height: 420px) {
+  .site-navigation__list {
+    grid-template-rows: repeat(5, minmax(44px, auto));
+  }
+
+  .site-navigation__link {
+    padding-block: 0.25rem;
+    font-size: clamp(1.25rem, 5vh, 1.5rem);
   }
 }
 

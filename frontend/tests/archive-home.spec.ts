@@ -1608,7 +1608,7 @@ test("mobile interface layout, reader hierarchy and navigation across viewport s
   });
   expect(navigationLayout.position).toBe("fixed");
   expect(navigationLayout.width).toBe(390);
-  expect(navigationLayout.height).toBe(844);
+  expect(navigationLayout.height).toBe(844 - 59);
   await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
   await page.screenshot({ path: "test-results/mobile-navigation-after.png" });
   await page.keyboard.press("Shift+Tab");
@@ -1776,13 +1776,34 @@ test("移动导航安全区、触屏开合与路由滚动恢复（Chromium/WebKi
     await expect.poll(() => page.locator("body").evaluate((element) => getComputedStyle(element).position)).toBe("fixed");
     const viewportFit = await navigation.evaluate((element) => ({
       rect: element.getBoundingClientRect().toJSON(),
-      height: getComputedStyle(element).height,
       paddingTop: getComputedStyle(element).paddingTop,
+      paddingBottom: getComputedStyle(element).paddingBottom,
+      headerBottom: document
+        .querySelector(".site-header__inner")!
+        .getBoundingClientRect().bottom,
+      firstTitleTop: element
+        .querySelector(".site-navigation__index-label")!
+        .getBoundingClientRect().top,
       visualHeight: window.visualViewport?.height ?? window.innerHeight,
     }));
-    expect(viewportFit.rect.y).toBe(0);
-    expect(viewportFit.rect.height).toBe(viewportFit.visualHeight);
-    expect(parseFloat(viewportFit.paddingTop)).toBeGreaterThanOrEqual(58);
+    expect(
+      Math.abs(viewportFit.rect.y - viewportFit.headerBottom),
+    ).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(
+        viewportFit.rect.height -
+          (viewportFit.visualHeight - viewportFit.headerBottom),
+      ),
+    ).toBeLessThanOrEqual(1);
+    expect(parseFloat(viewportFit.paddingTop)).toBeGreaterThanOrEqual(24);
+    expect(parseFloat(viewportFit.paddingBottom)).toBeGreaterThanOrEqual(24);
+    expect(
+      Math.abs(
+        viewportFit.firstTitleTop -
+          viewportFit.rect.y -
+          parseFloat(viewportFit.paddingTop),
+      ),
+    ).toBeLessThanOrEqual(1);
 
     await tap(page.getByRole("button", { name: "关闭导航菜单" }));
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(initialScroll);

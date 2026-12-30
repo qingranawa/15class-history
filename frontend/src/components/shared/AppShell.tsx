@@ -10,11 +10,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Menu, X } from "lucide-react";
+import { ArrowUpRight, Menu, X } from "lucide-react";
 import { useSession } from "@/session/session-context";
 
 import { SessionNotice } from "./SessionNotice";
 import { SiteFooter } from "./SiteFooter";
+import { volumeIdentity } from "./volume-identity";
 
 import { Button } from "@/components/ui/button";
 
@@ -28,10 +29,11 @@ type AppShellProps = {
 };
 
 const primaryLinks = [
-  { path: "/announcements", label: "公告" },
-  { path: "/submit", label: "提交草稿" },
-  { path: "/principle", label: "编纂宪章" },
-  { path: "/guide", label: "指南" },
+  { path: "/", label: "首页", number: "壹" },
+  { path: "/announcements", label: "公告", number: "贰" },
+  { path: "/submit", label: "提交草稿", number: "叁" },
+  { path: "/principle", label: "编纂宪章", number: "肆" },
+  { path: "/guide", label: "指南", number: "伍" },
 ] as const;
 
 function AccountIcon() {
@@ -61,7 +63,6 @@ export function AppShell({ pathname, children }: AppShellProps) {
   const menuPathnameRef = useRef(pathname);
   const currentPathnameRef = useRef(pathname);
   currentPathnameRef.current = pathname;
-  const isHome = pathname === "/";
   const isLogin = pathname === "/login";
   const accountLayout = snapshot.identity
     ? "authenticated"
@@ -226,17 +227,13 @@ export function AppShell({ pathname, children }: AppShellProps) {
             aria-label="班史辅助导航"
             data-open={mobileMenuOpen}
           >
+            {mobileMenuOpen && (
+              <div className="site-navigation__index-label" aria-hidden="true">
+                <span>{volumeIdentity.verticalTitle} · 卷目</span>
+                <span lang="en">INDEX</span>
+              </div>
+            )}
             <ul className="site-navigation__list">
-              <li>
-                <Link
-                  className={`site-navigation__link${isHome ? " is-active" : ""}`}
-                  to="/"
-                  aria-current={isHome ? "page" : undefined}
-                  onClick={() => closeMobileMenu("/")}
-                >
-                  首页
-                </Link>
-              </li>
               {primaryLinks.map((item) => {
                 const active =
                   pathname === item.path ||
@@ -249,12 +246,33 @@ export function AppShell({ pathname, children }: AppShellProps) {
                       aria-current={active ? "page" : undefined}
                       onClick={() => closeMobileMenu(item.path)}
                     >
-                      {item.label}
+                      <span
+                        className="site-navigation__index-number"
+                        aria-hidden="true"
+                      >
+                        {item.number}
+                      </span>
+                      <span className="site-navigation__link-label">
+                        {item.label}
+                      </span>
+                      <ArrowUpRight
+                        className="site-navigation__index-arrow"
+                        aria-hidden="true"
+                      />
                     </Link>
                   </li>
                 );
               })}
             </ul>
+            {mobileMenuOpen && (
+              <div
+                className="site-navigation__index-signature"
+                aria-hidden="true"
+              >
+                <span>{volumeIdentity.committee}</span>
+                <span lang="en">CLASS XV · HISTORICAL ARCHIVES</span>
+              </div>
+            )}
           </nav>
 
           <div
