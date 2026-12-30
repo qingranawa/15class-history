@@ -172,7 +172,7 @@ function allowedRead(target, u, row, request) {
 function targetGate(target, original = true) {
   return `EXISTS(SELECT 1 FROM ${target.table} t WHERE t.id=? AND t.revision=?${target.kind === "committee_history" ? " AND t.deleted_at IS NULL" : ""}${target.kind === "record_version" ? " AND t.is_original=0 AND EXISTS(SELECT 1 FROM records r WHERE r.id=t.record_id)" : ""}${original && target.kind === "record" ? " AND EXISTS(SELECT 1 FROM record_versions v WHERE v.record_id=t.id AND v.is_original=1)" : ""})`;
 }
-async function actorGate(request, u, roles) {
+export async function actorGate(request, u, roles) {
   const token = request.headers.get("Authorization")?.slice(7) || "";
   const tokenHash = [
     ...new Uint8Array(

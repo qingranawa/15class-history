@@ -15,6 +15,7 @@ import {
   governancePath,
   handleGovernance,
   governanceMutation,
+  actorGate,
 } from "./governance.js";
 import {
   collectionRows,
@@ -34,7 +35,7 @@ function isRecordMutation(method, path) {
     ((method === "PUT" || method === "DELETE") &&
       /^\/api\/records\/\d+$/.test(path)) ||
     (method === "POST" &&
-      /^\/api\/records\/\d+\/(?:submit-review|review)$/.test(path))
+      /^\/api\/records\/\d+\/(?:submit-review|review|publish)$/.test(path))
   );
 }
 
@@ -85,7 +86,7 @@ async function authorizeRecordMutation(request, env, path) {
   }
 
   const match = path.match(
-    /^\/api\/records\/(\d+)(?:\/(submit-review|review))?$/,
+    /^\/api\/records\/(\d+)(?:\/(submit-review|review|publish))?$/,
   );
   if (!match) return recordMutationResponse("路由不存在", 404);
   const recordId = Number(match[1]);
@@ -132,6 +133,11 @@ async function authorizeRecordMutation(request, env, path) {
       return recordMutationResponse("只能提交自己的稿件", 403);
     return { user };
   }
+  if (action === "publish") {
+    return publicationAllowed(env, auth)
+      ? { user }
+      : recordMutationResponse("未获得正式收录发布授权", 403);
+  }
   if (action === "review") {
     const roleError = requireRole(user, "Reviewer");
     if (roleError)
@@ -176,6 +182,82 @@ async function authorizeRecordMutation(request, env, path) {
   return { user };
 }
 
+// Formal role assignments must be established by the Committee's actual rules.
+const publicationSeparated = (env) =>
+  env.EDITORIAL_PUBLICATION_SEPARATED === "true";
+function publicationRoles(env) {
+  if (
+    !publicationSeparated(env) ||
+    typeof env.EDITORIAL_PUBLICATION_POLICY_REFERENCE !== "string" ||
+    !env.EDITORIAL_PUBLICATION_POLICY_REFERENCE.trim()
+  )
+    return [];
+  try {
+    const roles = JSON.parse(env.EDITORIAL_PUBLICATION_ROLES || "[]");
+    return Array.isArray(roles) &&
+      roles.every((r) =>
+        [
+          "SupervisorGeneral",
+          "DeputySupervisor",
+          "Chairperson",
+          "ExecutiveDeputyChair",
+        ].includes(r),
+      )
+      ? roles
+      : [];
+  } catch {
+    return [];
+  }
+}
+function publicationAllowed(env, auth) {
+  return (
+    !auth.error &&
+    auth.credentialType !== "plugin" &&
+    publicationRoles(env).includes(auth.user.role)
+  );
+}
+async function attachPublicationReview(env, records, auth) {
+  if (auth.error || requireRole(auth.user, "DraftWriter")) return;
+  for (const r of records) {
+    if (r.status !== "approved")
+      r.publication_separated = publicationSeparated(env);
+  }
+  const ids = records
+    .filter((r) => r.status === "pending_review")
+    .map((r) => r.id);
+  if (!ids.length) return;
+  const { results } = await env.DB.prepare(
+    "SELECT record_id,reviewer_id,review_revision,major_dispute FROM record_publication_reviews WHERE published_at IS NULL AND record_id IN (SELECT value FROM json_each(?))",
+  )
+    .bind(JSON.stringify(ids))
+    .all();
+  const byId = new Map(results.map((r) => [r.record_id, r]));
+  for (const r of records) {
+    const p = byId.get(r.id);
+    if (
+      p &&
+      p.review_revision === r.revision &&
+      p.reviewer_id != null &&
+      p.reviewer_id === r.reviewer_id &&
+      r.status === "pending_review"
+    )
+      r.publication_review = {
+        reviewer_id: p.reviewer_id,
+        review_revision: p.review_revision,
+        major_dispute: Boolean(p.major_dispute),
+        can_publish: publicationAllowed(env, auth),
+      };
+  }
+}
+async function hashReference(value) {
+  return [
+    ...new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
+    ),
+  ]
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+}
 // history/data.js remains part of the public Pages tree until operators verify
 // D1 parity and remove it from the built artifact. Restricted record levels
 // therefore stay unavailable unless a release-profile artifact has passed its
@@ -386,6 +468,7 @@ export async function handleListRecords(request, env) {
     auth.error ? { access_level: 0, role: "user" } : auth.user,
     request,
   );
+  await attachPublicationReview(env, page.results, auth);
   return page.respond();
 }
 
@@ -406,9 +489,9 @@ export async function handleGetRecord(request, env, recordId) {
   ) {
     return errorResponse("记录不存在", 404);
   }
-  return jsonResponse(
-    await attachReadableVersion(env.DB, record, user, request),
-  );
+  const result = await attachReadableVersion(env.DB, record, user, request);
+  await attachPublicationReview(env, [result], auth);
+  return jsonResponse(result);
 }
 
 /** POST /api/records —— 创建史事 */
@@ -1054,40 +1137,82 @@ export async function handleReview(request, env, recordId) {
     return errorResponse("请指定审核动作：approve 或 reject", 400);
   }
 
-  const newStatus = body.action === "approve" ? "approved" : "rejected";
+  const separated = publicationSeparated(env);
+  if (
+    separated &&
+    body.action === "approve" &&
+    typeof body.major_dispute !== "boolean"
+  )
+    return errorResponse("须明确是否涉及重大争议", 400);
+  const existing = await env.DB.prepare(
+    "SELECT 1 FROM record_publication_reviews WHERE record_id=? AND review_revision=? AND reviewer_id IS NOT NULL AND published_at IS NULL",
+  )
+    .bind(recordId, expected.value)
+    .first();
+  if (existing) return errorResponse("已审核通过，待正式收录", 409);
+  const newStatus =
+    body.action === "approve"
+      ? separated
+        ? "pending_review"
+        : "approved"
+      : "rejected";
+  const reviewToken = crypto.randomUUID();
+  const reviewGuard = separated
+    ? await actorGate(request, auth.user, [
+        "Reviewer",
+        "SupervisorGeneral",
+        "DeputySupervisor",
+        "Chairperson",
+        "ExecutiveDeputyChair",
+      ])
+    : null;
   const reviewStatements = [
     env.DB.prepare(
-      `UPDATE records SET status=?, reviewer_id=?, review_comment=?, revision=revision+1, updated_at=datetime('now')
-      WHERE id=? AND revision=? AND EXISTS (SELECT 1 FROM record_versions WHERE record_id=? AND is_original=1)`,
+      `UPDATE records SET status=?, reviewer_id=?, review_comment=?, revision=revision+1,last_mutation_token=?, updated_at=datetime('now')
+      WHERE id=? AND revision=? AND status='pending_review' AND author_id<>? AND EXISTS (SELECT 1 FROM record_versions WHERE record_id=? AND is_original=1)${reviewGuard ? " AND " + reviewGuard.sql : ""}`,
     ).bind(
       newStatus,
       auth.user.id,
       body.comment || "",
+      reviewToken,
       recordId,
       expected.value,
+      auth.user.id,
       recordId,
+      ...(reviewGuard?.args || []),
     ),
   ];
+  if (separated && body.action === "approve")
+    reviewStatements.push(
+      env.DB.prepare(
+        "INSERT INTO record_publication_reviews(record_id,reviewer_id,review_revision,major_dispute) SELECT ?,?,?,? WHERE changes()=1 ON CONFLICT(record_id) DO UPDATE SET reviewer_id=excluded.reviewer_id,review_revision=excluded.review_revision,major_dispute=excluded.major_dispute,reviewed_at=datetime('now'),published_at=NULL,published_by=NULL,published_revision=NULL,decision_reference_sha256=NULL,collective_confirmed=NULL,policy_reference_sha256=NULL",
+      ).bind(
+        recordId,
+        auth.user.id,
+        expected.value + 1,
+        Number(body.major_dispute),
+      ),
+    );
   if (newStatus === "approved") {
     reviewStatements.push(
       env.DB.prepare(
         `UPDATE record_versions SET status='published', revision=revision+1,
       updated_at=datetime('now') WHERE record_id=? AND is_original=1 AND status='draft'
-        AND EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)`,
-      ).bind(recordId, recordId, expected.value + 1),
+        AND EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`,
+      ).bind(recordId, recordId, reviewToken),
     );
   }
   reviewStatements.push(
     env.DB.prepare(
       `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-    SELECT ?, ?, 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND revision=?)`,
+    SELECT ?, ?, 'record', ?, ? WHERE EXISTS (SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)`,
     ).bind(
       auth.user.id,
       body.action === "approve" ? "approve_record" : "reject_record",
       recordId,
       `${body.action === "approve" ? "通过" : "驳回"}「${record.title}」${body.comment ? "：" + body.comment : ""}`,
       recordId,
-      expected.value + 1,
+      reviewToken,
     ),
   );
   const results = await env.DB.batch(reviewStatements);
@@ -1103,10 +1228,105 @@ export async function handleReview(request, env, recordId) {
   return jsonResponse({
     message:
       body.action === "approve"
-        ? "审核通过，已自动发布"
+        ? separated
+          ? "审核通过，待正式收录"
+          : "审核通过，已自动发布"
         : "已驳回，稿件退回执笔委员",
     status: newStatus,
+    ...(separated && body.action === "approve"
+      ? {
+          publication_review: {
+            reviewer_id: auth.user.id,
+            review_revision: expected.value + 1,
+            major_dispute: body.major_dispute,
+            can_publish: publicationAllowed(env, auth),
+          },
+        }
+      : {}),
     revision: expected.value + 1,
+  });
+}
+
+/** Separate formal inclusion; never invent a policy or publish through a plugin. */
+async function handlePublish(request, env, recordId) {
+  const auth = await withAuth(request, env);
+  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (!publicationAllowed(env, auth))
+    return errorResponse("未获得正式收录发布授权", 403);
+  const row = await env.DB.prepare("SELECT * FROM records WHERE id=?")
+    .bind(recordId)
+    .first();
+  if (
+    !row ||
+    requireRecordAccessLevel(auth.user, Number(row.access_level), request)
+  )
+    return errorResponse("稿件不存在或不可访问", 404);
+  const expected = expectedRevision(request);
+  if (expected.response) return expected.response;
+  if (expected.value !== row.revision) return revisionConflict(row.revision);
+  const review = await env.DB.prepare(
+    "SELECT * FROM record_publication_reviews WHERE record_id=? AND review_revision=? AND published_at IS NULL",
+  )
+    .bind(recordId, row.revision)
+    .first();
+  if (
+    row.status !== "pending_review" ||
+    !review ||
+    review.reviewer_id !== row.reviewer_id ||
+    review.reviewer_id == null
+  )
+    return errorResponse("未审核通过或审定已失效", 409);
+  const body = await parseBody(request);
+  if (
+    !body ||
+    body.publication_confirmed !== true ||
+    typeof body.collective_confirmed !== "boolean" ||
+    typeof body.decision_reference !== "string" ||
+    !body.decision_reference.trim() ||
+    body.decision_reference.length > 500
+  )
+    return errorResponse("须如实确认正式收录依据", 400);
+  if (review.major_dispute && !body.collective_confirmed)
+    return errorResponse("重大争议必须实际集体审议", 409);
+  const g = await actorGate(request, auth.user, publicationRoles(env));
+  const token = crypto.randomUUID();
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE records SET status='approved',revision=revision+1,last_mutation_token=?,updated_at=datetime('now') WHERE id=? AND revision=? AND status='pending_review' AND EXISTS(SELECT 1 FROM record_publication_reviews p WHERE p.record_id=records.id AND p.review_revision=records.revision AND p.reviewer_id=records.reviewer_id AND p.published_at IS NULL AND (p.major_dispute=0 OR ?=1)) AND EXISTS(SELECT 1 FROM record_versions WHERE record_id=? AND is_original=1 AND status='draft') AND ${g.sql}`,
+    ).bind(
+      token,
+      recordId,
+      row.revision,
+      Number(body.collective_confirmed),
+      recordId,
+      ...g.args,
+    ),
+    env.DB.prepare(
+      "UPDATE record_versions SET status='published',revision=revision+1,updated_at=datetime('now') WHERE record_id=? AND is_original=1 AND status='draft' AND EXISTS(SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)",
+    ).bind(recordId, recordId, token),
+    env.DB.prepare(
+      "UPDATE record_publication_reviews SET published_by=?,published_at=datetime('now'),published_revision=?,decision_reference_sha256=?,collective_confirmed=?,policy_reference_sha256=? WHERE record_id=? AND review_revision=? AND EXISTS(SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)",
+    ).bind(
+      auth.user.id,
+      row.revision + 1,
+      await hashReference(body.decision_reference.trim()),
+      Number(body.collective_confirmed),
+      await hashReference(env.EDITORIAL_PUBLICATION_POLICY_REFERENCE.trim()),
+      recordId,
+      row.revision,
+      recordId,
+      token,
+    ),
+    env.DB.prepare(
+      "INSERT INTO audit_logs(user_id,action,target_type,target_id,details) SELECT ?,'publish_record','record',?,'依正式收录程序发布' WHERE EXISTS(SELECT 1 FROM records WHERE id=? AND last_mutation_token=?)",
+    ).bind(auth.user.id, recordId, recordId, token),
+  ]);
+  if (results[0].meta.changes !== 1)
+    return errorResponse("稿件、审定或授权已变化", 409);
+  return jsonResponse({
+    message: "已正式收录并发布",
+    status: "approved",
+    revision: row.revision + 1,
   });
 }
 
@@ -1248,6 +1468,8 @@ async function dispatchRecordsRoute(request, env, path) {
       return handleSubmitReview(request, env, recordId);
     if (method === "POST" && subPath === "/review")
       return handleReview(request, env, recordId);
+    if (method === "POST" && subPath === "/publish")
+      return handlePublish(request, env, recordId);
   }
 
   return errorResponse("路由不存在", 404);
