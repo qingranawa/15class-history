@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FileText, Image as ImageIcon, File } from "lucide-react";
 import { RecordBodyPreview } from "./RecordBodyPreview";
+import { MaterialAttachment } from "./MaterialAttachment";
 import "./materials.css";
 
 const types = [
@@ -343,7 +344,7 @@ function MaterialForm({
           </label>
           {type === "text" && <RecordBodyPreview value={content} />}
           <label>
-            附件链接
+            外部附件链接
             <Input
               name="fileUrl"
               type="url"
@@ -352,7 +353,8 @@ function MaterialForm({
             />
           </label>
           <small>
-            当前仅登记外部 HTTP(S) 附件链接；不上传、不复制或托管文件。
+            当前仅登记外部 HTTP(S)
+            附件链接，未启用受控文件上传、复制或托管。请不要登记无访问保护的敏感材料链接。
           </small>
         </section>
         {error && <p role="alert">{error}</p>}
@@ -462,10 +464,11 @@ function MaterialPreview({ row }: { row: Material }) {
           rel="noopener noreferrer"
           target="_blank"
         >
-          打开附件（新窗口）
+          打开外部附件链接（新窗口）
         </a>
       )}
       {!attachment && row.file_url && <p>附件链接格式不受支持。</p>}
+      <MaterialAttachment id={row.id} />
       {row.revision < 1 && (
         <p>尚无可写入的修订号。此素材暂只读，请刷新后再核对。</p>
       )}

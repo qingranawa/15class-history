@@ -1,4 +1,5 @@
 import { collectionRows } from "./editorial.js";
+import { personnelChangeDetails } from "./personnel-audit.js";
 // ===================== 用户管理路由 =====================
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 import {
@@ -100,6 +101,30 @@ export async function handleUpdateUserRole(request, env, userId) {
   return executeIdempotentMutation(request, env, auth.user, async () => {
     if (expected.value !== Number(target.revision))
       return revisionConflict(target.revision);
+    if (body.role === target.role) {
+      const current = await env.DB.prepare(
+        "SELECT revision, role FROM users WHERE id=?",
+      )
+        .bind(userId)
+        .first();
+      if (
+        !current ||
+        Number(current.revision) !== expected.value ||
+        current.role !== body.role
+      )
+        return revisionConflict(current?.revision);
+      return jsonResponse(
+        {
+          id: userId,
+          message: "账号角色未发生变更",
+          role: target.role,
+          revision: expected.value,
+          unchanged: true,
+        },
+        200,
+        { "Cache-Control": "private, no-store" },
+      );
+    }
     const key = request.headers.get("Idempotency-Key");
     const results = await env.DB.batch([
       env.DB.prepare(
@@ -108,9 +133,23 @@ export async function handleUpdateUserRole(request, env, userId) {
       ).bind(body.role, key, userId, target.role, expected.value),
       env.DB.prepare(
         `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-        SELECT ?, 'change_role', 'user', ?, '更新账号管理角色'
+        SELECT ?, 'change_role', 'user', ?, ?
         WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`,
-      ).bind(auth.user.id, userId, userId, expected.value + 1, key),
+      ).bind(
+        auth.user.id,
+        userId,
+        personnelChangeDetails(
+          auth.user,
+          target,
+          "role",
+          target.role,
+          body.role,
+          expected.value,
+        ),
+        userId,
+        expected.value + 1,
+        key,
+      ),
     ]);
     if (Number(results[0]?.meta?.changes || 0) !== 1) {
       const latest = await env.DB.prepare(
