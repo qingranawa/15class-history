@@ -45,7 +45,7 @@ export function ArchiveSearchEntry({ reading }: { reading: boolean }) {
         onClick={() => setOpen(true)}
       >
         <SearchIcon size={16} aria-hidden="true" />
-        <span>搜索全部史事</span>
+        <span>检索全部史事</span>
         <kbd aria-hidden="true">Ctrl / ⌘ K</kbd>
       </Button>
       {open && (
