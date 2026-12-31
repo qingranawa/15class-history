@@ -1,6 +1,14 @@
 import { Link } from "react-router";
 import { useRouteSearch } from "@/app/navigation";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
@@ -13,11 +21,9 @@ import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 import "./editorial-auth.css";
 import "./security/security-ui.css";
-import SignInMethods, {
-  useAuthCapabilities,
-  Turnstile,
-} from "./security/SignInMethods";
-import PendingFactor from "./security/PendingFactor";
+import SignInMethods, { Turnstile } from "./security/SignInMethods";
+import { useAuthCapabilities } from "./security/use-auth-capabilities";
+const PendingFactor = lazy(() => import("./security/PendingFactor"));
 import {
   outcomeSchema,
   type AuthOutcome,
@@ -477,15 +483,19 @@ export function LoginPage({
                           </form>
                         )}
                         {tab === "login" && challenge && (
-                          <PendingFactor
-                            key={challenge.transactionId}
-                            challenge={challenge}
-                            onComplete={handleOutcome}
-                            onCancel={() => {
-                              setChallenge(null);
-                              setMethodMode(null);
-                            }}
-                          />
+                          <Suspense
+                            fallback={<LoadingState label="正在加载身份验证" />}
+                          >
+                            <PendingFactor
+                              key={challenge.transactionId}
+                              challenge={challenge}
+                              onComplete={handleOutcome}
+                              onCancel={() => {
+                                setChallenge(null);
+                                setMethodMode(null);
+                              }}
+                            />
+                          </Suspense>
                         )}
                         {tab === "login" && !challenge && (
                           <SignInMethods

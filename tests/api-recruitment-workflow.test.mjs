@@ -1125,3 +1125,149 @@ for (const [name, load] of [
 function atSeconds() {
   return Math.floor(Date.now() / 1000);
 }
+
+for (const [name, load] of [
+  ["Worker", () => import("../worker/src/index.js")],
+  ["Pages", () => import("../functions/api/[[path]].js")],
+])
+  test(
+    name +
+      " existing recruitment administration list preserves verified website role and privacy boundaries",
+    async () => {
+      const db = new IsolatedD1();
+      try {
+        db.database.exec(schema);
+        db.database.exec(
+          "INSERT INTO users(id,username,password_hash,role) VALUES(1,'fixture-chair','synthetic','Chairperson'),(2,'fixture-deputy','synthetic','ExecutiveDeputyChair'),(3,'fixture-user','synthetic','user'),(4,'fixture-writer','synthetic','DraftWriter');",
+        );
+        const app = await load(),
+          env = {
+            DB: db,
+            JWT_SECRET: "synthetic-recruitment-read-only",
+            RECRUITMENT_SECRET: "synthetic-recruitment-encryption-test-entropy",
+            AUTH_UNIFIED_ENABLED: "true",
+          };
+        const { encryptRecruitment } =
+          await import("../functions/_lib/routes/recruitment-workflow.js");
+        const stamp = atSeconds();
+        const insert = db.database.prepare(
+          "INSERT INTO recruitment_applications(application_id,idempotency_hash,request_hash,withdrawal_hash,name,role_id,email,reason,notice_version,notice_hash,age_attested,status,created_at,updated_at,expires_at) VALUES(?,?,?,?, '', 'writer','','','fixture-notice',?,1,?,?,?,?)",
+        );
+        const liveId = "APP-" + crypto.randomUUID(),
+          expiredId = "APP-" + crypto.randomUUID();
+        for (const [id, state, expires] of [
+          [liveId, "pending", stamp + 900],
+          [expiredId, "withdrawn", stamp - 1],
+        ]) {
+          insert.run(
+            id,
+            "fixture-idem-" + id,
+            "fixture-request-" + id,
+            "fixture-withdraw-" + id,
+            "fixture-notice",
+            state,
+            stamp,
+            stamp,
+            expires,
+          );
+          db.database
+            .prepare(
+              "INSERT INTO recruitment_mail_outbox(application_id,recipient,updated_at) VALUES(?,'fixture@example.invalid',?)",
+            )
+            .run(id, stamp);
+          const cipher = await encryptRecruitment(env, id + ":application", {
+            name: "合成申请人",
+            email: "applicant@example.invalid",
+            reason: "private synthetic reason",
+          });
+          db.database
+            .prepare(
+              "INSERT INTO recruitment_application_workflow(application_id,owner_id,workflow_status,private_cipher,updated_at) VALUES(?,3,?,?,?)",
+            )
+            .run(id, state, cipher, stamp);
+        }
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          { method: "POST", headers: { Origin: "https://synthetic.invalid" } },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(env, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const chair = await issue(1),
+          deputy = await issue(2),
+          ordinary = await issue(3),
+          writer = await issue(4);
+        const legacy = (id) =>
+          signJWT({ userId: id, exp: stamp + 3600 }, env.JWT_SECRET);
+        const read = (headers = {}, runtime = env) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/recruitment/admin/applications",
+            { headers },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["recruitment", "admin", "applications"] },
+              });
+        };
+        const cookie = (session) => ({
+          Cookie: session.cookie.split(";")[0],
+          "X-Expected-Session": session.session.id,
+        });
+        const chairToken = await legacy(1),
+          ordinaryToken = await legacy(3);
+        const old = await read({ Authorization: "Bearer " + chairToken });
+        assert.equal(old.status, 200);
+        const existing = await old.json();
+        assert.equal(existing.total, 1);
+        assert.equal(existing.items[0].application_id, liveId);
+        assert.equal(existing.items[0].name, "合成申请人");
+        assert.ok(
+          !JSON.stringify(existing).includes("private synthetic reason"),
+        );
+        for (const session of [chair, deputy]) {
+          const current = await read(cookie(session));
+          assert.equal(current.status, 200);
+          assert.deepEqual(await current.json(), existing);
+        }
+        assert.equal((await read()).status, 401);
+        assert.equal((await read(cookie(ordinary))).status, 403);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + ordinaryToken })).status,
+          403,
+        );
+        assert.equal((await read(cookie(writer))).status, 403);
+        assert.equal(
+          (
+            await read(cookie(chair), {
+              ...env,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          401,
+        );
+        await revokeInteractiveSession(env, {
+          userId: 1,
+          sessionId: chair.session.id,
+        });
+        assert.equal((await read(cookie(chair))).status, 401);
+        const inactive = await issue(1);
+        db.database.prepare("UPDATE users SET is_active=0 WHERE id=1").run();
+        assert.equal((await read(cookie(inactive))).status, 401);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + chairToken })).status,
+          401,
+        );
+      } finally {
+        db.close();
+      }
+    },
+  );

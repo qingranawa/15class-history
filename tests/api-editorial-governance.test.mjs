@@ -696,3 +696,103 @@ test("editorial governance migration preserves legacy content and is repeatable"
     fresh.close();
   }
 });
+
+for (const [name, load] of [
+  ["Worker", async () => (await import("../worker/src/index.js")).default],
+  ["Pages", async () => await import("../functions/api/[[path]].js")],
+])
+  test(
+    name +
+      " existing governance list preserves authorized reviewer and website-session boundaries",
+    async () => {
+      const db = new IsolatedD1();
+      try {
+        db.database.exec(schema);
+        db.database.exec(
+          "INSERT INTO users(id,username,password_hash,role) VALUES(1,'fixture-reviewer','synthetic','Reviewer'),(2,'fixture-user','synthetic','user'),(3,'fixture-author','synthetic','DraftWriter'); INSERT INTO records(id,title,grade,content,author_id,status,revision) VALUES(10,'SYNTHETIC','八上','SYNTHETIC only',3,'approved',1); INSERT INTO record_versions(record_id,name,body,is_original,status) VALUES(10,'original','SYNTHETIC only',1,'published');",
+        );
+        // A pre-existing synthetic governance item, not a real approval or an API mutation.
+        db.database
+          .prepare(
+            "INSERT INTO editorial_governance(id,target_type,target_id,operation,status,base_revision,base_sha256,changes_sha256,reason,major_dispute,requester_id) VALUES(?, 'record',10,'revise','pending',1,?,?,'synthetic fixture',0,3)",
+          )
+          .run(randomUUID(), "a".repeat(64), "b".repeat(64));
+        const app = await load();
+        const env = {
+          DB: db,
+          JWT_SECRET: "synthetic-read-only-governance",
+          AUTH_UNIFIED_ENABLED: "true",
+        };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.example/api/auth/login",
+          { method: "POST", headers: { Origin: "https://synthetic.example" } },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(env, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const reviewer = await issue(1),
+          ordinary = await issue(2);
+        const legacyReviewer = await signJWT({ userId: 1 }, env.JWT_SECRET),
+          legacyOrdinary = await signJWT({ userId: 2 }, env.JWT_SECRET);
+        const read = (headers = {}, runtime = env) => {
+          const request = new Request(
+            "https://synthetic.example/api/records/10/governance",
+            { headers: { "X-Record-Management": "true", ...headers } },
+          );
+          return name === "Worker"
+            ? app.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["records", "10", "governance"] },
+              });
+        };
+        const sessionHeaders = (session) => ({
+          Cookie: session.cookie.split(";")[0],
+          "X-Expected-Session": session.session.id,
+        });
+        const old = await read({ Authorization: "Bearer " + legacyReviewer });
+        assert.equal(old.status, 200);
+        const oldList = await old.json();
+        assert.equal(oldList.items.length, 1);
+        const current = await read(sessionHeaders(reviewer));
+        assert.equal(current.status, 200);
+        assert.deepEqual(await current.json(), oldList);
+        assert.equal((await read()).status, 401);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + legacyOrdinary })).status,
+          404,
+        );
+        assert.equal((await read(sessionHeaders(ordinary))).status, 404);
+        assert.equal(
+          (
+            await read(sessionHeaders(reviewer), {
+              ...env,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          401,
+        );
+        await revokeInteractiveSession(env, {
+          userId: 1,
+          sessionId: reviewer.session.id,
+        });
+        assert.equal((await read(sessionHeaders(reviewer))).status, 401);
+        const inactive = await issue(1);
+        db.database.prepare("UPDATE users SET is_active=0 WHERE id=1").run();
+        assert.equal((await read(sessionHeaders(inactive))).status, 401);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + legacyReviewer })).status,
+          401,
+        );
+      } finally {
+        db.close();
+      }
+    },
+  );

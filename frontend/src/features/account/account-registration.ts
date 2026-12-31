@@ -1,12 +1,12 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 import { createApiClient } from "@/api/client";
 
 const guest = createApiClient();
 const identity = z.object({
-  id: z.number().int().positive(),
-  username: z.string().min(1),
+  id: z.int().check(z.positive()),
+  username: z.string().check(z.minLength(1)),
 });
-const registered = identity.extend({ message: z.string() });
+const registered = z.extend(identity, { message: z.string() });
 
 export function registerAccount(
   username: string,

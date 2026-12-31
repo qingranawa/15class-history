@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
+import { z } from "zod/mini";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -33,7 +33,7 @@ const passkeysSchema = z.object({
       id: z.string(),
       name: z.string(),
       createdAt: z.number(),
-      lastUsedAt: z.number().nullable(),
+      lastUsedAt: z.nullable(z.number()),
       deviceType: z.string(),
       backedUp: z.boolean(),
       transports: z.array(z.string()),
@@ -53,7 +53,7 @@ const sessionsSchema = z.object({
       deviceLabel: z.string(),
     }),
   ),
-  legacySessionNotice: z.string().optional(),
+  legacySessionNotice: z.optional(z.string()),
 });
 const socialSchema = z.object({
   items: z.array(
@@ -62,7 +62,7 @@ const socialSchema = z.object({
       provider: z.enum(["apple", "google", "microsoft", "github"]),
       displayLabel: z.string(),
       linkedAt: z.number(),
-      lastUsedAt: z.number().nullable(),
+      lastUsedAt: z.nullable(z.number()),
     }),
   ),
 });
@@ -72,7 +72,7 @@ const trustedSchema = z.object({
       id: z.string(),
       name: z.string(),
       createdAt: z.number(),
-      lastUsedAt: z.number().nullable(),
+      lastUsedAt: z.nullable(z.number()),
       expiresAt: z.number(),
     }),
   ),
@@ -83,11 +83,11 @@ const eventsSchema = z.object({
       id: z.string(),
       kind: z.string(),
       createdAt: z.number(),
-      deviceLabel: z.string().nullable(),
+      deviceLabel: z.nullable(z.string()),
       result: z.string(),
     }),
   ),
-  nextCursor: z.string().nullable().optional(),
+  nextCursor: z.optional(z.nullable(z.string())),
 });
 const codesSchema = z.object({ recoveryCodes: z.array(z.string()) });
 type ActionDialog = {
@@ -272,7 +272,7 @@ export default function SecurityWorkspace({
         case "passkey": {
           const tx = await request(
             "/api/auth/passkeys/register/options",
-            transactionSchema.extend({ options: z.unknown() }),
+            z.extend(transactionSchema, { options: z.unknown() }),
             json({ name }),
           );
           const { startRegistration } = await import("@simplewebauthn/browser");
@@ -303,7 +303,7 @@ export default function SecurityWorkspace({
             setSetup(
               await request(
                 "/api/auth/mfa/totp/setup",
-                transactionSchema.extend({
+                z.extend(transactionSchema, {
                   otpAuthUri: z.string(),
                   manualKey: z.string(),
                 }),
@@ -314,7 +314,7 @@ export default function SecurityWorkspace({
           }
           const result = await request(
             "/api/auth/mfa/totp/enable",
-            codesSchema.extend({ ok: z.literal(true) }),
+            z.extend(codesSchema, { ok: z.literal(true) }),
             json({ transactionId: setup.transactionId, code }),
           );
           setSetup(null);
@@ -354,7 +354,7 @@ export default function SecurityWorkspace({
                   : "verify";
             const tx = await request(
               "/api/auth/email/send",
-              transactionSchema.extend({ ok: z.literal(true) }),
+              z.extend(transactionSchema, { ok: z.literal(true) }),
               json({
                 purpose,
                 ...(purpose !== "change_old" ? { email } : {}),
@@ -369,7 +369,7 @@ export default function SecurityWorkspace({
           }
           const proof = await request(
             "/api/auth/email/verify",
-            transactionSchema.extend({ ok: z.literal(true) }),
+            z.extend(transactionSchema, { ok: z.literal(true) }),
             json({ transactionId: emailStep.transactionId, code }),
           );
           if (emailStep.purpose === "change_old") {
@@ -389,7 +389,7 @@ export default function SecurityWorkspace({
             setVerifyTx(
               await request(
                 "/api/auth/reauth/start",
-                transactionSchema.extend({ methods: z.array(z.string()) }),
+                z.extend(transactionSchema, { methods: z.array(z.string()) }),
                 json({ purpose: "credential_change" }),
               ),
             );
@@ -407,7 +407,7 @@ export default function SecurityWorkspace({
           if (method === "passkey") {
             const tx = await request(
               "/api/auth/passkeys/reauth/options",
-              transactionSchema.extend({ options: z.unknown() }),
+              z.extend(transactionSchema, { options: z.unknown() }),
               json({
                 purpose: "credential_change",
                 transactionId: verifyTx.transactionId,

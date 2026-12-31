@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 export const capabilitiesSchema = z.object({
   passkey: z.boolean(),
   totp: z.boolean(),
@@ -6,21 +6,21 @@ export const capabilitiesSchema = z.object({
   recovery: z.boolean(),
   turnstile: z.object({
     enabled: z.boolean(),
-    siteKey: z.string().optional(),
-    loginRequired: z.boolean().optional(),
-    registerRequired: z.boolean().optional(),
-    emailRequired: z.boolean().optional(),
+    siteKey: z.optional(z.string()),
+    loginRequired: z.optional(z.boolean()),
+    registerRequired: z.optional(z.boolean()),
+    emailRequired: z.optional(z.boolean()),
   }),
   socialProviders: z.array(z.enum(["apple", "google", "microsoft", "github"])),
-  passwordMinLength: z.number().int().optional(),
-  passwordMaxLength: z.number().int().nullable().optional(),
-  passwordWriteEnabled: z.boolean().optional(),
-  unifiedAuth: z.boolean().optional(),
+  passwordMinLength: z.optional(z.int()),
+  passwordMaxLength: z.optional(z.nullable(z.int())),
+  passwordWriteEnabled: z.optional(z.boolean()),
+  unifiedAuth: z.optional(z.boolean()),
 });
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 export const pendingSchema = z.object({
   status: z.enum(["requires_factor", "requires_enrollment"]),
-  transactionId: z.string().min(1),
+  transactionId: z.string().check(z.minLength(1)),
   methods: z.array(z.string()),
   expiresAt: z.number(),
 });
@@ -42,7 +42,7 @@ export const outcomeSchema = z.union([
       accessLevel: z.number(),
     }),
     session: sessionSchema,
-    redirectTo: z.string().optional(),
+    redirectTo: z.optional(z.string()),
   }),
 ]);
 export type AuthOutcome = z.infer<typeof outcomeSchema>;
@@ -54,7 +54,7 @@ export const transactionSchema = z.object({
 export const okSchema = z.object({ ok: z.literal(true) });
 export const securitySchema = z.object({
   password: z.object({ configured: z.boolean() }),
-  email: z.object({ masked: z.string().nullable(), verified: z.boolean() }),
+  email: z.object({ masked: z.nullable(z.string()), verified: z.boolean() }),
   mfa: z.object({
     totpEnabled: z.boolean(),
     passkeyCount: z.number(),

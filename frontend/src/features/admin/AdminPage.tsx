@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { z } from "zod";
+import { z } from "zod/mini";
 
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import { type LegacySearch } from "@/app/legacy-routing";
@@ -28,7 +28,7 @@ import {
   useEditorQuery,
 } from "@/features/editorial/lifecycle";
 
-import { isStaffRole } from "@/session/staff-roles";
+import { isStaffRole, roleLabel } from "@/session/staff-roles";
 import {
   recordManagementLevel,
   isHighestCommitteeRole,
@@ -45,11 +45,6 @@ import { adminNavigation } from "@/features/editorial/navigation";
 
 const Dashboard = lazy(() =>
   import("./Dashboard").then(({ Dashboard }) => ({ default: Dashboard })),
-);
-const AdminLogin = lazy(() =>
-  import("@/features/account/LoginPage").then(({ LoginPage }) => ({
-    default: LoginPage,
-  })),
 );
 const LifecyclePanel = lazy(() =>
   import("@/features/editorial/EditorialEntry").then((module) => ({
@@ -109,20 +104,11 @@ const PublicationWorkspace = lazy(() =>
   ),
 );
 
-const titles = new Map([
-  ["MaterialCollector", "执书委员"],
-  ["DraftWriter", "执笔委员"],
-  ["Reviewer", "审定委员"],
-  ["SupervisorGeneral", "总监制委员"],
-  ["DeputySupervisor", "总副监制委员"],
-  ["Chairperson", "主任委员"],
-  ["ExecutiveDeputyChair", "常务副主任委员"],
-]);
 const counts = z.array(
   z.object({
     status: z.string(),
-    publication_review: z.unknown().nullish(),
-    access_level: z.number().int().min(0).max(6),
+    publication_review: z.optional(z.nullable(z.unknown())),
+    access_level: z.int().check(z.gte(0), z.lte(6)),
   }),
 );
 
@@ -242,18 +228,16 @@ function AdminWorkspace() {
     counts,
     roleAtLeast(identity.role, "Reviewer"),
   );
-  const hasPendingPublication = !!queryData(review)?.some(
-    (row) =>
-      row.status === "pending_review" &&
-      row.publication_review &&
-      row.access_level <= recordManagementLevel(identity),
-  );
-  const pending =
+  const pendingRows =
     queryData(review)?.filter(
       (row) =>
         row.status === "pending_review" &&
         row.access_level <= recordManagementLevel(identity),
-    ).length ?? 0;
+    ) ?? [];
+  const hasPendingPublication = pendingRows.some((row) =>
+    Boolean(row.publication_review),
+  );
+  const pending = pendingRows.length;
   useEffect(() => {
     const breakpoint = window.matchMedia("(max-width: 768px)");
     const closeForWidth = () => setOpened(false);
@@ -287,7 +271,7 @@ function AdminWorkspace() {
           15班史记
         </Link>
         <p>
-          {identity.username} · {titles.get(identity.role) ?? "编纂委员"}
+          {identity.username} · {roleLabel(identity.role)}
         </p>
         <Button
           type="button"
@@ -483,12 +467,7 @@ export function AdminPage() {
 
   if (snapshot.status === "restoring" && !snapshot.fault)
     return <LoadingState label="正在验证管理账户" />;
-  if (!snapshot.identity || !isStaffRole(snapshot.identity.role))
-    return (
-      <Suspense fallback={<LoadingState label="正在加载管理登录" />}>
-        <AdminLogin mode="admin" />
-      </Suspense>
-    );
+  if (!snapshot.identity || !isStaffRole(snapshot.identity.role)) return null;
   return (
     <EditorProvider key={snapshot.epoch}>
       <AdminWorkspace />

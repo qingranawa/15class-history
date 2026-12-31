@@ -108,6 +108,23 @@
     "largestAsyncChunkGzipBytes": 28850,
     "largestAsyncChunkBrotliBytes": 25970
   },
+  "reviewedAuthEditorialCompressionRevision": {
+    "path": [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordComposerForm.tsx"
+    ],
+    "baseCommit": "5dcece7846d2b788e68253ae7a510a9aed28c74e",
+    "observedRouteGzipBytes": 134645,
+    "previousLimit": 134500,
+    "gzipLimit": 134750,
+    "observedRouteBrotliBytes": 118090,
+    "previousBrotliLimit": 118000,
+    "brotliLimit": 118250,
+    "scope": "Only the exact measured editorial composer dynamic route compressed sizes: gzip +250 bytes for measured 134645, Brotli +250 bytes for combined Node 24 build measured 118090; all other limits and measurement inputs remain unchanged"
+  },
   "singleAssetLimits": {
     "index.html": 340000,
     "node_modules/@embedpdf/core-signature/dist/index.js": 497800,

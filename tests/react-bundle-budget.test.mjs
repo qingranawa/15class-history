@@ -8,6 +8,7 @@ import {
   reviewedBusinessPolicy,
 } from "../frontend/scripts/check-complete-business-budget.mjs";
 import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
+import { reviewedRouteLimit } from "../frontend/scripts/check-business-performance-candidate.mjs";
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "react-budget-"));
@@ -298,5 +299,55 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
       policy.singleAssetLimits,
       "src/features/admin/AdminPage.tsx",
     ),
+  );
+});
+
+test("reviewed editorial compression headroom is exact and preserves every other route cap", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const route = policy.reviewedAuthEditorialCompressionRevision.path;
+  const metric = "largestDynamicRouteGzipBytes";
+  const brotli = "largestDynamicRouteBrotliBytes";
+  const exceeds = (bytes, candidatePath, candidateMetric = metric) =>
+    bytes > reviewedRouteLimit(policy, candidatePath, candidateMetric);
+  assert.equal(exceeds(134645, route), false);
+  assert.equal(exceeds(134750, route), false);
+  assert.equal(exceeds(134751, route), true);
+  assert.equal(exceeds(118090, route, brotli), false);
+  assert.equal(exceeds(118250, route, brotli), false);
+  assert.equal(exceeds(118251, route, brotli), true);
+  for (const unrelated of [
+    route.slice(1),
+    route.slice(0, -1),
+    [...route, "unreviewed"],
+    ["unreviewed", ...route],
+    ["different"],
+    [...route.slice(0, -1), "src/features/editorial/OtherForm.tsx"],
+  ]) {
+    assert.equal(exceeds(134500, unrelated), false);
+    assert.equal(exceeds(134501, unrelated), true);
+    assert.equal(exceeds(118000, unrelated, brotli), false);
+    assert.equal(exceeds(118001, unrelated, brotli), true);
+  }
+  for (const [key, value] of Object.entries(policy.nonReaderLimits)) {
+    if (key !== metric && key !== brotli)
+      assert.equal(reviewedRouteLimit(policy, route, key), value);
+  }
+  const unknown = structuredClone(policy);
+  unknown.reviewedAuthEditorialCompressionRevision.path = ["unreviewed"];
+  assert.throws(
+    () => reviewedRouteLimit(unknown, ["unreviewed"], metric),
+    /unreviewed editorial path/,
+  );
+  const raised = structuredClone(policy);
+  raised.reviewedAuthEditorialCompressionRevision.gzipLimit = 134751;
+  assert.throws(() => reviewedRouteLimit(raised, route, metric));
+  const raisedBrotli = structuredClone(policy);
+  raisedBrotli.reviewedAuthEditorialCompressionRevision.brotliLimit = 118251;
+  assert.throws(() => reviewedRouteLimit(raisedBrotli, route, brotli));
+  const extra = structuredClone(policy);
+  extra.reviewedAuthEditorialCompressionRevision.otherPath = ["unreviewed"];
+  assert.throws(
+    () => reviewedRouteLimit(extra, route, metric),
+    /unexpected editorial compression revision/,
   );
 });

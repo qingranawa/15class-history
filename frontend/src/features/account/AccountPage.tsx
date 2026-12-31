@@ -56,7 +56,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Panel, dateLabel } from "./account-panel";
 const SecurityWorkspace = lazy(() => import("./security/SecurityWorkspace"));
 import "./security/security-ui.css";
-import { useAuthCapabilities } from "./security/SignInMethods";
+import { useAuthCapabilities } from "./security/use-auth-capabilities";
 const OwnApplications = lazy(() => import("./OwnApplications"));
 const PublicOAuthManagement = lazy(() =>
   import("./PublicOAuthPage").then(({ PublicOAuthManagement }) => ({

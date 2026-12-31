@@ -3188,3 +3188,211 @@ test("dedicated form metadata migration is additive and repeatable", () => {
     fresh.close();
   }
 });
+
+for (const [name, load] of roots)
+  test(
+    name +
+      " existing rights administration list preserves verified website handler and recusal boundaries",
+    async () => {
+      const d = setup();
+      try {
+        // Existing independently approved synthetic policy fixture, no API mutation.
+        const policy = {
+          notice_version: "fixture-policy",
+          privacy_notice: "fixture notice",
+          retention_days: 30,
+          allowed_handler_ids: [1, 3],
+          conflict_screener_ids: [3],
+          approved_policy_reference: "fixture decision",
+          anonymous_submission_enabled: false,
+          guardian_consent_enabled: false,
+          guardian_verifier_ids: [],
+        };
+        const policyHash = createHash("sha256")
+          .update(JSON.stringify(policy))
+          .digest("hex");
+        d.database
+          .prepare(
+            "UPDATE rights_config SET notice_version=?,privacy_notice=?,retention_days=?,allowed_handler_ids=?,conflict_screener_ids=?,approved_policy_reference=? WHERE id=1",
+          )
+          .run(
+            policy.notice_version,
+            policy.privacy_notice,
+            policy.retention_days,
+            JSON.stringify(policy.allowed_handler_ids),
+            JSON.stringify(policy.conflict_screener_ids),
+            policy.approved_policy_reference,
+          );
+        const stamp = Math.floor(Date.now() / 1000);
+        const insert = d.database.prepare(
+          "INSERT INTO rights_cases(case_id,type,status,applicant_user_id,reported_user_hint,subject_user_id,subject_verified,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,retention_days,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        );
+        const fixtures = [
+          {
+            type: "record_objection",
+            applicant: 2,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: null,
+          },
+          {
+            type: "record_objection",
+            applicant: 1,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: null,
+          },
+          {
+            type: "staff_report",
+            applicant: 2,
+            hint: 1,
+            subject: 1,
+            verified: 1,
+            expires: null,
+          },
+          {
+            type: "staff_report",
+            applicant: 2,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: null,
+          },
+          {
+            type: "record_objection",
+            applicant: 2,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: stamp - 1,
+          },
+        ];
+        for (const fixture of fixtures) {
+          fixture.id = "QR-" + randomUUID().replaceAll("-", "");
+          insert.run(
+            fixture.id,
+            fixture.type,
+            "pending",
+            fixture.applicant,
+            fixture.hint,
+            fixture.subject,
+            fixture.verified,
+            "fixture-receipt-" + fixture.id,
+            "fixture-key-" + fixture.id,
+            "fixture-hash-" + fixture.id,
+            "private fixture payload",
+            policy.notice_version,
+            policyHash,
+            30,
+            fixture.expires,
+          );
+        }
+        const app = await load();
+        const env = {
+          DB: d,
+          JWT_SECRET: SECRET,
+          RIGHTS_DATA_KEY: key,
+          RIGHTS_PRIVACY_APPROVED: "true",
+          RIGHTS_RECUSAL_POLICY_APPROVED: "true",
+          RIGHTS_POLICY_SHA256: policyHash,
+          AUTH_UNIFIED_ENABLED: "true",
+        };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          { method: "POST", headers: { Origin: "https://synthetic.invalid" } },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(env, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const chair = await issue(1),
+          ordinary = await issue(2),
+          screener = await issue(3),
+          unlisted = await issue(4);
+        const legacy = (id) => signJWT({ userId: id }, SECRET);
+        const read = (headers = {}, runtime = env) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/rights/admin/cases",
+            { headers },
+          );
+          return name === "Worker"
+            ? app.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["rights", "admin", "cases"] },
+              });
+        };
+        const cookie = (session) => ({
+          Cookie: session.cookie.split(";")[0],
+          "X-Expected-Session": session.session.id,
+        });
+        const chairToken = await legacy(1),
+          ordinaryToken = await legacy(2),
+          screenerToken = await legacy(3);
+        const old = await read({ Authorization: "Bearer " + chairToken });
+        assert.equal(old.status, 200);
+        const existing = await old.json();
+        assert.deepEqual(
+          existing.items.map((item) => item.case_id),
+          [fixtures[0].id],
+        );
+        assert.ok(
+          !JSON.stringify(existing).includes("private fixture payload"),
+        );
+        const current = await read(cookie(chair));
+        assert.equal(current.status, 200);
+        assert.deepEqual(await current.json(), existing);
+        const oldScreener = await read({
+          Authorization: "Bearer " + screenerToken,
+        });
+        assert.equal(oldScreener.status, 200);
+        const screenerExisting = await oldScreener.json();
+        assert.ok(
+          screenerExisting.items.some(
+            (item) => item.case_id === fixtures[3].id,
+          ),
+        );
+        const currentScreener = await read(cookie(screener));
+        assert.equal(currentScreener.status, 200);
+        assert.deepEqual(await currentScreener.json(), screenerExisting);
+        assert.equal((await read()).status, 401);
+        assert.equal((await read(cookie(ordinary))).status, 403);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + ordinaryToken })).status,
+          403,
+        );
+        assert.equal((await read(cookie(unlisted))).status, 403);
+        assert.equal(
+          (
+            await read(cookie(chair), {
+              ...env,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          401,
+        );
+        await revokeInteractiveSession(env, {
+          userId: 1,
+          sessionId: chair.session.id,
+        });
+        assert.equal((await read(cookie(chair))).status, 401);
+        const inactive = await issue(1);
+        d.database.prepare("UPDATE users SET is_active=0 WHERE id=1").run();
+        assert.equal((await read(cookie(inactive))).status, 401);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + chairToken })).status,
+          401,
+        );
+      } finally {
+        d.close();
+      }
+    },
+  );

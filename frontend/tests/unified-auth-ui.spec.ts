@@ -307,3 +307,27 @@ test("unified password write disabled preserves existing login and explains bloc
     page.getByText("当前暂不接受新密码注册，现有账户仍可正常登录。"),
   ).toBeVisible();
 });
+
+test("anonymous admin entry loads login without the protected workspace bundle", async ({
+  page,
+}) => {
+  const requested: string[] = [];
+  page.on("request", (request) =>
+    requested.push(new URL(request.url()).pathname),
+  );
+  await page.route("**/api/auth/capabilities", (route) =>
+    route.fulfill({ json: capabilities }),
+  );
+  await page.goto("/admin");
+  await expect(
+    page.getByRole("tab", { name: "管理登录", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "使用通行密钥登录" }),
+  ).toBeVisible();
+  expect(
+    requested.some((url) =>
+      /(?:\/AdminPage\.tsx|\/AdminPage-[^/]+\.js)$/.test(url),
+    ),
+  ).toBeFalsy();
+});

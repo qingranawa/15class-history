@@ -5,9 +5,8 @@ import { Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
 import { KeyRound, Mail } from "lucide-react";
-import { z } from "zod";
+import { z } from "zod/mini";
 import {
-  capabilitiesSchema,
   transactionSchema,
   outcomeSchema,
   okSchema,
@@ -18,19 +17,6 @@ import {
 } from "./auth-ui-contract";
 const guest = createApiClient();
 type Mode = "email" | "recovery";
-export function useAuthCapabilities() {
-  const [value, setValue] = useState<Capabilities | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    void guest
-      .request("/api/auth/capabilities", capabilitiesSchema, {
-        signal: controller.signal,
-      })
-      .then(setValue, () => undefined);
-    return () => controller.abort();
-  }, []);
-  return value;
-}
 export default function SignInMethods({
   capabilities,
   onOutcome,
@@ -86,7 +72,7 @@ export default function SignInMethods({
           return;
         const challenge = await guest.request(
           "/api/auth/passkeys/login/options",
-          transactionSchema.extend({ options: z.unknown() }),
+          z.extend(transactionSchema, { options: z.unknown() }),
           json({}, controller.signal),
         );
         if (controller.signal.aborted || operation.current) return;
@@ -164,7 +150,7 @@ export default function SignInMethods({
     await run(async (signal) => {
       const challenge = await guest.request(
         "/api/auth/passkeys/login/options",
-        transactionSchema.extend({ options: z.unknown() }),
+        z.extend(transactionSchema, { options: z.unknown() }),
         json(username() ? { username: username() } : {}, signal),
       );
       const { startAuthentication } = await import("@simplewebauthn/browser");
@@ -190,7 +176,7 @@ export default function SignInMethods({
     await run(async (signal) => {
       const next = await guest.request(
         "/api/auth/email/send",
-        transactionSchema.extend({ ok: z.literal(true) }),
+        z.extend(transactionSchema, { ok: z.literal(true) }),
         json(
           {
             purpose: mode === "recovery" ? "reset_password" : "sign_in",
@@ -219,7 +205,7 @@ export default function SignInMethods({
           "/api/auth/email/verify",
           z.union([
             outcomeSchema,
-            transactionSchema.extend({ ok: z.literal(true) }),
+            z.extend(transactionSchema, { ok: z.literal(true) }),
           ]),
           json({ transactionId: transaction.transactionId, code }, signal),
         );

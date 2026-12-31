@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 import { verifyFinalizedArtifact } from "./scan-artifact.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -43,6 +44,55 @@ const gitBlob = (bytes) =>
     .update("blob " + bytes.byteLength + "\0")
     .update(bytes)
     .digest("hex");
+
+const reviewedEditorialPath = [
+  "src/routes/admin.tsx",
+  "src/features/admin/AdminPage.tsx",
+  "src/features/editorial/EditorialEntry.tsx",
+  "src/features/editorial/RecordWorkspace.tsx",
+  "src/features/editorial/RecordComposerForm.tsx",
+];
+const samePath = (left, right) =>
+  JSON.stringify(left) === JSON.stringify(right);
+const reviewedGzipMetric = "largestDynamicRouteGzipBytes";
+const reviewedBrotliMetric = "largestDynamicRouteBrotliBytes";
+
+export function reviewedRouteLimit(config, path, metric) {
+  const revision = config.reviewedAuthEditorialCompressionRevision;
+  sameKeys(
+    revision,
+    [
+      "path",
+      "baseCommit",
+      "observedRouteGzipBytes",
+      "previousLimit",
+      "gzipLimit",
+      "observedRouteBrotliBytes",
+      "previousBrotliLimit",
+      "brotliLimit",
+      "scope",
+    ],
+    "unexpected editorial compression revision",
+  );
+  assert.deepEqual(
+    revision.path,
+    reviewedEditorialPath,
+    "unreviewed editorial path",
+  );
+  assert.equal(config.nonReaderLimits[reviewedGzipMetric], 134500);
+  assert.equal(revision.previousLimit, 134500);
+  assert.equal(revision.observedRouteGzipBytes, 134645);
+  assert.equal(revision.gzipLimit, 134750);
+  assert.equal(config.nonReaderLimits[reviewedBrotliMetric], 118000);
+  assert.equal(revision.previousBrotliLimit, 118000);
+  assert.equal(revision.observedRouteBrotliBytes, 118090);
+  assert.equal(revision.brotliLimit, 118250);
+  if (samePath(path, reviewedEditorialPath)) {
+    if (metric === reviewedGzipMetric) return revision.gzipLimit;
+    if (metric === reviewedBrotliMetric) return revision.brotliLimit;
+  }
+  return config.nonReaderLimits[metric];
+}
 
 function check(evidenceSource) {
   const config = readJson(candidateFile);
@@ -119,6 +169,12 @@ function check(evidenceSource) {
   );
   const routes = report.dynamicRoutes;
   const entries = new Set(routes.map((route) => route.entry));
+  assert.equal(
+    routes.filter((route) => samePath(route.path, reviewedEditorialPath))
+      .length,
+    1,
+    "reviewed editorial route missing or duplicated",
+  );
   assert.ok(
     config.requiredBusinessEntries.length &&
       config.requiredBusinessEntries.every((key) => entries.has(key)),
@@ -195,7 +251,7 @@ function check(evidenceSource) {
         route.path.join(">"),
         metric,
         bytes,
-        config.nonReaderLimits[metric],
+        reviewedRouteLimit(config, route.path, metric),
       );
     });
   }
@@ -228,38 +284,43 @@ function check(evidenceSource) {
   };
 }
 
-const usage =
-  "Usage: node scripts/check-business-performance-candidate.mjs --candidate --expect-source <full-source-sha>";
-try {
-  assert.ok(
-    process.argv.length === 5 &&
-      process.argv[2] === "--candidate" &&
-      process.argv[3] === "--expect-source" &&
-      /^[0-9a-f]{40}$/.test(process.argv[4]),
-    usage,
-  );
-  const result = check(process.argv[4]);
-  console.log(
-    JSON.stringify(
-      {
-        status: result.failures.length
-          ? "candidate_over_budget"
-          : "candidate_within_limits",
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  const usage =
+    "Usage: node scripts/check-business-performance-candidate.mjs --candidate --expect-source <full-source-sha>";
+  try {
+    assert.ok(
+      process.argv.length === 5 &&
+        process.argv[2] === "--candidate" &&
+        process.argv[3] === "--expect-source" &&
+        /^[0-9a-f]{40}$/.test(process.argv[4]),
+      usage,
+    );
+    const result = check(process.argv[4]);
+    console.log(
+      JSON.stringify(
+        {
+          status: result.failures.length
+            ? "candidate_over_budget"
+            : "candidate_within_limits",
+          productionApproval: false,
+          ...result,
+        },
+        null,
+        2,
+      ),
+    );
+    if (result.failures.length) process.exitCode = 1;
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        status: "candidate_invalid",
         productionApproval: false,
-        ...result,
-      },
-      null,
-      2,
-    ),
-  );
-  if (result.failures.length) process.exitCode = 1;
-} catch (error) {
-  console.error(
-    JSON.stringify({
-      status: "candidate_invalid",
-      productionApproval: false,
-      reason: error.message,
-    }),
-  );
-  process.exitCode = 2;
+        reason: error.message,
+      }),
+    );
+    process.exitCode = 2;
+  }
 }

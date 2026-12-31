@@ -3,7 +3,7 @@ import { createApiClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/controls";
 import qrcode from "qrcode-generator";
-import { z } from "zod";
+import { z } from "zod/mini";
 import {
   methodLabel,
   outcomeSchema,
@@ -76,7 +76,7 @@ export default function PendingFactor({
       setRecoverySetup(
         await guest.request(
           "/api/auth/mfa/totp/setup",
-          transactionSchema.extend({
+          z.extend(transactionSchema, {
             otpAuthUri: z.string(),
             manualKey: z.string(),
           }),
@@ -119,7 +119,7 @@ export default function PendingFactor({
       const { startRegistration } = await import("@simplewebauthn/browser");
       const tx = await guest.request(
         "/api/auth/passkeys/register/options",
-        transactionSchema.extend({ options: z.unknown() }),
+        z.extend(transactionSchema, { options: z.unknown() }),
         json({ name, enrollmentTransactionId: challenge.transactionId }),
       );
       const response = await startRegistration({
