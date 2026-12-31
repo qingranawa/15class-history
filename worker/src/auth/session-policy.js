@@ -494,8 +494,8 @@ export async function completeVerifiedAuthentication(
   response.headers.append("Set-Cookie", clearCookie(pendingCookie));
   return response;
 }
-export async function legacyPolicyPermits(env, user) {
-  if (!(await authPolicyEnforced(env))) return true;
+export async function legacyPolicyPermits(env, user, enforcement) {
+  if (!(enforcement ?? (await authPolicyEnforced(env)))) return true;
   const policy = await policyFor(env, user);
   return !policy.totpEnabled && !policy.staffStrongRequired;
 }

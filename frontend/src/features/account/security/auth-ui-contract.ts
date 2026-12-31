@@ -13,7 +13,9 @@ export const capabilitiesSchema = z.object({
   }),
   socialProviders: z.array(z.enum(["apple", "google", "microsoft", "github"])),
   passwordMinLength: z.number().int().optional(),
-  passwordMaxLength: z.number().int().optional(),
+  passwordMaxLength: z.number().int().nullable().optional(),
+  passwordWriteEnabled: z.boolean().optional(),
+  unifiedAuth: z.boolean().optional(),
 });
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 export const pendingSchema = z.object({

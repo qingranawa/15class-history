@@ -129,6 +129,7 @@ export function LoginPage({
       : Boolean(capabilities?.turnstile.registerRequired);
   const minPassword = capabilities?.passwordMinLength ?? 6,
     maxPassword = capabilities?.passwordMaxLength;
+  const passwordWriteDisabled = capabilities?.passwordWriteEnabled === false;
   async function handleOutcome(outcome: AuthOutcome) {
     if (outcome.status !== "authenticated") {
       setChallenge(outcome);
@@ -224,9 +225,16 @@ export function LoginPage({
       }
       // Registration/activation validation is needed only for a submitted
       // form. Do not load either the write client or the query cache here.
+      if (passwordWriteDisabled) {
+        setNotice({
+          text: "当前暂不接受新密码注册，请稍后再试。",
+          error: true,
+        });
+        return;
+      }
       if (
         Array.from(password).length < minPassword ||
-        (maxPassword !== undefined && Array.from(password).length > maxPassword)
+        (maxPassword != null && Array.from(password).length > maxPassword)
       ) {
         setNotice({
           text: "密码长度至少 " + minPassword + " 位。",
@@ -415,22 +423,33 @@ export function LoginPage({
                                   </small>
                                 )}
                               </label>
-                              {turnstileRequired && (
-                                <Turnstile
-                                  key={widgetVersion}
-                                  siteKey={capabilities?.turnstile.siteKey}
-                                  action={
-                                    tab === "login"
-                                      ? "auth_login"
-                                      : "auth_register"
-                                  }
-                                  onToken={setTurnstileToken}
-                                />
+                              {tab === "register" && passwordWriteDisabled && (
+                                <p role="status" className="account-secondary">
+                                  当前暂不接受新密码注册，现有账户仍可正常登录。
+                                </p>
                               )}
+                              {turnstileRequired &&
+                                !(
+                                  tab === "register" && passwordWriteDisabled
+                                ) && (
+                                  <Turnstile
+                                    key={widgetVersion}
+                                    siteKey={capabilities?.turnstile.siteKey}
+                                    action={
+                                      tab === "login"
+                                        ? "auth_login"
+                                        : "auth_register"
+                                    }
+                                    onToken={setTurnstileToken}
+                                  />
+                                )}
                               <Button
                                 type="submit"
                                 className="login-submit"
-                                disabled={turnstileRequired && !turnstileToken}
+                                disabled={
+                                  (turnstileRequired && !turnstileToken) ||
+                                  (tab === "register" && passwordWriteDisabled)
+                                }
                               >
                                 {pending
                                   ? "处理中…"

@@ -3,18 +3,23 @@ export const SESSION_COOKIE = "__Host-history-session";
 const seconds = () => Math.floor(Date.now() / 1000);
 export const isUnifiedAuthEnabled = (env) =>
   env.AUTH_UNIFIED_ENABLED === "true";
-export async function authPolicyEnforced(env) {
+export async function authPolicyEnforced(env, persistedMarker) {
   if (
     isUnifiedAuthEnabled(env) ||
     env.AUTH_POLICY_ENFORCEMENT_ENABLED === "true"
   )
     return true;
+  if (persistedMarker !== undefined) return persistedMarker !== "0";
   const migrated = await env.DB.prepare(
     "SELECT config_value FROM system_config WHERE config_key=?",
   )
     .bind("auth_policy_migrated")
     .first();
-  return migrated?.config_value === "1";
+  return (
+    migrated !== null &&
+    migrated.config_value !== undefined &&
+    migrated.config_value !== "0"
+  );
 }
 export function sameOriginMutation(request) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return true;

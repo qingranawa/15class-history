@@ -248,3 +248,30 @@ test("staff enrollment outcome does not expose account actions or silently sign 
     page.getByRole("button", { name: "登录账户", exact: true }),
   ).toBeVisible();
 });
+
+test("unified password write disabled preserves existing login and explains blocked registration", async ({
+  page,
+}) => {
+  await page.route("**/api/auth/capabilities", (route) =>
+    route.fulfill({
+      json: { ...capabilities, passwordWriteEnabled: false, unifiedAuth: true },
+    }),
+  );
+  await page.goto("/login");
+  await expect(
+    page.getByRole("button", { name: "使用邮箱验证码登录" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "登录账户", exact: true }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "无法登录？恢复账户" }),
+  ).toHaveCount(0);
+  await page.getByRole("tab", { name: "注册账户" }).click();
+  await expect(
+    page.getByRole("button", { name: "注册账户", exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByText("当前暂不接受新密码注册，现有账户仍可正常登录。"),
+  ).toBeVisible();
+});

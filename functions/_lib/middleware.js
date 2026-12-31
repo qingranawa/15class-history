@@ -227,7 +227,7 @@ export async function withAuth(request, env) {
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch FROM users WHERE id = ?",
+    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_policy_migrated'), '0') AS auth_policy_marker FROM users WHERE id = ?",
   )
     .bind(payload.userId)
     .first();
@@ -244,11 +244,13 @@ export async function withAuth(request, env) {
   if (tokenEpoch !== userEpoch)
     return { error: "认证已失效，请重新登录", status: 401 };
 
-  if ((await authPolicyEnforced(env)) && sensitivePurpose(request))
+  const { auth_policy_marker: marker, ...identity } = user;
+  const enforcement = await authPolicyEnforced(env, marker);
+  if (enforcement && sensitivePurpose(request))
     return { error: "此操作需要近期身份确认", status: 401 };
-  if (!(await legacyPolicyPermits(env, user)))
+  if (!(await legacyPolicyPermits(env, identity, enforcement)))
     return { error: "请使用已启用的认证方式重新登录", status: 401 };
-  return { user };
+  return { user: identity };
 }
 
 /** 角色检查：返回错误或 null（表示通过） */

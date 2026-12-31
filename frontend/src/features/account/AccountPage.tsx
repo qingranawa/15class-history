@@ -264,9 +264,10 @@ function PasswordForm({
   const capabilities = useAuthCapabilities();
   const minPassword = capabilities?.passwordMinLength ?? 6,
     maxPassword = capabilities?.passwordMaxLength;
+  const passwordWriteDisabled = capabilities?.passwordWriteEnabled === false;
   const validPassword = (value: string) =>
     Array.from(value).length >= minPassword &&
-    (maxPassword === undefined || Array.from(value).length <= maxPassword);
+    (maxPassword == null || Array.from(value).length <= maxPassword);
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
   const [valid, setValid] = useState(false);
@@ -277,7 +278,7 @@ function PasswordForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!request) return;
+    if (!request || passwordWriteDisabled) return;
     const form = event.currentTarget;
     const controller = operation.begin();
     if (!controller) return;
@@ -348,7 +349,12 @@ function PasswordForm({
           void submit(event);
         }}
       >
-        <fieldset disabled={pending || !request}>
+        {passwordWriteDisabled && (
+          <p role="status" className="account-secondary">
+            当前密码管理暂不可用，现有密码仍可正常登录。
+          </p>
+        )}
+        <fieldset disabled={pending || !request || passwordWriteDisabled}>
           <label>
             当前密码
             <PasswordInput
@@ -381,7 +387,7 @@ function PasswordForm({
           <Button
             type="submit"
             size="lg"
-            disabled={!valid || pending || !request}
+            disabled={!valid || pending || !request || passwordWriteDisabled}
           >
             {pending ? "正在保存…" : "保存新密码"}
           </Button>

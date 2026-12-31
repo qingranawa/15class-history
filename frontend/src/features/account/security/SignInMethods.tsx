@@ -237,7 +237,7 @@ export default function SignInMethods({
   }
   async function resetPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!resetProof) return;
+    if (!resetProof || capabilities?.passwordWriteEnabled === false) return;
     const form = event.currentTarget,
       data = new FormData(form),
       password = String(data.get("newPassword") ?? ""),
@@ -272,7 +272,7 @@ export default function SignInMethods({
               <PasswordInput
                 name="newPassword"
                 autoComplete="new-password"
-                minLength={15}
+                minLength={capabilities.passwordMinLength ?? 15}
                 required
               />
             </label>
@@ -281,7 +281,7 @@ export default function SignInMethods({
               <PasswordInput
                 name="confirmation"
                 autoComplete="new-password"
-                minLength={15}
+                minLength={capabilities.passwordMinLength ?? 15}
                 required
               />
             </label>
@@ -393,11 +393,17 @@ export default function SignInMethods({
           使用邮箱验证码登录
         </Button>
       )}
-      {capabilities.emailOtp && capabilities.recovery && !admin && (
-        <Button variant="ghost" type="button" onClick={() => reset("recovery")}>
-          无法登录？恢复账户
-        </Button>
-      )}
+      {capabilities.emailOtp &&
+        capabilities.passwordWriteEnabled !== false &&
+        !admin && (
+          <Button
+            variant="ghost"
+            type="button"
+            onClick={() => reset("recovery")}
+          >
+            无法登录？恢复账户
+          </Button>
+        )}
       {!admin && capabilities.socialProviders.length > 0 && (
         <div className="auth-provider-links" aria-label="第三方登录方式">
           {capabilities.socialProviders.map((provider) => (
@@ -441,55 +447,96 @@ export function Turnstile({
   action: "auth_login" | "auth_register" | "auth_email_send";
   onToken: (token: string) => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null),
-    [failed, setFailed] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [waiting, setWaiting] = useState(true);
+  const [retry, setRetry] = useState(0);
+  const host = window as Window & { turnstile?: TurnstileApi };
   useEffect(() => {
     if (!siteKey || !ref.current) {
       setFailed(true);
+      setWaiting(false);
       return;
     }
     let stopped = false;
     let widget: string | undefined;
-    const host = window as Window & { turnstile?: TurnstileApi };
-    const script = document.createElement("script");
-    script.src =
-      "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-    script.async = true;
-    script.defer = true;
+    let timer: number | undefined;
+    const started = Date.now();
     const mount = () => {
-      if (!stopped && host.turnstile && ref.current) {
-        try {
-          widget = host.turnstile.render(ref.current, {
-            sitekey: siteKey,
-            action,
-            callback: onToken,
-            "expired-callback": () => onToken(""),
-            "error-callback": () => {
+      if (stopped) return;
+      if (!host.turnstile) {
+        if (Date.now() - started > 15000) {
+          setFailed(true);
+          setWaiting(false);
+          return;
+        }
+        timer = window.setTimeout(mount, 100);
+        return;
+      }
+      try {
+        if (!ref.current) return;
+        widget = host.turnstile.render(ref.current, {
+          sitekey: siteKey,
+          action,
+          callback: (value) => {
+            if (!stopped) onToken(value);
+          },
+          "expired-callback": () => {
+            if (!stopped) onToken("");
+          },
+          "error-callback": () => {
+            if (!stopped) {
               onToken("");
               setFailed(true);
-            },
-          });
-        } catch {
-          setFailed(true);
-        }
+            }
+          },
+        });
+      } catch {
+        setFailed(true);
       }
+      setWaiting(false);
     };
-    if (host.turnstile) mount();
-    else {
-      script.onload = mount;
-      script.onerror = () => setFailed(true);
-      document.head.append(script);
-    }
+    mount();
     return () => {
       stopped = true;
-      if (widget) host.turnstile?.remove(widget);
-      script.remove();
+      if (timer !== undefined) window.clearTimeout(timer);
+      if (widget !== undefined) host.turnstile?.remove(widget);
     };
-  }, [siteKey, action, onToken]);
+  }, [siteKey, action, onToken, retry, host]);
+  function retryWidget() {
+    if (!host.turnstile) {
+      window.location.reload();
+      return;
+    }
+    onToken("");
+    setFailed(false);
+    setWaiting(true);
+    setRetry((value) => value + 1);
+  }
   return (
     <>
+      {/* React 19 hoists and deduplicates async script resources by URL. No
+      direct DOM injection, and the official API is only mounted into this ref. */}
+      {siteKey && !host.turnstile && (
+        <script
+          async
+          src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+        />
+      )}
       <div ref={ref} />
-      {failed && <p role="alert">暂时无法加载人机验证，请检查网络后重试。</p>}
+      {waiting && !failed && (
+        <p role="status" className="account-secondary">
+          正在加载人机验证…
+        </p>
+      )}
+      {failed && (
+        <div role="alert">
+          <p>暂时无法完成人机验证，请检查网络后重试。</p>
+          <Button type="button" variant="outline" onClick={retryWidget}>
+            {host.turnstile ? "重新验证" : "重新加载页面"}
+          </Button>
+        </div>
+      )}
     </>
   );
 }
