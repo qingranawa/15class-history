@@ -611,7 +611,24 @@ async function mutate(request, env, c, a, id, withdraw) {
         ? "approved"
         : "rejected",
     token = crypto.randomUUID(),
-    guard = await sessionGuard(request, a, !withdraw),
+    // Only the existing author withdrawal uses the verified interactive
+    // session in the original atomic author/privacy-clearing transaction.
+    guard =
+      withdraw && a.credentialType === "interactive"
+        ? {
+            sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))",
+            args: [
+              a.session.id,
+              a.user.id,
+              a.user.session_epoch,
+              a.user.role,
+              a.user.access_level,
+              a.user.roster_exam_no ?? null,
+              a.session.assurance,
+              env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+            ],
+          }
+        : await sessionGuard(request, a, !withdraw),
     reason =
       action === "reject"
         ? await seal(env, id + ":reason", b.reason || "")
