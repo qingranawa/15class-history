@@ -227,8 +227,13 @@ for (const entry of [
     const reader = page.getByRole("dialog", { name: "班史阅读" });
     await expect(reader.getByRole("heading", { name: entry.title, exact: true })).toBeVisible();
     const breadcrumb = reader.getByRole("navigation", { name: "面包屑" });
-    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(entry.title);
-    await expect(breadcrumb.getByRole("link").last()).toHaveAttribute("href", "/?view=" + entry.view);
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
+      entry.title,
+    );
+    await expect(breadcrumb.getByRole("link").last()).toHaveAttribute(
+      "href",
+      "/?view=" + entry.view,
+    );
     await expect(breadcrumb).not.toContainText(entry.hidden);
     await expect(reader.getByText(entry.body, { exact: true })).toBeVisible();
     expect(calls).toContain(entry.endpoint);
