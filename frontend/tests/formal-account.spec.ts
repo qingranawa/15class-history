@@ -223,6 +223,9 @@ test("class activation is managed from Account, validates exact roster identity,
   await page.getByLabel("姓名", { exact: true }).fill("不匹配的姓名");
   await page.getByRole("button", { name: "激活班级身份" }).click();
   await expect(page.getByRole("alert")).toContainText("无法完成身份激活");
+  await expect(page.getByLabel("姓名", { exact: true })).toHaveValue(
+    "不匹配的姓名",
+  );
   await expect(page.getByText("班级身份：未激活")).toBeVisible();
   await page.getByLabel("姓名", { exact: true }).fill(synthetic.legalName);
   await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
@@ -447,6 +450,9 @@ test("password change uses the site credential; wrong current password keeps a v
   await page.getByRole("link", { name: "账户安全", exact: true }).click();
   await page.getByRole("button", { name: "修改密码" }).click();
   const passwordForm = page.getByRole("dialog", { name: "修改密码" });
+  await expect(
+    passwordForm.getByRole("button", { name: "保存新密码" }),
+  ).toBeDisabled();
   async function attempt(currentPassword: string) {
     await passwordForm
       .getByLabel("当前密码", { exact: true })
@@ -461,6 +467,12 @@ test("password change uses the site credential; wrong current password keeps a v
   }
   await attempt("Synthetic-wrong-current");
   await expect(passwordForm.getByRole("alert")).toContainText("当前密码错误");
+  await expect(
+    passwordForm.getByLabel("当前密码", { exact: true }),
+  ).toHaveValue("Synthetic-wrong-current");
+  await expect(passwordForm.getByLabel("新密码", { exact: true })).toHaveValue(
+    "Synthetic-password-new",
+  );
   expect(checks).toBeGreaterThanOrEqual(2);
   expect(await page.evaluate(() => localStorage.getItem("site_token"))).toBe(
     siteToken,

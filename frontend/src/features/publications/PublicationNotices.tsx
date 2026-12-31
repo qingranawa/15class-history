@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/controls";
 import { ErrorState, LoadingState } from "@/components/ui/states";
@@ -16,9 +16,24 @@ import "./publication-admin.css";
 
 export function PublicationNotices() {
   const { snapshot, request } = useSession();
-  const [page, setPage] = useState(1);
-  const [readFilter, setReadFilter] = useState("all");
-  const [kindFilter, setKindFilter] = useState("all");
+  const [params, setParams] = useSearchParams();
+  const pageValue = Number(params.get("noticePage") ?? "1");
+  const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const readValue = params.get("noticeRead");
+  const readFilter =
+    readValue === "read" || readValue === "unread" ? readValue : "all";
+  const kindValue = params.get("noticeKind");
+  const kindFilter =
+    kindValue === "announcement" || kindValue === "document"
+      ? kindValue
+      : "all";
+  const setFilter = (key: string, value: string) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (value === "all" || value === "1") next.delete(key);
+      else next.set(key, value);
+      return next;
+    });
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const pending = useRef(false);
@@ -109,7 +124,9 @@ export function PublicationNotices() {
             <Select
               aria-label="通知已读状态"
               value={readFilter}
-              onChange={(event) => setReadFilter(event.currentTarget.value)}
+              onChange={(event) =>
+                setFilter("noticeRead", event.currentTarget.value)
+              }
             >
               <option value="all">全部</option>
               <option value="unread">未读</option>
@@ -121,14 +138,16 @@ export function PublicationNotices() {
             <Select
               aria-label="通知类别"
               value={kindFilter}
-              onChange={(event) => setKindFilter(event.currentTarget.value)}
+              onChange={(event) =>
+                setFilter("noticeKind", event.currentTarget.value)
+              }
             >
               <option value="all">全部</option>
               <option value="announcement">公告</option>
               <option value="document">委员会文件</option>
             </Select>
           </label>
-          {data.total > 20 && (
+          {data.total > data.page_size && (
             <p className="account-secondary">按当前页筛选。</p>
           )}
         </div>
@@ -180,7 +199,7 @@ export function PublicationNotices() {
       ) : (
         <LoadingState label="正在读取通知" />
       )}
-      {data && data.total > 20 && (
+      {data && data.total > data.page_size && (
         <nav className="publication-pagination" aria-label="通知分页">
           <span>第 {data.page} 页</span>
           <Button
@@ -188,7 +207,7 @@ export function PublicationNotices() {
             size="sm"
             variant="outline"
             disabled={page <= 1 || query.isFetching}
-            onClick={() => setPage((p) => p - 1)}
+            onClick={() => setFilter("noticePage", String(page - 1))}
           >
             上一页
           </Button>
@@ -196,8 +215,8 @@ export function PublicationNotices() {
             type="button"
             size="sm"
             variant="outline"
-            disabled={page * 20 >= data.total || query.isFetching}
-            onClick={() => setPage((p) => p + 1)}
+            disabled={page * data.page_size >= data.total || query.isFetching}
+            onClick={() => setFilter("noticePage", String(page + 1))}
           >
             下一页
           </Button>

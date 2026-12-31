@@ -128,7 +128,7 @@ test("personal center supports eight workspaces, history, mobile directory and p
   await expect(
     page.getByRole("heading", { name: "synthetic_reader" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "返回事务列表" }).click();
+  await page.getByRole("link", { name: "个人事务中心", exact: true }).click();
   await expect(nav).toBeVisible();
   expect(
     await page.evaluate(

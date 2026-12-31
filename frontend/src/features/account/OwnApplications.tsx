@@ -1,6 +1,5 @@
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useSession } from "@/session/session-context";
@@ -12,7 +11,16 @@ import {
 import { Panel, dateLabel } from "./account-panel";
 export default function OwnApplications() {
   const { snapshot, request } = useSession();
-  const [page, setPage] = useState(1);
+  const [params, setParams] = useSearchParams();
+  const pageValue = Number(params.get("applicationPage") ?? "1");
+  const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const setPage = (value: number) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (value === 1) next.delete("applicationPage");
+      else next.set("applicationPage", String(value));
+      return next;
+    });
   const query = useQuery({
     queryKey: [
       "account",
@@ -30,7 +38,7 @@ export default function OwnApplications() {
   const data = query.isSuccess ? query.data : undefined;
   return (
     <Panel
-      heading="岗位申请"
+      heading="申请记录"
       description="本人岗位申请的进度与审核结果。"
       caption={
         <Button asChild variant="outline">
@@ -79,7 +87,7 @@ export default function OwnApplications() {
             <div className="account-setting-row">
               <Button
                 variant="outline"
-                disabled={page <= 1}
+                disabled={page <= 1 || query.isFetching}
                 onClick={() => setPage(page - 1)}
               >
                 上一页
@@ -89,7 +97,9 @@ export default function OwnApplications() {
               </span>
               <Button
                 variant="outline"
-                disabled={page * data.page_size >= data.total}
+                disabled={
+                  page * data.page_size >= data.total || query.isFetching
+                }
                 onClick={() => setPage(page + 1)}
               >
                 下一页
