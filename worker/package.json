@@ -11,5 +11,13 @@
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
+  },
+  "overrides": {
+    "ws": "8.23.4"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
+    "openid-client": "6.9.1",
+    "otplib": "13.6.0"
   }
 }

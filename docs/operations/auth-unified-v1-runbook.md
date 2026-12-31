@@ -1,0 +1,9 @@
+# 统一认证 V1 增量迁移及回退手册（候选）
+
+生产未获此文批准，须单独审批。先核签名、现有四项CI、独立安全报告、Pages/Worker相同源版本；确认隔离合成数据迁移。真实备份及生产迁移另行明确授权，禁止真实资料/密码/秘密入Git、测试或公开日志。
+
+依次执行 `migration-auth-core.sql`、`migration-auth-passkeys.sql`、`migration-auth-factors.sql`、`migration-auth-email.sql`、`migration-auth-social.sql`；逐步验收旧数据/ID/名册/访问权限/封禁/历史/MCP关系不变、结构一致、FK检查及幂等性。`auth_policy_migrated` 仅默认关闭，不在DDL直接启用。先兼容代码部署，再试点，默认新入口关闭；真实启用凭据及强制职员政策必须单独批准并保障恢复。生产实际标准plan未确认、600k请求CPU预算，实际邮件/第三方配置等都是上线条件。
+
+核心开关 `AUTH_UNIFIED_ENABLED`、`AUTH_POLICY_ENFORCEMENT_ENABLED` 与持久化策略标记遵循实际源码；任何新凭据/强策略启用后，停止新入口不得撤销必要验证/解密配置、强认证保护或持久标记。`AUTH_REQUIRE_STAFF_STRONG_AUTH`、`AUTH_STAFF_ENROLLMENT_ALLOWED`，通行密钥主域 `AUTH_PASSKEY_ENABLED`，Turnstile site key/secret/host 与 `AUTH_LOGIN_TURNSTILE_REQUIRED`/`AUTH_REGISTER_TURNSTILE_REQUIRED` 必须配置真实有效。其余因素配置见负责Dot文档。Cloudflare免费邮件只能在实际批准的收件能力范围内，禁止绑卡或默认复用别的权限token。
+
+回退必须保留已登记凭据和保护，不可让旧JWT/邮箱低强绕过。只在尚未写新业务数据的隔离事务验证回滚；生产已写新凭据后不得恢复旧快照覆盖新安全信息或删除表。关闭故障新登记、保留已有验证器，必要时撤销受影响会话并按正式恢复渠道处置。不能证明不降级回退则阻断发布。用户相关生产配置及部署需另外授权。
