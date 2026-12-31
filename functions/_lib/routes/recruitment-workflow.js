@@ -261,20 +261,20 @@ export async function siteUser(
   r,
   e,
   required = false,
-  allowOwnedListSession = false,
+  allowOwnedReadSession = false,
 ) {
   const bearer = r.headers.get("Authorization");
-  const ownedListSession = allowOwnedListSession && !bearer;
-  if (!bearer && !ownedListSession)
+  const ownedReadSession = allowOwnedReadSession && !bearer;
+  if (!bearer && !ownedReadSession)
     return required
       ? { error: err("请先登录", 401, "authentication_required") }
       : {};
-  if (!ownedListSession && !/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(bearer))
+  if (!ownedReadSession && !/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(bearer))
     return { error: err("须通过站内身份办理", 403, "forbidden") };
   const auth = await withAuth(r, e);
   if (auth.error)
     return { error: err(auth.error, auth.status, "unauthenticated") };
-  if (ownedListSession && auth.credentialType !== "interactive")
+  if (ownedReadSession && auth.credentialType !== "interactive")
     return { error: err("须通过站内身份办理", 403, "forbidden") };
   const u = auth.user;
   const active = await first(
@@ -743,12 +743,14 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
     return missing();
   }
   if (parts[0] !== "my") return missing();
-  // Only the existing owner's list is compatible with the verified browser session.
+  // Only existing owner read routes use the verified browser session.
   const au = await siteUser(
     r,
     e,
     true,
-    parts[1] === "applications" && parts.length === 2 && method === "GET",
+    parts[1] === "applications" &&
+      method === "GET" &&
+      (parts.length === 2 || (parts.length === 3 && validId(parts[2]))),
   );
   if (au.error) return au.error;
   const u = au.user;

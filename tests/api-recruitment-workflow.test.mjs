@@ -446,9 +446,11 @@ for (const [name, load] of [
           });
         const owner = await issue(3);
         const other = await issue(4);
-        const listOwn = (session) => {
+        const listOwn = (session, applicationId) => {
+          const path =
+            "/my/applications" + (applicationId ? "/" + applicationId : "");
           const request = new Request(
-            "https://synthetic.invalid/api/recruitment/my/applications",
+            "https://synthetic.invalid/api/recruitment" + path,
             {
               headers: session
                 ? {
@@ -463,7 +465,9 @@ for (const [name, load] of [
             : app.onRequest({
                 request,
                 env: cookieEnv,
-                params: { path: ["recruitment", "my", "applications"] },
+                params: {
+                  path: ["recruitment", ...path.split("/").filter(Boolean)],
+                },
               });
         };
         assert.equal((await listOwn()).status, 401);
@@ -479,11 +483,20 @@ for (const [name, load] of [
           await otherList.json(),
           (await call("/my/applications", "GET", null, 4)).data,
         );
+        assert.equal((await listOwn(null, id)).status, 401);
+        const ownDetail = await listOwn(owner, id);
+        assert.equal(ownDetail.status, 200);
+        assert.deepEqual(
+          await ownDetail.json(),
+          (await call(my, "GET", null, 3)).data,
+        );
+        assert.equal((await listOwn(other, id)).status, 404);
         await revokeInteractiveSession(cookieEnv, {
           userId: 3,
           sessionId: owner.session.id,
         });
         assert.equal((await listOwn(owner)).status, 401);
+        assert.equal((await listOwn(owner, id)).status, 401);
 
         assert.equal((await call(my, "GET", null, 4)).status, 404);
         assert.equal((await call(my)).status, 401);
