@@ -1133,6 +1133,13 @@ for (const [name, load] of roots) {
         };
         const application = req("record_objection", {
           description: "synthetic own application",
+          attachments: [
+            {
+              name: "synthetic.txt",
+              mime: "text/plain",
+              data_base64: "c3ludGhldGljLWV2aWRlbmNl",
+            },
+          ],
         });
         const applicationKey = randomUUID();
         const submitted = await submitAsApplicant(
@@ -1173,6 +1180,162 @@ for (const [name, load] of roots) {
         assert.equal(idem.status, 200);
         assert.equal((await idem.json()).case_id, submittedCase.case_id);
         assert.equal(count(), totalAfter);
+        // Verify only the existing ordinary applicant's withdrawal behavior
+        // with the same directly verified website session.
+        const withdrawOwn = (
+          session,
+          key = randomUUID(),
+          runtime = cookieEnv,
+        ) => {
+          const path = ["rights", "cases", submittedCase.case_id, "withdraw"];
+          const request = new Request(
+            "https://synthetic.invalid/api/" + path.join("/"),
+            {
+              method: "POST",
+              headers: {
+                Origin: "https://synthetic.invalid",
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "CF-Connecting-IP": "192.0.2.41",
+                ...(session
+                  ? {
+                      Cookie: session.cookie.split(";")[0],
+                      "X-Expected-Session": session.session.id,
+                    }
+                  : {}),
+              },
+              body: "{}",
+            },
+          );
+          return name === "Worker"
+            ? app.fetch(request, runtime, {})
+            : app.onRequest({ request, env: runtime, params: { path } });
+        };
+        const withdrawalSnapshot = () => ({
+          case: {
+            ...d.database
+              .prepare(
+                "SELECT status,payload,revision FROM rights_cases WHERE case_id=?",
+              )
+              .get(submittedCase.case_id),
+          },
+          attachments: d.database
+            .prepare(
+              "SELECT count(*) n FROM rights_attachments WHERE case_id=?",
+            )
+            .get(submittedCase.case_id).n,
+          events: d.database
+            .prepare("SELECT count(*) n FROM rights_events WHERE case_id=?")
+            .get(submittedCase.case_id).n,
+          actions: d.database
+            .prepare("SELECT count(*) n FROM rights_actions WHERE case_id=?")
+            .get(submittedCase.case_id).n,
+        });
+        const unmodified = withdrawalSnapshot();
+        assert.equal(unmodified.attachments, 1);
+        assert.equal((await withdrawOwn(null)).status, 404);
+        assert.equal((await withdrawOwn(staffSession)).status, 404);
+        const revokedWithdrawal = await issue(2);
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 2,
+          sessionId: revokedWithdrawal.session.id,
+        });
+        assert.equal((await withdrawOwn(revokedWithdrawal)).status, 404);
+        const expiredWithdrawal = await issue(2);
+        d.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expiredWithdrawal.session.id);
+        assert.equal((await withdrawOwn(expiredWithdrawal)).status, 404);
+        const inactiveWithdrawal = await issue(2);
+        d.database.prepare("UPDATE users SET is_active=0 WHERE id=2").run();
+        assert.equal((await withdrawOwn(inactiveWithdrawal)).status, 404);
+        d.database.prepare("UPDATE users SET is_active=1 WHERE id=2").run();
+        d.database.prepare("UPDATE users SET role='Reviewer' WHERE id=2").run();
+        assert.equal(
+          (
+            await withdrawOwn(currentApplicant, randomUUID(), {
+              ...cookieEnv,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          404,
+        );
+        d.database.prepare("UPDATE users SET role='user' WHERE id=2").run();
+        assert.deepEqual(withdrawalSnapshot(), unmodified);
+        // Isolated post-fix transactional acceptance: local session lifecycle
+        // change before persistence does not partially clear case data.
+        const localWithdrawal = await issue(2);
+        const originalWithdrawalBatch = d.batch.bind(d);
+        let localBatches = 0;
+        d.batch = async (statements) => {
+          if (++localBatches === 2)
+            d.database
+              .prepare("UPDATE auth_sessions SET revoked_at=1 WHERE id=?")
+              .run(localWithdrawal.session.id);
+          return originalWithdrawalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawOwn(localWithdrawal)).status, 409);
+        } finally {
+          d.batch = originalWithdrawalBatch;
+        }
+        assert.deepEqual(withdrawalSnapshot(), unmodified);
+        // Simulate a concurrent legitimate revision in the isolated D1
+        // persistence boundary; no withdrawal cleanup may partially apply.
+        let revisionBatches = 0;
+        d.batch = async (statements) => {
+          if (++revisionBatches === 2)
+            d.database
+              .prepare(
+                "UPDATE rights_cases SET revision=revision+1 WHERE case_id=?",
+              )
+              .run(submittedCase.case_id);
+          return originalWithdrawalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawOwn(currentApplicant)).status, 409);
+        } finally {
+          d.batch = originalWithdrawalBatch;
+        }
+        assert.deepEqual(withdrawalSnapshot(), {
+          ...unmodified,
+          case: { ...unmodified.case, revision: unmodified.case.revision + 1 },
+        });
+        const withdrawKey = randomUUID();
+        const withdrawnOwn = await withdrawOwn(currentApplicant, withdrawKey, {
+          ...cookieEnv,
+          RIGHTS_ACCEPTANCE_ENABLED: "false",
+          RIGHTS_PRIVACY_APPROVED: "false",
+        });
+        assert.equal(withdrawnOwn.status, 200);
+        const withdrawnResult = await withdrawnOwn.json();
+        assert.equal(withdrawnResult.status, "withdrawn");
+        assert.equal(withdrawnResult.description, "");
+        assert.equal(withdrawnResult.attachments.length, 0);
+        assert.equal(
+          (await withdrawOwn(currentApplicant, withdrawKey)).status,
+          200,
+        );
+        assert.equal((await withdrawOwn(currentApplicant)).status, 409);
+        assert.equal(withdrawalSnapshot().attachments, 0);
+        assert.equal(withdrawalSnapshot().actions, 1);
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT count(*) n FROM rights_events WHERE case_id=? AND action<>'withdraw' AND (public_payload<>'' OR private_payload<>'' )",
+            )
+            .get(submittedCase.case_id).n,
+          0,
+        );
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT count(*) n FROM rights_events WHERE case_id=? AND action='withdraw'",
+            )
+            .get(submittedCase.case_id).n,
+          1,
+        );
+
         assert.equal(
           (
             await submitAsApplicant(
@@ -1262,6 +1425,16 @@ for (const [name, load] of roots) {
             .get(legacyCase.case_id).applicant_user_id,
           2,
         );
+        const legacyWithdraw = await call(
+          "POST",
+          `/api/rights/cases/${legacyCase.case_id}/withdraw`,
+          2,
+          {},
+          null,
+          randomUUID(),
+        );
+        assert.equal(legacyWithdraw.status, 200);
+        assert.equal((await legacyWithdraw.json()).status, "withdrawn");
         const guestCase = await create("record_objection", {
           description: "synthetic guest case",
         });

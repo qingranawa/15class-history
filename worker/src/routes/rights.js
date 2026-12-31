@@ -1950,7 +1950,16 @@ async function fileResponse(env, row, id, format) {
     },
   });
 }
-async function ownerMutation(env, request, row, b, action, ownership, c) {
+async function ownerMutation(
+  env,
+  request,
+  row,
+  b,
+  action,
+  ownership,
+  c,
+  ordinaryOwnerWithdrawal = false,
+) {
   const key = request.headers.get("Idempotency-Key");
   if (key && !UUID.test(key)) return err("幂等标识无效");
   const requestHash = await hash(
@@ -2035,7 +2044,24 @@ async function ownerMutation(env, request, row, b, action, ownership, c) {
   const gate = "mutation_token=?";
   const ownerGuard = ownership.receipt_hash
     ? { sql: "receipt_hash=?", args: [ownership.receipt_hash] }
-    : await sessionGuard(request, ownership);
+    : ordinaryOwnerWithdrawal && ownership.credentialType === "interactive"
+      ? {
+          // Only ordinary owner withdrawal: verify the actual server session
+          // and current identity in the existing privacy-clearing transaction.
+          sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL))) AND rights_cases.type=? AND rights_cases.guardian_consent_id IS NULL AND rights_cases.status NOT IN ('closed','withdrawn') AND NOT EXISTS(SELECT 1 FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id AND (f.person_id IS NOT NULL OR f.related_case_id IS NOT NULL OR f.form_kind='review')) AND NOT EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id AND m.supervision=1)",
+          args: [
+            ownership.session.id,
+            ownership.user.id,
+            ownership.user.session_epoch,
+            ownership.user.role,
+            ownership.user.access_level,
+            ownership.user.roster_exam_no ?? null,
+            ownership.session.assurance,
+            env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+            row.type,
+          ],
+        }
+      : await sessionGuard(request, ownership);
   const principal = ownership.receipt_hash ? "" : " AND applicant_user_id=?";
   const policyGuard =
     action === "supplements"
@@ -3289,13 +3315,31 @@ export async function handleRights(request, env, path) {
       return err("方法不允许", 405);
     const b = request.method === "POST" ? await bodyJSON(request) : {};
     const row = await findCase(env, match[1]);
-    // Only the existing owner detail GET uses the verified interactive session.
+    // Limit website-session withdrawal compatibility to persisted ordinary
+    // applicant cases. Other existing authorizations remain unchanged.
+    const ordinaryOwnerWithdrawal =
+      request.method === "POST" &&
+      match[2] === "withdraw" &&
+      row &&
+      [
+        "record_access",
+        "record_objection",
+        "record_correction",
+        "privacy",
+        "record_deletion",
+      ].includes(row.type) &&
+      row.applicant_user_id != null &&
+      row.guardian_consent_id == null &&
+      !row.supervision &&
+      row.person_id == null &&
+      row.related_case_id == null &&
+      row.form_kind !== "review";
     const ownership = await owner(
       request,
       env,
       row,
       b.receipt_token,
-      request.method === "GET" && !match[2],
+      (request.method === "GET" && !match[2]) || ordinaryOwnerWithdrawal,
     );
     if (!ownership) return notFound();
     if (
@@ -3317,7 +3361,16 @@ export async function handleRights(request, env, path) {
       ["supplements", "withdraw"].includes(match[2]) &&
       request.method === "POST"
     )
-      return await ownerMutation(env, request, row, b, match[2], ownership, c);
+      return await ownerMutation(
+        env,
+        request,
+        row,
+        b,
+        match[2],
+        ownership,
+        c,
+        ordinaryOwnerWithdrawal,
+      );
     return err("路由不存在", 404);
   } catch (error) {
     if (error instanceof InputError)
