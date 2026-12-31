@@ -447,6 +447,12 @@ test("authorization detail uses only owned records and deeper ticket parent is e
   await expect(page.getByRole("list", { name: "本人授权详情" })).toContainText(
     "读取史事",
   );
+  const appParent = page
+    .getByRole("link", { name: "应用授权", exact: true })
+    .filter({ visible: true });
+  expect(
+    await appParent.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
   await page.screenshot({
     path: testInfo.outputPath("normal-app-detail-mobile-dark.png"),
     fullPage: true,
@@ -477,6 +483,12 @@ test("authorization detail uses only owned records and deeper ticket parent is e
       .getByRole("link", { name: "我的工单", exact: true })
       .filter({ visible: true }),
   ).toBeVisible();
+  const ticketParent = page
+    .getByRole("link", { name: "我的工单", exact: true })
+    .filter({ visible: true });
+  expect(
+    await ticketParent.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
   await page.screenshot({
     path: testInfo.outputPath("normal-ticket-detail-mobile-dark.png"),
     fullPage: true,

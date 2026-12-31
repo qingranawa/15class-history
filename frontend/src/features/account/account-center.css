@@ -480,7 +480,9 @@
 }
 
 @media (max-width: 640px) {
-  .account-center .site-breadcrumb--mobile-parent li:nth-last-child(2) {
+  .account-center
+    nav.site-breadcrumb.site-breadcrumb--mobile-parent
+    li:nth-last-child(2) {
     max-width: 100%;
   }
 }
