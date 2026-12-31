@@ -427,6 +427,64 @@ for (const [name, load] of [
           (await call("/my/applications", "GET", null, 3)).data.total,
           1,
         );
+        const cookieEnv = { ...env, AUTH_UNIFIED_ENABLED: "true" };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          {
+            method: "POST",
+            headers: { Origin: "https://synthetic.invalid" },
+          },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(cookieEnv, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const owner = await issue(3);
+        const other = await issue(4);
+        const listOwn = (session) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/recruitment/my/applications",
+            {
+              headers: session
+                ? {
+                    Cookie: session.cookie.split(";")[0],
+                    "X-Expected-Session": session.session.id,
+                  }
+                : {},
+            },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, cookieEnv, {})
+            : app.onRequest({
+                request,
+                env: cookieEnv,
+                params: { path: ["recruitment", "my", "applications"] },
+              });
+        };
+        assert.equal((await listOwn()).status, 401);
+        const own = await listOwn(owner);
+        assert.equal(own.status, 200);
+        assert.deepEqual(
+          await own.json(),
+          (await call("/my/applications", "GET", null, 3)).data,
+        );
+        const otherList = await listOwn(other);
+        assert.equal(otherList.status, 200);
+        assert.deepEqual(
+          await otherList.json(),
+          (await call("/my/applications", "GET", null, 4)).data,
+        );
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 3,
+          sessionId: owner.session.id,
+        });
+        assert.equal((await listOwn(owner)).status, 401);
+
         assert.equal((await call(my, "GET", null, 4)).status, 404);
         assert.equal((await call(my)).status, 401);
         assert.equal(

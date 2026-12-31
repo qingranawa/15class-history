@@ -257,17 +257,25 @@ async function ownDetail(e, row) {
     ...(await workflowDetail(e, row)),
   });
 }
-export async function siteUser(r, e, required = false) {
+export async function siteUser(
+  r,
+  e,
+  required = false,
+  allowOwnedListSession = false,
+) {
   const bearer = r.headers.get("Authorization");
-  if (!bearer)
+  const ownedListSession = allowOwnedListSession && !bearer;
+  if (!bearer && !ownedListSession)
     return required
       ? { error: err("请先登录", 401, "authentication_required") }
       : {};
-  if (!/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(bearer))
+  if (!ownedListSession && !/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(bearer))
     return { error: err("须通过站内身份办理", 403, "forbidden") };
   const auth = await withAuth(r, e);
   if (auth.error)
     return { error: err(auth.error, auth.status, "unauthenticated") };
+  if (ownedListSession && auth.credentialType !== "interactive")
+    return { error: err("须通过站内身份办理", 403, "forbidden") };
   const u = auth.user;
   const active = await first(
     e,
@@ -275,7 +283,7 @@ export async function siteUser(r, e, required = false) {
     u.id,
   );
   if (!active) return { error: err("账号已停用", 401, "unauthenticated") };
-  return { user: u, sessionHash: await sha(bearer.slice(7)) };
+  return { user: u, sessionHash: bearer ? await sha(bearer.slice(7)) : null };
 }
 export function siteGuard(auth) {
   return auth.user
@@ -735,7 +743,13 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
     return missing();
   }
   if (parts[0] !== "my") return missing();
-  const au = await siteUser(r, e, true);
+  // Only the existing owner's list is compatible with the verified browser session.
+  const au = await siteUser(
+    r,
+    e,
+    true,
+    parts[1] === "applications" && parts.length === 2 && method === "GET",
+  );
   if (au.error) return au.error;
   const u = au.user;
   if (parts[1] === "claim" && parts.length === 2 && method === "POST") {
