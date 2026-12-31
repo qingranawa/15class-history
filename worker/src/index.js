@@ -1,3 +1,8 @@
+import {
+  dispatchSecurityNotices,
+  maintainSecurityNotices,
+  securityNoticeAvailable,
+} from "./auth/security-notices.js";
 import { handlePasskeyRoute } from "./auth/passkeys.js";
 import { handleAuthFactors } from "./auth/factors.js";
 import { handleAuthEmail } from "./auth/email.js";
@@ -63,6 +68,18 @@ export default {
       ctx.waitUntil(runScheduledCommentRetention(env));
     if (env.PUBLICATIONS_SCHEDULER_ENABLED === "true")
       ctx.waitUntil(runScheduledPublications(env));
+    if (env.AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED === "true")
+      ctx.waitUntil(
+        maintainSecurityNotices(env).catch(() => {
+          console.warn("Security notice maintenance unavailable");
+        }),
+      );
+    if (securityNoticeAvailable(env))
+      ctx.waitUntil(
+        dispatchSecurityNotices(env).catch(() => {
+          console.warn("Security notice dispatch unavailable");
+        }),
+      );
   },
   // Optional trusted Email Sending event subscription; this handler has no HTTP route.
   async queue(batch, env) {

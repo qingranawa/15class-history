@@ -8,6 +8,7 @@ const configs = {
   AUTH_SECURITY_NOTICE_ENABLED: "true",
   AUTH_SECURITY_NOTICE_DELIVERY_APPROVED: "true",
   AUTH_SECURITY_NOTICE_DISPATCH_APPROVED: "true",
+  AUTH_SECURITY_NOTICE_DELIVERY_BATCH: "aa".repeat(16),
   AUTH_SECURITY_NOTICE_ACCOUNT_ID: "ab".repeat(16),
   AUTH_SECURITY_NOTICE_TOKEN: "fixture-only",
   AUTH_SECURITY_NOTICE_FROM: "notice@example.invalid",
@@ -181,6 +182,10 @@ test("explicit provider rejection retries only up to cap; uncertain or abandoned
     DB.database.exec(
       "UPDATE auth_security_notice_outbox SET state='sending',updated_at=0 WHERE state='pending'",
     );
+    await module.maintainSecurityNotices({
+      ...env,
+      AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED: "true",
+    });
     await module.dispatchSecurityNotices(env);
     assert.equal(attempts, 4);
     assert.equal(
@@ -201,9 +206,14 @@ test("explicit provider rejection retries only up to cap; uncertain or abandoned
       "failed",
     );
     DB.database.exec(
-      "UPDATE auth_security_notice_outbox SET created_at=0 WHERE state IN ('failed','unknown')",
+      "UPDATE auth_security_notice_outbox SET updated_at=0 WHERE state IN ('failed','unknown')",
     );
-    await module.dispatchSecurityNotices(env);
+    await module.maintainSecurityNotices({
+      ...env,
+      AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED: "true",
+      AUTH_SECURITY_NOTICE_RETENTION_APPROVED: "true",
+      AUTH_SECURITY_NOTICE_RETENTION_DAYS: "30",
+    });
     assert.equal((await module.listSecurityNotices(env, 901)).length, 0);
   } finally {
     globalThis.fetch = originalFetch;
@@ -409,3 +419,237 @@ for (const root of ["../worker/src/", "../functions/_lib/"])
       }
     },
   );
+
+for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"])
+  test(
+    root +
+      " approved maintenance is isolated from delivery, retention and new enablement batch",
+    async () => {
+      const DB = setup();
+      DB.database.exec(read("../worker/migration-auth-security-notices.sql"));
+      const mod = await import(root + "security-notices.js");
+      const events = await import(root + "security-events.js");
+      const env = { DB, ...configs };
+      const oldFetch = globalThis.fetch;
+      let sent = 0;
+      globalThis.fetch = async () => {
+        sent++;
+        throw new Error("No real network");
+      };
+      try {
+        await events.recordSecurityEvent(env, {
+          userId: 901,
+          type: "password_changed",
+        });
+        await events.recordSecurityEvent(env, {
+          userId: 901,
+          type: "password_reset",
+        });
+        await events.recordSecurityEvent(env, {
+          userId: 901,
+          type: "totp_enabled",
+        });
+        DB.database.exec(
+          "UPDATE auth_security_notice_outbox SET state='sending',updated_at=0 WHERE event_id=(SELECT id FROM auth_security_events WHERE type='password_reset'); UPDATE auth_security_notice_outbox SET state='failed',updated_at=0 WHERE event_id=(SELECT id FROM auth_security_events WHERE type='totp_enabled');",
+        );
+        const state = async (kind) =>
+          (await mod.listSecurityNotices(env, 901)).find((x) => x.kind === kind)
+            ?.noticeStatus;
+        const disabled = { ...env, AUTH_SECURITY_NOTICE_ENABLED: "false" };
+        await mod.maintainSecurityNotices(disabled);
+        assert.equal(await state("password_changed"), "pending");
+        assert.equal(await state("password_reset"), "sending");
+        const maintenance = {
+          ...disabled,
+          AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED: "true",
+        };
+        await mod.maintainSecurityNotices(maintenance);
+        assert.equal(await state("password_changed"), "cancelled");
+        assert.equal(await state("password_reset"), "unknown");
+        assert.equal(await state("totp_enabled"), "failed");
+        await mod.maintainSecurityNotices({
+          ...maintenance,
+          AUTH_SECURITY_NOTICE_RETENTION_APPROVED: "true",
+          AUTH_SECURITY_NOTICE_RETENTION_DAYS: "invalid",
+        });
+        assert.equal(await state("totp_enabled"), "failed");
+        await mod.maintainSecurityNotices({
+          ...maintenance,
+          AUTH_SECURITY_NOTICE_RETENTION_APPROVED: "true",
+          AUTH_SECURITY_NOTICE_RETENTION_DAYS: "30",
+        });
+        assert.equal(await state("totp_enabled"), undefined);
+        assert.equal(await state("password_reset"), "unknown");
+        await mod.dispatchSecurityNotices(env);
+        assert.equal(sent, 0);
+        await events.recordSecurityEvent(env, {
+          userId: 901,
+          type: "passkey_registered",
+        });
+        const next = {
+          ...env,
+          AUTH_SECURITY_NOTICE_DELIVERY_BATCH: "bb".repeat(16),
+        };
+        await mod.dispatchSecurityNotices(next);
+        assert.equal(sent, 0);
+        assert.equal(await state("passkey_registered"), "cancelled");
+        await events.recordSecurityEvent(next, {
+          userId: 901,
+          type: "social_unlinked",
+        });
+        await mod.maintainSecurityNotices({
+          ...next,
+          AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED: "true",
+        });
+        assert.equal(await state("social_unlinked"), "pending");
+        assert.equal(sent, 0);
+        await events.recordSecurityEvent(next, {
+          userId: 902,
+          type: "passkey_revoked",
+        });
+        DB.database.exec(
+          "UPDATE auth_security_notice_outbox SET email_version=substr(email_version,1,32) WHERE user_id=902",
+        );
+        await mod.dispatchSecurityNotices({
+          ...next,
+          AUTH_SECURITY_NOTICE_TOKEN: "",
+        });
+        assert.equal(sent, 0);
+        // Isolate a legacy unpinned row from the valid current-batch row.
+        DB.database.exec(
+          "UPDATE auth_security_notice_outbox SET created_at=0 WHERE user_id=901 AND state='pending'",
+        );
+        await mod.dispatchSecurityNotices(next);
+        assert.equal(sent, 0);
+        assert.equal(await state("social_unlinked"), "pending");
+        assert.equal(
+          (await mod.listSecurityNotices(next, 902))[0].noticeStatus,
+          "cancelled",
+        );
+        // Cancel before dispatch on an explicitly expired queue even with a valid batch.
+        DB.database.exec(
+          "UPDATE auth_security_notice_outbox SET created_at=0 WHERE state='pending'",
+        );
+        await mod.dispatchSecurityNotices(next);
+        assert.equal(sent, 0);
+        assert.equal(await state("social_unlinked"), "pending");
+        await mod.maintainSecurityNotices({
+          ...next,
+          AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED: "true",
+        });
+        assert.equal(await state("social_unlinked"), "cancelled");
+        assert.equal(
+          DB.database
+            .prepare("SELECT count(*) n FROM auth_security_events")
+            .get().n,
+          6,
+        );
+        assert.equal(
+          DB.database.prepare("SELECT count(*) n FROM users").get().n,
+          2,
+        );
+      } finally {
+        globalThis.fetch = oldFetch;
+        DB.close();
+      }
+    },
+  );
+
+test("Worker existing scheduled tasks remain separate and notice failures are contained without a migration", async () => {
+  const DB = setup();
+  const app = (await import("../worker/src/index.js")).default;
+  const oldFetch = globalThis.fetch;
+  let sends = 0;
+  globalThis.fetch = async () => {
+    sends++;
+    throw new Error("No real network");
+  };
+  const jobs = [];
+  const ctx = { waitUntil: (p) => jobs.push(p) };
+  try {
+    await app.scheduled({}, { DB }, ctx);
+    assert.equal(jobs.length, 0);
+    // Existing rights task will also be queued; it has no approved intake policy.
+    await app.scheduled(
+      {},
+      {
+        DB,
+        ...configs,
+        AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED: "true",
+        RIGHTS_RETENTION_APPROVED: "true",
+      },
+      ctx,
+    );
+    assert.equal(jobs.length, 3);
+    const settled = await Promise.allSettled(jobs);
+    assert.equal(settled[0].status, "fulfilled");
+    assert.equal(settled[1].status, "fulfilled");
+    assert.equal(settled[2].status, "fulfilled");
+    assert.equal(sends, 0);
+  } finally {
+    globalThis.fetch = oldFetch;
+    DB.close();
+  }
+});
+
+test("Worker scheduled maintenance alone cannot dispatch; separately approved delivery uses the verified current mailbox", async () => {
+  const DB = setup();
+  DB.database.exec(read("../worker/migration-auth-security-notices.sql"));
+  const app = (await import("../worker/src/index.js")).default;
+  const mod = await import("../worker/src/auth/security-notices.js");
+  const env = { DB, ...configs };
+  const oldFetch = globalThis.fetch;
+  const messages = [];
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    messages.push(body);
+    return Response.json({ success: true, result: { queued: [body.to] } });
+  };
+  const tick = async (config) => {
+    const jobs = [];
+    await app.scheduled({}, config, { waitUntil: (p) => jobs.push(p) });
+    await Promise.all(jobs);
+    return jobs.length;
+  };
+  try {
+    await recordSecurityEvent(env, { userId: 901, type: "password_changed" });
+    assert.equal(
+      await tick({
+        ...env,
+        AUTH_SECURITY_NOTICE_ENABLED: "false",
+        AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED: "true",
+      }),
+      1,
+    );
+    assert.equal(messages.length, 0);
+    assert.equal(
+      (await mod.listSecurityNotices(env, 901))[0].noticeStatus,
+      "cancelled",
+    );
+    const next = {
+      ...env,
+      AUTH_SECURITY_NOTICE_DELIVERY_BATCH: "cc".repeat(16),
+    };
+    await recordSecurityEvent(next, { userId: 901, type: "totp_enabled" });
+    await recordSecurityEvent(next, { userId: 902, type: "passkey_revoked" });
+    DB.database.exec("UPDATE auth_emails SET verified_at=0 WHERE user_id=902");
+    assert.equal(await tick(next), 1);
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].to, "fixture@example.invalid");
+    assert.equal(
+      (await mod.listSecurityNotices(next, 901)).find(
+        (x) => x.kind === "totp_enabled",
+      ).noticeStatus,
+      "accepted",
+    );
+    assert.equal(
+      (await mod.listSecurityNotices(next, 902))[0].noticeStatus,
+      "cancelled",
+    );
+    await tick(next);
+    assert.equal(messages.length, 1);
+  } finally {
+    globalThis.fetch = oldFetch;
+    DB.close();
+  }
+});
