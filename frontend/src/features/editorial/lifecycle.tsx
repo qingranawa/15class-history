@@ -341,7 +341,13 @@ export function EditorProvider({
                   /^\/api\/users\/\d+\/role$/.test(path) &&
                   payload &&
                   "role" in payload &&
-                  payload.role === "user"))
+                  payload.role === "user") ||
+                (error.reauthPurpose === "data_delete" &&
+                  method === "DELETE" &&
+                  /^\/api\/records\/\d+$/.test(path) &&
+                  payload &&
+                  "governance_request_id" in payload &&
+                  typeof payload.governance_request_id === "string"))
             ) &&
             (error.status !== 409 || error.currentRevision !== undefined)
           )

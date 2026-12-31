@@ -155,8 +155,11 @@ export async function withAuth(request, env) {
       // Only the existing role-restoration handler consumes this internal
       // context to offer a recoverable confirmation, never as authorization.
       if (
-        purpose === "permission_change" &&
-        /^\/api\/users\/\d+\/role$/.test(new URL(request.url).pathname)
+        (purpose === "permission_change" &&
+          /^\/api\/users\/\d+\/role$/.test(new URL(request.url).pathname)) ||
+        (purpose === "data_delete" &&
+          request.method === "DELETE" &&
+          /^\/api\/records\/\d+$/.test(new URL(request.url).pathname))
       )
         return {
           error: "此操作需要近期身份确认",

@@ -502,3 +502,160 @@ test("reviewer compares only authorized reading versions and returns to the list
   await expect(neighbor).toBeVisible();
   expect(writes).toEqual([]);
 });
+
+for (const scenario of ["execute", "stale"] as const) {
+  test(`已独立批准的正式史事删除：${scenario === "execute" ? "主动再次确认原决定" : "批准决定修订变化阻止原确认"}`, async ({
+    page,
+  }) => {
+    const decision = {
+      id: "a1234567-1234-4234-8234-123456789abc",
+      operation: "delete",
+      status: "approved",
+      base_revision: 8,
+      revision: 2,
+      requester_id: 20,
+      reviewer_id: 30,
+      decision_reference: "合成独立批准决定",
+      reason: "合成批准删除依据",
+      major_dispute: false,
+      changes: {},
+    };
+    let deleted = false,
+      confirmed = false,
+      starts = 0,
+      attempts = 0;
+    const writes: Write[] = [];
+    await page.addInitScript(
+      (value) => localStorage.setItem("admin_token", value),
+      token,
+    );
+    await page.route(
+      (url) => url.pathname.startsWith("/api/"),
+      async (route) => {
+        const req = route.request(),
+          url = new URL(req.url()),
+          path = url.pathname,
+          method = req.method();
+        const headers = req.headers(),
+          body = req.postData() ? req.postDataJSON() : undefined;
+        const respond = (json: object, status = 200) =>
+          route.fulfill({ json, status });
+        if (headers.authorization !== "Bearer " + token)
+          return respond({}, 401);
+        if (method === "GET") {
+          if (path === "/api/auth/me")
+            return respond({
+              id: 10,
+              username: "合成编辑",
+              role: "SupervisorGeneral",
+              accessLevel: 4,
+              rosterVerified: false,
+            });
+          if (path === "/api/records") return respond(deleted ? [] : [record]);
+          if (path === "/api/records/120/versions")
+            return respond([
+              { ...original, is_default: true, default_revision: 5 },
+            ]);
+          if (path === "/api/records/120/governance")
+            return respond({ items: [decision] });
+          if (path.endsWith("/governance")) return respond({ items: [] });
+          return respond({}, 404);
+        }
+        if (path === "/api/auth/reauth/start") {
+          expect(body).toEqual({ purpose: "data_delete" });
+          starts++;
+          return respond({
+            transactionId: "synthetic-delete-proof-" + starts,
+            methods: ["password"],
+            expiresAt: Math.floor(Date.now() / 1000) + 60,
+          });
+        }
+        if (path === "/api/auth/reauth/verify") {
+          attempts++;
+          expect(body).toMatchObject({
+            transactionId: "synthetic-delete-proof-" + starts,
+            method: "password",
+          });
+          if (attempts === 1)
+            return respond({ error: "synthetic denied proof" }, 401);
+          confirmed = true;
+          return respond({ ok: true });
+        }
+        if (path === "/api/records/120" && method === "DELETE") {
+          writes.push({
+            path,
+            method,
+            tag: headers["if-match"],
+            key: headers["idempotency-key"],
+            body,
+          });
+          if (!confirmed)
+            return respond(
+              {
+                error: "正式史事删除需要近期身份确认",
+                code: "REAUTH_REQUIRED",
+                purpose: "data_delete",
+              },
+              401,
+            );
+          deleted = true;
+          return respond({ deleted: true, revision: 9 });
+        }
+        return respond({}, 404);
+      },
+    );
+    await page.goto("/admin?tab=records");
+    await page.getByRole("button", { name: record.title, exact: true }).click();
+    const execute = page.getByRole("button", { name: "执行已审定删除史事" });
+    await expect(execute).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    await execute.click();
+    await expect(
+      page.getByRole("form", { name: "正式史事删除身份确认" }),
+    ).toBeVisible();
+    await expect(execute).toBeDisabled();
+    await expect(page.getByText(/审议依据：合成独立批准决定/)).toBeVisible();
+    await page.getByRole("button", { name: "发起身份确认" }).click();
+    await expect(page.getByLabel("当前密码")).toBeVisible();
+    await page.getByRole("button", { name: "取消身份确认" }).click();
+    expect(writes).toHaveLength(1);
+    await page.getByRole("button", { name: "重新确认身份" }).click();
+    await expect(page.getByLabel("当前密码")).toHaveCount(0);
+    await page.getByRole("button", { name: "发起身份确认" }).click();
+    await page.getByLabel("当前密码").fill("synthetic-test-proof");
+    await page.getByRole("button", { name: "确认身份", exact: true }).click();
+    await expect(page.getByText(/身份确认未完成/)).toBeVisible();
+    expect(writes).toHaveLength(1);
+    await page.getByRole("button", { name: "发起身份确认" }).click();
+    await page.getByLabel("当前密码").fill("synthetic-test-proof");
+    await page.getByRole("button", { name: "确认身份", exact: true }).click();
+    await expect(page.getByText(/身份确认已完成，尚未删除史事/)).toBeVisible();
+    expect(writes).toHaveLength(1);
+    if (scenario === "stale") {
+      decision.revision = 3;
+      decision.decision_reference = "合成更新批准决定";
+      await page.getByRole("button", { name: "刷新审定记录" }).click();
+      await expect(page.getByText(/目标史事或批准决定已变化/)).toBeVisible();
+      await expect(execute).toBeDisabled();
+      await expect(
+        page.getByRole("form", { name: "正式史事删除身份确认" }),
+      ).toHaveCount(0);
+      expect(writes).toHaveLength(1);
+      return;
+    }
+
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await execute.click();
+    expect(writes).toHaveLength(1);
+    page.once("dialog", (dialog) => dialog.accept());
+    await execute.click();
+    await expect.poll(() => writes.length).toBe(2);
+    expect(writes[1]).toEqual(writes[0]);
+    expect(writes[0]).toMatchObject({
+      path: "/api/records/120",
+      method: "DELETE",
+      tag: '"8"',
+      body: { governance_request_id: decision.id },
+    });
+  });
+}

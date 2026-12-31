@@ -648,15 +648,18 @@ test("password token rotation retires stale in-flight unauthorized reads without
   );
 });
 
-test("only the two allowed proof purposes revalidate the current session after a verification denial", async () => {
+test("only the three allowed proof purposes revalidate the current session after a verification denial", async () => {
   for (const purpose of [
     "publication",
     "permission_change",
+    "data_delete",
     "unrelated",
     undefined,
   ]) {
     const specific =
-      purpose === "publication" || purpose === "permission_change";
+      purpose === "publication" ||
+      purpose === "permission_change" ||
+      purpose === "data_delete";
     const credentials = createCredentials("synthetic-publication-session");
     const calls = [];
     const manager = new SessionManager({
@@ -699,7 +702,7 @@ test("only the two allowed proof purposes revalidate the current session after a
 });
 
 test("a purpose-bound proof response from a retired session cannot confirm the replacement identity", async () => {
-  for (const purpose of ["publication", "permission_change"]) {
+  for (const purpose of ["publication", "permission_change", "data_delete"]) {
     let respond;
     const credentials = createCredentials("synthetic-old-session");
     const manager = new SessionManager({

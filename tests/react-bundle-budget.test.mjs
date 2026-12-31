@@ -316,8 +316,8 @@ test("reviewed editorial compression headroom is exact and preserves every other
   assert.equal(exceeds(135000, route), false);
   assert.equal(exceeds(135001, route), true);
   assert.equal(exceeds(118090, route, brotli), false);
-  assert.equal(exceeds(118250, route, brotli), false);
-  assert.equal(exceeds(118251, route, brotli), true);
+  assert.equal(exceeds(118500, route, brotli), false);
+  assert.equal(exceeds(118501, route, brotli), true);
   for (const unrelated of [
     route.slice(1),
     route.slice(0, -1),
@@ -374,17 +374,21 @@ test("publication route headroom applies only to seven full paths and fifteen re
       (candidate) => JSON.stringify(candidate.path) === JSON.stringify(route),
     );
     for (const [metric, value] of Object.entries(limits)) {
-      const current = restoration?.limits[metric] ?? value;
+      const restoredLimit = restoration?.limits[metric] ?? value;
+      const deletion = policy.reviewedFormalDeletionHeadroom.routes.find(
+        (candidate) => JSON.stringify(candidate.path) === JSON.stringify(route),
+      );
+      const current = deletion?.limits[metric] ?? restoredLimit;
       if (restoration && Object.hasOwn(restoration.limits, metric)) {
         assert.equal(restoration.previousLimits[metric], value);
         assert.ok(restoration.observed[metric] > value);
-        assert.ok(current >= restoration.observed[metric]);
-        assert.ok(current - restoration.observed[metric] <= 250);
+        assert.ok(restoredLimit >= restoration.observed[metric]);
+        assert.ok(restoredLimit - restoration.observed[metric] <= 250);
         const changed = structuredClone(policy);
         changed.reviewedRoleRestorationHeadroom.routes.find(
           (candidate) =>
             JSON.stringify(candidate.path) === JSON.stringify(route),
-        ).limits[metric] = current + 1;
+        ).limits[metric] = restoredLimit + 1;
         assert.throws(
           () => reviewedRouteLimit(changed, route, metric),
           /unreviewed role restoration route or metric/,
@@ -411,6 +415,16 @@ test("publication route headroom applies only to seven full paths and fifteen re
     }
     for (const [metric, original] of Object.entries(policy.nonReaderLimits)) {
       if (Object.hasOwn(limits, metric)) continue;
+      const deletion = policy.reviewedFormalDeletionHeadroom.routes.find(
+        (candidate) => JSON.stringify(candidate.path) === JSON.stringify(route),
+      );
+      if (deletion && Object.hasOwn(deletion.limits, metric)) {
+        assert.equal(
+          reviewedRouteLimit(policy, route, metric),
+          deletion.limits[metric],
+        );
+        continue;
+      }
       if (
         JSON.stringify(route) ===
           JSON.stringify(
@@ -512,4 +526,97 @@ test("only exact locked SDK entry aliases normalize in reviewed route identity",
       134500,
     );
   }
+});
+
+test("formal deletion revision calibrates only thirteen measured paths and twenty-nine metrics", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const entries = policy.reviewedFormalDeletionHeadroom.routes;
+  assert.equal(entries.length, 13);
+  assert.equal(
+    entries.reduce((n, item) => n + Object.keys(item.limits).length, 0),
+    29,
+  );
+  const find = (entries, route) =>
+    entries.find(
+      (entry) => JSON.stringify(entry.path) === JSON.stringify(route),
+    );
+  for (const { path: route, previousLimits, observed, limits } of entries) {
+    const publication = find(
+      policy.reviewedPublicationRouteHeadroom.routes,
+      route,
+    );
+    const restoration = find(
+      policy.reviewedRoleRestorationHeadroom.routes,
+      route,
+    );
+    for (const [metric, value] of Object.entries(limits)) {
+      const earlier =
+        restoration?.limits[metric] ??
+        publication?.limits[metric] ??
+        (JSON.stringify(route) ===
+          JSON.stringify(
+            policy.reviewedAuthEditorialCompressionRevision.path,
+          ) && metric === "largestDynamicRouteBrotliBytes"
+          ? 118250
+          : policy.nonReaderLimits[metric]);
+      assert.equal(previousLimits[metric], earlier);
+      assert.ok(
+        observed[metric] > earlier &&
+          value >= observed[metric] &&
+          value - observed[metric] <= 250,
+      );
+      assert.equal(reviewedRouteLimit(policy, route, metric), value);
+      assert.ok(value + 1 > reviewedRouteLimit(policy, route, metric));
+      const raised = structuredClone(policy);
+      find(raised.reviewedFormalDeletionHeadroom.routes, route).limits[metric] =
+        value + 1;
+      assert.throws(
+        () => reviewedRouteLimit(raised, route, metric),
+        /unreviewed formal deletion route or metric/,
+      );
+      for (const unrelated of [
+        ["unknown", ...route],
+        [...route, "unknown"],
+        [...route.slice(0, -1), "unknown"],
+      ]) {
+        assert.equal(
+          reviewedRouteLimit(policy, unrelated, metric),
+          policy.nonReaderLimits[metric],
+        );
+        assert.ok(
+          policy.nonReaderLimits[metric] + 1 >
+            reviewedRouteLimit(policy, unrelated, metric),
+        );
+      }
+    }
+    for (const [metric, original] of Object.entries(policy.nonReaderLimits)) {
+      if (Object.hasOwn(limits, metric)) continue;
+      assert.equal(
+        reviewedRouteLimit(policy, route, metric),
+        restoration?.limits[metric] ?? publication?.limits[metric] ?? original,
+      );
+    }
+  }
+  const unknownPath = structuredClone(policy);
+  unknownPath.reviewedFormalDeletionHeadroom.routes[0].path = ["unknown"];
+  assert.throws(
+    () =>
+      reviewedRouteLimit(
+        unknownPath,
+        ["unknown"],
+        "largestDynamicRouteGzipBytes",
+      ),
+    /unreviewed formal deletion route or metric/,
+  );
+  const unknownMetric = structuredClone(policy);
+  unknownMetric.reviewedFormalDeletionHeadroom.routes[0].limits.unknown = 123;
+  assert.throws(
+    () =>
+      reviewedRouteLimit(
+        unknownMetric,
+        entries[0].path,
+        "largestDynamicRouteGzipBytes",
+      ),
+    /unreviewed formal deletion route or metric/,
+  );
 });

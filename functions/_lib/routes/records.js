@@ -17,6 +17,7 @@ import {
   governancePath,
   handleGovernance,
   governanceMutation,
+  approvedRecordDeletionReauthResponse,
   actorGate,
 } from "./governance.js";
 import {
@@ -1535,7 +1536,20 @@ export async function handleRecordsRoute(request, env, path) {
   if (!isRecordMutation(request.method, path))
     return dispatchRecordsRoute(request, env, path);
   const auth = await withAuth(request, env);
-  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.error) {
+    const deletion =
+      request.method === "DELETE" && path.match(/^\/api\/records\/(\d+)$/);
+    if (deletion && auth.recentRequired) {
+      const response = await approvedRecordDeletionReauthResponse(
+        request,
+        env,
+        auth,
+        Number(deletion[1]),
+      );
+      if (response) return response;
+    }
+    return errorResponse(auth.error, auth.status);
+  }
   if (
     !request.headers.get("Idempotency-Key") ||
     !request.headers.get("If-Match")

@@ -460,6 +460,51 @@ export async function handleGovernance(request, env, route, idempotent) {
   );
 }
 /** Bind exact requested mutation, current target revision and actual authority inside the D1 batch. */
+// Recovery guidance is limited to already-approved formal record deletion.
+// This response does not authorize the mutation or reserve an idempotency key.
+export async function approvedRecordDeletionReauthResponse(
+  request,
+  env,
+  auth,
+  recordId,
+) {
+  if (
+    !auth.recentRequired ||
+    !auth.recentUser ||
+    !exactRole(auth.recentUser, managerRoles)
+  )
+    return null;
+  const body = await parseBody(request.clone());
+  if (
+    !body ||
+    Object.keys(body).length !== 1 ||
+    !UUID.test(body.governance_request_id || "")
+  )
+    return null;
+  const row = await current(env.DB, targets.records, recordId);
+  if (
+    !row ||
+    row.status !== "approved" ||
+    !allowedRead(targets.records, auth.recentUser, row, request) ||
+    request.headers.get("If-Match") !== `"${row.revision}"`
+  )
+    return null;
+  const decision = await env.DB.prepare(
+    "SELECT base_sha256 FROM editorial_governance WHERE id=? AND target_type='record' AND target_id=? AND operation='delete' AND status='approved' AND base_revision=? AND changes_sha256=?",
+  )
+    .bind(body.governance_request_id, recordId, row.revision, await digest({}))
+    .first();
+  if (!decision || decision.base_sha256 !== (await digest(row))) return null;
+  return jsonResponse(
+    {
+      error: "正式史事删除需要近期身份确认",
+      code: "REAUTH_REQUIRED",
+      purpose: "data_delete",
+    },
+    401,
+  );
+}
+
 export async function governanceMutation(
   request,
   env,
@@ -584,6 +629,22 @@ export async function governanceMutation(
     if (!existing || existing.base_sha256 !== (await digest(live)))
       return { response: needs() };
     const actor = await actorGate(request, u, managerRoles);
+    // Add the proven current session to the existing approved decision gate
+    // only for formal record deletion; all grouped cleanup depends on it.
+    if (target.kind === "record" && operation === "delete" && a.session) {
+      const session = a.session;
+      actor.sql += ` AND EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND s.recent_auth_purpose='data_delete' AND s.recent_auth_at=? AND s.recent_auth_at>=CAST(strftime('%s','now') AS INTEGER)-300 AND s.recent_auth_assurance=? AND (?=0 OR u.role='user' OR (s.assurance='phishing_resistant' AND s.recent_auth_assurance='phishing_resistant')) AND ((s.assurance<>'single' AND s.recent_auth_assurance<>'single') OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))`;
+      actor.args.push(
+        session.id,
+        u.id,
+        u.session_epoch,
+        u.role,
+        session.assurance,
+        session.recentAuthAt,
+        session.recentAuthAssurance,
+        Number(env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true"),
+      );
+    }
     statement = env.DB.prepare(
       `UPDATE editorial_governance SET status='executed',changes_json=NULL,execution_token=?,executed_by=?,execution_revision=?,revision=revision+1,updated_at=datetime('now') WHERE id=? AND target_type=? AND target_id=? AND operation=? AND status='approved' AND base_revision=? AND changes_sha256=? AND ${targetGate(target, operation !== "delete")} AND ${actor.sql}`,
     ).bind(

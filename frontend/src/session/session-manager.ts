@@ -237,7 +237,8 @@ export class SessionManager {
           error.status === 401 &&
           ((path === "/api/auth/password" && init.method === "PUT") ||
             ((recentProofPurpose === "publication" ||
-              recentProofPurpose === "permission_change") &&
+              recentProofPurpose === "permission_change" ||
+              recentProofPurpose === "data_delete") &&
               init.method === "POST" &&
               [
                 "/api/auth/reauth/verify",

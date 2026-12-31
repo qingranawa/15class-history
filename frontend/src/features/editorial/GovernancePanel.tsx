@@ -1,5 +1,6 @@
 import "./governance.css";
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { ApiError } from "@/api/client";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Input, Select, Textarea } from "@/components/ui/controls";
@@ -44,6 +45,14 @@ const requestSchema = z.object({
 });
 const schema = z.object({ items: z.array(requestSchema) });
 type Request = z.infer<typeof requestSchema>;
+type DeletionIntent = {
+  base: string;
+  id: string;
+  decisionRevision: number;
+  revision: number;
+  reference: string | null | undefined;
+  phase: "confirm" | "cancelled" | "confirmed";
+};
 
 const states = {
   pending: "待独立审定",
@@ -121,6 +130,7 @@ export function GovernancePanel({
   refresh,
   beforeExecute,
   protection,
+  renderDeletionConfirmation,
 }: {
   base: string;
   revision: number;
@@ -131,6 +141,10 @@ export function GovernancePanel({
   refresh: () => Promise<unknown>;
   beforeExecute?: () => boolean;
   protection?: { value: number; max: number } | undefined;
+  renderDeletionConfirmation?: (controls: {
+    confirmed: () => void;
+    cancel: () => void;
+  }) => ReactNode;
 }) {
   const version = base.startsWith("/api/record-versions/");
   const committee = base.startsWith("/api/committee-history/");
@@ -150,7 +164,42 @@ export function GovernancePanel({
   const reload = async () => {
     await query.refetch({ throwOnError: true });
   };
-  const save = useSave(refresh);
+  const formalRecord =
+    !!renderDeletionConfirmation && /^\/api\/records\/\d+$/.test(base);
+  const executing = useRef<DeletionIntent | null>(null);
+  const [deletionIntent, setDeletionIntent] = useState<DeletionIntent | null>(
+    null,
+  );
+  const intendedDecision =
+    deletionIntent && items?.find((item) => item.id === deletionIntent.id);
+  const intentStale =
+    !!deletionIntent &&
+    (deletionIntent.base !== base ||
+      deletionIntent.revision !== revision ||
+      !intendedDecision ||
+      intendedDecision.status !== "approved" ||
+      intendedDecision.operation !== "delete" ||
+      !intendedDecision.changes ||
+      Object.keys(intendedDecision.changes).length !== 0 ||
+      intendedDecision.revision !== deletionIntent.decisionRevision ||
+      intendedDecision.base_revision !== revision ||
+      intendedDecision.decision_reference !== deletionIntent.reference ||
+      !canExecute);
+  const save = useSave(refresh, false, (error) => {
+    const intent = executing.current;
+    executing.current = null;
+    if (
+      intent &&
+      error instanceof ApiError &&
+      error.status === 401 &&
+      error.code === "REAUTH_REQUIRED" &&
+      error.reauthPurpose === "data_delete"
+    ) {
+      setDeletionIntent(intent);
+      return true;
+    }
+    return false;
+  });
   return (
     <section className="editorial-form__section editorial-governance">
       <h3>审定及修订程序</h3>
@@ -324,6 +373,21 @@ export function GovernancePanel({
               </SafeForm>
             </>
           )}
+          {intentStale && (
+            <p role="alert">
+              目标史事或批准决定已变化，原身份确认不得继续执行。
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setDeletionIntent(null);
+                  void query.refetch();
+                }}
+              >
+                清除原确认并重新核对
+              </Button>
+            </p>
+          )}
           {!items.length && <p>暂无审定记录。</p>}
           {items.map((item) => {
             const independent = item.requester_id !== identity.id;
@@ -340,6 +404,10 @@ export function GovernancePanel({
               item.status === "stale" ||
               (stale &&
                 (item.status === "pending" || item.status === "approved"));
+            const activeIntent =
+              deletionIntent?.base === base && deletionIntent.id === item.id
+                ? deletionIntent
+                : null;
             const followUp = item.status === "follow_up_pending";
             const bound =
               typeof item.execution_revision === "number" &&
@@ -511,40 +579,114 @@ export function GovernancePanel({
                       目标当前修订已变更，不能执行此申请；请重新申请。
                     </p>
                   ) : (
-                    <Button
-                      type="button"
-                      disabled={save.blocked || !item.changes}
-                      onClick={() => {
-                        if (
-                          !(beforeExecute
-                            ? beforeExecute()
-                            : confirmDiscard()) ||
-                          !window.confirm(
-                            committee && item.operation === "delete"
-                              ? "确认依审定决定归档委员会史？此操作将移出当前列表并保留历史档案，不等于个人信息擦除。"
-                              : "确认执行已审定的" +
-                                  operations[item.operation] +
-                                  "？",
+                    <>
+                      <Button
+                        type="button"
+                        disabled={
+                          save.blocked ||
+                          !item.changes ||
+                          (!!activeIntent &&
+                            (intentStale || activeIntent.phase !== "confirmed"))
+                        }
+                        onClick={() => {
+                          if (
+                            !(beforeExecute
+                              ? beforeExecute()
+                              : confirmDiscard()) ||
+                            !window.confirm(
+                              committee && item.operation === "delete"
+                                ? "确认依审定决定归档委员会史？此操作将移出当前列表并保留历史档案，不等于个人信息擦除。"
+                                : "确认执行已审定的" +
+                                    operations[item.operation] +
+                                    "？",
+                            )
                           )
-                        )
-                          return;
-                        void save.run(() =>
-                          write(
-                            base,
-                            item.operation === "delete" ? "DELETE" : "PUT",
-                            {
-                              ...(item.operation === "delete"
-                                ? {}
-                                : item.changes),
-                              governance_request_id: item.id,
-                            },
-                            revision,
-                          ),
-                        );
-                      }}
-                    >
-                      执行已审定{operations[item.operation]}
-                    </Button>
+                            return;
+                          if (
+                            activeIntent &&
+                            (intentStale || activeIntent.phase !== "confirmed")
+                          )
+                            return;
+                          void save.run(async () => {
+                            // Only this already-approved formal record delete may
+                            // enter the server-directed confirmation flow.
+                            executing.current =
+                              formalRecord &&
+                              item.operation === "delete" &&
+                              item.status === "approved" &&
+                              item.changes &&
+                              Object.keys(item.changes).length === 0
+                                ? {
+                                    base,
+                                    id: item.id,
+                                    revision,
+                                    decisionRevision: item.revision,
+                                    reference: item.decision_reference,
+                                    phase: "confirm",
+                                  }
+                                : null;
+                            if (deletionIntent && !activeIntent)
+                              setDeletionIntent(null);
+                            await write(
+                              base,
+                              item.operation === "delete" ? "DELETE" : "PUT",
+                              {
+                                ...(item.operation === "delete"
+                                  ? {}
+                                  : item.changes),
+                                governance_request_id: item.id,
+                              },
+                              revision,
+                            );
+                            executing.current = null;
+                            if (activeIntent) setDeletionIntent(null);
+                          });
+                        }}
+                      >
+                        执行已审定{operations[item.operation]}
+                      </Button>
+                      {activeIntent &&
+                        !intentStale &&
+                        activeIntent.phase === "confirm" &&
+                        renderDeletionConfirmation?.({
+                          confirmed: () =>
+                            setDeletionIntent({
+                              ...activeIntent,
+                              phase: "confirmed",
+                            }),
+                          cancel: () =>
+                            setDeletionIntent({
+                              ...activeIntent,
+                              phase: "cancelled",
+                            }),
+                        })}
+                      {activeIntent &&
+                        !intentStale &&
+                        activeIntent.phase === "cancelled" && (
+                          <p role="status">
+                            未完成身份确认，原删除决定保留。{" "}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() =>
+                                setDeletionIntent({
+                                  ...activeIntent,
+                                  phase: "confirm",
+                                })
+                              }
+                            >
+                              重新确认身份
+                            </Button>
+                          </p>
+                        )}
+                      {activeIntent &&
+                        !intentStale &&
+                        activeIntent.phase === "confirmed" && (
+                          <p role="status">
+                            身份确认已完成，尚未删除史事。请核对原目标和批准决定，再主动确认执行。
+                          </p>
+                        )}
+                    </>
                   ))}
               </section>
             );

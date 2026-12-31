@@ -796,3 +796,355 @@ for (const [name, load] of [
       }
     },
   );
+
+for (const [name, load] of [
+  ["Worker", async () => (await import("../worker/src/index.js")).default],
+  ["Pages", async () => await import("../functions/api/[[path]].js")],
+]) {
+  test(
+    name +
+      " approved formal record deletion retains actual session and grouped decision boundaries",
+    async () => {
+      const db = new IsolatedD1();
+      db.database.exec(schema);
+      try {
+        for (const [id, role] of [
+          [1, "Chairperson"],
+          [2, "DraftWriter"],
+          [3, "user"],
+          [4, "SupervisorGeneral"],
+        ])
+          db.database
+            .prepare(
+              "INSERT INTO users(id,username,password_hash,role) VALUES(?,?,?,?)",
+            )
+            .run(id, "SYNTHETIC-" + id, "synthetic", role);
+        for (const id of [10, 11, 12, 13]) {
+          db.database
+            .prepare(
+              "INSERT INTO records(id,title,grade,content,author_id,status,revision) VALUES(?,'SYNTHETIC','八上','SYNTHETIC old',2,'approved',1)",
+            )
+            .run(id);
+          db.database
+            .prepare(
+              "INSERT INTO record_versions(record_id,name,body,is_original,status) VALUES(?,'original','SYNTHETIC old',1,'published')",
+            )
+            .run(id);
+        }
+        db.database.exec(
+          "INSERT INTO record_relations(source_record_id,target_record_id,relation_type,created_by) VALUES(11,13,'synthetic',4),(12,13,'synthetic',4); INSERT INTO topics(id,title,summary,status,created_by) VALUES(20,'SYNTHETIC','','published',4); INSERT INTO topic_records(topic_id,record_id,display_order) VALUES(20,11,1),(20,12,2)",
+        );
+        const app = await load();
+        const env = {
+          DB: db,
+          JWT_SECRET: "synthetic-governance-only",
+          ALLOW_RESTRICTED_RECORD_ACCESS: "true",
+          PUBLIC_ARTIFACT_RELEASE_APPROVED: "true",
+        };
+        const origin = "https://synthetic.example";
+        const call = async (
+          method,
+          path,
+          headers,
+          body,
+          revision = 1,
+          key = randomUUID(),
+        ) => {
+          const request = new Request(origin + path, {
+            method,
+            headers: {
+              Origin: origin,
+              "X-Record-Management": "true",
+              "Content-Type": "application/json",
+              "If-Match": '"' + revision + '"',
+              "Idempotency-Key": key,
+              ...headers,
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          });
+          return name === "Worker"
+            ? app.fetch(request, env, {})
+            : app.onRequest({
+                request,
+                env,
+                params: {
+                  path: new URL(request.url).pathname.slice(5).split("/"),
+                },
+                waitUntil() {},
+              });
+        };
+        const old = async (userId) => ({
+          Authorization:
+            "Bearer " + (await signJWT({ userId }, env.JWT_SECRET)),
+        });
+        const approvals = {};
+        for (const id of [10, 11, 12]) {
+          const proposal = await call(
+            "POST",
+            `/api/records/${id}/governance`,
+            await old(4),
+            {
+              operation: "delete",
+              changes: {},
+              reason: "SYNTHETIC reason",
+              major_dispute: false,
+            },
+          );
+          assert.equal(proposal.status, 201);
+          const decision = await proposal.json();
+          const approved = await call(
+            "PUT",
+            `/api/records/${id}/governance/${decision.id}/review`,
+            await old(1),
+            {
+              action: "approve",
+              decision_reference: "SYNTHETIC real decision fixture",
+              review_confirmed: true,
+              collective_confirmed: false,
+            },
+            decision.revision,
+          );
+          assert.equal(approved.status, 200);
+          approvals[id] = decision.id;
+        }
+        const oldDelete = await call(
+          "DELETE",
+          "/api/records/10",
+          await old(4),
+          { governance_request_id: approvals[10] },
+        );
+        assert.equal(oldDelete.status, 200);
+        assert.equal(
+          db.database.prepare("SELECT id FROM records WHERE id=10").get(),
+          undefined,
+        );
+        env.AUTH_UNIFIED_ENABLED = "true";
+        env.AUTH_REQUIRE_STAFF_STRONG_AUTH = "true";
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import(
+            name === "Worker"
+              ? "../worker/src/auth/session-store.js"
+              : "../functions/_lib/auth/session-store.js"
+          );
+        const { completeVerifiedAuthentication } = await import(
+          name === "Worker"
+            ? "../worker/src/auth/session-policy.js"
+            : "../functions/_lib/auth/session-policy.js"
+        );
+        const issue = (userId, strong) =>
+          createInteractiveSession(
+            env,
+            new Request(origin + "/api/auth/login", {
+              method: "POST",
+              headers: { Origin: origin },
+            }),
+            {
+              userId,
+              sessionEpoch: 0,
+              methods: strong ? ["passkey"] : ["password"],
+              assurance: strong ? "phishing_resistant" : "single",
+            },
+          );
+        const manager = await issue(4, true),
+          ordinary = await issue(3, false),
+          revoked = await issue(4, true),
+          low = await issue(4, false);
+        await revokeInteractiveSession(env, {
+          userId: 4,
+          sessionId: revoked.session.id,
+        });
+        const cookie = (session) => ({ Cookie: session.cookie.split(";")[0] });
+        const state = () =>
+          [
+            "records",
+            "record_versions",
+            "record_relations",
+            "topic_records",
+            "editorial_governance",
+            "audit_logs",
+          ].map((table) => db.database.prepare("SELECT * FROM " + table).all());
+        const before = state();
+        const body = { governance_request_id: approvals[11] },
+          key = randomUUID();
+        for (const session of [ordinary, revoked, low]) {
+          assert.ok(
+            [401, 403].includes(
+              (await call("DELETE", "/api/records/11", cookie(session), body))
+                .status,
+            ),
+          );
+          assert.deepEqual(state(), before);
+        }
+        const required = async () => {
+          const result = await call(
+            "DELETE",
+            "/api/records/11",
+            cookie(manager),
+            body,
+            1,
+            key,
+          );
+          assert.equal(result.status, 401);
+          const guidance = await result.json();
+          assert.equal(guidance.code, "REAUTH_REQUIRED");
+          assert.equal(guidance.purpose, "data_delete");
+          assert.equal(
+            db.database
+              .prepare(
+                "SELECT COUNT(*) n FROM editorial_mutations WHERE actor_user_id=4 AND idempotency_key=?",
+              )
+              .get(key).n,
+            0,
+          );
+          assert.deepEqual(state(), before);
+        };
+        await required();
+        assert.equal(
+          (
+            await call("POST", "/api/auth/reauth/start", cookie(manager), {
+              purpose: "data_delete",
+            })
+          ).status,
+          200,
+        );
+        await required();
+        db.database
+          .prepare(
+            "INSERT INTO auth_passkeys(id,user_id,credential_id,public_key,device_type,name,created_at) VALUES('synthetic-credential',4,'synthetic','synthetic','singleDevice','synthetic',?)",
+          )
+          .run(Math.floor(Date.now() / 1000));
+        // Isolated server-verified result fixture; actual WebAuthn ceremony is covered independently.
+        const confirm = (reauthPurpose) =>
+          completeVerifiedAuthentication(
+            env,
+            new Request(origin + "/api/auth/passkeys/reauth/verify", {
+              method: "POST",
+              headers: { ...cookie(manager), Origin: origin },
+            }),
+            {
+              userId: 4,
+              method: "passkey",
+              userVerified: true,
+              verifiedAt: Math.floor(Date.now() / 1000),
+              credentialId: "synthetic-credential",
+              purpose: "reauth",
+              reauthPurpose,
+            },
+          );
+        assert.equal((await confirm("publication")).status, 200);
+        await required();
+        assert.equal((await confirm("data_delete")).status, 200);
+        db.database
+          .prepare("UPDATE auth_sessions SET recent_auth_at=? WHERE id=?")
+          .run(Math.floor(Date.now() / 1000) - 301, manager.session.id);
+        await required();
+        assert.equal((await confirm("data_delete")).status, 200);
+        assert.equal(
+          (await call("DELETE", "/api/records/13", cookie(manager), {})).status,
+          409,
+        );
+        assert.deepEqual(state(), before);
+        assert.equal(
+          (await call("DELETE", "/api/records/11", cookie(manager), body, 2))
+            .status,
+          409,
+        );
+        assert.deepEqual(state(), before);
+        const deleted = await call(
+          "DELETE",
+          "/api/records/11",
+          cookie(manager),
+          body,
+          1,
+          key,
+        );
+        assert.equal(deleted.status, 200, await deleted.clone().text());
+        assert.equal(
+          db.database.prepare("SELECT id FROM records WHERE id=11").get(),
+          undefined,
+        );
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM record_versions WHERE record_id=11",
+            )
+            .get().n,
+          0,
+        );
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM record_relations WHERE source_record_id=11 OR target_record_id=11",
+            )
+            .get().n,
+          0,
+        );
+        assert.equal(
+          db.database
+            .prepare("SELECT COUNT(*) n FROM topic_records WHERE record_id=11")
+            .get().n,
+          0,
+        );
+        assert.equal(
+          db.database
+            .prepare("SELECT status FROM editorial_governance WHERE id=?")
+            .get(approvals[11]).status,
+          "executed",
+        );
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM audit_logs WHERE action='delete_record' AND target_id=11",
+            )
+            .get().n,
+          1,
+        );
+        const retained = db.database
+          .prepare(
+            "SELECT reason,decision_reference,changes_json FROM editorial_governance WHERE id=?",
+          )
+          .get(approvals[11]);
+        assert.equal(retained.decision_reference, null);
+        assert.equal(retained.changes_json, null);
+        assert.equal(retained.reason, "依法删除：原理由不另存");
+        assert.ok(
+          db.database.prepare("SELECT id FROM records WHERE id=13").get(),
+        );
+        const after = state();
+        assert.equal(
+          (
+            await call(
+              "DELETE",
+              "/api/records/11",
+              cookie(manager),
+              body,
+              1,
+              key,
+            )
+          ).status,
+          200,
+        );
+        assert.deepEqual(state(), after);
+        const batch = db.batch.bind(db);
+        db.batch = async (statements) => {
+          db.batch = batch;
+          db.database
+            .prepare("UPDATE auth_sessions SET idle_expires_at=? WHERE id=?")
+            .run(Math.floor(Date.now() / 1000) - 1, manager.session.id);
+          return batch(statements);
+        };
+        assert.equal(
+          (
+            await call("DELETE", "/api/records/12", cookie(manager), {
+              governance_request_id: approvals[12],
+            })
+          ).status,
+          409,
+        );
+        assert.deepEqual(state(), after);
+      } finally {
+        db.close();
+      }
+    },
+  );
+}

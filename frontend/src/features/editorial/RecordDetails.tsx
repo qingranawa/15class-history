@@ -42,6 +42,7 @@ import {
   type Version,
 } from "./record-workspace-common";
 const PublicationForm = lazy(() => import("./PublicationForm"));
+const DeletionReauth = lazy(() => import("./PublicationReauth"));
 type EditorTarget = "new-version" | number;
 type VersionMutation = (action: () => Promise<void>) => void;
 function VersionForm({
@@ -787,6 +788,11 @@ export function RecordDetails({
           canRequestDelete={supervisor}
           canExecute={supervisor}
           refresh={finish}
+          renderDeletionConfirmation={(controls) => (
+            <Suspense fallback={<LoadingState label="正在加载身份确认" />}>
+              <DeletionReauth purpose="data_delete" {...controls} />
+            </Suspense>
+          )}
         />
       )}
       {row.status !== "approved" && supervisor && mode !== "review" && (
