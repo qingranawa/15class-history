@@ -483,6 +483,15 @@
   .account-center
     nav.site-breadcrumb.site-breadcrumb--mobile-parent
     li:nth-last-child(2) {
+    width: 100%;
     max-width: 100%;
+    justify-content: flex-end;
+  }
+  .account-center
+    nav.site-breadcrumb.site-breadcrumb--mobile-parent
+    li:nth-last-child(2)
+    a {
+    flex: 0 0 auto;
+    max-width: calc(100% - 12px);
   }
 }
