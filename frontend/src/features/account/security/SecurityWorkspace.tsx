@@ -20,6 +20,13 @@ import {
   pendingSchema,
 } from "./auth-ui-contract";
 import qrcode from "qrcode-generator";
+function passkeyStorageLabel(deviceType: string, backedUp: boolean): string {
+  if (deviceType === "singleDevice" && !backedUp) return "设备绑定";
+  if (deviceType === "multiDevice")
+    return backedUp ? "可同步 · 已备份" : "可同步 · 尚未备份";
+  return "存储状态未知";
+}
+
 const passkeysSchema = z.object({
   items: z.array(
     z.object({
@@ -605,7 +612,7 @@ export default function SecurityWorkspace({
           {enabled?.passkey && (
             <Panel
               heading="我的通行密钥"
-              description="可以登记多个独立通行密钥；撤销后不可再用于登录。"
+              description="可以登记多个独立通行密钥；撤销后不可再用于登录。备份状态来自凭据最近一次登记或验证，不代表已在多台设备使用。"
             >
               {readState(passkeys, (item) => (
                 <Row
@@ -615,7 +622,8 @@ export default function SecurityWorkspace({
                     dateTime(item.createdAt) +
                     " 登记 · 最近使用：" +
                     dateTime(item.lastUsedAt) +
-                    (item.backedUp ? " · 已同步" : " · 设备绑定")
+                    " · " +
+                    passkeyStorageLabel(item.deviceType, item.backedUp)
                   }
                 >
                   <Button

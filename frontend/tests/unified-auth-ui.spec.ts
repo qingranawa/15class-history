@@ -98,7 +98,7 @@ test("security center shows real response metadata without inventing unknown dev
               email: { masked: "s***@example.test", verified: true },
               mfa: {
                 totpEnabled: true,
-                passkeyCount: 2,
+                passkeyCount: 5,
                 recoveryCodesRemaining: 8,
               },
               policy: { requiredMethods: [], enrollmentRequired: false },
@@ -133,6 +133,33 @@ test("security center shows real response metadata without inventing unknown dev
                   deviceType: "singleDevice",
                   backedUp: false,
                   transports: ["usb"],
+                },
+                {
+                  id: "pass-three",
+                  name: "合成未备份通行密钥",
+                  createdAt: seconds,
+                  lastUsedAt: null,
+                  deviceType: "multiDevice",
+                  backedUp: false,
+                  transports: ["internal"],
+                },
+                {
+                  id: "pass-four",
+                  name: "合成未知通行密钥",
+                  createdAt: seconds,
+                  lastUsedAt: null,
+                  deviceType: "unknown",
+                  backedUp: true,
+                  transports: [],
+                },
+                {
+                  id: "pass-five",
+                  name: "合成矛盾状态通行密钥",
+                  createdAt: seconds,
+                  lastUsedAt: null,
+                  deviceType: "singleDevice",
+                  backedUp: true,
+                  transports: [],
                 },
               ],
             },
@@ -169,6 +196,11 @@ test("security center shows real response metadata without inventing unknown dev
   await page.goto("/account?tab=security");
   await expect(page.getByText("合成手机通行密钥")).toBeVisible();
   await expect(page.getByText("合成硬件密钥")).toBeVisible();
+  await expect(page.getByText(/可同步 · 已备份$/)).toHaveCount(1);
+  await expect(page.getByText(/可同步 · 尚未备份$/)).toHaveCount(1);
+  await expect(page.getByText(/ · 设备绑定$/)).toHaveCount(1);
+  await expect(page.getByText(/存储状态未知$/)).toHaveCount(2);
+  await expect(page.getByText(/不代表已在多台设备使用/)).toBeVisible();
   await expect(page.getByText("合成浏览器 · 当前会话")).toBeVisible();
   await expect(page.getByRole("button", { name: "注销其他会话" })).toHaveCount(
     0,
