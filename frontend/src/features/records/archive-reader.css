@@ -299,3 +299,5 @@ dialog.archive-reader {
   .archive-reader-article h3 { font-size: 1.6rem; }
   .archive-relations ul { grid-template-columns: minmax(0, 1fr); }
 }
+
+.archive-record-breadcrumb { max-inline-size: 42rem; margin-inline: auto; }

@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react";
-import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 
 import "./information.css";
 
@@ -36,7 +36,18 @@ export function InformationLayout({
             : "archive-information-layout archive-information"
       }
     >
-      {!isRecruitment && <HomeReturnLink className="information-home-link" />}
+      {!isRecruitment && (
+        <Breadcrumb
+          current={
+            {
+              guide: "使用指南",
+              contribute: "投稿指南",
+              mcp: "Agent MCP 接入",
+            }[page as "guide" | "contribute" | "mcp"]
+          }
+          className="information-home-link"
+        />
+      )}
       {isRecruitment ? (
         <article className="join-recruitment" aria-label="加入我们">
           {children}

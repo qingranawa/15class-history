@@ -101,9 +101,9 @@
   },
   "browserAnonymousJavaScriptRawBytes": 474600,
   "nonReaderLimits": {
-    "largestDynamicRouteRawBytes": 391900,
-    "largestDynamicRouteGzipBytes": 133600,
-    "largestDynamicRouteBrotliBytes": 117100,
+    "largestDynamicRouteRawBytes": 394000,
+    "largestDynamicRouteGzipBytes": 134500,
+    "largestDynamicRouteBrotliBytes": 118000,
     "largestAsyncChunkRawBytes": 88064,
     "largestAsyncChunkGzipBytes": 28850,
     "largestAsyncChunkBrotliBytes": 25970
@@ -127,5 +127,19 @@
     "node_modules/@embedpdf/engine/workers/inline-transport.js": 1016900,
     "node_modules/@jitl/quickjs-singlefile-browser-release-sync/dist/emscripten-module.browser-VTL2UBYQ.mjs": 721600,
     "src/features/principle/PrincipleViewer.tsx": 1489000
+  },
+  "reviewedBreadcrumbRouteHeadroomRevision": {
+    "approvedAt": "2026-12-30T23:30:00+08:00",
+    "reviewedMain": "7aae3b670205b45a2ed129bb480e604352e926b0",
+    "measuredCandidate": "2de80470672bd8ffea336702d06e7475c91e1e6d",
+    "observedRouteRawBytes": 393561,
+    "observedRouteGzipBytes": 134226,
+    "observedRouteBrotliBytes": 117623,
+    "previousLimits": {
+      "largestDynamicRouteRawBytes": 391900,
+      "largestDynamicRouteGzipBytes": 133600,
+      "largestDynamicRouteBrotliBytes": 117100
+    },
+    "scope": "User-directed narrowly rounded non-reader dynamic route budgets after shared breadcrumb bundle graph measurement; all other limits, frozen startup and total artifact, security and validation checks unchanged"
   }
 }

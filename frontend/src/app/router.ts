@@ -18,11 +18,7 @@ const AccountRoute = lazy(() =>
 const AdminRoute = lazy(() =>
   import("../routes/admin").then(({ AdminRoute }) => ({ default: AdminRoute })),
 );
-const LoginRoute = lazy(() =>
-  import("@/features/account/LoginPage").then(({ LoginPage }) => ({
-    default: LoginPage,
-  })),
-);
+const LoginRoute = lazy(() => import("@/features/account/PublicLoginPage"));
 const PrincipleRoute = lazy(() =>
   import("../routes/principle").then(({ PrincipleRoute }) => ({
     default: PrincipleRoute,

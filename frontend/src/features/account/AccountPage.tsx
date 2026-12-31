@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import {
   lazy,
   Suspense,
@@ -1022,6 +1023,7 @@ export function AccountPage() {
     const current = pathname + search + hash;
     return (
       <section className="account-guard" aria-labelledby="account-title">
+        <Breadcrumb current="个人事务中心" />
         <h1 id="account-title">账户</h1>
         <p>
           账户页需要登录。
@@ -1042,6 +1044,11 @@ export function AccountPage() {
       key={`${identity.id}:${snapshot.epoch}`}
     >
       <header className="account-header">
+        <Breadcrumb
+          mobileParentOnly={tickets}
+          parents={tickets ? [{ label: "个人事务中心", to: "/account" }] : []}
+          current={tickets ? "我的工单" : "个人事务中心"}
+        />
         <p className="account-kicker">个人档案</p>
         <h1 id="account-title">账户设置</h1>
         <p className="account-secondary">

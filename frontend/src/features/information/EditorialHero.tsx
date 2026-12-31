@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import "./editorial-hero.css";
 
 type EditorialHeroProps = {
@@ -29,7 +29,8 @@ export function EditorialHero({
     <header
       className={`editorial-hero ${join ? "join-hero" : "rights-hero editorial-hero--full"}`}
     >
-      <HomeReturnLink
+      <Breadcrumb
+        current={join ? "加入我们" : "权利保障"}
         className={`editorial-hero__back ${join ? "join-hero__back" : "rights-hero-back"}`}
       />
       <div

@@ -1,7 +1,7 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { Link, useLocation } from "react-router";
 import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
 import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
-import { ArrowLeft } from "lucide-react";
 import { editorialEntryMode, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { appBrowserCredentials } from "@/session/browser-credentials";
@@ -41,6 +41,7 @@ export function SubmitRoute() {
   }, []);
   return (
     <div className="editorial-shell editorial-submission">
+      <Breadcrumb current="提交草稿" />
       {snapshot.status === "restoring" ? (
         <LoadingState label="正在检查登录状态…" />
       ) : snapshot.identity ? (
@@ -118,10 +119,15 @@ function Workbench({ own, search }: { own: boolean; search: LegacySearch }) {
   return (
     <div className="editorial-shell">
       <header className="editorial-header">
-        <Link className="text-link" to={own ? "/account" : "/admin"}>
-          <ArrowLeft size={18} strokeWidth={1.75} aria-hidden="true" />{" "}
-          {own ? "返回账户" : "返回管理工作台"}
-        </Link>
+        <Breadcrumb
+          parents={[
+            {
+              label: own ? "个人事务中心" : "管理工作台",
+              to: own ? "/account" : "/admin",
+            },
+          ]}
+          current={own ? "本人列传" : "编纂工作台"}
+        />
         <h1>{own ? "本人列传" : "编纂工作台"}</h1>
         <p>
           {identity.username} · {own ? "班级身份" : identity.role} ·{" "}
@@ -191,6 +197,15 @@ export function EditorialEntry() {
   if (!snapshot.identity)
     return (
       <section className="editorial-shell editorial-panel">
+        <Breadcrumb
+          parents={[
+            {
+              label: own ? "个人事务中心" : "管理工作台",
+              to: own ? "/account" : "/admin",
+            },
+          ]}
+          current={own ? "本人列传" : "编纂工作台"}
+        />
         <h1>{own ? "本人列传" : "编纂工作台"}</h1>
         <p>
           {own

@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { Link, useNavigate } from "react-router";
 import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
 import {
@@ -161,6 +162,10 @@ function PersonOverlay({
     >
       {person ? (
         <article className="archive-person-detail">
+          <Breadcrumb
+            parents={[{ label: "相关人物", to: "/?view=characters" }]}
+            current={person.name}
+          />
           <h3>{person.name}</h3>
           {supervisor && (
             <Suspense fallback={null}>

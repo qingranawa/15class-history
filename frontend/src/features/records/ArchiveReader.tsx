@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { Link } from "react-router";
 import { useArchiveHref, useArchiveHistoryState } from "./records-navigation";
 import { Dialog } from "@/components/ui/dialog";
@@ -291,6 +292,22 @@ export function ArchiveReader({
       }}
     >
       <ReadingProgress />
+      <Breadcrumb
+        className="archive-record-breadcrumb"
+        parents={
+          result
+            ? [
+                {
+                  label: { zhengshi: "正史", waishi: "外史", xishi: "戏史" }[
+                    result.record.type
+                  ],
+                  to: "/?view=" + result.record.type,
+                },
+              ]
+            : []
+        }
+        current={result?.record.title ?? "史事详情"}
+      />
       {result ? (
         <>
           <RecordVersions
