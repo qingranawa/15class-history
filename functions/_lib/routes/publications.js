@@ -125,16 +125,22 @@ async function body(r) {
   if (!v || typeof v !== "object" || Array.isArray(v)) fail("请求体格式错误");
   return v;
 }
-async function auth(r, e, required = false) {
+async function auth(r, e, required = false, allowNoticeSession = false) {
   const h = r.headers.get("Authorization");
-  if (!h) {
+  const noticeSession = allowNoticeSession && !h;
+  if (!h && !noticeSession) {
     if (required) fail("请先登录", 401, "unauthenticated");
     return null;
   }
-  if (!/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(h)) forbidden();
+  if (!noticeSession && !/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(h))
+    forbidden();
   const a = await withAuth(r, e);
   if (a.error) fail(a.error, a.status, "unauthenticated");
-  if (a.credentialType === "plugin") forbidden();
+  if (
+    a.credentialType === "plugin" ||
+    (noticeSession && a.credentialType !== "interactive")
+  )
+    forbidden();
   const u = a.user;
   if (
     !(await first(
@@ -151,7 +157,14 @@ async function auth(r, e, required = false) {
         u.roster_exam_no,
       )
     : null;
-  return { ...u, member: !!m, sessionHash: await digest(h.slice(7)) };
+  return {
+    ...u,
+    member: !!m,
+    sessionHash: h ? await digest(h.slice(7)) : null,
+    ...(allowNoticeSession && a.credentialType === "interactive"
+      ? { noticeSessionId: a.session.id }
+      : {}),
+  };
 }
 async function adminAuth(r, e) {
   const u = await auth(r, e, true);
@@ -1425,7 +1438,22 @@ async function notices(e, r, u, tail, url) {
       );
     if (!row) notFound();
     const s = parse(row.public_json),
-      g = actor(u);
+      g = u.noticeSessionId
+        ? {
+            // Revalidate the same server-verified session within the existing
+            // visibility- and version-bound recipient acknowledgement.
+            sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.role=? AND u.roster_exam_no IS ? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND s.revoked_at IS NULL AND s.expires_at>? AND s.idle_expires_at>? AND (?=0 OR EXISTS(SELECT 1 FROM class_roster WHERE exam_no=u.roster_exam_no AND bound_at IS NOT NULL AND revoked_at IS NULL)))",
+            args: [
+              u.noticeSessionId,
+              u.id,
+              u.role,
+              u.roster_exam_no ?? null,
+              Math.floor(Date.now() / 1000),
+              Math.floor(Date.now() / 1000),
+              u.member ? 1 : 0,
+            ],
+          }
+        : actor(u);
     await stmt(
       e,
       "INSERT OR IGNORE INTO publication_notice_reads(user_id,kind,publication_id,version_id,read_at) SELECT ?,?,?,?,? WHERE " +
@@ -1563,7 +1591,14 @@ export async function handlePublications(request, env, path) {
       return await notices(
         env,
         request,
-        await auth(request, env, true),
+        // Only the existing owner notice list and acknowledgement accept the website session.
+        await auth(
+          request,
+          env,
+          true,
+          (method === "GET" && parts.length === 1) ||
+            (method === "PUT" && parts.length === 3 && parts[2] === "read"),
+        ),
         parts.slice(1),
         url,
       );

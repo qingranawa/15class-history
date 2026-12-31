@@ -430,6 +430,47 @@ export class SessionManager {
     this.rotateSession(identity, "authenticated");
   }
 
+  // Explicit return hint is not authentication: verify the server's concrete
+  // interactive session and then its existing session-bound identity policy.
+  async restoreReturnedSession(signal: AbortSignal): Promise<SessionSnapshot> {
+    if (signal.aborted || !this.credentials.isSiteScope?.()) throw abortError();
+    const prior = this.credentials.getAccessToken();
+    const epoch = this.credentials.scopeEpoch;
+    this.observedScopeEpoch = epoch ?? 0;
+    this.credentialToken = prior;
+    const restoring = this.rotateSession(null, "restoring");
+    const sameScope = () =>
+      this.credentials.isSiteScope?.() &&
+      this.credentials.scopeEpoch === epoch &&
+      this.credentials.getAccessToken() === prior &&
+      this.isCurrent(restoring);
+    const stillCurrent = () => !signal.aborted && sameScope();
+    try {
+      const { session } = await this.createClient(() => null).request(
+        "/api/auth/security",
+        z.object({ session: z.object({ id: z.uuid() }) }),
+        { signal },
+      );
+      if (!stillCurrent()) throw abortError();
+      const marker = "cookie-session:" + session.id;
+      const identity = await this.createClient(() => marker).request(
+        "/api/auth/me",
+        sessionIdentitySchema,
+        { signal },
+      );
+      if (!stillCurrent()) throw abortError();
+      if (!this.credentials.replaceSiteToken?.(prior, marker))
+        throw new Error("浏览器无法保存会话标识");
+      this.credentialToken = marker;
+      this.initialRestoreStarted = true;
+      return this.rotateSession(identity, "authenticated");
+    } catch (error) {
+      if (stillCurrent()) this.restoreFailed(error);
+      else if (signal.aborted && sameScope()) this.invalidate();
+      throw error;
+    }
+  }
+
   replaceCurrentToken(nextToken: string): void {
     if (
       this.currentSnapshot.status !== "authenticated" ||

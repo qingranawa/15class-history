@@ -59,6 +59,7 @@ export interface SessionContextValue {
     turnstileToken?: string,
   ): Promise<AuthOutcome | void>;
   completeAuthentication(outcome: AuthOutcome): Promise<void>;
+  restoreReturnedSession(signal: AbortSignal): Promise<void>;
   signOut(): Promise<boolean>;
   retryRestore(): void;
   replaceCurrentToken(nextToken: string): void;
@@ -179,6 +180,16 @@ export function SessionProvider({ children, manager }: SessionProviderProps) {
     [activeManager, managerForSignIn],
   );
 
+  const restoreReturnedSession = useCallback(
+    async (signal: AbortSignal) => {
+      const returningManager = await managerForSignIn(signal);
+      if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
+      await returningManager.restoreReturnedSession(signal);
+      if (!activeManager && !signal.aborted) setLoadedManager(returningManager);
+    },
+    [activeManager, managerForSignIn],
+  );
+
   const signOut = useCallback(
     () => activeManager?.signOut(snapshot) ?? Promise.resolve(false),
     [activeManager, snapshot],
@@ -211,6 +222,7 @@ export function SessionProvider({ children, manager }: SessionProviderProps) {
       signInSite,
       signInAdmin,
       completeAuthentication,
+      restoreReturnedSession,
       signOut,
       retryRestore,
       replaceCurrentToken,
@@ -225,6 +237,7 @@ export function SessionProvider({ children, manager }: SessionProviderProps) {
       signInSite,
       signInAdmin,
       completeAuthentication,
+      restoreReturnedSession,
       signOut,
       replaceCurrentToken,
     ],

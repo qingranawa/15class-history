@@ -414,7 +414,7 @@ async function finish(request, env) {
   const payload = await result.clone().json();
   if (payload.status !== "authenticated") return result;
   const headers = new Headers(result.headers);
-  headers.set("Location", origin + "/account");
+  headers.set("Location", origin + "/account?auth_return=social");
   headers.append(
     "Set-Cookie",
     finishCookie + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0",

@@ -1141,6 +1141,60 @@ function McpConnectionPanel({
   );
 }
 
+function SocialReturn() {
+  const { restoreReturnedSession } = useSession();
+  const [params, setParams] = useSearchParams();
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const restore = useRef(restoreReturnedSession);
+  const finish = useRef(() => {});
+  useEffect(() => {
+    restore.current = restoreReturnedSession;
+  }, [restoreReturnedSession]);
+  useEffect(() => {
+    finish.current = () => {
+      const next = new URLSearchParams(params);
+      next.delete("auth_return");
+      setParams(next, { replace: true });
+    };
+  }, [params, setParams]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void restore.current(controller.signal).then(
+      () => {
+        if (!controller.signal.aborted) finish.current();
+      },
+      () => {
+        if (!controller.signal.aborted) setFailed(true);
+      },
+    );
+    return () => controller.abort();
+  }, [attempt]);
+  return (
+    <section className="account-guard" aria-labelledby="social-return-title">
+      <Breadcrumb current="个人事务中心" />
+      <h1 id="social-return-title">确认登录状态</h1>
+      {failed ? (
+        <ErrorState
+          title="未能确认登录状态"
+          description="当前会话未获确认。请重试验证，或返回登录页重新认证。"
+          onRetry={() => {
+            setFailed(false);
+            setAttempt((value) => value + 1);
+          }}
+          recovery={
+            <Link to="/login?redirect=%2Faccount" className="text-link">
+              返回登录
+            </Link>
+          }
+        />
+      ) : (
+        <LoadingState label="正在确认账户会话…" />
+      )}
+    </section>
+  );
+}
+
 export function AccountPage() {
   const { snapshot, signOut } = useSession();
   const { pathname, search, hash } = useLocation();
@@ -1198,6 +1252,7 @@ export function AccountPage() {
     setPasswordSaved(false);
     if (!showMobileList) work.current?.focus({ preventScroll: true });
   }, [selectedTab, showMobileList]);
+  if (params.get("auth_return") === "social") return <SocialReturn />;
   if (snapshot.status === "restoring") return <SettingsSkeleton />;
   const identity = snapshot.identity;
   if (!identity) {

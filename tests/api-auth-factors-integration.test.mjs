@@ -490,6 +490,10 @@ test("Apple form_post validates signed simulated ID token and issues session onl
       finish,
     );
     assert.equal(final.status, 303);
+    assert.equal(
+      final.headers.get("Location"),
+      base + "/account?auth_return=social",
+    );
     assert.ok(extract(final, "__Host-history-session"));
     const replay = await handleAuthSocial(
       req(finish, {}, cookie + "; " + proof),
