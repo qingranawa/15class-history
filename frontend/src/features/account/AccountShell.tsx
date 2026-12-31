@@ -67,6 +67,8 @@ export function accountHref(tab: string, search = "") {
   params.set("tab", tab);
   params.delete("mcp_link");
   params.delete("ticket");
+  params.delete("credential");
+  params.delete("grant");
   return "/account?" + params;
 }
 

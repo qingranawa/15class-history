@@ -294,3 +294,197 @@ test("settings directory has real summaries, long identity wrapping, responsive 
   ).toBeVisible();
   await expect.poll(() => signOuts).toBe(1);
 });
+
+test("authorization detail uses only owned records and deeper ticket parent is explicit", async ({
+  page,
+}, testInfo) => {
+  const credential = "12345678-1234-4434-8234-123456789abc";
+  const grant = "synthetic-public-grant";
+  const ticket = "QR-0123456789abcdef0123456789abcdef";
+  const now = Math.floor(Date.now() / 1000);
+  const row = {
+    case_id: ticket,
+    type: "record_objection",
+    status: "supplement",
+    display_status: "supplement",
+    created_at: "2026-12-29T00:00:00Z",
+    updated_at: "2026-12-29T01:00:00Z",
+  };
+  let writes = 0;
+  await page.addInitScript(() =>
+    localStorage.setItem("site_token", "synthetic-owned-detail"),
+  );
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const send = (json: unknown) => route.fulfill({ json });
+    if (route.request().method() !== "GET") {
+      writes++;
+      return route.fulfill({
+        status: 400,
+        json: { error: "no synthetic writes" },
+      });
+    }
+    if (path === "/api/auth/me")
+      return send({
+        id: 91,
+        username: "synthetic_editor",
+        role: "Chairperson",
+        accessLevel: 5,
+        rosterVerified: true,
+      });
+    if (path === "/api/plugin-credentials")
+      return send([
+        {
+          id: credential,
+          scopes: '["identity:read","records:read"]',
+          created_at: now - 3600,
+          expires_at: now + 3600,
+          revoked_at: null,
+        },
+      ]);
+    if (path === "/api/mcp/public/grants")
+      return send({
+        enabled: true,
+        grants: [
+          {
+            id: grant,
+            client_name: "合成智能体",
+            scope: "history:guide",
+            created_at: now - 3600,
+            expires_at: now + 3600,
+            updated_at: now,
+            revoked: false,
+            client_available: true,
+          },
+        ],
+      });
+    if (path === "/api/rights")
+      return send({
+        open: true,
+        notice_version: "v-synthetic",
+        privacy_notice: "合成告知",
+        types: [],
+        attachments: {
+          max_count: 3,
+          max_bytes: 100000,
+          types: ["application/pdf"],
+        },
+        anonymous_submission_enabled: false,
+        tracking_enabled: true,
+      });
+    if (path === "/api/rights/mine")
+      return send({ items: [row], total: 1, page: 1, page_size: 20 });
+    if (path === "/api/rights/cases/" + ticket)
+      return send({
+        ...row,
+        record_id: null,
+        description: "合成工单内容",
+        feedback: "合成委员会回复",
+        timeline: [
+          {
+            status: "pending",
+            created_at: row.created_at,
+            message: "合成提交",
+          },
+          {
+            status: "supplement",
+            created_at: row.updated_at,
+            message: "合成请求补料",
+          },
+        ],
+        attachments: [],
+        revision: 1,
+        supplements_allowed: true,
+        withdraw_allowed: true,
+      });
+    if (path === "/api/materials")
+      return send([
+        {
+          id: 1,
+          submitter_id: 91,
+          title: "合成稿件",
+          content: "合成内容",
+          decision: "pending",
+          created_at: "2026-12-01",
+        },
+      ]);
+    if (path === "/api/recruitment/my/applications")
+      return send({ items: [], total: 0, page: 1, page_size: 20 });
+    if (path === "/api/publications/notices")
+      return send({ items: [], total: 0, page: 1, page_size: 20 });
+    return route.fulfill({ status: 404, json: { error: "synthetic missing" } });
+  });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/account");
+  const nav = page.getByRole("navigation", { name: "个人事务分类" });
+  await expect(nav.getByText("2 项授权")).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("normal-desktop-dark.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: testInfo.outputPath("normal-mobile-dark.png"),
+    fullPage: true,
+  });
+  await nav.getByRole("link", { name: "账户安全", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "账户安全", level: 1 }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("normal-security-mobile-dark.png"),
+    fullPage: true,
+  });
+  await page.getByRole("link", { name: "个人事务中心", exact: true }).click();
+  await nav.getByRole("link", { name: "应用授权", exact: true }).click();
+  const mcp = page.getByRole("region", { name: "连接班史 MCP" });
+  await mcp.getByRole("link", { name: "查看授权详情" }).click();
+  await expect(page).toHaveURL(/credential=/);
+  await expect(
+    page.getByRole("heading", { name: "授权详情", level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole("list", { name: "本人授权详情" })).toContainText(
+    "读取史事",
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("normal-app-detail-mobile-dark.png"),
+    fullPage: true,
+  });
+  await page
+    .getByRole("link", { name: "应用授权", exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(page).toHaveURL(/tab=apps$/);
+  await page
+    .getByRole("region", { name: "公开智能体授权" })
+    .getByRole("link", { name: "查看授权详情" })
+    .click();
+  await expect(page.getByText("合成智能体", { exact: true })).toBeVisible();
+  await page.goto("/account?tab=apps&grant=unknown");
+  await expect(
+    page.getByText("未找到本人授权记录。该记录不存在或当前账户无权查看。"),
+  ).toBeVisible();
+  await expect(page.getByText("合成智能体", { exact: true })).toHaveCount(0);
+  await page.goto("/account?tab=apps&credential=unknown");
+  await expect(
+    page.getByText("未找到本人授权记录", { exact: true }),
+  ).toBeVisible();
+  await page.goto("/account?tab=tickets&ticket=" + ticket);
+  await expect(page.getByText("合成委员会回复", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("link", { name: "我的工单", exact: true })
+      .filter({ visible: true }),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("normal-ticket-detail-mobile-dark.png"),
+    fullPage: true,
+  });
+  await page
+    .getByRole("link", { name: "我的工单", exact: true })
+    .filter({ visible: true })
+    .click();
+  await expect(page).toHaveURL(/tab=tickets$/);
+  expect(writes).toBe(0);
+});

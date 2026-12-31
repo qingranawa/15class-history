@@ -656,11 +656,13 @@ function CredentialRow({
   now,
   disabled,
   onRevoke,
+  detail = false,
 }: {
   item: McpCredential;
   now: number;
   disabled: boolean;
   onRevoke: (item: McpCredential) => void;
+  detail?: boolean;
 }) {
   const state =
     item.revoked_at !== null
@@ -695,9 +697,17 @@ function CredentialRow({
             撤销于 {credentialTime(item.revoked_at)}
           </p>
         )}
+        {!detail && (
+          <Link
+            className="text-link"
+            to={"/account?tab=apps&credential=" + encodeURIComponent(item.id)}
+          >
+            查看授权详情
+          </Link>
+        )}
         <div className="mcp-credential-controls">
           {scopes ? (
-            <details className="mcp-scope-details">
+            <details className="mcp-scope-details" open={detail || undefined}>
               <summary>授权范围 · {scopes.length} 项</summary>
               <ScopeList scopes={scopes} />
             </details>
@@ -722,7 +732,13 @@ function CredentialRow({
   );
 }
 
-function McpConnectionPanel({ code }: { code: string | null }) {
+function McpConnectionPanel({
+  code,
+  detailId,
+}: {
+  code: string | null;
+  detailId?: string | undefined;
+}) {
   const { snapshot, request } = useSession();
   const [approvalNotice, setApprovalNotice] = useState<McpNotice | null>(null);
   const [revokeNotice, setRevokeNotice] = useState<McpNotice | null>(null);
@@ -991,6 +1007,28 @@ function McpConnectionPanel({ code }: { code: string | null }) {
               />
             ) : !credentials.data ? (
               <LoadingState label="正在读取凭证…" />
+            ) : detailId ? (
+              (() => {
+                const item = credentials.data.find(
+                  (row) => row.id === detailId,
+                );
+                return item ? (
+                  <ul className="mcp-credential-list" aria-label="本人授权详情">
+                    <CredentialRow
+                      item={item}
+                      detail
+                      now={now}
+                      disabled={pending}
+                      onRevoke={setSelected}
+                    />
+                  </ul>
+                ) : (
+                  <EmptyState
+                    title="未找到本人授权记录"
+                    description="该记录不存在或当前账户无权查看。"
+                  />
+                );
+              })()
             ) : (
               <>
                 {active.length > 0 ? (
@@ -1161,11 +1199,26 @@ export function AccountPage() {
     return accountHref(tab, search);
   }
   const ticketDetail = selectedTab === "tickets" && params.has("ticket");
-  const activeLabel = ticketDetail ? "工单详情" : accountLabel(selectedTab);
+  const credentialId =
+    selectedTab === "apps" && !params.has("mcp_link")
+      ? params.get("credential")
+      : null;
+  const grantId =
+    selectedTab === "apps" && !params.has("mcp_link")
+      ? params.get("grant")
+      : null;
+  const appDetail = !!(credentialId || grantId);
+  const activeLabel = ticketDetail
+    ? "工单详情"
+    : appDetail
+      ? "授权详情"
+      : accountLabel(selectedTab);
   const parentParams = new URLSearchParams(search);
   parentParams.delete("tab");
   parentParams.delete("ticket");
   parentParams.delete("mcp_link");
+  parentParams.delete("credential");
+  parentParams.delete("grant");
   const directoryHref =
     "/account" + (parentParams.size ? "?" + parentParams : "");
   function logout() {
@@ -1188,7 +1241,9 @@ export function AccountPage() {
                 { label: "个人事务中心", to: directoryHref },
                 ...(ticketDetail
                   ? [{ label: "我的工单", to: taskLink("tickets") }]
-                  : []),
+                  : appDetail
+                    ? [{ label: "应用授权", to: taskLink("apps") }]
+                    : []),
               ]
         }
         current={showMobileList ? "个人事务中心" : activeLabel}
@@ -1327,8 +1382,19 @@ export function AccountPage() {
           </Panel>
         ) : selectedTab === "apps" ? (
           <>
-            <McpConnectionPanel key={mcpLink} code={mcpLink} />
-            <PublicOAuthManagement />
+            {!grantId && (
+              <McpConnectionPanel
+                key={mcpLink + String(credentialId)}
+                code={mcpLink}
+                detailId={credentialId ?? undefined}
+              />
+            )}
+            {!credentialId && (
+              <PublicOAuthManagement
+                key={grantId ?? "list"}
+                detailId={grantId ?? undefined}
+              />
+            )}
           </>
         ) : selectedTab === "submissions" ? (
           <OwnSubmissions />
