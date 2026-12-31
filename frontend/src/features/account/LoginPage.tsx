@@ -1,8 +1,7 @@
-import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { Link } from "react-router";
 import { useRouteSearch } from "@/app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
 import { SessionNotice } from "@/components/shared/SessionNotice";
@@ -35,16 +34,20 @@ const validUsername = (value: string) =>
 
 function AuthLayout({
   children,
-  registration,
+  navigation,
 }: {
   children: React.ReactNode;
-  registration: boolean;
+  navigation?: React.ReactNode;
 }) {
   const brandTitle = useId();
   return (
     <main className="auth-layout editorial-auth" aria-labelledby={brandTitle}>
       <header className="editorial-auth__mast">
-        <Breadcrumb current={registration ? "注册账户" : "登录账户"} />
+        {navigation ?? (
+          <Link className="auth-layout__back" to="/">
+            <ArrowLeft size={18} aria-hidden="true" /> 返回首页
+          </Link>
+        )}
         <span>{volumeIdentity.verticalTitle} · 账户服务</span>
       </header>
       <div className="editorial-auth__spread">
@@ -76,7 +79,13 @@ function AuthLayout({
   );
 }
 
-export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
+export function LoginPage({
+  mode = "site",
+  renderNavigation,
+}: {
+  mode?: "site" | "admin";
+  renderNavigation?: (registration: boolean) => React.ReactNode;
+}) {
   const { snapshot, signInSite, signInAdmin } = useSession();
   const search = useRouteSearch();
   const id = useId();
@@ -165,7 +174,7 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   }
 
   return (
-    <AuthLayout registration={tab === "register"}>
+    <AuthLayout navigation={renderNavigation?.(tab === "register")}>
       <section
         className="login-page"
         aria-labelledby={

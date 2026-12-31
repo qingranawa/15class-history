@@ -47,3 +47,17 @@ RadioGroup、Switch、Tooltip、DropdownMenu、Badge、Card、Separator 尚无�
 开发环境运行 `npm run dev` 后打开 `/__ui-preview`，可切换明暗主题、查看按钮/表单/标签页/状态及共享对话框。生产构建不渲染此预览路由。
 
 运行 `npm run check:ui-components` 检查页面没有重新引入散落的原生交互控件。`npm run build` 自动执行该检查及项目既有的类型、产物和性能预算检查。
+
+## 前台面包屑导航
+
+`src/components/shared/Breadcrumb.tsx` 是前台独立页面的共同导航组件。首节点固定为首页；传入明确的真实业务父级 `parents: { label, to }[]`，末节点 `current` 仅展示当前名称、不可点击。不得按 URL 片段猜测业务名称。动态名称仅来自已经允许呈现的数据；加载错误或无访问权限时采用泛化名称，不显示内部编号或猜测标题。账户移动子页可选 `mobileParentOnly`，桌面仍显示完整层级，移动只展示最近父级。
+
+覆盖映射：
+
+- 首页 `/` 及卷目切换不显示面包屑；史事、列传、委员会史、专题史及人物阅读工作区按真实档案类别与授权标题构建父级。阅读对话框的关闭、上一篇／下一篇属于独立交互，仍保留。
+- `/announcements`、`/announcements/:id`、`/announcements/documents`、`/announcements/documents/:id`：公告与文件、文件目录及授权动态详情。
+- `/rights`、`/rights/ticket`、全部已有具体办理事项及结果页、`/rights/records`、`/rights/query`、`/rights/report`、监护同意确认和旧路由兼容：权利保障、业务大厅、实际办理事项。
+- `/joinus`、`/joinus/apply` 及个人申请详情：加入我们、岗位申请、本人申请；`/submit`、`/contribute`、`/guide`、`/principle` 独立页。
+- `/login` 的登录及注册状态、`/account` 账户概览与工单、`/mcp-connect`、`/authorize-agent`、`/editorial` 本人列传、未找到页面。管理后台内部工作台、退出编辑、程序性关闭和失败恢复不作为前台普通返回导航移除。
+
+不改变原路由、业务权限、表单和记录数据。
