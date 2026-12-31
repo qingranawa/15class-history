@@ -1786,7 +1786,12 @@ for (const kind of ["worker", "pages"]) {
               request: revokeRequest,
               env,
               params: {
-                path: ["mcp", "public", "grants", "00000000-0000-4000-8000-000000000001"],
+                path: [
+                  "mcp",
+                  "public",
+                  "grants",
+                  "00000000-0000-4000-8000-000000000001",
+                ],
               },
             });
       assert.equal(revoked.status, 200);
