@@ -626,7 +626,13 @@ async function findCase(env, id) {
     .bind(id, now())
     .first();
 }
-async function owner(request, env, row, receipt) {
+async function owner(
+  request,
+  env,
+  row,
+  receipt,
+  allowOwnerDetailSession = false,
+) {
   if (!row || request.headers.get("Authorization")?.startsWith("Bearer hpc_"))
     return null;
   if (
@@ -634,9 +640,12 @@ async function owner(request, env, row, receipt) {
     row.receipt_hash === (await hash(env, "receipt", receipt))
   )
     return { receipt_hash: row.receipt_hash };
-  const a = await auth(request, env, true);
+  const detailSession =
+    allowOwnerDetailSession && !request.headers.has("Authorization");
+  const a = await auth(request, env, !detailSession);
   return !a.response &&
     a.credentialType !== "plugin" &&
+    (!detailSession || a.credentialType === "interactive") &&
     a.user &&
     a.user.id === row.applicant_user_id
     ? a
@@ -3206,7 +3215,14 @@ export async function handleRights(request, env, path) {
       return err("方法不允许", 405);
     const b = request.method === "POST" ? await bodyJSON(request) : {};
     const row = await findCase(env, match[1]);
-    const ownership = await owner(request, env, row, b.receipt_token);
+    // Only the existing owner detail GET uses the verified interactive session.
+    const ownership = await owner(
+      request,
+      env,
+      row,
+      b.receipt_token,
+      request.method === "GET" && !match[2],
+    );
     if (!ownership) return notFound();
     if (
       (!match[2] && request.method === "GET") ||

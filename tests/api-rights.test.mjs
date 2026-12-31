@@ -730,9 +730,12 @@ for (const [name, load] of roots) {
           });
         const ownerSession = await issue(2);
         const staffSession = await issue(4);
-        const listMine = (session) => {
+        const listMine = (session, caseId) => {
+          const path = caseId
+            ? ["rights", "cases", caseId]
+            : ["rights", "mine"];
           const request = new Request(
-            "https://synthetic.invalid/api/rights/mine",
+            "https://synthetic.invalid/api/" + path.join("/"),
             {
               headers: session
                 ? {
@@ -747,7 +750,7 @@ for (const [name, load] of roots) {
             : app.onRequest({
                 request,
                 env: cookieEnv,
-                params: { path: ["rights", "mine"] },
+                params: { path },
               });
         };
         assert.equal((await listMine()).status, 401);
@@ -764,11 +767,29 @@ for (const [name, load] of roots) {
         assert.ok(
           !staffItems.items.some((item) => item.case_id === report.case_id),
         );
+        const oldDetail = await call(
+          "GET",
+          `/api/rights/cases/${report.case_id}`,
+          2,
+        );
+        assert.equal(oldDetail.status, 200);
+        const ownDetail = await listMine(ownerSession, report.case_id);
+        assert.equal(ownDetail.status, 200);
+        assert.deepEqual(await ownDetail.json(), await oldDetail.json());
+        assert.equal(
+          (await listMine(staffSession, report.case_id)).status,
+          404,
+        );
+        assert.equal((await listMine(null, report.case_id)).status, 404);
         await revokeInteractiveSession(cookieEnv, {
           userId: 2,
           sessionId: ownerSession.session.id,
         });
         assert.equal((await listMine(ownerSession)).status, 401);
+        assert.equal(
+          (await listMine(ownerSession, report.case_id)).status,
+          404,
+        );
         const privCred = await call("POST", "/api/plugin-credentials", 1, {
           scopes: ["rights:read", "rights:review"],
           expires_in_seconds: 900,
