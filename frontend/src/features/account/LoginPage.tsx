@@ -32,14 +32,22 @@ const validUsername = (value: string) =>
   value.length <= 50 &&
   !/[\u3400-\u4dbf\u4e00-\u9fff]/.test(value);
 
-function AuthLayout({ children }: { children: React.ReactNode }) {
+function AuthLayout({
+  children,
+  navigation,
+}: {
+  children: React.ReactNode;
+  navigation?: React.ReactNode;
+}) {
   const brandTitle = useId();
   return (
     <main className="auth-layout editorial-auth" aria-labelledby={brandTitle}>
       <header className="editorial-auth__mast">
-        <Link className="auth-layout__back" to="/">
-          <ArrowLeft size={18} aria-hidden="true" /> 返回首页
-        </Link>
+        {navigation ?? (
+          <Link className="auth-layout__back" to="/">
+            <ArrowLeft size={18} aria-hidden="true" /> 返回首页
+          </Link>
+        )}
         <span>{volumeIdentity.verticalTitle} · 账户服务</span>
       </header>
       <div className="editorial-auth__spread">
@@ -71,7 +79,13 @@ function AuthLayout({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
+export function LoginPage({
+  mode = "site",
+  renderNavigation,
+}: {
+  mode?: "site" | "admin";
+  renderNavigation?: (registration: boolean) => React.ReactNode;
+}) {
   const { snapshot, signInSite, signInAdmin } = useSession();
   const search = useRouteSearch();
   const id = useId();
@@ -160,7 +174,7 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout navigation={renderNavigation?.(tab === "register")}>
       <section
         className="login-page"
         aria-labelledby={

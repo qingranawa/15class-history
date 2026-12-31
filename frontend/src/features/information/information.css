@@ -192,7 +192,5 @@
 }
 
 .archive-information-layout > .information-home-link {
-  margin-block-end: 1rem;
-  color: var(--foreground);
-  text-decoration: none;
+  margin-block-end: 0.5rem;
 }

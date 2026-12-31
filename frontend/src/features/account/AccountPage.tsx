@@ -1142,6 +1142,7 @@ export function AccountPage() {
     const current = pathname + search + hash;
     return (
       <section className="account-guard" aria-labelledby="account-title">
+        <Breadcrumb current="个人事务中心" />
         <h1 id="account-title">账户</h1>
         <p>
           账户页需要登录。

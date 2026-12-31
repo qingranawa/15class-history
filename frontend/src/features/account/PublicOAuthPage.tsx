@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ShieldCheck, Link2 } from "lucide-react";
@@ -135,6 +136,10 @@ export function PublicOAuthPage() {
           <Link2 aria-hidden="true" />
         </div>
         <header className="oauth-heading">
+          <Breadcrumb
+            parents={[{ label: "个人事务中心", to: "/account" }]}
+            current="连接智能体"
+          />
           <p className="account-kicker">15班史记 · 官方授权</p>
           <h1 id={title}>连接智能体</h1>
           <p className="account-secondary">确认此应用可以使用哪些班史服务。</p>
@@ -231,9 +236,6 @@ export function PublicOAuthPage() {
             )}
           </div>
         )}
-        <Link className="text-link" to="/account">
-          返回账户设置
-        </Link>
       </section>
     </main>
   );
