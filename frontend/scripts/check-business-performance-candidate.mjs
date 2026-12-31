@@ -236,6 +236,125 @@ function validatePublicationRevision(config) {
   return revision.routes;
 }
 
+const reviewedRestorationRoutes = [
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 138500,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 138541,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 138750,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteRawBytes: 401250,
+      largestDynamicRouteGzipBytes: 142250,
+    },
+    observed: {
+      largestDynamicRouteRawBytes: 401558,
+      largestDynamicRouteGzipBytes: 142253,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 401800,
+      largestDynamicRouteGzipBytes: 142500,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 136750,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 136753,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 137000,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteRawBytes: 397150,
+    },
+    observed: {
+      largestDynamicRouteRawBytes: 397371,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 397600,
+    },
+  },
+];
+function validateRestorationRevision(config, publicationRoutes) {
+  const revision = config.reviewedRoleRestorationHeadroom;
+  sameKeys(
+    revision,
+    ["baseCommit", "measuredPatchSha256", "scope", "routes"],
+    "unexpected role restoration budget revision",
+  );
+  assert.equal(revision.baseCommit, "e14e86c6aaa71bb3b8d035c6bbd8546867817f08");
+  assert.equal(
+    revision.measuredPatchSha256,
+    "0e33f3138c8814eddd551dcd154b7383cd3b919185250fa20a0cd36013de7434",
+  );
+  assert.deepEqual(
+    revision.routes,
+    reviewedRestorationRoutes,
+    "unreviewed role restoration route or metric",
+  );
+  for (const route of revision.routes) {
+    const previous = publicationRoutes.find((candidate) =>
+      samePath(candidate.path, route.path),
+    );
+    assert.ok(previous, "restoration cannot add a new route");
+    for (const [metric, limit] of Object.entries(route.limits)) {
+      assert.equal(previous.limits[metric], route.previousLimits[metric]);
+      assert.ok(
+        route.observed[metric] > route.previousLimits[metric] &&
+          limit >= route.observed[metric] &&
+          limit - route.observed[metric] <= 250,
+      );
+    }
+  }
+  return revision.routes;
+}
+
 export function reviewedRouteLimit(config, path, metric) {
   const revision = config.reviewedAuthEditorialCompressionRevision;
   sameKeys(
@@ -266,7 +385,14 @@ export function reviewedRouteLimit(config, path, metric) {
   assert.equal(revision.previousBrotliLimit, 118000);
   assert.equal(revision.observedRouteBrotliBytes, 118090);
   assert.equal(revision.brotliLimit, 118250);
-  const publication = validatePublicationRevision(config).find((route) =>
+  const publicationRoutes = validatePublicationRevision(config);
+  const restoration = validateRestorationRevision(
+    config,
+    publicationRoutes,
+  ).find((route) => samePath(path, route.path));
+  if (restoration && Object.hasOwn(restoration.limits, metric))
+    return restoration.limits[metric];
+  const publication = publicationRoutes.find((route) =>
     samePath(path, route.path),
   );
   if (publication && Object.hasOwn(publication.limits, metric))

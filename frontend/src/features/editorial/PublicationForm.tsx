@@ -139,6 +139,7 @@ export default function PublicationForm({
           {!stale && reauth === "confirm" && (
             <Suspense fallback={<LoadingState label="正在加载身份确认" />}>
               <PublicationReauth
+                purpose="publication"
                 confirmed={() => setReauth("confirmed")}
                 cancel={() => setReauth("cancelled")}
               />

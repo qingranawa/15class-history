@@ -363,11 +363,36 @@ test("publication route headroom applies only to seven full paths and fifteen re
     routes.reduce((n, route) => n + Object.keys(route.limits).length, 0),
     15,
   );
+  const restorations = policy.reviewedRoleRestorationHeadroom.routes;
+  assert.equal(restorations.length, 4);
+  assert.equal(
+    restorations.reduce((n, route) => n + Object.keys(route.limits).length, 0),
+    5,
+  );
   for (const { path: route, observed, limits } of routes) {
+    const restoration = restorations.find(
+      (candidate) => JSON.stringify(candidate.path) === JSON.stringify(route),
+    );
     for (const [metric, value] of Object.entries(limits)) {
-      assert.equal(reviewedRouteLimit(policy, route, metric), value);
+      const current = restoration?.limits[metric] ?? value;
+      if (restoration && Object.hasOwn(restoration.limits, metric)) {
+        assert.equal(restoration.previousLimits[metric], value);
+        assert.ok(restoration.observed[metric] > value);
+        assert.ok(current >= restoration.observed[metric]);
+        assert.ok(current - restoration.observed[metric] <= 250);
+        const changed = structuredClone(policy);
+        changed.reviewedRoleRestorationHeadroom.routes.find(
+          (candidate) =>
+            JSON.stringify(candidate.path) === JSON.stringify(route),
+        ).limits[metric] = current + 1;
+        assert.throws(
+          () => reviewedRouteLimit(changed, route, metric),
+          /unreviewed role restoration route or metric/,
+        );
+      }
+      assert.equal(reviewedRouteLimit(policy, route, metric), current);
       assert.ok(observed[metric] <= value);
-      assert.ok(value + 1 > reviewedRouteLimit(policy, route, metric));
+      assert.ok(current + 1 > reviewedRouteLimit(policy, route, metric));
       for (const other of [
         ["unknown", ...route],
         [...route, "unknown"],
@@ -417,6 +442,30 @@ test("publication route headroom applies only to seven full paths and fifteen re
       );
     }
   }
+  const unknownRestoration = structuredClone(policy);
+  unknownRestoration.reviewedRoleRestorationHeadroom.routes[0].path = [
+    "unknown",
+  ];
+  assert.throws(
+    () =>
+      reviewedRouteLimit(
+        unknownRestoration,
+        ["unknown"],
+        "largestDynamicRouteGzipBytes",
+      ),
+    /unreviewed role restoration route or metric/,
+  );
+  const unknownRestorationMetric = structuredClone(policy);
+  unknownRestorationMetric.reviewedRoleRestorationHeadroom.routes[0].limits.unreviewed = 200000;
+  assert.throws(
+    () =>
+      reviewedRouteLimit(
+        unknownRestorationMetric,
+        routes[0].path,
+        "largestDynamicRouteGzipBytes",
+      ),
+    /unreviewed role restoration route or metric/,
+  );
   const unknownMetric = structuredClone(policy);
   unknownMetric.reviewedPublicationRouteHeadroom.routes[0].limits.unreviewed = 200000;
   assert.throws(

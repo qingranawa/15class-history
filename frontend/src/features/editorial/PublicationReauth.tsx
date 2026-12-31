@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod/mini";
+import type { RecentProofPurpose } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
@@ -17,9 +18,11 @@ const methodsSchema = z.extend(transactionSchema, {
   methods: z.array(z.string()),
 });
 export default function PublicationReauth({
+  purpose,
   confirmed,
   cancel,
 }: {
+  purpose: RecentProofPurpose;
   confirmed: () => void;
   cancel: () => void;
 }) {
@@ -41,7 +44,11 @@ export default function PublicationReauth({
         : null;
   async function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (operation.current) return;
+    if (
+      operation.current ||
+      (purpose !== "publication" && purpose !== "permission_change")
+    )
+      return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const proof = String(data.get("proof") ?? "");
@@ -53,14 +60,14 @@ export default function PublicationReauth({
     const signal = controller.signal;
     const request = (body: unknown) => ({
       ...json(body, signal),
-      publicationReauth: true as const,
+      recentProofPurpose: purpose,
     });
     try {
       if (!transaction) {
         const next = await read(
           "/api/auth/reauth/start",
           methodsSchema,
-          json({ purpose: "publication" }, signal),
+          json({ purpose }, signal),
         );
         if (!signal.aborted) setTransaction(next);
         return;
@@ -78,7 +85,7 @@ export default function PublicationReauth({
           "/api/auth/passkeys/reauth/options",
           z.extend(transactionSchema, { options: z.unknown() }),
           request({
-            purpose: "publication",
+            purpose,
             transactionId: transaction.transactionId,
           }),
         );
@@ -125,7 +132,11 @@ export default function PublicationReauth({
       if (!signal.aborted) {
         setTransaction(null);
         setSecond(false);
-        setNotice("身份确认未完成。原发布表单保留，请重新发起确认。");
+        setNotice(
+          purpose === "publication"
+            ? "身份确认未完成。原发布表单保留，请重新发起确认。"
+            : "身份确认未完成。原角色选择保留，请重新发起确认。",
+        );
       }
     } finally {
       if (operation.current === controller) operation.current = null;
@@ -137,10 +148,14 @@ export default function PublicationReauth({
       className="editorial-form__section"
       data-dirty-ignore
       onSubmit={run}
-      aria-label="正式发布身份确认"
+      aria-label={
+        purpose === "publication" ? "正式发布身份确认" : "普通角色恢复身份确认"
+      }
     >
       <p>
-        请通过服务端提供的认证方式确认本次正式发布身份。确认本身不会发布史事。
+        {purpose === "publication"
+          ? "请通过服务端提供的认证方式确认本次正式发布身份。确认本身不会发布史事。"
+          : "请通过服务端提供的认证方式确认本次普通角色恢复。确认本身不会修改角色。"}
       </p>
       {transaction && method === "password" && (
         <label>

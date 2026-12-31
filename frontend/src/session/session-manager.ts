@@ -203,7 +203,7 @@ export class SessionManager {
     snapshot: SessionSnapshot,
     path: string,
     responseSchema: z.ZodMiniType<T>,
-    { publicationReauth, ...init }: ApiRequestInit = {},
+    { recentProofPurpose, ...init }: ApiRequestInit = {},
   ): Promise<T> {
     if (!this.isCurrent(snapshot)) throw abortError();
 
@@ -236,7 +236,8 @@ export class SessionManager {
         if (
           error.status === 401 &&
           ((path === "/api/auth/password" && init.method === "PUT") ||
-            (publicationReauth &&
+            ((recentProofPurpose === "publication" ||
+              recentProofPurpose === "permission_change") &&
               init.method === "POST" &&
               [
                 "/api/auth/reauth/verify",

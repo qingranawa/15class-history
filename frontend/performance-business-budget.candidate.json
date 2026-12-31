@@ -264,6 +264,96 @@
       }
     ]
   },
+  "reviewedRoleRestorationHeadroom": {
+    "baseCommit": "e14e86c6aaa71bb3b8d035c6bbd8546867817f08",
+    "measuredPatchSha256": "0e33f3138c8814eddd551dcd154b7383cd3b919185250fa20a0cd36013de7434",
+    "scope": "Five measured metrics on four previously reviewed exact paths after ordinary role restoration UI reused recent-authentication components. All other limits, locked SDK normalization and frozen inputs remain unchanged.",
+    "routes": [
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/EditorialEntry.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx"
+        ],
+        "previousLimits": {
+          "largestDynamicRouteGzipBytes": 138500
+        },
+        "observed": {
+          "largestDynamicRouteGzipBytes": 138541
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 138750
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/EditorialEntry.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx",
+          "node_modules/@simplewebauthn/browser/esm/index.js"
+        ],
+        "previousLimits": {
+          "largestDynamicRouteRawBytes": 401250,
+          "largestDynamicRouteGzipBytes": 142250
+        },
+        "observed": {
+          "largestDynamicRouteRawBytes": 401558,
+          "largestDynamicRouteGzipBytes": 142253
+        },
+        "limits": {
+          "largestDynamicRouteRawBytes": 401800,
+          "largestDynamicRouteGzipBytes": 142500
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx"
+        ],
+        "previousLimits": {
+          "largestDynamicRouteGzipBytes": 136750
+        },
+        "observed": {
+          "largestDynamicRouteGzipBytes": 136753
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 137000
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx",
+          "node_modules/@simplewebauthn/browser/esm/index.js"
+        ],
+        "previousLimits": {
+          "largestDynamicRouteRawBytes": 397150
+        },
+        "observed": {
+          "largestDynamicRouteRawBytes": 397371
+        },
+        "limits": {
+          "largestDynamicRouteRawBytes": 397600
+        }
+      }
+    ]
+  },
   "singleAssetLimits": {
     "index.html": 340000,
     "node_modules/@embedpdf/core-signature/dist/index.js": 497800,

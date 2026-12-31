@@ -21,7 +21,10 @@ const apiErrorSchema = z.looseObject({
 });
 
 // Local request classification only; never sent as a credential.
-export type ApiRequestInit = RequestInit & { publicationReauth?: true };
+export type RecentProofPurpose = "publication" | "permission_change";
+export type ApiRequestInit = RequestInit & {
+  recentProofPurpose?: RecentProofPurpose;
+};
 
 export interface ApiClient {
   request<T>(

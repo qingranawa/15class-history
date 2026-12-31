@@ -333,9 +333,15 @@ export function EditorProvider({
             !(
               error.status === 401 &&
               error.code === "REAUTH_REQUIRED" &&
-              error.reauthPurpose === "publication" &&
-              method === "POST" &&
-              /^\/api\/records\/\d+\/publish$/.test(path)
+              ((error.reauthPurpose === "publication" &&
+                method === "POST" &&
+                /^\/api\/records\/\d+\/publish$/.test(path)) ||
+                (error.reauthPurpose === "permission_change" &&
+                  method === "PUT" &&
+                  /^\/api\/users\/\d+\/role$/.test(path) &&
+                  payload &&
+                  "role" in payload &&
+                  payload.role === "user"))
             ) &&
             (error.status !== 409 || error.currentRevision !== undefined)
           )

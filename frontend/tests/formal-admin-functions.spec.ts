@@ -996,3 +996,186 @@ test("名册文本解析正确处理CSV和TSV安全边界", () => {
     ).rows[1]?.legalName,
   ).toBe("合成乙");
 });
+
+test("普通角色恢复仅在专用确认后由用户主动保存原目标和修订", async ({
+  page,
+}) => {
+  const rows = [
+    {
+      id: 7,
+      username: "合成管理员",
+      role: "SupervisorGeneral",
+      access_level: 4,
+      revision: 1,
+    },
+    {
+      id: 9,
+      username: "合成待恢复委员",
+      role: "DraftWriter",
+      access_level: 1,
+      revision: 6,
+    },
+  ];
+  let confirmed = false,
+    starts = 0,
+    attempts = 0;
+  const { main, writes } = await setup(
+    page,
+    "SupervisorGeneral",
+    4,
+    (route, url, request) => {
+      if (url.pathname === "/api/users") return route.fulfill({ json: rows });
+      if (url.pathname === "/api/users/9/role" && request.method() === "PUT") {
+        expect(request.postDataJSON()).toEqual({ role: "user" });
+        if (!confirmed)
+          return route.fulfill({
+            status: 401,
+            json: {
+              error: "需要近期身份确认",
+              code: "REAUTH_REQUIRED",
+              purpose: "permission_change",
+            },
+          });
+        rows[1]!.role = "user";
+        rows[1]!.revision = 7;
+        return route.fulfill({ json: { revision: 7 } });
+      }
+      if (url.pathname === "/api/auth/reauth/start") {
+        expect(request.postDataJSON()).toEqual({
+          purpose: "permission_change",
+        });
+        starts++;
+        return route.fulfill({
+          json: {
+            transactionId: "synthetic-role-proof-" + starts,
+            methods: ["password"],
+            expiresAt: Math.floor(Date.now() / 1000) + 60,
+          },
+        });
+      }
+      if (url.pathname === "/api/auth/reauth/verify") {
+        expect(request.postDataJSON()).toMatchObject({
+          transactionId: "synthetic-role-proof-" + starts,
+          method: "password",
+        });
+        attempts++;
+        if (attempts === 1)
+          return route.fulfill({
+            status: 401,
+            json: { error: "synthetic denied" },
+          });
+        confirmed = true;
+        return route.fulfill({ json: { ok: true } });
+      }
+    },
+  );
+  const roleWrites = () =>
+    writes.filter(
+      (request) => new URL(request.url()).pathname === "/api/users/9/role",
+    );
+  await page.goto("/admin?tab=users");
+  const target = main.getByRole("row").filter({ hasText: "合成待恢复委员" });
+  await target.getByRole("button", { name: "改角色" }).click();
+  await selectSharedOption(target.getByLabel("新角色"), "user");
+  await target.getByRole("button", { name: "保存角色" }).click();
+  await expect(
+    target.getByRole("form", { name: "普通角色恢复身份确认" }),
+  ).toBeVisible();
+  await expect(target.getByRole("button", { name: "保存角色" })).toBeDisabled();
+  await target.getByRole("button", { name: "发起身份确认" }).click();
+  await expect(target.getByLabel("当前密码")).toBeVisible();
+  await target.getByRole("button", { name: "取消身份确认" }).click();
+  expect(roleWrites()).toHaveLength(1);
+  await target.getByRole("button", { name: "重新确认身份" }).click();
+  await expect(target.getByLabel("当前密码")).toHaveCount(0);
+  await target.getByRole("button", { name: "发起身份确认" }).click();
+  await target.getByLabel("当前密码").fill("synthetic-test-proof");
+  await target.getByRole("button", { name: "确认身份", exact: true }).click();
+  await expect(target.getByText(/身份确认未完成/)).toBeVisible();
+  await expect(target.getByText(/新职务：普通用户/)).toBeVisible();
+  expect(roleWrites()).toHaveLength(1);
+  await target.getByRole("button", { name: "发起身份确认" }).click();
+  await target.getByLabel("当前密码").fill("synthetic-test-proof");
+  await target.getByRole("button", { name: "确认身份", exact: true }).click();
+  await expect(target.getByText(/身份确认已完成，尚未修改角色/)).toBeVisible();
+  expect(roleWrites()).toHaveLength(1);
+  await target.getByRole("button", { name: "保存角色" }).click();
+  await expect(main.getByText("角色已更新。")).toBeVisible();
+  expect(roleWrites()).toHaveLength(2);
+  mutation(roleWrites()[0], "PUT", "/api/users/9/role", 6, { role: "user" });
+  mutation(roleWrites()[1], "PUT", "/api/users/9/role", 6, { role: "user" });
+  expect(roleWrites()[0]?.headers()["idempotency-key"]).toEqual(
+    roleWrites()[1]?.headers()["idempotency-key"],
+  );
+});
+
+test("普通角色恢复切换合成目标后不继续旧确认或自动写入", async ({ page }) => {
+  const rows = [
+    {
+      id: 9,
+      username: "合成原目标委员",
+      role: "DraftWriter",
+      access_level: 1,
+      revision: 6,
+    },
+    {
+      id: 10,
+      username: "合成另一目标委员",
+      role: "DraftWriter",
+      access_level: 1,
+      revision: 8,
+    },
+  ];
+  const { main, writes } = await setup(
+    page,
+    "SupervisorGeneral",
+    4,
+    (route, url) => {
+      if (url.pathname === "/api/users") return route.fulfill({ json: rows });
+      if (url.pathname === "/api/users/9/role")
+        return route.fulfill({
+          status: 401,
+          json: {
+            error: "需要近期身份确认",
+            code: "REAUTH_REQUIRED",
+            purpose: "permission_change",
+          },
+        });
+      if (url.pathname === "/api/auth/reauth/start")
+        return route.fulfill({
+          json: {
+            transactionId: "synthetic-retired-target",
+            methods: ["password"],
+            expiresAt: Math.floor(Date.now() / 1000) + 60,
+          },
+        });
+    },
+  );
+  await page.goto("/admin?tab=users");
+  const oldTarget = main.getByRole("row").filter({ hasText: "合成原目标委员" });
+  const nextTarget = main
+    .getByRole("row")
+    .filter({ hasText: "合成另一目标委员" });
+  await oldTarget.getByRole("button", { name: "改角色" }).click();
+  await selectSharedOption(oldTarget.getByLabel("新角色"), "user");
+  await oldTarget.getByRole("button", { name: "保存角色" }).click();
+  await oldTarget.getByRole("button", { name: "发起身份确认" }).click();
+  await expect(oldTarget.getByLabel("当前密码")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await nextTarget.getByRole("button", { name: "改角色" }).click();
+  await expect(nextTarget.getByLabel("新角色")).toBeVisible();
+  await expect(
+    main.getByRole("form", { name: "普通角色恢复身份确认" }),
+  ).toHaveCount(0);
+  await expect(
+    nextTarget.getByRole("button", { name: "保存角色" }),
+  ).toBeDisabled();
+  const roleWrites = writes.filter((r) =>
+    new URL(r.url()).pathname.endsWith("/role"),
+  );
+  expect(roleWrites).toHaveLength(1);
+  mutation(roleWrites[0], "PUT", "/api/users/9/role", 6, { role: "user" });
+  expect(
+    writes.some((r) => new URL(r.url()).pathname === "/api/auth/reauth/verify"),
+  ).toBeFalsy();
+});

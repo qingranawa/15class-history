@@ -648,8 +648,15 @@ test("password token rotation retires stale in-flight unauthorized reads without
   );
 });
 
-test("publication proof denial revalidates the current session but an ordinary denial still expires it", async () => {
-  for (const specific of [true, false]) {
+test("only the two allowed proof purposes revalidate the current session after a verification denial", async () => {
+  for (const purpose of [
+    "publication",
+    "permission_change",
+    "unrelated",
+    undefined,
+  ]) {
+    const specific =
+      purpose === "publication" || purpose === "permission_change";
     const credentials = createCredentials("synthetic-publication-session");
     const calls = [];
     const manager = new SessionManager({
@@ -657,7 +664,7 @@ test("publication proof denial revalidates the current session but an ordinary d
       credentials: credentials.credentials,
       fetcher: async (path, init) => {
         calls.push(path);
-        assert.equal(init.publicationReauth, undefined);
+        assert.equal(init.recentProofPurpose, undefined);
         if (path === "/api/auth/me") return jsonResponse(identity());
         return jsonResponse({ error: "synthetic denied" }, 401);
       },
@@ -668,7 +675,10 @@ test("publication proof denial revalidates the current session but an ordinary d
         current,
         "/api/auth/reauth/verify",
         z.object({ ok: z.literal(true) }),
-        { method: "POST", ...(specific ? { publicationReauth: true } : {}) },
+        {
+          method: "POST",
+          ...(purpose ? { recentProofPurpose: purpose } : {}),
+        },
       ),
     );
     assert.equal(
@@ -688,29 +698,31 @@ test("publication proof denial revalidates the current session but an ordinary d
   }
 });
 
-test("publication proof response from a retired session cannot confirm the replacement identity", async () => {
-  let respond;
-  const credentials = createCredentials("synthetic-old-session");
-  const manager = new SessionManager({
-    queryClient: createAppQueryClient(),
-    credentials: credentials.credentials,
-    fetcher: async () =>
-      new Promise((resolve) => {
-        respond = resolve;
-      }),
-  });
-  const previous = manager.setIdentity(identity());
-  const pending = manager.request(
-    previous,
-    "/api/auth/reauth/verify",
-    z.object({ ok: z.literal(true) }),
-    { method: "POST", publicationReauth: true },
-  );
-  const replacement = manager.setIdentity(
-    identity({ id: 29, username: "synthetic-replacement" }),
-  );
-  respond(jsonResponse({ ok: true }));
-  await assert.rejects(pending, (error) => error?.name === "AbortError");
-  assert.strictEqual(manager.getSnapshot(), replacement);
-  assert.equal(manager.getSnapshot().identity.id, 29);
+test("a purpose-bound proof response from a retired session cannot confirm the replacement identity", async () => {
+  for (const purpose of ["publication", "permission_change"]) {
+    let respond;
+    const credentials = createCredentials("synthetic-old-session");
+    const manager = new SessionManager({
+      queryClient: createAppQueryClient(),
+      credentials: credentials.credentials,
+      fetcher: async () =>
+        new Promise((resolve) => {
+          respond = resolve;
+        }),
+    });
+    const previous = manager.setIdentity(identity());
+    const pending = manager.request(
+      previous,
+      "/api/auth/reauth/verify",
+      z.object({ ok: z.literal(true) }),
+      { method: "POST", recentProofPurpose: purpose },
+    );
+    const replacement = manager.setIdentity(
+      identity({ id: 29, username: "synthetic-replacement" }),
+    );
+    respond(jsonResponse({ ok: true }));
+    await assert.rejects(pending, (error) => error?.name === "AbortError");
+    assert.strictEqual(manager.getSnapshot(), replacement);
+    assert.equal(manager.getSnapshot().identity.id, 29);
+  }
 });

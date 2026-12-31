@@ -151,8 +151,21 @@ export async function withAuth(request, env) {
     if (
       purpose &&
       (await requireRecentAuthentication(request, env, purpose)).error
-    )
+    ) {
+      // Only the existing role-restoration handler consumes this internal
+      // context to offer a recoverable confirmation, never as authorization.
+      if (
+        purpose === "permission_change" &&
+        /^\/api\/users\/\d+\/role$/.test(new URL(request.url).pathname)
+      )
+        return {
+          error: "此操作需要近期身份确认",
+          status: 401,
+          recentRequired: true,
+          recentUser: auth.user,
+        };
       return { error: "此操作需要近期身份确认", status: 401 };
+    }
     return auth;
   }
   if (!token) return { error: "未提供认证令牌", status: 401 };
