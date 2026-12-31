@@ -219,11 +219,14 @@ async function originAllowed(env, c, origin) {
       .first(),
   );
 }
-function publicCallback(value, issuer, applicationType) {
-  // Existing clients which omit application_type may use a native loopback;
-  // explicitly declared web clients cannot register any plaintext callback.
+function publicCallback(value, issuer) {
+  // A canonical loopback callback is accepted whatever application_type the
+  // client declares: some clients (e.g. desktop agents) send the OIDC default
+  // "web" while registering http://localhost:<port>/callback. The callback
+  // itself, not the self-declared type, decides; the registration response
+  // still reports application_type "native" for loopback callbacks.
   const native = nativeLoopbackCallback(value);
-  if (native) return applicationType !== "web" ? native : null;
+  if (native) return native;
   const u = httpsURL(value);
   if (
     !u ||
@@ -404,11 +407,7 @@ async function register(request, env, c) {
     metadata.redirect_uris.length !== 1
   )
     return err("invalid_redirect_uri");
-  const callback = publicCallback(
-    metadata.redirect_uris[0],
-    c.issuer,
-    metadata.application_type,
-  );
+  const callback = publicCallback(metadata.redirect_uris[0], c.issuer);
   if (!callback) return err("invalid_redirect_uri");
   // No outbound URL access, metadata retrieval, or verification by claimed
   // branding. Only the immutable exact HTTPS or native loopback destination
