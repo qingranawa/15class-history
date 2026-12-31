@@ -54,6 +54,9 @@ import "./account-center.css";
 import { PasswordInput } from "@/components/ui/password-input";
 
 import { Panel, dateLabel } from "./account-panel";
+const SecurityWorkspace = lazy(() => import("./security/SecurityWorkspace"));
+import "./security/security-ui.css";
+import { useAuthCapabilities } from "./security/SignInMethods";
 const OwnApplications = lazy(() => import("./OwnApplications"));
 const PublicOAuthManagement = lazy(() =>
   import("./PublicOAuthPage").then(({ PublicOAuthManagement }) => ({
@@ -258,6 +261,12 @@ function PasswordForm({
   onDirty: (dirty: boolean) => void;
 }) {
   const { request, replaceCurrentToken } = useSession();
+  const capabilities = useAuthCapabilities();
+  const minPassword = capabilities?.passwordMinLength ?? 6,
+    maxPassword = capabilities?.passwordMaxLength;
+  const validPassword = (value: string) =>
+    Array.from(value).length >= minPassword &&
+    (maxPassword === undefined || Array.from(value).length <= maxPassword);
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
   const [valid, setValid] = useState(false);
@@ -284,7 +293,7 @@ function PasswordForm({
     try {
       if (
         !currentPassword ||
-        newPassword.length < 6 ||
+        !validPassword(newPassword) ||
         newPassword !== confirmation ||
         currentPassword === newPassword
       ) {
@@ -293,7 +302,7 @@ function PasswordForm({
             ? "两次输入的新密码不一致。"
             : currentPassword === newPassword
               ? "新密码不能与当前密码相同。"
-              : "请输入当前密码，新密码至少 6 位。";
+              : "请输入当前密码，新密码至少 " + minPassword + " 位。";
         setNotice({ text, error: true });
         return;
       }
@@ -329,7 +338,10 @@ function PasswordForm({
             confirmation = String(data.get("confirmation") ?? "");
           onDirty(!!(old || next || confirmation));
           setValid(
-            !!old && next.length >= 6 && next === confirmation && old !== next,
+            !!old &&
+              validPassword(next) &&
+              next === confirmation &&
+              old !== next,
           );
         }}
         onSubmit={(event) => {
@@ -352,7 +364,7 @@ function PasswordForm({
               name="newPassword"
               aria-label="新密码"
               autoComplete="new-password"
-              minLength={6}
+              minLength={minPassword}
               required
             />
           </label>
@@ -362,7 +374,7 @@ function PasswordForm({
               name="confirmation"
               aria-label="确认新密码"
               autoComplete="new-password"
-              minLength={6}
+              minLength={minPassword}
               required
             />
           </label>
@@ -1322,69 +1334,80 @@ export function AccountPage() {
             <OwnBiography />
           </>
         ) : selectedTab === "security" ? (
-          <Panel
-            heading="登录凭证"
-            description="使用当前密码确认身份，保护账户安全。"
-          >
-            <div className="account-setting-row">
-              <span>
-                <KeyRound size={18} aria-hidden="true" />
-                密码
-              </span>
-              <Button
-                variant="outline"
-                type="button"
-                onClick={() => {
-                  setPasswordSaved(false);
-                  setPasswordOpen(true);
-                }}
-              >
-                修改密码
-              </Button>
-            </div>
-            {passwordSaved && (
-              <p role="status" className="account-notice">
-                密码已更新。
-              </p>
-            )}
-            <p className="account-secondary">
-              当前系统未提供登录设备或会话列表。
-            </p>
-            <Dialog
-              open={passwordOpen}
-              title="修改密码"
-              description="请输入当前密码并设置新密码。"
-              onOpenChange={(open) => {
-                if (!open && dirty && !window.confirm("放弃未提交的密码修改？"))
-                  return;
-                setPasswordOpen(open);
-                if (!open) setDirty(false);
-              }}
-            >
-              {passwordOpen && (
-                <PasswordForm
-                  onDirty={setDirty}
-                  onSaved={() => {
-                    setPasswordOpen(false);
-                    setPasswordSaved(true);
-                    setDirty(false);
-                  }}
-                />
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  if (!dirty || window.confirm("放弃未提交的密码修改？")) {
-                    setPasswordOpen(false);
-                    setDirty(false);
-                  }
-                }}
-              >
-                取消
-              </Button>
-            </Dialog>
-          </Panel>
+          <Suspense fallback={<LoadingState label="正在加载账户安全" />}>
+            <SecurityWorkspace
+              passwordPanel={
+                <Panel
+                  heading="登录凭证"
+                  description="使用当前密码确认身份，保护账户安全。"
+                >
+                  <div className="account-setting-row">
+                    <span>
+                      <KeyRound size={18} aria-hidden="true" />
+                      密码
+                    </span>
+                    <Button
+                      variant="outline"
+                      type="button"
+                      onClick={() => {
+                        setPasswordSaved(false);
+                        setPasswordOpen(true);
+                      }}
+                    >
+                      修改密码
+                    </Button>
+                  </div>
+                  {passwordSaved && (
+                    <p role="status" className="account-notice">
+                      密码已更新。
+                    </p>
+                  )}
+
+                  <Dialog
+                    open={passwordOpen}
+                    title="修改密码"
+                    description="请输入当前密码并设置新密码。"
+                    onOpenChange={(open) => {
+                      if (
+                        !open &&
+                        dirty &&
+                        !window.confirm("放弃未提交的密码修改？")
+                      )
+                        return;
+                      setPasswordOpen(open);
+                      if (!open) setDirty(false);
+                    }}
+                  >
+                    {passwordOpen && (
+                      <PasswordForm
+                        onDirty={setDirty}
+                        onSaved={() => {
+                          setPasswordOpen(false);
+                          setPasswordSaved(true);
+                          setDirty(false);
+                        }}
+                      />
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        if (
+                          !dirty ||
+                          window.confirm("放弃未提交的密码修改？")
+                        ) {
+                          setPasswordOpen(false);
+                          setDirty(false);
+                        }
+                      }}
+                    >
+                      取消
+                    </Button>
+                  </Dialog>
+                </Panel>
+              }
+            />
+          </Suspense>
         ) : selectedTab === "apps" ? (
           <>
             {!grantId && (

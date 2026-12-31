@@ -12,6 +12,17 @@ import { accountReturnPath } from "./return-url";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 import "./editorial-auth.css";
+import "./security/security-ui.css";
+import SignInMethods, {
+  useAuthCapabilities,
+  Turnstile,
+} from "./security/SignInMethods";
+import PendingFactor from "./security/PendingFactor";
+import {
+  outcomeSchema,
+  type AuthOutcome,
+  type PendingOutcome,
+} from "./security/auth-ui-contract";
 import { volumeIdentity } from "@/components/shared/volume-identity";
 
 import { Input } from "@/components/ui/controls";
@@ -86,7 +97,15 @@ export function LoginPage({
   mode?: "site" | "admin";
   renderNavigation?: (registration: boolean) => React.ReactNode;
 }) {
-  const { snapshot, signInSite, signInAdmin } = useSession();
+  const auth = useSession();
+  const { snapshot, signInSite, signInAdmin } = auth;
+  const capabilities = useAuthCapabilities();
+  const [methodMode, setMethodMode] = useState<"email" | "recovery" | null>(
+    null,
+  );
+  const [challenge, setChallenge] = useState<PendingOutcome | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [widgetVersion, setWidgetVersion] = useState(0);
   const search = useRouteSearch();
   const id = useId();
   const loginUser = useRef<HTMLInputElement>(null);
@@ -104,11 +123,34 @@ export function LoginPage({
   }, [mode]);
   const target = accountReturnPath(search.redirect, window.location.href);
 
+  const turnstileRequired =
+    tab === "login"
+      ? Boolean(capabilities?.turnstile.loginRequired)
+      : Boolean(capabilities?.turnstile.registerRequired);
+  const minPassword = capabilities?.passwordMinLength ?? 6,
+    maxPassword = capabilities?.passwordMaxLength;
+  async function handleOutcome(outcome: AuthOutcome) {
+    if (outcome.status !== "authenticated") {
+      setChallenge(outcome);
+      setMethodMode(null);
+      return;
+    }
+    const adapter = auth as typeof auth & {
+      completeAuthentication?: (value: AuthOutcome) => Promise<void>;
+    };
+    if (!adapter.completeAuthentication)
+      throw new Error("会话认证模块尚未配置");
+    await adapter.completeAuthentication(outcome);
+    if (mode === "site") window.location.replace(target);
+  }
   function choose(next: Tab) {
     if (pending || next === tab) return;
     const oldForm = panel.current?.querySelector("form");
     oldForm?.reset();
     setNotice(null);
+    setMethodMode(null);
+    setChallenge(null);
+    setTurnstileToken("");
     setTab(next);
   }
 
@@ -137,18 +179,69 @@ export function LoginPage({
           setNotice({ text: "请输入用户名和密码。", error: true });
           return;
         }
-        if (mode === "admin")
-          await signInAdmin(username, password, controller.signal);
-        else await signInSite(username, password, controller.signal);
-        if (mode === "site" && !controller.signal.aborted)
-          window.location.replace(target);
+        const result: unknown =
+          mode === "admin"
+            ? await (
+                signInAdmin as (
+                  u: string,
+                  p: string,
+                  s: AbortSignal,
+                  t?: string,
+                ) => Promise<unknown>
+              )(
+                username,
+                password,
+                controller.signal,
+                turnstileToken || undefined,
+              )
+            : await (
+                signInSite as (
+                  u: string,
+                  p: string,
+                  s: AbortSignal,
+                  t?: string,
+                ) => Promise<unknown>
+              )(
+                username,
+                password,
+                controller.signal,
+                turnstileToken || undefined,
+              );
+        if (controller.signal.aborted) return;
+        const outcome = outcomeSchema.safeParse(result);
+        if (outcome.success) {
+          if (outcome.data.status !== "authenticated") {
+            setChallenge(outcome.data);
+            return;
+          }
+        } else if (
+          result !== undefined &&
+          (typeof result !== "object" || result === null || !("id" in result))
+        )
+          throw new Error("认证响应无效");
+        if (mode === "site") window.location.replace(target);
         return;
       }
       // Registration/activation validation is needed only for a submitted
       // form. Do not load either the write client or the query cache here.
+      if (
+        Array.from(password).length < minPassword ||
+        (maxPassword !== undefined && Array.from(password).length > maxPassword)
+      ) {
+        setNotice({
+          text: "密码长度至少 " + minPassword + " 位。",
+          error: true,
+        });
+        return;
+      }
       const { registerAccount } = await import("./account-registration");
       if (controller.signal.aborted) return;
-      await registerAccount(username, password, controller.signal);
+      await registerAccount(
+        username,
+        password,
+        controller.signal,
+        turnstileToken || undefined,
+      );
       if (controller.signal.aborted) return;
       setPrefill(username);
       setTab("login");
@@ -168,6 +261,8 @@ export function LoginPage({
           loginUser.current.value = username;
       }
     } finally {
+      setTurnstileToken("");
+      setWidgetVersion((value) => value + 1);
       operation.end(controller);
       if (!controller.signal.aborted) setPending(false);
     }
@@ -240,101 +335,153 @@ export function LoginPage({
                     ref={tab === name ? panel : undefined}
                   >
                     {tab === name && (
-                      <form
-                        className="account-form"
-                        method="post"
-                        onSubmit={(event) => {
-                          void submit(event);
-                        }}
-                      >
-                        <fieldset disabled={pending}>
-                          <label>
-                            <span className="editorial-auth__field-title">
-                              用户名{" "}
-                              <span lang="en" aria-hidden="true">
-                                USERNAME
-                              </span>
-                            </span>
-                            <Input
-                              aria-label="用户名"
-                              name="username"
-                              type="text"
-                              placeholder="请输入用户名"
-                              autoComplete="username"
-                              autoCapitalize="none"
-                              spellCheck={false}
-                              minLength={tab === "login" ? undefined : 2}
-                              maxLength={50}
-                              defaultValue={tab === "login" ? prefill : ""}
-                              ref={tab === "login" ? loginUser : undefined}
-                              required
-                              aria-describedby={
-                                tab === "register"
-                                  ? `${id}-username-guide`
-                                  : undefined
-                              }
-                            />
-                            {tab === "register" && (
-                              <small id={`${id}-username-guide`}>
-                                2–50 个字符，不能包含中文。
-                              </small>
-                            )}
-                          </label>
-                          <label>
-                            <span className="editorial-auth__field-title">
-                              密码{" "}
-                              <span lang="en" aria-hidden="true">
-                                PASSWORD
-                              </span>
-                            </span>
-                            <PasswordInput
-                              name="password"
-                              aria-label="密码"
-                              placeholder="请输入密码"
-                              autoComplete={
-                                tab === "login"
-                                  ? "current-password"
-                                  : "new-password"
-                              }
-                              minLength={tab === "register" ? 6 : undefined}
-                              aria-describedby={
-                                tab === "register"
-                                  ? `${id}-password-guide`
-                                  : undefined
-                              }
-                              required
-                            />
-                            {tab === "register" && (
-                              <small id={`${id}-password-guide`}>
-                                至少 6 位。
-                              </small>
-                            )}
-                          </label>
-                          <Button type="submit" className="login-submit">
-                            {pending
-                              ? "处理中…"
-                              : tab === "login"
-                                ? mode === "admin"
-                                  ? "登录"
-                                  : "登录账户"
-                                : "注册账户"}
-                            <ArrowRight size={18} aria-hidden="true" />
-                          </Button>
-                        </fieldset>
-                        {tab === "register" && (
-                          <p className="account-secondary">
-                            注册后可在账户页激活班级身份。
-                          </p>
-                        )}
-                        {notice && (
-                          <p
-                            className="account-notice"
-                            role={notice.error ? "alert" : "status"}
+                      <>
+                        {!challenge && !methodMode && (
+                          <form
+                            className="account-form"
+                            method="post"
+                            onSubmit={(event) => {
+                              void submit(event);
+                            }}
                           >
-                            {notice.text}
-                          </p>
+                            <fieldset disabled={pending}>
+                              <label>
+                                <span className="editorial-auth__field-title">
+                                  用户名{" "}
+                                  <span lang="en" aria-hidden="true">
+                                    USERNAME
+                                  </span>
+                                </span>
+                                <Input
+                                  aria-label="用户名"
+                                  name="username"
+                                  type="text"
+                                  placeholder="请输入用户名"
+                                  autoComplete={
+                                    tab === "login" && capabilities?.passkey
+                                      ? "username webauthn"
+                                      : "username"
+                                  }
+                                  autoCapitalize="none"
+                                  spellCheck={false}
+                                  minLength={tab === "login" ? undefined : 2}
+                                  maxLength={50}
+                                  defaultValue={tab === "login" ? prefill : ""}
+                                  ref={tab === "login" ? loginUser : undefined}
+                                  required
+                                  aria-describedby={
+                                    tab === "register"
+                                      ? `${id}-username-guide`
+                                      : undefined
+                                  }
+                                />
+                                {tab === "register" && (
+                                  <small id={`${id}-username-guide`}>
+                                    2–50 个字符，不能包含中文。
+                                  </small>
+                                )}
+                              </label>
+                              <label>
+                                <span className="editorial-auth__field-title">
+                                  密码{" "}
+                                  <span lang="en" aria-hidden="true">
+                                    PASSWORD
+                                  </span>
+                                </span>
+                                <PasswordInput
+                                  name="password"
+                                  aria-label="密码"
+                                  placeholder="请输入密码"
+                                  autoComplete={
+                                    tab === "login"
+                                      ? "current-password"
+                                      : "new-password"
+                                  }
+                                  minLength={
+                                    tab === "register" ? minPassword : undefined
+                                  }
+                                  aria-describedby={
+                                    tab === "register"
+                                      ? `${id}-password-guide`
+                                      : undefined
+                                  }
+                                  required
+                                />
+                                {tab === "register" && (
+                                  <small id={`${id}-password-guide`}>
+                                    {"至少 " +
+                                      minPassword +
+                                      " 位。可使用密码管理器生成。"}
+                                  </small>
+                                )}
+                              </label>
+                              {turnstileRequired && (
+                                <Turnstile
+                                  key={widgetVersion}
+                                  siteKey={capabilities?.turnstile.siteKey}
+                                  action={
+                                    tab === "login"
+                                      ? "auth_login"
+                                      : "auth_register"
+                                  }
+                                  onToken={setTurnstileToken}
+                                />
+                              )}
+                              <Button
+                                type="submit"
+                                className="login-submit"
+                                disabled={turnstileRequired && !turnstileToken}
+                              >
+                                {pending
+                                  ? "处理中…"
+                                  : tab === "login"
+                                    ? mode === "admin"
+                                      ? "登录"
+                                      : "登录账户"
+                                    : "注册账户"}
+                                <ArrowRight size={18} aria-hidden="true" />
+                              </Button>
+                            </fieldset>
+                            {tab === "register" && (
+                              <p className="account-secondary">
+                                注册后可在账户页激活班级身份。
+                              </p>
+                            )}
+                            {notice && (
+                              <p
+                                className="account-notice"
+                                role={notice.error ? "alert" : "status"}
+                              >
+                                {notice.text}
+                              </p>
+                            )}
+                          </form>
                         )}
-                      </form>
+                        {tab === "login" && challenge && (
+                          <PendingFactor
+                            key={challenge.transactionId}
+                            challenge={challenge}
+                            onComplete={handleOutcome}
+                            onCancel={() => {
+                              setChallenge(null);
+                              setMethodMode(null);
+                            }}
+                          />
+                        )}
+                        {tab === "login" && !challenge && (
+                          <SignInMethods
+                            capabilities={capabilities}
+                            mode={methodMode}
+                            active={!pending}
+                            onMode={setMethodMode}
+                            admin={mode === "admin"}
+                            username={() =>
+                              loginUser.current?.value.trim() ?? ""
+                            }
+                            onOutcome={handleOutcome}
+                          />
+                        )}
+                      </>
                     )}
                   </TabsContent>
                 ))}
