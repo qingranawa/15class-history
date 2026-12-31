@@ -382,7 +382,7 @@ test("账户通知仅使用服务端授权结果并在实际PUT确认后标记�
   page,
 }) => {
   const calls = await fixture(page, true, { notice: true });
-  await page.goto(base + "/account");
+  await page.goto(base + "/account?tab=notifications");
   const panel = page.getByRole("region", { name: "公告与文件通知" });
   await expect(
     panel.getByRole("link", { name: "合成已授权通知" }),

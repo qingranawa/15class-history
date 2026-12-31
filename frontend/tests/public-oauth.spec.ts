@@ -181,7 +181,7 @@ test("Account displays and revokes its public Agent grants separately", async ({
   page,
 }, testInfo) => {
   await fixture(page, true);
-  await page.goto("/account");
+  await page.goto("/account?tab=apps");
   const panel = page.getByRole("region", { name: "公开智能体授权" });
   await expect(panel.getByText("Synthetic Agent")).toBeVisible();
   await panel.getByRole("button", { name: "撤销授权" }).click();
@@ -210,7 +210,7 @@ test("Account distinguishes enabled empty registry, disabled registry and unavai
         })
       : route.fulfill({ json: { enabled, grants: [] } }),
   );
-  await page.goto("/account");
+  await page.goto("/account?tab=apps");
   const region = page.getByRole("region", { name: "公开智能体授权" });
   await expect(region.getByText("暂无公开插件授权。")).toBeVisible();
   await expect(region.getByText(/暂无登记客户端/)).toHaveCount(0);
@@ -250,7 +250,7 @@ test("the alternate origin offers canonical account login without sending an OAu
     calls++;
     return route.fulfill({ json: { enabled: true, grants: [] } });
   });
-  await page.goto("https://history.qing-ran.cn/account");
+  await page.goto("https://history.qing-ran.cn/account?tab=apps");
   const region = page.getByRole("region", { name: "公开智能体授权" });
   await expect(
     region.getByRole("link", { name: "前往官方主站账户设置" }),
@@ -292,7 +292,7 @@ test("shared lazy account route retains the account and public installation path
   page,
 }) => {
   await fixture(page, true);
-  await page.goto("/account/");
+  await page.goto("/account/?tab=apps");
   await expect(
     page.getByRole("region", { name: "公开智能体授权" }),
   ).toBeVisible();

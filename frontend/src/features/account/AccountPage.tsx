@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -22,8 +21,15 @@ import {
   Clock3,
   Link2,
   Unlink2,
+  ArrowLeft,
+  ChevronRight,
+  FileText,
+  ClipboardList,
+  Bell,
+  LayoutDashboard,
+  type LucideIcon,
 } from "lucide-react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useBlocker } from "react-router";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import {
   AccountPageSkeleton,
@@ -36,11 +42,18 @@ import { accountError } from "./account-errors";
 import { PublicOAuthManagement } from "./PublicOAuthPage";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
-import { PublicationNotices } from "@/features/publications/PublicationNotices";
 
-import { Input } from "@/components/ui/controls";
+import { Input, Select } from "@/components/ui/controls";
+import "./account-center.css";
 import { PasswordInput } from "@/components/ui/password-input";
 
+import { Panel, dateLabel } from "./account-panel";
+const OwnApplications = lazy(() => import("./OwnApplications"));
+const PublicationNotices = lazy(() =>
+  import("@/features/publications/PublicationNotices").then(
+    ({ PublicationNotices }) => ({ default: PublicationNotices }),
+  ),
+);
 const OwnTickets = lazy(() =>
   import("./OwnTickets").then(({ OwnTickets }) => ({ default: OwnTickets })),
 );
@@ -49,11 +62,6 @@ const decisionLabels = new Map([
   ["accepted", "已采纳"],
   ["rejected", "未采纳"],
 ]);
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-});
 const activationResponse = z.object({
   rosterVerified: z.literal(true),
 });
@@ -63,48 +71,14 @@ const rosterIdentityResponse = z.object({
     .nullable(),
 });
 
-function dateLabel(value: string | null | undefined) {
-  if (!value) return "时间未知";
-  const stamp = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(value)
-    ? value.replace(" ", "T") + "Z"
-    : value;
-  const date = new Date(stamp);
-  return Number.isNaN(date.getTime()) ? "时间未知" : dateFormat.format(date);
-}
-
 function excerpt(value: string | null | undefined) {
   const text = value?.replace(/\s+/g, " ").trim() ?? "";
   return text.length > 120 ? text.slice(0, 120) + "…" : text || "未填写正文";
 }
 
-function Panel({
-  heading,
-  description,
-  children,
-  caption,
-}: {
-  heading: string;
-  description: string;
-  children: ReactNode;
-  caption?: ReactNode;
-}) {
-  const id = `personal-panel-${heading.replace(/\s+/g, "-")}`;
-  return (
-    <section className="account-panel" aria-labelledby={id}>
-      <header>
-        <div>
-          <h2 id={id}>{heading}</h2>
-          <p className="account-secondary">{description}</p>
-        </div>
-        {caption}
-      </header>
-      {children}
-    </section>
-  );
-}
-
 function OwnSubmissions() {
   const query = useMySubmissions();
+  const [filter, setFilter] = useState("all");
   const rows =
     query.error instanceof ApiError &&
     [401, 403, 404].includes(query.error.status)
@@ -138,33 +112,71 @@ function OwnSubmissions() {
           }
         />
       ) : (
-        <ul className="account-submission-list" aria-label="我的投稿记录">
-          {rows.map((row) => {
-            const decision =
-              row.decision && decisionLabels.has(row.decision)
-                ? row.decision
-                : "pending";
-            return (
-              <li key={row.id}>
-                <article className="account-submission">
-                  <div className="account-submission-top">
-                    <time dateTime={row.created_at ?? ""}>
-                      {dateLabel(row.created_at)}
-                    </time>
-                    <span className="account-decision" data-decision={decision}>
-                      {decisionLabels.get(decision)}
-                    </span>
-                  </div>
-                  <h3>{row.title}</h3>
-                  <p>{excerpt(row.content)}</p>
-                  {row.decision_at && (
-                    <small>结果更新于 {dateLabel(row.decision_at)}</small>
-                  )}
-                </article>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <div className="account-filter">
+            <label>
+              审核状态
+              <Select
+                aria-label="投稿审核状态"
+                value={filter}
+                onChange={(event) => setFilter(event.currentTarget.value)}
+              >
+                <option value="all">全部</option>
+                {[...decisionLabels].map(([value, label]) => (
+                  <option value={value} key={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <Link className="text-link" to="/submit">
+              提交新稿件
+            </Link>
+          </div>
+          {rows.filter(
+            (row) => filter === "all" || (row.decision ?? "pending") === filter,
+          ).length === 0 && <EmptyState title="没有符合条件的投稿" />}
+          <ul className="account-submission-list" aria-label="我的投稿记录">
+            {rows
+              .filter(
+                (row) =>
+                  filter === "all" || (row.decision ?? "pending") === filter,
+              )
+              .map((row) => {
+                const decision =
+                  row.decision && decisionLabels.has(row.decision)
+                    ? row.decision
+                    : "pending";
+                return (
+                  <li key={row.id}>
+                    <article className="account-submission">
+                      <div className="account-submission-top">
+                        <time dateTime={row.created_at ?? ""}>
+                          {dateLabel(row.created_at)}
+                        </time>
+                        <span
+                          className="account-decision"
+                          data-decision={decision}
+                        >
+                          {decisionLabels.get(decision)}
+                        </span>
+                      </div>
+                      <h3>{row.title}</h3>
+                      <p>{excerpt(row.content)}</p>
+                      <details className="account-submission-detail">
+                        <summary>查看投稿详情</summary>
+                        <p>{row.content || "未填写正文"}</p>
+                        <p>审核结果：{decisionLabels.get(decision)}</p>
+                      </details>
+                      {row.decision_at && (
+                        <small>结果更新于 {dateLabel(row.decision_at)}</small>
+                      )}
+                    </article>
+                  </li>
+                );
+              })}
+          </ul>
+        </>
       )}
     </Panel>
   );
@@ -1006,16 +1018,78 @@ function McpConnectionPanel({ code }: { code: string | null }) {
   );
 }
 
+const accountGroups: {
+  title: string;
+  items: { tab: string; label: string; icon: LucideIcon }[];
+}[] = [
+  {
+    title: "个人档案",
+    items: [
+      { tab: "overview", label: "账户概览", icon: UserRound },
+      { tab: "identity", label: "班级身份", icon: BadgeCheck },
+      { tab: "security", label: "账户安全", icon: ShieldCheck },
+      { tab: "apps", label: "应用授权", icon: KeyRound },
+    ],
+  },
+  {
+    title: "编纂事务",
+    items: [
+      { tab: "submissions", label: "我的投稿", icon: FileText },
+      { tab: "applications", label: "岗位申请", icon: ClipboardList },
+      { tab: "tickets", label: "我的工单", icon: BookUser },
+      { tab: "notifications", label: "消息通知", icon: Bell },
+    ],
+  },
+];
+
 export function AccountPage() {
   const { snapshot } = useSession();
   const { pathname, search, hash } = useLocation();
-  const tickets = new URLSearchParams(search).get("tab") === "tickets";
-  const mcpLink = new URLSearchParams(search).get("mcp_link") || "manage";
+  const params = new URLSearchParams(search);
+  const mcpLink = params.get("mcp_link") || "manage";
+  const currentTab = params.get("tab");
+  const selectedTab = params.has("mcp_link")
+    ? "apps"
+    : (accountGroups
+        .flatMap((group) => group.items)
+        .find((item) => item.tab === currentTab)?.tab ?? "overview");
+  const showMobileList = !currentTab && !params.has("mcp_link");
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const work = useRef<HTMLDivElement>(null);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        currentLocation.search !== nextLocation.search),
+  );
   useEffect(() => {
-    document.title = "账户 · 15班史记";
+    if (blocker.state === "blocked") {
+      if (window.confirm("尚有未提交的表单内容，确定离开？")) {
+        setDirty(false);
+        blocker.proceed();
+      } else blocker.reset();
+    }
+  }, [blocker]);
+  useEffect(() => {
+    if (!dirty) return;
+    const before = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", before);
+    return () => window.removeEventListener("beforeunload", before);
+  }, [dirty]);
+  useEffect(() => {
+    document.title = "个人事务中心 · 15班史记";
   }, []);
+  useEffect(() => {
+    setDirty(false);
+    setPasswordOpen(false);
+    setPasswordSaved(false);
+    if (!showMobileList) work.current?.focus({ preventScroll: true });
+  }, [selectedTab, showMobileList]);
   if (snapshot.status === "restoring") return <AccountPageSkeleton />;
   const identity = snapshot.identity;
   if (!identity) {
@@ -1035,83 +1109,156 @@ export function AccountPage() {
       </section>
     );
   }
+  function taskLink(tab: string) {
+    return "/account?tab=" + tab;
+  }
+  const active = accountGroups
+    .flatMap((group) => group.items)
+    .find((item) => item.tab === selectedTab)!;
   return (
     <section
-      className="account-page"
+      className="account-page account-center"
       aria-labelledby="account-title"
+      data-mobile-directory={showMobileList}
       key={`${identity.id}:${snapshot.epoch}`}
     >
-      <header className="account-header">
+      <header className="account-center-heading">
         <p className="account-kicker">个人档案</p>
-        <h1 id="account-title">账户设置</h1>
-        <p className="account-secondary">
-          管理登录信息、班级身份、投稿记录与工单。
-        </p>
-        <nav className="account-setting-row" aria-label="账户设置栏目">
-          <Button asChild variant={tickets ? "outline" : "default"}>
-            <Link aria-current={!tickets ? "page" : undefined} to="/account">
-              账户概览
-            </Link>
-          </Button>
-          <Button asChild variant={tickets ? "default" : "outline"}>
-            <Link
-              aria-current={tickets ? "page" : undefined}
-              to="/account?tab=tickets"
-            >
-              我的工单
-            </Link>
-          </Button>
-        </nav>
+        <h1 id="account-title">个人事务中心</h1>
+        <p className="account-secondary">管理个人资料与编纂事务。</p>
       </header>
-      {tickets ? (
-        <Suspense fallback={<LoadingState label="正在读取我的工单" />}>
-          <OwnTickets />
-        </Suspense>
-      ) : (
-        <>
-          <div className="account-grid">
-            <Panel heading="账户概览" description="当前登录账户与访问范围。">
-              <dl className="account-info">
-                <div>
-                  <dt>
-                    <UserRound size={18} /> 用户名
-                  </dt>
-                  <dd>{identity.username}</dd>
+      <div className="account-center-layout">
+        <nav className="account-center-nav" aria-label="个人事务分类">
+          {accountGroups.map((group) => (
+            <section key={group.title}>
+              <h2>{group.title}</h2>
+              <ul>
+                {group.items.map(({ tab, label, icon: Icon }) => (
+                  <li key={tab}>
+                    <Link
+                      to={taskLink(tab)}
+                      aria-current={selectedTab === tab ? "page" : undefined}
+                    >
+                      <Icon size={18} aria-hidden="true" />
+                      <span>{label}</span>
+                      <ChevronRight
+                        className="account-nav-arrow"
+                        size={16}
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </nav>
+        <div
+          className="account-center-work"
+          ref={work}
+          tabIndex={-1}
+          onChangeCapture={(event) => {
+            const target = event.target;
+            if (
+              target instanceof HTMLInputElement &&
+              target.closest("form.account-form")
+            )
+              setDirty(true);
+          }}
+          onSubmitCapture={(event) => {
+            if (
+              event.target instanceof HTMLFormElement &&
+              event.target.matches("form.account-form")
+            )
+              setDirty(false);
+          }}
+        >
+          <Link className="account-mobile-back text-link" to="/account">
+            <ArrowLeft size={17} aria-hidden="true" /> 返回事务列表
+          </Link>
+          {selectedTab === "overview" ? (
+            <>
+              <div className="account-profile">
+                <div aria-hidden="true" className="account-avatar">
+                  {Array.from(identity.username)[0]?.toUpperCase() ?? "?"}
                 </div>
                 <div>
-                  <dt>
-                    <ShieldCheck size={18} /> 角色
-                  </dt>
-                  <dd>{roleLabel(identity.role)}</dd>
+                  <h2>{identity.username}</h2>
+                  <p>{roleLabel(identity.role)}</p>
+                  <p
+                    className={
+                      identity.rosterVerified
+                        ? "account-status"
+                        : "account-secondary"
+                    }
+                  >
+                    <BadgeCheck size={16} aria-hidden="true" /> 班级身份
+                    {identity.rosterVerified ? "已认证" : "未认证"}
+                  </p>
                 </div>
-                <div>
-                  <dt>访问权限</dt>
-                  <dd>
-                    {permissionLabel(identity.role, identity.accessLevel)}
-                  </dd>
-                </div>
-                <div>
-                  <dt>班级身份</dt>
-                  <dd>{identity.rosterVerified ? "已认证" : "未认证"}</dd>
-                </div>
-              </dl>
-              {isStaffRole(identity.role) && (
-                <Button asChild variant="outline">
-                  <Link to="/admin">进入管理后台</Link>
-                </Button>
-              )}
-            </Panel>
-            <PublicationNotices />
-            <McpConnectionPanel key={mcpLink} code={mcpLink} />
-            <PublicOAuthManagement />
-            <ClassIdentityPanel />
+              </div>
+              <Panel heading="账户信息" description="当前登录账户的访问范围。">
+                <dl className="account-profile-info">
+                  <div>
+                    <dt>访问权限</dt>
+                    <dd>
+                      {permissionLabel(identity.role, identity.accessLevel)}
+                    </dd>
+                  </div>
+                </dl>
+              </Panel>
+              <Panel
+                heading="常用事务"
+                description="直接进入所需的办理工作区。"
+              >
+                <ul className="account-quick-links">
+                  {isStaffRole(identity.role) && (
+                    <li>
+                      <Link to="/admin">
+                        <LayoutDashboard size={18} aria-hidden="true" />
+                        进入管理后台
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </Link>
+                    </li>
+                  )}
+                  <li>
+                    <Link to={taskLink("tickets")}>
+                      <BookUser size={18} aria-hidden="true" />
+                      查看我的工单
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to={taskLink("security")}>
+                      <ShieldCheck size={18} aria-hidden="true" />
+                      管理账户安全
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
+                  </li>
+                  <li>
+                    <Link to={taskLink("submissions")}>
+                      <FileText size={18} aria-hidden="true" />
+                      查看投稿
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
+                  </li>
+                </ul>
+              </Panel>
+            </>
+          ) : selectedTab === "identity" ? (
+            <>
+              <ClassIdentityPanel />
+              <OwnBiography />
+            </>
+          ) : selectedTab === "security" ? (
             <Panel
               heading="账户安全"
               description="使用当前密码确认身份，保护账户安全。"
             >
               <div className="account-setting-row">
                 <span>
-                  <KeyRound size={18} aria-hidden="true" /> 密码
+                  <KeyRound size={18} aria-hidden="true" />
+                  密码
                 </span>
                 <Button
                   variant="outline"
@@ -1129,34 +1276,91 @@ export function AccountPage() {
                   密码已更新。
                 </p>
               )}
-            </Panel>
-            <OwnBiography />
-            <OwnSubmissions />
-          </div>
-          <Dialog
-            open={passwordOpen}
-            title="修改密码"
-            description="请输入当前密码并设置新密码。"
-            onOpenChange={setPasswordOpen}
-          >
-            {passwordOpen && (
-              <PasswordForm
-                onSaved={() => {
-                  setPasswordOpen(false);
-                  setPasswordSaved(true);
+              <p className="account-secondary">
+                当前系统未提供登录设备或会话列表。
+              </p>
+              <Dialog
+                open={passwordOpen}
+                title="修改密码"
+                description="请输入当前密码并设置新密码。"
+                onOpenChange={(open) => {
+                  if (
+                    !open &&
+                    dirty &&
+                    !window.confirm("放弃未提交的密码修改？")
+                  )
+                    return;
+                  setPasswordOpen(open);
+                  if (!open) setDirty(false);
                 }}
-              />
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setPasswordOpen(false)}
-            >
-              取消
-            </Button>
-          </Dialog>
-        </>
-      )}
+              >
+                {passwordOpen && (
+                  <PasswordForm
+                    onSaved={() => {
+                      setPasswordOpen(false);
+                      setPasswordSaved(true);
+                      setDirty(false);
+                    }}
+                  />
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    if (!dirty || window.confirm("放弃未提交的密码修改？")) {
+                      setPasswordOpen(false);
+                      setDirty(false);
+                    }
+                  }}
+                >
+                  取消
+                </Button>
+              </Dialog>
+            </Panel>
+          ) : selectedTab === "apps" ? (
+            <>
+              <McpConnectionPanel key={mcpLink} code={mcpLink} />
+              <PublicOAuthManagement />
+            </>
+          ) : selectedTab === "submissions" ? (
+            <OwnSubmissions />
+          ) : selectedTab === "applications" ? (
+            <Suspense fallback={<LoadingState label="正在读取岗位申请" />}>
+              <OwnApplications />
+            </Suspense>
+          ) : selectedTab === "tickets" ? (
+            <Suspense fallback={<LoadingState label="正在读取我的工单" />}>
+              <OwnTickets />
+            </Suspense>
+          ) : (
+            <>
+              <Suspense fallback={<LoadingState label="正在读取通知" />}>
+                <PublicationNotices />
+              </Suspense>
+              <Panel
+                heading="其他事务消息"
+                description="当前系统未提供跨事务的统一消息与已读状态，以下入口可查看服务端实际办理结果。"
+              >
+                <ul className="account-quick-links">
+                  {["submissions", "applications", "tickets"].map((tab) => (
+                    <li key={tab}>
+                      <Link to={taskLink(tab)}>
+                        {
+                          accountGroups
+                            .flatMap((group) => group.items)
+                            .find((item) => item.tab === tab)?.label
+                        }
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            </>
+          )}
+          <span className="sr-only">{active.label}工作区</span>
+        </div>
+      </div>
     </section>
   );
 }

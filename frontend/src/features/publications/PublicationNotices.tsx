@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
+import { Select } from "@/components/ui/controls";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { ApiError } from "@/api/client";
 import { useSession } from "@/session/session-context";
@@ -16,6 +17,8 @@ import "./publication-admin.css";
 export function PublicationNotices() {
   const { snapshot, request } = useSession();
   const [page, setPage] = useState(1);
+  const [readFilter, setReadFilter] = useState("all");
+  const [kindFilter, setKindFilter] = useState("all");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const pending = useRef(false);
@@ -81,6 +84,11 @@ export function PublicationNotices() {
   }
   if (snapshot.status !== "authenticated" || !snapshot.identity) return null;
   const data = query.isSuccess ? query.data : undefined;
+  const filtered = data?.items.filter(
+    (item) =>
+      (readFilter === "all" || (readFilter === "read") === !!item.read_at) &&
+      (kindFilter === "all" || item.kind === kindFilter),
+  );
   return (
     <section
       className="account-panel publication-notices"
@@ -94,10 +102,41 @@ export function PublicationNotices() {
           </p>
         </div>
       </header>
+      {data && (
+        <div className="account-filter">
+          <label>
+            已读状态
+            <Select
+              aria-label="通知已读状态"
+              value={readFilter}
+              onChange={(event) => setReadFilter(event.currentTarget.value)}
+            >
+              <option value="all">全部</option>
+              <option value="unread">未读</option>
+              <option value="read">已读</option>
+            </Select>
+          </label>
+          <label>
+            通知类别
+            <Select
+              aria-label="通知类别"
+              value={kindFilter}
+              onChange={(event) => setKindFilter(event.currentTarget.value)}
+            >
+              <option value="all">全部</option>
+              <option value="announcement">公告</option>
+              <option value="document">委员会文件</option>
+            </Select>
+          </label>
+          {data.total > 20 && (
+            <p className="account-secondary">按当前页筛选。</p>
+          )}
+        </div>
+      )}
       {data ? (
-        data.items.length ? (
+        filtered?.length ? (
           <ul className="publication-notice-list">
-            {data.items.map((item) => (
+            {filtered.map((item) => (
               <li key={item.id}>
                 <div>
                   <p className="publication-muted">
@@ -127,7 +166,11 @@ export function PublicationNotices() {
             ))}
           </ul>
         ) : (
-          <p>暂无当前可读通知。</p>
+          <p>
+            {data.items.length
+              ? "当前页没有符合条件的通知。"
+              : "暂无当前可读通知。"}
+          </p>
         )
       ) : query.isError ? (
         <ErrorState
