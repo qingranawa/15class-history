@@ -374,6 +374,7 @@ async function mutate(
   action,
   guestHash = null,
   approved = async () => false,
+  ordinaryOwnerWithdrawal = false,
 ) {
   const expected = revision(r),
     idem = r.headers.get("Idempotency-Key");
@@ -505,8 +506,29 @@ async function mutate(
     (!workflowEnabled(e) || !(await approved()))
   )
     return err("招募扩展信息处理授权尚未配置", 503, "workflow_closed");
-  const legacy = next === "supplement" ? "reviewing" : next,
-    guard = siteGuard(auth);
+  const legacy = next === "supplement" ? "reviewing" : next;
+  const verifiedWithdrawal =
+    ordinaryOwnerWithdrawal &&
+    kind === "withdraw" &&
+    !admin &&
+    auth.verifiedSession;
+  // Only the existing ordinary owner withdrawal checks the verified browser
+  // session in the existing atomic privacy and history transaction.
+  const guard = verifiedWithdrawal
+    ? {
+        sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL))) AND recruitment_applications.age_attested=1 AND recruitment_applications.guardian_grant_id IS NULL",
+        args: [
+          auth.verifiedSession.id,
+          auth.user.id,
+          auth.user.session_epoch,
+          auth.user.role,
+          auth.user.access_level,
+          auth.user.roster_exam_no ?? null,
+          auth.verifiedSession.assurance,
+          e.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+        ],
+      }
+    : siteGuard(auth);
   const identity = admin
     ? " AND EXISTS(SELECT 1 FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL AND role IN ('Chairperson','ExecutiveDeputyChair'))"
     : auth.user
@@ -596,7 +618,8 @@ async function mutate(
     ops.push(
       st(
         e,
-        "UPDATE recruitment_mail_outbox SET state='cancelled',recipient='',updated_at=? WHERE application_id=? AND state IN ('not_attempted','rejected') AND EXISTS(SELECT 1 FROM recruitment_applications WHERE application_id=? AND status='withdrawn')",
+        "UPDATE recruitment_mail_outbox SET state='cancelled',recipient='',updated_at=? WHERE application_id=? AND state IN ('not_attempted','rejected') AND EXISTS(SELECT 1 FROM recruitment_applications WHERE application_id=? AND status='withdrawn')" +
+          (verifiedWithdrawal ? " AND changes()=1" : ""),
         time,
         id,
         id,
@@ -615,7 +638,7 @@ async function mutate(
     const latest = await rowOf(e, id);
     if (!latest) return missing();
     if (auth.user) {
-      const fresh = await siteUser(r, e, true);
+      const fresh = await siteUser(r, e, true, ordinaryOwnerWithdrawal);
       if (fresh.error) return fresh.error;
       if (
         (admin && !isChair(fresh.user)) ||
@@ -752,14 +775,30 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
     return missing();
   }
   if (parts[0] !== "my") return missing();
-  // Only existing owner read routes use the verified browser session.
+  // Only the existing persisted ordinary owner withdrawal is added to the
+  // website-session routes; all other writes retain the original credential path.
+  const withdrawalRow =
+    parts[1] === "applications" &&
+    parts.length === 4 &&
+    method === "POST" &&
+    parts[3] === "withdraw" &&
+    validId(parts[2])
+      ? await rowOf(e, parts[2])
+      : null;
+  const ordinaryOwnerWithdrawal = Boolean(
+    withdrawalRow &&
+    withdrawalRow.owner_id != null &&
+    withdrawalRow.age_attested === 1 &&
+    withdrawalRow.guardian_grant_id == null,
+  );
   const au = await siteUser(
     r,
     e,
     true,
-    parts[1] === "applications" &&
-      method === "GET" &&
-      (parts.length === 2 || (parts.length === 3 && validId(parts[2]))),
+    ordinaryOwnerWithdrawal ||
+      (parts[1] === "applications" &&
+        method === "GET" &&
+        (parts.length === 2 || (parts.length === 3 && validId(parts[2])))),
   );
   if (au.error) return au.error;
   const u = au.user;
@@ -843,7 +882,7 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
     });
   }
   if (!validId(parts[2])) return missing();
-  const row = await rowOf(e, parts[2]);
+  const row = withdrawalRow || (await rowOf(e, parts[2]));
   if (!row || row.owner_id !== u.id) return missing();
   if (parts.length === 3 && method === "GET") return ownDetail(e, row);
   if (
@@ -854,7 +893,17 @@ export async function workflowRoute(r, e, path, countLimit, approved) {
     const b = await requestBody(r);
     if (!exact(b, parts[3] === "supplement" ? ["text"] : []))
       return err("字段无效");
-    return mutate(e, r, row, au, b, parts[3], null, approved);
+    return mutate(
+      e,
+      r,
+      row,
+      au,
+      b,
+      parts[3],
+      null,
+      approved,
+      ordinaryOwnerWithdrawal,
+    );
   }
   return missing();
 }

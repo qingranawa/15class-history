@@ -907,6 +907,211 @@ for (const [name, load] of [
           ).status,
           200,
         );
+        // The existing applicant's right to withdraw survives closed intake.
+        // Verify that a current website session can exercise this normal action.
+        const withdrawalSession = await issue(3);
+        const ownedCurrent = await (
+          await listOwn(withdrawalSession, cookieCase.application_id)
+        ).json();
+        const withdrawAs = (
+          session,
+          key = crypto.randomUUID(),
+          expected = ownedCurrent.revision,
+          runtime = { ...cookieEnv, RECRUITMENT_ENABLED: "false" },
+        ) => {
+          const path = [
+            "recruitment",
+            "my",
+            "applications",
+            cookieCase.application_id,
+            "withdraw",
+          ];
+          const request = new Request(
+            "https://synthetic.invalid/api/" + path.join("/"),
+            {
+              method: "POST",
+              headers: {
+                Origin: "https://synthetic.invalid",
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "If-Match": '"' + expected + '"',
+                "CF-Connecting-IP": "192.0.2.21",
+                ...(session
+                  ? {
+                      Cookie: session.cookie.split(";")[0],
+                      "X-Expected-Session": session.session.id,
+                    }
+                  : {}),
+              },
+              body: "{}",
+            },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, runtime, {})
+            : app.onRequest({ request, env: runtime, params: { path } });
+        };
+        // A simulated unsubmitted outbox entry can be cancelled only by the
+        // successful authorized withdrawal. No provider is contacted.
+        db.database
+          .prepare(
+            "UPDATE recruitment_mail_outbox SET state='not_attempted' WHERE application_id=?",
+          )
+          .run(cookieCase.application_id);
+        const originalWithdrawal = () => ({
+          application: {
+            ...db.database
+              .prepare(
+                "SELECT status,revision,erased_at FROM recruitment_applications WHERE application_id=?",
+              )
+              .get(cookieCase.application_id),
+          },
+          workflow: {
+            ...db.database
+              .prepare(
+                "SELECT owner_id,private_cipher,workflow_status FROM recruitment_application_workflow WHERE application_id=?",
+              )
+              .get(cookieCase.application_id),
+          },
+          mail: {
+            ...db.database
+              .prepare(
+                "SELECT state,recipient,updated_at FROM recruitment_mail_outbox WHERE application_id=?",
+              )
+              .get(cookieCase.application_id),
+          },
+          history: db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM recruitment_history WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).n,
+          mutations: db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM recruitment_workflow_mutations WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).n,
+        });
+        const originalState = originalWithdrawal();
+        assert.equal((await withdrawAs(null)).status, 401);
+        assert.equal((await withdrawAs(other)).status, 404);
+        const revokedWithdrawal = await issue(3);
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 3,
+          sessionId: revokedWithdrawal.session.id,
+        });
+        assert.equal((await withdrawAs(revokedWithdrawal)).status, 401);
+        const expiredWithdrawal = await issue(3);
+        db.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expiredWithdrawal.session.id);
+        assert.equal((await withdrawAs(expiredWithdrawal)).status, 401);
+        const missingWithdrawal = await issue(3);
+        db.database
+          .prepare("DELETE FROM auth_sessions WHERE id=?")
+          .run(missingWithdrawal.session.id);
+        assert.equal((await withdrawAs(missingWithdrawal)).status, 401);
+        const inactiveWithdrawal = await issue(3);
+        db.database.prepare("UPDATE users SET is_active=0 WHERE id=3").run();
+        assert.equal((await withdrawAs(inactiveWithdrawal)).status, 401);
+        db.database.prepare("UPDATE users SET is_active=1 WHERE id=3").run();
+        db.database
+          .prepare("UPDATE users SET role='Reviewer' WHERE id=3")
+          .run();
+        assert.equal(
+          (
+            await withdrawAs(
+              withdrawalSession,
+              crypto.randomUUID(),
+              ownedCurrent.revision,
+              {
+                ...cookieEnv,
+                RECRUITMENT_ENABLED: "false",
+                AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+              },
+            )
+          ).status,
+          401,
+        );
+        db.database.prepare("UPDATE users SET role='user' WHERE id=3").run();
+        assert.deepEqual(originalWithdrawal(), originalState);
+        // Post-fix isolated local persistence acceptance: a session that
+        // becomes invalid cannot partially clear any application or outbox.
+        const atomicWithdrawal = await issue(3);
+        const originalBatch = db.batch.bind(db);
+        db.batch = async (statements) => {
+          db.batch = originalBatch;
+          db.database
+            .prepare("UPDATE auth_sessions SET revoked_at=1 WHERE id=?")
+            .run(atomicWithdrawal.session.id);
+          return originalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawAs(atomicWithdrawal)).status, 409);
+        } finally {
+          db.batch = originalBatch;
+        }
+        assert.deepEqual(originalWithdrawal(), originalState);
+        db.batch = async (statements) => {
+          db.batch = originalBatch;
+          db.database
+            .prepare(
+              "UPDATE recruitment_applications SET revision=revision+1 WHERE application_id=?",
+            )
+            .run(cookieCase.application_id);
+          return originalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawAs(withdrawalSession)).status, 409);
+        } finally {
+          db.batch = originalBatch;
+        }
+        assert.deepEqual(originalWithdrawal(), {
+          ...originalState,
+          application: {
+            ...originalState.application,
+            revision: originalState.application.revision + 1,
+          },
+        });
+        const latestRevision = ownedCurrent.revision + 1;
+        const withdrawalKey = crypto.randomUUID();
+        const cookieWithdrawal = await withdrawAs(
+          withdrawalSession,
+          withdrawalKey,
+          latestRevision,
+        );
+        assert.equal(cookieWithdrawal.status, 200);
+        const cookieWithdrawn = await cookieWithdrawal.json();
+        assert.equal(cookieWithdrawn.status, "withdrawn");
+        assert.equal(cookieWithdrawn.name, "");
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT private_cipher FROM recruitment_application_workflow WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).private_cipher,
+          null,
+        );
+        assert.equal(
+          (await withdrawAs(withdrawalSession, withdrawalKey, latestRevision))
+            .status,
+          200,
+        );
+        assert.equal(
+          (
+            await withdrawAs(
+              withdrawalSession,
+              crypto.randomUUID(),
+              latestRevision + 1,
+            )
+          ).status,
+          409,
+        );
+        assert.equal(originalWithdrawal().mail.state, "cancelled");
+        assert.equal(originalWithdrawal().mail.recipient, "");
+        assert.equal(originalWithdrawal().history, originalState.history + 1);
+        assert.equal(
+          originalWithdrawal().mutations,
+          originalState.mutations + 1,
+        );
         assert.equal(
           db.database.prepare("PRAGMA foreign_key_check").all().length,
           0,
