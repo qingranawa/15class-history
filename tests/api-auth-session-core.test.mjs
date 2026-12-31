@@ -579,3 +579,181 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
     },
   );
 }
+
+for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"]) {
+  test(
+    root +
+      " trusted registration separates its lifetime from the associated session",
+    async () => {
+      const { createInteractiveSession } = await import(
+        root + "session-store.js"
+      );
+      const { handleSessionRoutes } = await import(root + "session-routes.js");
+      const DB = new IsolatedD1();
+      try {
+        for (const file of [
+          "schema.sql",
+          "migration-auth-core.sql",
+          "migration-auth-factors.sql",
+          "migration-auth-passkeys.sql",
+        ]) {
+          DB.database.exec(
+            readFileSync(new URL("../worker/" + file, import.meta.url), "utf8"),
+          );
+        }
+        DB.database.exec(
+          "INSERT INTO users(id,username,password_hash) VALUES (1,'synthetic-owner','synthetic'),(2,'synthetic-other','synthetic')",
+        );
+        const env = { DB, AUTH_UNIFIED_ENABLED: "true" };
+        const time = Math.floor(Date.now() / 1000);
+        const origin = "https://test.invalid";
+        const path = "/api/auth/trusted-devices";
+        const issue = async (userId, epoch = 0) =>
+          createInteractiveSession(
+            env,
+            new Request(origin + "/api/auth/login", {
+              method: "POST",
+              headers: { Origin: origin },
+            }),
+            {
+              userId,
+              sessionEpoch: epoch,
+              methods: ["passkey"],
+              assurance: "phishing_resistant",
+            },
+          );
+        const invoke = (session, endpoint = path, method = "GET", body) =>
+          handleSessionRoutes(
+            new Request(origin + endpoint, {
+              method,
+              headers: {
+                Cookie: session.cookie.split(";")[0],
+                Origin: origin,
+                "Content-Type": "application/json",
+              },
+              ...(body ? { body: JSON.stringify(body) } : {}),
+            }),
+            env,
+            endpoint,
+          );
+        const recent = (session) =>
+          DB.database
+            .prepare(
+              "UPDATE auth_sessions SET recent_auth_at=?,recent_auth_assurance='phishing_resistant',recent_auth_purpose='credential_change' WHERE id=?",
+            )
+            .run(time, session.session.id);
+        const owner = await issue(1);
+        const secondary = await issue(1);
+        const other = await issue(2);
+        assert.equal(
+          (await invoke(secondary, path, "POST", { name: "synthetic" })).status,
+          401,
+        );
+        recent(secondary);
+        const created = await invoke(secondary, path, "POST", {
+          name: "synthetic",
+        });
+        assert.equal(created.status, 201);
+        const { id } = await created.json();
+        const get = async (session) => {
+          const result = await invoke(session);
+          assert.equal(result.status, 200);
+          return (await result.json()).items;
+        };
+        assert.equal((await get(owner))[0].sessionActive, true);
+        assert.equal((await get(owner))[0].expiresAt > time + 86400, true);
+        assert.deepEqual(await get(other), []);
+        for (const column of ["expires_at", "idle_expires_at"]) {
+          DB.database
+            .prepare(`UPDATE auth_sessions SET ${column}=? WHERE id=?`)
+            .run(time - 1, secondary.session.id);
+          assert.equal((await get(owner))[0].sessionActive, false);
+          DB.database
+            .prepare(`UPDATE auth_sessions SET ${column}=? WHERE id=?`)
+            .run(time + 300, secondary.session.id);
+        }
+        assert.equal(
+          (await invoke(secondary, "/api/auth/sessions/logout", "POST")).status,
+          200,
+        );
+        assert.equal((await get(owner))[0].sessionActive, false);
+        assert.equal((await invoke(secondary)).status, 401);
+        assert.equal(
+          (await invoke(owner, path + "/" + id, "DELETE")).status,
+          401,
+        );
+        recent(other);
+        assert.equal(
+          (await invoke(other, path + "/" + id, "DELETE")).status,
+          404,
+        );
+        const stale = await issue(1);
+        recent(stale);
+        const staleResponse = await invoke(stale, path, "POST", {
+          name: "stale",
+        });
+        assert.equal(staleResponse.status, 201);
+        const { id: staleId } = await staleResponse.json();
+        assert.equal(
+          (await get(owner)).find((item) => item.id === staleId).sessionActive,
+          true,
+        );
+        const revoked = await issue(1);
+        recent(revoked);
+        const revokedResponse = await invoke(revoked, path, "POST", {
+          name: "revoked",
+        });
+        assert.equal(revokedResponse.status, 201);
+        const { id: revokedId } = await revokedResponse.json();
+        assert.equal(
+          (
+            await invoke(
+              owner,
+              "/api/auth/sessions/" + revoked.session.id,
+              "DELETE",
+            )
+          ).status,
+          200,
+        );
+        assert.equal(
+          (await get(owner)).find((item) => item.id === revokedId)
+            .sessionActive,
+          false,
+        );
+        DB.database
+          .prepare("UPDATE auth_trusted_devices SET expires_at=? WHERE id=?")
+          .run(time - 1, revokedId);
+        assert.equal(
+          (await get(owner)).some((item) => item.id === revokedId),
+          false,
+        );
+        DB.database
+          .prepare("UPDATE users SET session_epoch=1 WHERE id=1")
+          .run();
+        assert.equal((await invoke(owner)).status, 401);
+        const current = await issue(1, 1);
+        assert.equal(
+          (await get(current)).find((item) => item.id === staleId)
+            .sessionActive,
+          false,
+        );
+        assert.equal(
+          (await get(current)).find((item) => item.id === id).sessionActive,
+          false,
+        );
+        recent(current);
+        assert.equal(
+          (await invoke(current, path + "/" + id, "DELETE")).status,
+          200,
+        );
+        assert.equal(
+          (await invoke(current, path + "/" + staleId, "DELETE")).status,
+          200,
+        );
+        assert.deepEqual(await get(current), []);
+      } finally {
+        DB.close();
+      }
+    },
+  );
+}

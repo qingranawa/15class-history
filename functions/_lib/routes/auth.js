@@ -1,3 +1,4 @@
+import { recordSecurityEvent } from "../auth/security-events.js";
 import { verifyHuman } from "../auth/email.js";
 // ===================== 认证路由 =====================
 import {
@@ -296,6 +297,16 @@ export async function handleChangePassword(request, env) {
     .bind(passwordHash, auth.user.id, user.password_hash)
     .first();
   if (!refreshed) return errorResponse("密码已变更，请重新登录后核对。", 409);
+  if (await authPolicyEnforced(env)) {
+    try {
+      await recordSecurityEvent(env, {
+        userId: refreshed.id,
+        type: "password_changed",
+      });
+    } catch {
+      // Password mutation is already committed; do not report a false failure.
+    }
+  }
   if (
     (await authPolicyEnforced(env)) &&
     auth.credentialType === "interactive"

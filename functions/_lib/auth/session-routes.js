@@ -1,3 +1,4 @@
+import { listSecurityNotices } from "./security-notices.js";
 import { takeAuthRate } from "../routes/auth.js";
 import { requireRecentAuthentication } from "./session-policy.js";
 import {
@@ -145,10 +146,15 @@ export async function handleSessionRoutes(request, env, path) {
     });
   }
   if (path === "/api/auth/trusted-devices" && method === "GET") {
+    const time = Math.floor(Date.now() / 1000);
+    // A registration's lifetime is independent of its associated session.
     const result = await env.DB.prepare(
-      `SELECT d.id,d.created_at,d.expires_at,d.last_used_at,d.label FROM auth_trusted_devices d JOIN auth_sessions s ON s.id=d.session_id WHERE d.user_id=? AND s.user_id=? AND d.revoked_at IS NULL AND s.revoked_at IS NULL AND d.expires_at>?`,
+      `SELECT d.id,d.created_at,d.expires_at,d.last_used_at,d.label,
+        CASE WHEN s.revoked_at IS NULL AND s.expires_at>? AND s.idle_expires_at>? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch THEN 1 ELSE 0 END AS session_active
+        FROM auth_trusted_devices d JOIN auth_sessions s ON s.id=d.session_id JOIN users u ON u.id=s.user_id
+        WHERE d.user_id=? AND s.user_id=? AND d.revoked_at IS NULL AND d.expires_at>?`,
     )
-      .bind(user.id, user.id, Math.floor(Date.now() / 1000))
+      .bind(time, time, user.id, user.id, time)
       .all();
     return jsonResponse({
       items: result.results.map((row) => ({
@@ -157,6 +163,7 @@ export async function handleSessionRoutes(request, env, path) {
         createdAt: row.created_at,
         lastUsedAt: row.last_used_at,
         expiresAt: row.expires_at,
+        sessionActive: Boolean(row.session_active),
       })),
     });
   }
@@ -289,10 +296,22 @@ export async function handleSessionRoutes(request, env, path) {
     )
       .bind(user.id)
       .all();
+    let notices = new Map();
+    try {
+      notices = new Map(
+        (await listSecurityNotices(env, user.id)).map((notice) => [
+          notice.eventId,
+          notice.noticeStatus,
+        ]),
+      );
+    } catch {
+      // Read compatibility before additive migration.
+    }
     return jsonResponse({
       items: result.results.map((row) => ({
         id: row.id,
         kind: row.type,
+        ...(notices.has(row.id) ? { noticeStatus: notices.get(row.id) } : {}),
         createdAt: row.created_at,
         deviceLabel: null,
         result: "success",

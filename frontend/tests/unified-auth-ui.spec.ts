@@ -182,6 +182,28 @@ test("security center shows real response metadata without inventing unknown dev
             },
           });
         case "/api/auth/trusted-devices":
+          return route.fulfill({
+            json: {
+              items: [
+                {
+                  id: "active",
+                  name: "合成当前登记",
+                  createdAt: seconds,
+                  lastUsedAt: null,
+                  expiresAt: seconds + 86400,
+                  sessionActive: true,
+                },
+                {
+                  id: "inactive",
+                  name: "合成失效登记",
+                  createdAt: seconds,
+                  lastUsedAt: null,
+                  expiresAt: seconds + 86400,
+                  sessionActive: false,
+                },
+              ],
+            },
+          });
         case "/api/auth/social/accounts":
         case "/api/auth/security-events":
           return route.fulfill({ json: { items: [] } });
@@ -202,6 +224,8 @@ test("security center shows real response metadata without inventing unknown dev
   await expect(page.getByText(/存储状态未知$/)).toHaveCount(2);
   await expect(page.getByText(/不代表已在多台设备使用/)).toBeVisible();
   await expect(page.getByText("合成浏览器 · 当前会话")).toBeVisible();
+  await expect(page.getByText(/关联会话有效 · 登记期限至/)).toBeVisible();
+  await expect(page.getByText(/关联会话已失效 · 登记期限至/)).toBeVisible();
   await expect(page.getByRole("button", { name: "注销其他会话" })).toHaveCount(
     0,
   );

@@ -74,6 +74,7 @@ const trustedSchema = z.object({
       createdAt: z.number(),
       lastUsedAt: z.nullable(z.number()),
       expiresAt: z.number(),
+      sessionActive: z.boolean(),
     }),
   ),
 });
@@ -743,13 +744,16 @@ export default function SecurityWorkspace({
           </Panel>
           <Panel
             heading="可信设备"
-            description="可信设备记录不代替管理员敏感操作的强认证。"
+            description="登记期限与关联会话有效期不同。此记录不代替多因素认证。"
           >
             {readState(trusted, (item) => (
               <Row
                 key={item.id}
                 title={item.name}
-                detail={"有效至 " + dateTime(item.expiresAt)}
+                detail={[
+                  item.sessionActive ? "关联会话有效" : "关联会话已失效",
+                  "登记期限至 " + dateTime(item.expiresAt),
+                ].join(" · ")}
               >
                 <Button
                   variant="outline"

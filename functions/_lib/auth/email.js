@@ -390,7 +390,7 @@ async function change(request, env, body) {
   }
   await recordSecurityEvent(env, {
     userId: auth.user.id,
-    type: "email_verified",
+    type: tx.purpose === "change_new" ? "email_changed" : "email_verified",
     sessionId: auth.session.id,
     method: "email_otp",
   });

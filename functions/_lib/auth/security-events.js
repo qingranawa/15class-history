@@ -1,3 +1,4 @@
+import { enqueueSecurityNotice } from "./security-notices.js";
 export async function recordSecurityEvent(
   env,
   { userId, type, sessionId = null, method = null },
@@ -9,11 +10,12 @@ export async function recordSecurityEvent(
     (method !== null && !/^[a-z_]{1,40}$/.test(method))
   )
     throw new Error("Invalid security event");
+  const eventId = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT INTO auth_security_events(id,user_id,session_id,type,method,created_at) VALUES(?,?,?,?,?,?)`,
   )
     .bind(
-      crypto.randomUUID(),
+      eventId,
       userId,
       sessionId,
       type,
@@ -21,4 +23,9 @@ export async function recordSecurityEvent(
       Math.floor(Date.now() / 1000),
     )
     .run();
+  try {
+    await enqueueSecurityNotice(env, eventId);
+  } catch {
+    // Advisory delivery must not change the outcome of a security action.
+  }
 }
