@@ -768,7 +768,11 @@ test("reader opens a published default, escapes literal text, restores focus and
   await expect(cover).toHaveCount(1);
   expect(await catalogNode!.evaluate((element) => element.isConnected)).toBe(true);
   await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
-  await expect(reader.getByRole("navigation", { name: "面包屑" }).locator('[aria-current="page"]')).toHaveText(a.title);
+  await expect(
+    reader
+      .getByRole("navigation", { name: "面包屑" })
+      .locator('[aria-current="page"]'),
+  ).toHaveText(a.title);
   await expect(reader.getByRole("link", { name: "加入我们" })).toHaveAttribute(
     "href",
     "/joinus",
@@ -859,7 +863,11 @@ test("old article deep link refuses drafts, foreign version and no accessible pu
   reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader.getByText("史事暂不可访问")).toBeVisible();
   await expect(reader.getByText(denied.title)).toHaveCount(0);
-  await expect(reader.getByRole("navigation", { name: "面包屑" }).locator('[aria-current="page"]')).toHaveText("史事详情");
+  await expect(
+    reader
+      .getByRole("navigation", { name: "面包屑" })
+      .locator('[aria-current="page"]'),
+  ).toHaveText("史事详情");
   expect(api.seen.some(({ path }) => path === "/api/records/5/versions")).toBe(false);
 });
 
@@ -1312,7 +1320,12 @@ test("archive back to top preserves people sorting and stays out of open dialogs
   await expect(top).toBeVisible();
   await person.click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("navigation", { name: "面包屑" }).locator('[aria-current="page"]')).toHaveText("合成人物13");
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("navigation", { name: "面包屑" })
+      .locator('[aria-current="page"]'),
+  ).toHaveText("合成人物13");
   await expect(top).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(top).toBeVisible();
