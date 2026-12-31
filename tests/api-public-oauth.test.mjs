@@ -1694,3 +1694,73 @@ for (const kind of ["worker", "pages"]) {
     },
   );
 }
+
+for (const kind of ["worker", "pages"]) {
+  test(
+    kind +
+      " lists owned public application grants using a verified website session",
+    async (t) => {
+      const DB = new IsolatedD1();
+      t.after(() => DB.close());
+      DB.database.exec(fullSchema);
+      DB.database.exec(
+        "INSERT INTO users(id,username,password_hash) VALUES(1,'synthetic-cookie-owner','unused')",
+      );
+      const env = {
+        DB,
+        AUTH_UNIFIED_ENABLED: "true",
+        JWT_SECRET: "synthetic-session-secret",
+        PUBLIC_MCP_ISSUER: site,
+        PUBLIC_MCP_CLIENTS: JSON.stringify([
+          {
+            id: "synthetic-client",
+            name: "Synthetic Agent",
+            redirect_uri: redirect,
+          },
+        ]),
+      };
+      const { createInteractiveSession, revokeInteractiveSession } =
+        await import(
+          kind === "worker"
+            ? "../worker/src/auth/session-store.js"
+            : "../functions/_lib/auth/session-store.js"
+        );
+      const issued = await createInteractiveSession(
+        env,
+        new Request(site + "/api/auth/login", {
+          method: "POST",
+          headers: { Origin: site },
+        }),
+        {
+          userId: 1,
+          sessionEpoch: 0,
+          methods: ["password"],
+          assurance: "single",
+        },
+      );
+      const call = (headers = {}) => {
+        const request = new Request(site + base + "/grants", { headers });
+        return kind === "worker"
+          ? worker.fetch(request, env, {})
+          : pages({
+              request,
+              env,
+              params: { path: ["mcp", "public", "grants"] },
+            });
+      };
+      const headers = {
+        Cookie: issued.cookie.split(";")[0],
+        "X-Expected-Session": issued.session.id,
+      };
+      assert.equal((await call()).status, 401);
+      const own = await call(headers);
+      assert.equal(own.status, 200);
+      assert.deepEqual((await own.json()).grants, []);
+      await revokeInteractiveSession(env, {
+        userId: 1,
+        sessionId: issued.session.id,
+      });
+      assert.equal((await call(headers)).status, 401);
+    },
+  );
+}

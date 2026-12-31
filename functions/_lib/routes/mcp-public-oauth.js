@@ -503,15 +503,22 @@ const cookie = (value, age) =>
   "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" +
   age;
 
-async function session(request, env) {
+async function session(request, env, allowVerifiedCookieRead = false) {
   const authorization = request.headers.get("Authorization") || "";
+  const cookieRead = allowVerifiedCookieRead && !authorization;
   if (
-    !authorization.startsWith("Bearer ") ||
-    authorization.startsWith("Bearer hpc_")
+    !cookieRead &&
+    (!authorization.startsWith("Bearer ") ||
+      authorization.startsWith("Bearer hpc_"))
   )
     return null;
   const auth = await withAuth(request, env);
-  if (auth.error || auth.credentialType === "plugin") return null;
+  if (
+    auth.error ||
+    auth.credentialType === "plugin" ||
+    (cookieRead && auth.credentialType !== "interactive")
+  )
+    return null;
   const active = await env.DB.prepare(
     "SELECT id FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
   )
@@ -907,7 +914,8 @@ async function revoke(request, env, c) {
   return json({});
 }
 async function management(request, env, c, id) {
-  const user = await session(request, env);
+  // Listing is read-only; all grant mutations retain their existing authorization path.
+  const user = await session(request, env, !id && request.method === "GET");
   if (!user) return err("login_required", 401);
   if (!(await admitted(env, "management", "user:" + user.id, 600, 120)))
     return throttled();
