@@ -45,7 +45,7 @@ import { isStaffRole, permissionLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
 import { accountError } from "./account-errors";
-import { PublicOAuthManagement } from "./PublicOAuthPage";
+
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 
@@ -55,6 +55,11 @@ import { PasswordInput } from "@/components/ui/password-input";
 
 import { Panel, dateLabel } from "./account-panel";
 const OwnApplications = lazy(() => import("./OwnApplications"));
+const PublicOAuthManagement = lazy(() =>
+  import("./PublicOAuthPage").then(({ PublicOAuthManagement }) => ({
+    default: PublicOAuthManagement,
+  })),
+);
 const PublicationNotices = lazy(() =>
   import("@/features/publications/PublicationNotices").then(
     ({ PublicationNotices }) => ({ default: PublicationNotices }),
@@ -1390,10 +1395,12 @@ export function AccountPage() {
               />
             )}
             {!credentialId && (
-              <PublicOAuthManagement
-                key={grantId ?? "list"}
-                detailId={grantId ?? undefined}
-              />
+              <Suspense fallback={<LoadingState label="正在读取公开授权" />}>
+                <PublicOAuthManagement
+                  key={grantId ?? "list"}
+                  detailId={grantId ?? undefined}
+                />
+              </Suspense>
             )}
           </>
         ) : selectedTab === "submissions" ? (
