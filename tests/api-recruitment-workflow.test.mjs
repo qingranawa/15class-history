@@ -680,6 +680,194 @@ for (const [name, load] of [
           (await call("/my/applications", "GET", null, 4)).data.total,
           1,
         );
+        // The approved synthetic intake must retain the currently signed-in
+        // applicant's actual account, exactly as the existing bearer path does.
+        const currentApplicant = await issue(3);
+        const application = {
+          ...payload,
+          name: "合成会话申请",
+          email: "cookie-fixture@example.invalid",
+        };
+        const applicationKey = crypto.randomUUID();
+        const submitAs = (
+          session,
+          data,
+          key = crypto.randomUUID(),
+          runtime = cookieEnv,
+          origin = "https://synthetic.invalid",
+        ) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/recruitment/applications",
+            {
+              method: "POST",
+              headers: {
+                Origin: origin,
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "CF-Connecting-IP": "192.0.2.20",
+                Cookie: session.cookie.split(";")[0],
+                "X-Expected-Session": session.session.id,
+              },
+              body: JSON.stringify(data),
+            },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["recruitment", "applications"] },
+              });
+        };
+        const cookieSubmission = await submitAs(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(cookieSubmission.status, 201);
+        const cookieCase = await cookieSubmission.json();
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT owner_id FROM recruitment_application_workflow WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).owner_id,
+          3,
+        );
+        const cookieOwnedDetail = await listOwn(
+          currentApplicant,
+          cookieCase.application_id,
+        );
+        assert.equal(cookieOwnedDetail.status, 200);
+        assert.equal((await cookieOwnedDetail.json()).name, "合成会话申请");
+        assert.equal(
+          (await listOwn(other, cookieCase.application_id)).status,
+          404,
+        );
+        assert.equal(
+          (await listOwn(null, cookieCase.application_id)).status,
+          401,
+        );
+        const rowsAfter = () =>
+          ["recruitment_applications", "recruitment_mail_outbox"].map(
+            (table) =>
+              db.database.prepare("SELECT count(*) n FROM " + table).get().n,
+          );
+        const acceptedCounts = rowsAfter();
+        const repeat = await submitAs(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(repeat.status, 200);
+        assert.equal(
+          (await repeat.json()).application_id,
+          cookieCase.application_id,
+        );
+        const privacyRow = db.database
+          .prepare(
+            "SELECT name,email,reason FROM recruitment_applications WHERE application_id=?",
+          )
+          .get(cookieCase.application_id);
+        assert.deepEqual(
+          { ...privacyRow },
+          { name: "", email: "", reason: "" },
+        );
+        const privateCookieRow = db.database
+          .prepare(
+            "SELECT private_cipher FROM recruitment_application_workflow WHERE application_id=?",
+          )
+          .get(cookieCase.application_id);
+        assert.ok(privateCookieRow.private_cipher.startsWith("rc1."));
+        assert.ok(!privateCookieRow.private_cipher.includes(application.name));
+        const freshForm = { ...application, email: "negative@example.invalid" };
+        assert.equal(
+          (await submitAs(currentApplicant, { ...freshForm, consent: false }))
+            .status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAs(currentApplicant, {
+              ...freshForm,
+              notice_version: "synthetic-obsolete",
+            })
+          ).status,
+          409,
+        );
+        assert.equal(
+          (
+            await submitAs(currentApplicant, {
+              ...freshForm,
+              age_14_or_over: false,
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAs(currentApplicant, freshForm, crypto.randomUUID(), {
+              ...cookieEnv,
+              RECRUITMENT_ENABLED: "false",
+            })
+          ).status,
+          503,
+        );
+        assert.equal(
+          (
+            await submitAs(
+              currentApplicant,
+              freshForm,
+              crypto.randomUUID(),
+              cookieEnv,
+              "https://different.invalid",
+            )
+          ).status,
+          403,
+        );
+        db.database
+          .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+          .run(
+            JSON.stringify(
+              roles.map((role) =>
+                role.id === "writer" ? { ...role, status: "paused" } : role,
+              ),
+            ),
+          );
+        assert.equal((await submitAs(currentApplicant, freshForm)).status, 409);
+        db.database
+          .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+          .run(JSON.stringify(roles));
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 3,
+          sessionId: currentApplicant.session.id,
+        });
+        assert.equal((await submitAs(currentApplicant, freshForm)).status, 401);
+        const expired = await issue(3);
+        db.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expired.session.id);
+        assert.equal((await submitAs(expired, freshForm)).status, 401);
+        const missing = await issue(3);
+        db.database
+          .prepare("DELETE FROM auth_sessions WHERE id=?")
+          .run(missing.session.id);
+        assert.equal((await submitAs(missing, freshForm)).status, 401);
+        const inactive = await issue(3);
+        db.database.prepare("UPDATE users SET is_active=0 WHERE id=3").run();
+        assert.equal((await submitAs(inactive, freshForm)).status, 401);
+        db.database.prepare("UPDATE users SET is_active=1 WHERE id=3").run();
+        const staff = await issue(1);
+        assert.equal(
+          (
+            await submitAs(staff, freshForm, crypto.randomUUID(), {
+              ...cookieEnv,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          401,
+        );
+        assert.deepEqual(rowsAfter(), acceptedCounts);
         db.database
           .prepare("UPDATE recruitment_config SET requested_open=0 WHERE id=1")
           .run();

@@ -261,20 +261,23 @@ export async function siteUser(
   r,
   e,
   required = false,
-  allowOwnedReadSession = false,
+  allowVerifiedSiteSession = false,
 ) {
   const bearer = r.headers.get("Authorization");
-  const ownedReadSession = allowOwnedReadSession && !bearer;
-  if (!bearer && !ownedReadSession)
+  const verifiedCookieSession = allowVerifiedSiteSession && !bearer;
+  if (!bearer && !verifiedCookieSession)
     return required
       ? { error: err("请先登录", 401, "authentication_required") }
       : {};
-  if (!ownedReadSession && !/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(bearer))
+  if (
+    !verifiedCookieSession &&
+    !/^Bearer (?!hpc_|hoa_|hor_)[^ ]+$/.test(bearer)
+  )
     return { error: err("须通过站内身份办理", 403, "forbidden") };
   const auth = await withAuth(r, e);
   if (auth.error)
     return { error: err(auth.error, auth.status, "unauthenticated") };
-  if (ownedReadSession && auth.credentialType !== "interactive")
+  if (verifiedCookieSession && auth.credentialType !== "interactive")
     return { error: err("须通过站内身份办理", 403, "forbidden") };
   const u = auth.user;
   const active = await first(
@@ -283,7 +286,13 @@ export async function siteUser(
     u.id,
   );
   if (!active) return { error: err("账号已停用", 401, "unauthenticated") };
-  return { user: u, sessionHash: bearer ? await sha(bearer.slice(7)) : null };
+  return {
+    user: u,
+    sessionHash: bearer ? await sha(bearer.slice(7)) : null,
+    ...(allowVerifiedSiteSession && auth.credentialType === "interactive"
+      ? { verifiedSession: auth.session }
+      : {}),
+  };
 }
 export function siteGuard(auth) {
   return auth.user
