@@ -481,7 +481,24 @@ async function submit(request, env, c, a) {
         .slice(0, 12)
         .toUpperCase();
   const cipher = await seal(env, id + ":text", b.text.trim());
-  const guard = await sessionGuard(request, a);
+  // Revalidate the exact verified website session in the ordinary author
+  // submission transaction; all other comment operations retain their guard.
+  const guard =
+    a.credentialType === "interactive"
+      ? {
+          sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))",
+          args: [
+            a.session.id,
+            a.user.id,
+            a.user.session_epoch,
+            a.user.role,
+            a.user.access_level,
+            a.user.roster_exam_no ?? null,
+            a.session.assurance,
+            env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+          ],
+        }
+      : await sessionGuard(request, a);
   const results = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO record_comments(id,record_id,author_user_id,author_label,text_payload,policy_sha256,notice_version,submission_key,submission_hash,mutation_token,expires_at) SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${publicPredicate("?")} AND ${guard.sql} AND ${verifiedAuthorSQL} AND ${independentModeratorSQL} ON CONFLICT DO NOTHING`,

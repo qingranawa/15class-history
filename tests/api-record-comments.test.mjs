@@ -527,8 +527,188 @@ for (const [name, load] of roots)
       assert.equal((await post(b("synthetic rollback"), 3)).status, 503);
       assert.equal(count(), n);
       d.database.exec("DROP TRIGGER fail_comment_event");
+      // Normal verified owner submits a synthetic comment using the website
+      // session. Publication still requires the existing moderator workflow.
+      const currentAuthor = await issue(2);
+      const cookiePost = (
+        session,
+        form,
+        idempotency = randomUUID(),
+        runtime = cookieEnv,
+      ) => {
+        const request = new Request("https://synthetic.example" + api, {
+          method: "POST",
+          headers: {
+            Origin: "https://synthetic.example",
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotency,
+            ...(session
+              ? {
+                  Cookie: session.cookie.split(";")[0],
+                  "X-Expected-Session": session.session.id,
+                }
+              : {}),
+          },
+          body: JSON.stringify(form),
+        });
+        return name === "Worker"
+          ? app.fetch(request, runtime, {})
+          : app.onRequest({
+              request,
+              env: runtime,
+              params: { path: ["record-comments"] },
+            });
+      };
+      const ownForm = b("synthetic website session comment");
+      const cookieKey = randomUUID();
+      const cookieSubmitted = await cookiePost(
+        currentAuthor,
+        ownForm,
+        cookieKey,
+      );
+      assert.equal(cookieSubmitted.status, 201);
+      const cookieComment = await cookieSubmitted.json();
+      assert.equal(cookieComment.status, "pending");
+      assert.equal(
+        d.database
+          .prepare("SELECT author_user_id FROM record_comments WHERE id=?")
+          .get(cookieComment.id).author_user_id,
+        2,
+      );
+      assert.equal((await (await pub()).json()).total, 0);
+      const cookieOwnList = await listOwn(currentAuthor);
+      assert.ok(
+        (await cookieOwnList.json()).items.some(
+          (item) => item.id === cookieComment.id && item.text === ownForm.text,
+        ),
+      );
+      assert.ok(
+        !(await (await listOwn(other)).json()).items.some(
+          (item) => item.id === cookieComment.id,
+        ),
+      );
+      const countAccepted = count();
+      assert.equal(
+        (await cookiePost(currentAuthor, ownForm, cookieKey)).status,
+        200,
+      );
+      assert.equal(
+        (await cookiePost(null, b("synthetic unauthenticated cookie request")))
+          .status,
+        401,
+      );
+      assert.equal(
+        (
+          await cookiePost(currentAuthor, {
+            ...b("synthetic consent"),
+            consent: false,
+          })
+        ).status,
+        400,
+      );
+      assert.equal(
+        (
+          await cookiePost(currentAuthor, {
+            ...b("synthetic age"),
+            age_confirmed_14_plus: false,
+          })
+        ).status,
+        403,
+      );
+      assert.equal(
+        (await cookiePost(currentAuthor, b("synthetic hidden", 11))).status,
+        404,
+      );
+      assert.equal(
+        (
+          await cookiePost(currentAuthor, b("synthetic closed"), randomUUID(), {
+            ...cookieEnv,
+            RECORD_COMMENTS_ENABLED: "false",
+          })
+        ).status,
+        503,
+      );
+      await revokeInteractiveSession(cookieEnv, {
+        userId: 2,
+        sessionId: currentAuthor.session.id,
+      });
+      assert.equal(
+        (await cookiePost(currentAuthor, b("synthetic expired session")))
+          .status,
+        401,
+      );
+      const expired = await issue(2);
+      d.database
+        .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+        .run(expired.session.id);
+      assert.equal(
+        (await cookiePost(expired, b("synthetic expired"))).status,
+        401,
+      );
+      const missing = await issue(2);
+      d.database
+        .prepare("DELETE FROM auth_sessions WHERE id=?")
+        .run(missing.session.id);
+      assert.equal(
+        (await cookiePost(missing, b("synthetic missing session"))).status,
+        401,
+      );
+      const inactive = await issue(2);
+      d.database.prepare("UPDATE users SET is_active=0 WHERE id=2").run();
+      assert.equal(
+        (await cookiePost(inactive, b("synthetic inactive"))).status,
+        401,
+      );
+      d.database.prepare("UPDATE users SET is_active=1 WHERE id=2").run();
+      const staff = await issue(3);
+      assert.equal(
+        (
+          await cookiePost(
+            staff,
+            b("synthetic stronger policy"),
+            randomUUID(),
+            { ...cookieEnv, AUTH_REQUIRE_STAFF_STRONG_AUTH: "true" },
+          )
+        ).status,
+        401,
+      );
+      assert.equal(
+        (await cookiePost(other, b("synthetic unverified"))).status,
+        403,
+      );
+      assert.equal(count(), countAccepted);
+      // Isolated persistence boundary acceptance: the repository's existing
+      // D1 test double models a session becoming invalid during local save.
+      // Only the guarded post-fix transaction is exercised here.
+      const localAuthor = await issue(3);
+      const eventCount = () =>
+        d.database.prepare("SELECT count(*) n FROM record_comment_events").get()
+          .n;
+      const initialEvents = eventCount();
+      const originalWriteBatch = d.batch.bind(d);
+      let localBatches = 0;
+      d.batch = async (statements) => {
+        if (++localBatches === 2) {
+          d.database
+            .prepare("UPDATE auth_sessions SET revoked_at=1 WHERE id=?")
+            .run(localAuthor.session.id);
+        }
+        return originalWriteBatch(statements);
+      };
+      try {
+        assert.equal(
+          (await cookiePost(localAuthor, b("synthetic unavailable session")))
+            .status,
+          409,
+        );
+      } finally {
+        d.batch = originalWriteBatch;
+      }
+      assert.equal(count(), countAccepted);
+      assert.equal(eventCount(), initialEvents);
       // Rate limit must not consume the global quota on repeated user rejection.
-      for (let i = 0; i < 4; i++)
+      // One allowed entry above used the same owner's current quota.
+      for (let i = 0; i < 3; i++)
         assert.equal((await post(b("synthetic rate " + i), 2)).status, 201);
       const globalHash = createHmac("sha256", Buffer.from(key, "hex"))
         .update("comment-rate-global\0" + Math.floor(Date.now() / 1000 / 600))
