@@ -1,5 +1,10 @@
 import { z } from "zod/mini";
-import { ApiError, ApiResponseValidationError, createApiTransport, type ApiClientOptions } from "./transport.ts";
+import {
+  ApiError,
+  ApiResponseValidationError,
+  createApiTransport,
+  type ApiClientOptions,
+} from "./transport.ts";
 export {
   ApiError,
   ApiNetworkError,
@@ -10,6 +15,8 @@ export type { ApiClientOptions } from "./transport.ts";
 const apiErrorSchema = z.looseObject({
   error: z.optional(z.string()),
   currentRevision: z.optional(z.int().check(z.nonnegative())),
+  code: z.optional(z.string()),
+  reauthMethods: z.optional(z.array(z.string())),
 });
 
 export interface ApiClient {
@@ -29,7 +36,13 @@ function getApiError(status: number, payload: unknown): ApiError {
     ? parsed.data.currentRevision
     : undefined;
 
-  return new ApiError(status, message, currentRevision);
+  return new ApiError(
+    status,
+    message,
+    currentRevision,
+    parsed.success ? parsed.data.code : undefined,
+    parsed.success ? parsed.data.reauthMethods : undefined,
+  );
 }
 
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {

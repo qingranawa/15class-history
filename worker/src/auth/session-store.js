@@ -1,0 +1,176 @@
+import { recordSecurityEvent } from "./security-events.js";
+export const SESSION_COOKIE = "__Host-history-session";
+const seconds = () => Math.floor(Date.now() / 1000);
+export const isUnifiedAuthEnabled = (env) =>
+  env.AUTH_UNIFIED_ENABLED === "true";
+export async function authPolicyEnforced(env) {
+  if (
+    isUnifiedAuthEnabled(env) ||
+    env.AUTH_POLICY_ENFORCEMENT_ENABLED === "true"
+  )
+    return true;
+  const migrated = await env.DB.prepare(
+    "SELECT config_value FROM system_config WHERE config_key=?",
+  )
+    .bind("auth_policy_migrated")
+    .first();
+  return migrated?.config_value === "1";
+}
+export function sameOriginMutation(request) {
+  if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return true;
+  return request.headers.get("Origin") === new URL(request.url).origin;
+}
+export function cookieValue(request, name) {
+  const entries = (request.headers.get("Cookie") || "")
+    .split(";")
+    .map((x) => x.trim())
+    .filter((x) => x.startsWith(name + "="));
+  return entries.length === 1 ? entries[0].slice(name.length + 1) : null;
+}
+export const clearCookie = (name = SESSION_COOKIE) =>
+  `${name}=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0`;
+export const makeCookie = (name, token, maxAge) =>
+  `${name}=${token}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+export function randomSecret() {
+  return [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+}
+export async function hashSecret(token) {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(token),
+  );
+  return [...new Uint8Array(hash)]
+    .map((x) => x.toString(16).padStart(2, "0"))
+    .join("");
+}
+const sessionModel = (row) => ({
+  id: row.id,
+  authenticatedAt: row.authenticated_at,
+  expiresAt: row.expires_at,
+  methods: JSON.parse(row.methods),
+  assurance: row.assurance,
+  recentAuthAt: row.recent_auth_at,
+  recentAuthAssurance: row.recent_auth_assurance,
+  recentAuthPurpose: row.recent_auth_purpose,
+  deviceLabel: row.device_label,
+  lastSeenAt: row.last_seen_at,
+});
+
+export async function createInteractiveSession(
+  env,
+  request,
+  { userId, sessionEpoch, methods, assurance },
+) {
+  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+    throw new Error("Authentication unavailable");
+  const id = crypto.randomUUID(),
+    token = randomSecret(),
+    tokenHash = await hashSecret(token),
+    createdAt = seconds();
+  const maxAge = 24 * 60 * 60,
+    expiresAt = createdAt + maxAge,
+    idleExpiresAt = createdAt + 60 * 60;
+  const row = await env.DB.prepare(
+    `INSERT INTO auth_sessions(id,user_id,token_hash,session_epoch,methods,assurance,authenticated_at,last_seen_at,expires_at,idle_expires_at,created_at) SELECT ?,id,?,session_epoch,?,?,?,?,?,?,? FROM users WHERE id=? AND session_epoch=? AND is_active=1 AND deleted_at IS NULL RETURNING *`,
+  )
+    .bind(
+      id,
+      tokenHash,
+      JSON.stringify(methods),
+      assurance,
+      createdAt,
+      createdAt,
+      expiresAt,
+      idleExpiresAt,
+      createdAt,
+      userId,
+      sessionEpoch,
+    )
+    .first();
+  if (!row) throw new Error("Invalid authentication state");
+  await recordSecurityEvent(env, {
+    userId,
+    type: "session_created",
+    sessionId: id,
+  });
+  return {
+    cookie: makeCookie(SESSION_COOKIE, token, maxAge),
+    session: sessionModel(row),
+  };
+}
+export async function readInteractiveSession(request, env) {
+  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+    return null;
+  const token = cookieValue(request, SESSION_COOKIE);
+  if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+  const time = seconds();
+  const row = await env.DB.prepare(
+    `SELECT s.*, u.username,u.role,u.access_level,u.roster_exam_no,u.is_active FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.idle_expires_at>? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch`,
+  )
+    .bind(await hashSecret(token), time, time)
+    .first();
+  if (!row) return null;
+  const expected = request.headers.get("X-Expected-Session");
+  if (expected && expected !== row.id) return null;
+  if (row.last_seen_at < time - 60)
+    await env.DB.prepare(
+      `UPDATE auth_sessions SET last_seen_at=?,idle_expires_at=MIN(expires_at,?) WHERE id=? AND revoked_at IS NULL AND last_seen_at<?`,
+    )
+      .bind(time, time + 60 * 60, row.id, time - 60)
+      .run();
+  return {
+    user: {
+      id: row.user_id,
+      username: row.username,
+      role: row.role,
+      access_level: row.access_level,
+      roster_exam_no: row.roster_exam_no,
+      is_active: row.is_active,
+      session_epoch: row.session_epoch,
+    },
+    session: sessionModel(row),
+    credentialType: "interactive",
+  };
+}
+export async function revokeInteractiveSession(env, { userId, sessionId }) {
+  const row = await env.DB.prepare(
+    `UPDATE auth_sessions SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL RETURNING id`,
+  )
+    .bind(seconds(), sessionId, userId)
+    .first();
+  if (!row) return false;
+  await recordSecurityEvent(env, {
+    userId,
+    type: "session_revoked",
+    sessionId,
+  });
+  return true;
+}
+export async function revokeOtherSessions(
+  env,
+  { userId, sessionId, sessionEpoch },
+) {
+  const at = seconds();
+  if (!Number.isInteger(sessionEpoch)) return 0;
+  const [current, user, others] = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE auth_sessions SET session_epoch=session_epoch+1 WHERE id=? AND user_id=? AND session_epoch=? AND revoked_at IS NULL AND expires_at>? AND idle_expires_at>? AND EXISTS(SELECT 1 FROM users WHERE id=? AND session_epoch=? AND is_active=1 AND deleted_at IS NULL)`,
+    ).bind(sessionId, userId, sessionEpoch, at, at, userId, sessionEpoch),
+    env.DB.prepare(
+      `UPDATE users SET session_epoch=session_epoch+1 WHERE id=? AND session_epoch=? AND EXISTS(SELECT 1 FROM auth_sessions WHERE id=? AND user_id=? AND session_epoch=? AND revoked_at IS NULL)`,
+    ).bind(userId, sessionEpoch, sessionId, userId, sessionEpoch + 1),
+    env.DB.prepare(
+      `UPDATE auth_sessions SET revoked_at=? WHERE user_id=? AND id<>? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON s.user_id=u.id WHERE s.id=? AND s.user_id=? AND s.session_epoch=? AND u.session_epoch=s.session_epoch AND s.revoked_at IS NULL)`,
+    ).bind(at, userId, sessionId, sessionId, userId, sessionEpoch + 1),
+  ]);
+  if (!current.meta.changes || !user.meta.changes)
+    throw new Error("Authentication state changed");
+  await recordSecurityEvent(env, {
+    userId,
+    type: "other_sessions_revoked",
+    sessionId,
+  });
+  return Number(others.meta.changes);
+}

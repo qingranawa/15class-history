@@ -86,7 +86,15 @@ export function jsonResponse(data, status = 200, extraHeaders = {}) {
 }
 
 export function errorResponse(message, status = 400) {
-  return jsonResponse({ error: message }, status);
+  return jsonResponse(
+    {
+      error: message,
+      ...(message === "此操作需要近期身份确认"
+        ? { code: "REAUTH_REQUIRED" }
+        : {}),
+    },
+    status,
+  );
 }
 
 export async function parseBody(request) {
@@ -106,53 +114,62 @@ export function getQueryParams(url) {
 }
 
 // ===================== 密码哈希（PBKDF2） =====================
-export async function hashPassword(password) {
-  const encoder = new TextEncoder();
-  const salt = crypto.getRandomValues(new Uint8Array(16));
+const PASSWORD_ITERATIONS = 600000;
+const LEGACY_PASSWORD_ITERATIONS = 100000;
+const passwordHex = (bytes) =>
+  [...bytes].map((x) => x.toString(16).padStart(2, "0")).join("");
+async function derivePassword(password, salt, iterations) {
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(password),
+    new TextEncoder().encode(password),
     "PBKDF2",
     false,
     ["deriveBits"],
   );
-  const hash = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
-    key,
-    256,
+  return new Uint8Array(
+    await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt, iterations, hash: "SHA-256" },
+      key,
+      256,
+    ),
   );
-  const saltHex = [...salt]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-  const hashHex = [...new Uint8Array(hash)]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-  return `${saltHex}:${hashHex}`;
 }
-
+export async function hashPassword(password, { modern = false } = {}) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iterations = modern ? PASSWORD_ITERATIONS : LEGACY_PASSWORD_ITERATIONS;
+  const hash = await derivePassword(password, salt, iterations);
+  const encoded = `${passwordHex(salt)}:${passwordHex(hash)}`;
+  return modern ? `pbkdf2-sha256:${iterations}:${encoded}` : encoded;
+}
+export function passwordHashNeedsUpgrade(stored) {
+  return (
+    typeof stored === "string" && /^[0-9a-f]{32}:[0-9a-f]{64}$/.test(stored)
+  );
+}
 export async function verifyPassword(password, stored) {
-  const [saltHex, storedHash] = stored.split(":");
-  if (!saltHex || !storedHash) return false;
-  const salt = new Uint8Array(
-    saltHex.match(/.{2}/g).map((b) => parseInt(b, 16)),
+  if (typeof password !== "string" || typeof stored !== "string") return false;
+  let saltHex, storedHash, iterations;
+  if (passwordHashNeedsUpgrade(stored)) {
+    [saltHex, storedHash] = stored.split(":");
+    iterations = LEGACY_PASSWORD_ITERATIONS;
+  } else {
+    const match = stored.match(
+      /^pbkdf2-sha256:600000:([0-9a-f]{32}):([0-9a-f]{64})$/,
+    );
+    if (!match) return false;
+    [, saltHex, storedHash] = match;
+    iterations = PASSWORD_ITERATIONS;
+  }
+  const salt = Uint8Array.from(saltHex.match(/.{2}/g), (x) => parseInt(x, 16));
+  const derived = await derivePassword(password, salt, iterations);
+  // Compare fixed-size digests without early exit.
+  let difference = 0;
+  const expected = Uint8Array.from(storedHash.match(/.{2}/g), (x) =>
+    parseInt(x, 16),
   );
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-  const hash = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" },
-    key,
-    256,
-  );
-  const hashHex = [...new Uint8Array(hash)]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-  return hashHex === storedHash;
+  for (let i = 0; i < derived.length; i++)
+    difference |= derived[i] ^ expected[i];
+  return difference === 0;
 }
 
 // ===================== JWT =====================

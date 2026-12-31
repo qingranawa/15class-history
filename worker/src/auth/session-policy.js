@@ -1,0 +1,501 @@
+import { totpAvailable, recoveryAvailable } from "./factors.js";
+import { emailOtpAvailable } from "./email.js";
+import { availableSocialProviders } from "./social.js";
+import { jsonResponse, errorResponse } from "../utils.js";
+import {
+  createInteractiveSession,
+  readInteractiveSession,
+  cookieValue,
+  makeCookie,
+  clearCookie,
+  hashSecret,
+  randomSecret,
+  authPolicyEnforced,
+  sameOriginMutation,
+} from "./session-store.js";
+import {
+  createAuthTransaction,
+  consumeAuthTransaction,
+} from "./transactions.js";
+import { recordSecurityEvent } from "./security-events.js";
+const now = () => Math.floor(Date.now() / 1000);
+const pendingCookie = "__Host-history-auth-pending";
+const enrollmentCookie = "__Host-history-auth-enrollment";
+const validPurposes = new Set([
+  "credential_change",
+  "permission_change",
+  "data_delete",
+  "mcp_authorization",
+]);
+export function validateNewPassword(password) {
+  if (
+    typeof password !== "string" ||
+    Array.from(password).length < 15 ||
+    Array.from(password).length > 128
+  )
+    return "密码长度应为15至128字符";
+  if (
+    new Set(password).size === 1 ||
+    /^(?:1234567890)+$/i.test(password) ||
+    /^(?:password)+$/i.test(password)
+  )
+    return "请选择不易猜测的新密码";
+  return null;
+}
+async function policyFor(env, user) {
+  const totp = await env.DB.prepare(
+    "SELECT user_id FROM auth_totp WHERE user_id=? AND revoked_at IS NULL",
+  )
+    .bind(user.id)
+    .first();
+  const passkeys = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL",
+  )
+    .bind(user.id)
+    .first();
+  return {
+    totpEnabled: Boolean(totp),
+    passkeyCount: Number(passkeys?.count || 0),
+    staffStrongRequired:
+      env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" && user.role !== "user",
+  };
+}
+export async function canRevokeAuthenticationMethod(
+  env,
+  userId,
+  method,
+  remainingCount,
+) {
+  const user = await env.DB.prepare(
+    "SELECT id,role FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
+  )
+    .bind(userId)
+    .first();
+  if (!user || !Number.isInteger(remainingCount) || remainingCount < 0)
+    return false;
+  const policy = await policyFor(env, user);
+  return (
+    method !== "passkey" || !policy.staffStrongRequired || remainingCount > 0
+  );
+}
+export async function getAuthCapabilities(env, request) {
+  const active = await authPolicyEnforced(env);
+  const origin = request ? new URL(request.url).origin : "";
+  const turnstile = Boolean(
+    env.AUTH_TURNSTILE_SECRET &&
+    env.AUTH_TURNSTILE_HOSTNAMES &&
+    env.AUTH_TURNSTILE_SITE_KEY,
+  );
+  return {
+    passkey:
+      active &&
+      env.AUTH_PASSKEY_ENABLED === "true" &&
+      origin === "https://history.qingran.vip",
+    totp: active && totpAvailable(env),
+    emailOtp: active && emailOtpAvailable(env) && turnstile,
+    turnstile: {
+      enabled: active && turnstile,
+      loginRequired: env.AUTH_LOGIN_TURNSTILE_REQUIRED === "true",
+      registerRequired: env.AUTH_REGISTER_TURNSTILE_REQUIRED === "true",
+      ...(turnstile ? { siteKey: env.AUTH_TURNSTILE_SITE_KEY } : {}),
+    },
+    socialProviders: active ? availableSocialProviders(env) : [],
+    recovery: active && recoveryAvailable(env),
+  };
+}
+export async function getPendingAuthentication(env, request, transactionId) {
+  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+    return null;
+  const pending = cookieValue(request, pendingCookie);
+  if (!pending || !/^[a-f0-9]{64}$/.test(pending)) return null;
+  const row = await env.DB.prepare(
+    `SELECT * FROM auth_transactions WHERE id=? AND method='factor' AND purpose IN ('login','reauth') AND expires_at>? AND consumed_at IS NULL`,
+  )
+    .bind(transactionId, now())
+    .first();
+  if (!row) return null;
+  const metadata = JSON.parse(row.metadata);
+  if (metadata.binding !== (await hashSecret(pending))) return null;
+  return { ...row, metadata };
+}
+export async function getAuthenticationPolicy(env, user) {
+  return policyFor(env, user);
+}
+export function sensitivePurpose(request) {
+  const path = new URL(request.url).pathname;
+  const method = request.method;
+  if (method === "PUT" && path === "/api/auth/password")
+    return "credential_change";
+  if (method === "PUT" && /^\/api\/users\/\d+\/(role|access-level)$/.test(path))
+    return "permission_change";
+  if (
+    method === "DELETE" &&
+    /^\/api\/(users|records|record-versions|committee-history|characters)\/\d+$/.test(
+      path,
+    )
+  )
+    return "data_delete";
+  if (
+    (method === "POST" && path === "/api/plugin-credentials") ||
+    (method === "POST" &&
+      /^\/api\/mcp\/(device|public)\/(?!token|authorize|register|revoke)/.test(
+        path,
+      ))
+  )
+    return "mcp_authorization";
+  return null;
+}
+export function hasRecentAuthentication(auth, purpose) {
+  const session = auth?.session;
+  return Boolean(
+    session?.recentAuthAt &&
+    session.recentAuthAt >= now() - 300 &&
+    session.recentAuthPurpose === purpose,
+  );
+}
+export async function requireRecentAuthentication(request, env, purpose) {
+  const auth = await readInteractiveSession(request, env);
+  if (!validPurposes.has(purpose) || !auth)
+    return {
+      error: "请通过网站重新认证",
+      status: 401,
+      code: "REAUTH_REQUIRED",
+    };
+  const { session } = auth;
+  const recent =
+    session.recentAuthAt &&
+    session.recentAuthAt >= now() - 300 &&
+    session.recentAuthPurpose === purpose;
+  if (!(await interactivePolicyPermits(env, auth)))
+    return {
+      error: "此操作需要近期身份确认",
+      status: 401,
+      code: "REAUTH_REQUIRED",
+    };
+  const policy = await policyFor(env, auth.user);
+  if (
+    (policy.staffStrongRequired &&
+      session.recentAuthAssurance !== "phishing_resistant") ||
+    (policy.totpEnabled && session.recentAuthAssurance === "single")
+  )
+    return {
+      error: "此操作需要近期身份确认",
+      status: 401,
+      code: "REAUTH_REQUIRED",
+    };
+  if (!recent)
+    return {
+      error: "此操作需要近期身份确认",
+      status: 401,
+      code: "REAUTH_REQUIRED",
+    };
+  return auth;
+}
+export async function readEnrollmentAuthentication(
+  request,
+  env,
+  transactionId,
+) {
+  if (
+    env.AUTH_STAFF_ENROLLMENT_ALLOWED !== "true" ||
+    !sameOriginMutation(request) ||
+    !transactionId
+  )
+    return null;
+  const proof = cookieValue(request, enrollmentCookie);
+  if (!proof || !/^[a-f0-9]{64}$/.test(proof)) return null;
+  const row = await env.DB.prepare(
+    `SELECT * FROM auth_transactions WHERE id=? AND purpose='enrollment' AND method='passkey' AND consumed_at IS NULL AND expires_at>?`,
+  )
+    .bind(transactionId, now())
+    .first();
+  if (!row) return null;
+  const metadata = JSON.parse(row.metadata);
+  if (metadata.binding !== (await hashSecret(proof))) return null;
+  const user = await env.DB.prepare(
+    "SELECT id,username,role,access_level,session_epoch FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
+  )
+    .bind(row.user_id)
+    .first();
+  if (!user || user.session_epoch !== metadata.epoch) return null;
+  const policy = await policyFor(env, user);
+  if (
+    !policy.staffStrongRequired ||
+    policy.passkeyCount !== 0 ||
+    (policy.totpEnabled && !metadata.methods.includes("totp"))
+  )
+    return null;
+  return { user, transaction: { ...row, metadata } };
+}
+export async function consumeEnrollmentAuthentication(
+  request,
+  env,
+  transactionId,
+) {
+  const auth = await readEnrollmentAuthentication(request, env, transactionId);
+  if (!auth) return false;
+  const consumed = await consumeAuthTransaction(env, {
+    transactionId,
+    userId: auth.user.id,
+    purpose: "enrollment",
+    method: "passkey",
+  });
+  if (!consumed) return false;
+  await recordSecurityEvent(env, {
+    userId: auth.user.id,
+    type: "enrollment_consumed",
+    method: "passkey",
+  });
+  return true;
+}
+export function clearEnrollmentCookie() {
+  return clearCookie(enrollmentCookie);
+}
+export async function completeVerifiedAuthentication(
+  env,
+  request,
+  verifiedResult,
+) {
+  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+    return errorResponse("认证方式尚未启用", 403);
+  const {
+    userId,
+    method,
+    verifiedAt,
+    userVerified,
+    transactionId,
+    purpose = "login",
+    reauthPurpose,
+    credentialId,
+  } = verifiedResult;
+  if (
+    !Number.isInteger(userId) ||
+    !Number.isInteger(verifiedAt) ||
+    Math.abs(now() - verifiedAt) > 60
+  )
+    return errorResponse("身份确认已失效", 401);
+  const user = await env.DB.prepare(
+    "SELECT id,username,role,access_level,session_epoch FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
+  )
+    .bind(userId)
+    .first();
+  if (!user) return errorResponse("身份确认失败", 401);
+  const policy = await policyFor(env, user);
+  if (
+    method === "passkey" &&
+    !(await env.DB.prepare(
+      "SELECT id FROM auth_passkeys WHERE id=? AND user_id=? AND revoked_at IS NULL",
+    )
+      .bind(credentialId, userId)
+      .first())
+  )
+    return errorResponse("通行密钥不可用", 401);
+  let assurance =
+    method === "passkey" && userVerified ? "phishing_resistant" : "single";
+  let methods = [method];
+  if (
+    ![
+      "password",
+      "passkey",
+      "totp",
+      "email_otp",
+      "social",
+      "recovery_code",
+    ].includes(method)
+  )
+    return errorResponse("认证方式无效", 401);
+  if (method === "totp" || method === "recovery_code") {
+    const pending = await getPendingAuthentication(env, request, transactionId);
+    if (
+      !pending ||
+      pending.user_id !== userId ||
+      pending.purpose !== purpose ||
+      pending.metadata.epoch !== user.session_epoch ||
+      (purpose === "reauth" && pending.metadata.reauthPurpose !== reauthPurpose)
+    )
+      return errorResponse("认证请求已失效", 401);
+    // Recovery is deliberately not treated as general sign-in pending an independently reviewed recovery policy.
+    if (method === "recovery_code")
+      return errorResponse("账户恢复需要独立身份核验", 403);
+    if (purpose === "reauth") {
+      const active = await readInteractiveSession(request, env);
+      if (
+        !active ||
+        active.session.id !== pending.session_id ||
+        active.user.id !== userId
+      )
+        return errorResponse("认证请求已失效", 401);
+    }
+    const accepted = await consumeAuthTransaction(env, {
+      transactionId,
+      userId,
+      sessionId: pending.session_id,
+      purpose,
+      method: "factor",
+    });
+    if (!accepted) return errorResponse("认证请求已使用", 409);
+    assurance = "multi";
+    methods = [pending.metadata.primary, "totp"];
+  }
+  if (policy.totpEnabled && assurance === "single") {
+    if (method !== "password")
+      return errorResponse("请使用账户密码或已验证通行密钥登录", 401);
+    const current =
+      purpose === "reauth" ? await readInteractiveSession(request, env) : null;
+    if (
+      purpose === "reauth" &&
+      (!current ||
+        current.user.id !== userId ||
+        !validPurposes.has(reauthPurpose))
+    )
+      return errorResponse("近期认证不满足安全要求", 401);
+    if (!["reauth", "login"].includes(purpose))
+      return errorResponse("认证用途无效", 400);
+    const binding = randomSecret();
+    const pending = await createAuthTransaction(env, {
+      userId,
+      purpose,
+      sessionId: current?.session.id ?? null,
+      method: "factor",
+      metadata: {
+        binding: await hashSecret(binding),
+        primary: method,
+        epoch: user.session_epoch,
+        reauthPurpose: reauthPurpose ?? null,
+      },
+    });
+    return jsonResponse(
+      {
+        status: "requires_factor",
+        ...pending,
+        methods: [
+          "totp",
+          ...(purpose === "login" &&
+          user.role === "user" &&
+          env.AUTH_RECOVERY_REBIND_ENABLED === "true" &&
+          (await env.DB.prepare(
+            "SELECT id FROM auth_recovery_codes WHERE user_id=? AND consumed_at IS NULL LIMIT 1",
+          )
+            .bind(userId)
+            .first())
+            ? ["recovery_code"]
+            : []),
+        ],
+      },
+      200,
+      { "Set-Cookie": makeCookie(pendingCookie, binding, 300) },
+    );
+  }
+  if (
+    purpose === "reauth" &&
+    policy.staffStrongRequired &&
+    assurance !== "phishing_resistant"
+  )
+    return jsonResponse(
+      {
+        error: "此账户需要已登记的抗钓鱼认证方式",
+        code: "ENROLLMENT_REQUIRED",
+      },
+      403,
+    );
+  if (purpose === "reauth") {
+    const auth = await readInteractiveSession(request, env);
+    if (
+      !auth ||
+      auth.user.id !== user.id ||
+      !validPurposes.has(reauthPurpose) ||
+      (policy.totpEnabled && assurance === "single") ||
+      !["password", "passkey", "totp"].includes(method)
+    )
+      return errorResponse("近期认证不满足安全要求", 401);
+    const at = now();
+    await env.DB.prepare(
+      "UPDATE auth_sessions SET recent_auth_at=?,recent_auth_purpose=?,recent_auth_assurance=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+    )
+      .bind(at, reauthPurpose, assurance, auth.session.id, userId)
+      .run();
+    await recordSecurityEvent(env, {
+      userId,
+      sessionId: auth.session.id,
+      type: "reauthenticated",
+      method,
+    });
+    return jsonResponse({ ok: true, expiresAt: at + 300 });
+  }
+  if (purpose !== "login") return errorResponse("认证用途无效", 400);
+  if (policy.staffStrongRequired && assurance !== "phishing_resistant") {
+    if (
+      policy.passkeyCount === 0 &&
+      env.AUTH_STAFF_ENROLLMENT_ALLOWED === "true" &&
+      (method === "password" || method === "totp")
+    ) {
+      const binding = randomSecret();
+      const restricted = await createAuthTransaction(env, {
+        userId,
+        purpose: "enrollment",
+        method: "passkey",
+        metadata: {
+          binding: await hashSecret(binding),
+          epoch: user.session_epoch,
+          methods,
+        },
+      });
+      await recordSecurityEvent(env, {
+        userId,
+        type: "enrollment_started",
+        method: "passkey",
+      });
+      const response = jsonResponse(
+        { status: "requires_enrollment", ...restricted, methods: ["passkey"] },
+        200,
+        { "Set-Cookie": makeCookie(enrollmentCookie, binding, 300) },
+      );
+      response.headers.append("Set-Cookie", clearCookie(pendingCookie));
+      return response;
+    }
+    return jsonResponse(
+      {
+        error: "此账户需要已登记的抗钓鱼认证方式",
+        code: "ENROLLMENT_REQUIRED",
+      },
+      403,
+    );
+  }
+  if (assurance === "single" && method === "passkey" && !userVerified)
+    return errorResponse("请完成通行密钥本地身份确认", 401);
+  const issued = await createInteractiveSession(env, request, {
+    userId,
+    sessionEpoch: user.session_epoch,
+    methods,
+    assurance,
+  });
+  const response = jsonResponse(
+    {
+      status: "authenticated",
+      user: {
+        id: user.id,
+        username: user.username,
+        role: user.role,
+        accessLevel: user.access_level,
+      },
+      session: issued.session,
+    },
+    200,
+    { "Set-Cookie": issued.cookie },
+  );
+  response.headers.append("Set-Cookie", clearCookie(pendingCookie));
+  return response;
+}
+export async function legacyPolicyPermits(env, user) {
+  if (!(await authPolicyEnforced(env))) return true;
+  const policy = await policyFor(env, user);
+  return !policy.totpEnabled && !policy.staffStrongRequired;
+}
+export async function interactivePolicyPermits(env, auth) {
+  const policy = await policyFor(env, auth.user);
+  return (
+    (!policy.staffStrongRequired ||
+      auth.session.assurance === "phishing_resistant") &&
+    (!policy.totpEnabled || auth.session.assurance !== "single")
+  );
+}

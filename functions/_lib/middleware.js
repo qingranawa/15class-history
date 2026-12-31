@@ -1,5 +1,17 @@
 // ===================== 认证中间件 =====================
 import { verifyJWT, hasMinRole, ROLE_LEVELS } from "./utils.js";
+import {
+  readInteractiveSession,
+  cookieValue,
+  SESSION_COOKIE,
+  authPolicyEnforced,
+} from "./auth/session-store.js";
+import {
+  legacyPolicyPermits,
+  sensitivePurpose,
+  requireRecentAuthentication,
+  interactivePolicyPermits,
+} from "./auth/session-policy.js";
 
 /** 从请求中提取 Bearer token */
 function extractToken(request) {
@@ -130,6 +142,19 @@ const COMPATIBLE_PLUGIN_SCOPES = {
 /** 认证中间件：验证 JWT 并将 user 附加到 request */
 export async function withAuth(request, env) {
   const token = extractToken(request);
+  if (cookieValue(request, SESSION_COOKIE) && !token?.startsWith("hpc_")) {
+    const auth = await readInteractiveSession(request, env);
+    if (!auth) return { error: "认证已失效，请重新登录", status: 401 };
+    if (!(await interactivePolicyPermits(env, auth)))
+      return { error: "请使用已启用的认证方式重新登录", status: 401 };
+    const purpose = sensitivePurpose(request);
+    if (
+      purpose &&
+      (await requireRecentAuthentication(request, env, purpose)).error
+    )
+      return { error: "此操作需要近期身份确认", status: 401 };
+    return auth;
+  }
   if (!token) return { error: "未提供认证令牌", status: 401 };
 
   if (token.startsWith("hpc_")) {
@@ -219,6 +244,10 @@ export async function withAuth(request, env) {
   if (tokenEpoch !== userEpoch)
     return { error: "认证已失效，请重新登录", status: 401 };
 
+  if ((await authPolicyEnforced(env)) && sensitivePurpose(request))
+    return { error: "此操作需要近期身份确认", status: 401 };
+  if (!(await legacyPolicyPermits(env, user)))
+    return { error: "请使用已启用的认证方式重新登录", status: 401 };
   return { user };
 }
 
