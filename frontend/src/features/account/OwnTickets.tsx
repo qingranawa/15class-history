@@ -10,7 +10,11 @@ import {
 } from "@/features/rights/rights-model";
 import "@/features/rights/rights.css";
 
-export function OwnTickets() {
+export function OwnTickets({
+  onDirtyChange,
+}: {
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const { snapshot } = useSession();
   const navigate = useNavigate();
   const notice = useQuery({
@@ -37,7 +41,14 @@ export function OwnTickets() {
       </header>
       {notice.isError && (
         <p role="status">
-          工单受理配置暂不可用；仍可读取账户工单。需要补充材料时，请先刷新页面。
+          工单受理配置暂不可用；仍可读取账户工单。需要补充材料时，请先重新读取受理配置。{" "}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void notice.refetch()}
+          >
+            重试
+          </Button>
         </p>
       )}
       <div className="rights-page">
@@ -45,6 +56,7 @@ export function OwnTickets() {
           mode="account"
           active
           receipt={null}
+          onDirtyChange={onDirtyChange}
           notice={notice.isSuccess ? notice.data : null}
           onAppeal={(caseId) => {
             void navigate(ticketHref("appeal"), {

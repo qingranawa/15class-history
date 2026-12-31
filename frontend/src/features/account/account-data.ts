@@ -19,14 +19,15 @@ const submissions = z.array(
   }),
 );
 
-export function useMySubmissions() {
+export function useMySubmissions(enabled = true) {
   const { snapshot, request } = useSession();
   const identity = snapshot.identity;
   return useQuery({
     queryKey: ["account", "submissions", identity?.id ?? null, snapshot.epoch],
     networkMode: "always",
     gcTime: 0,
-    enabled: !!identity && !!request && snapshot.status === "authenticated",
+    enabled:
+      enabled && !!identity && !!request && snapshot.status === "authenticated",
     queryFn: async ({ signal }) => {
       if (!identity || !request) throw new Error("账户当前不可访问");
       const entries = await request("/api/materials?mine=1", submissions, {

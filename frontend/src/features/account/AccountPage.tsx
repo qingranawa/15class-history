@@ -1,4 +1,3 @@
-import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import {
   lazy,
   Suspense,
@@ -6,7 +5,6 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -23,25 +21,50 @@ import {
   Clock3,
   Link2,
   Unlink2,
+  ChevronRight,
+  FileText,
+  LayoutDashboard,
 } from "lucide-react";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useBlocker, useSearchParams } from "react-router";
+import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
+import {
+  AccountShell,
+  SettingsSkeleton,
+  AccountProfile,
+  accountHref,
+  accountLabel,
+  accountTabs,
+} from "./AccountShell";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import {
   AccountPageSkeleton,
   TablePageSkeleton,
 } from "@/components/ui/page-skeletons";
-import { isStaffRole, permissionLabel, roleLabel } from "@/session/staff-roles";
+import { isStaffRole, permissionLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
 import { accountError } from "./account-errors";
-import { PublicOAuthManagement } from "./PublicOAuthPage";
+
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
-import { PublicationNotices } from "@/features/publications/PublicationNotices";
 
-import { Input } from "@/components/ui/controls";
+import { Input, Select } from "@/components/ui/controls";
+import "./account-center.css";
 import { PasswordInput } from "@/components/ui/password-input";
 
+import { Panel, dateLabel } from "./account-panel";
+const OwnApplications = lazy(() => import("./OwnApplications"));
+const PublicOAuthManagement = lazy(() =>
+  import("./PublicOAuthPage").then(({ PublicOAuthManagement }) => ({
+    default: PublicOAuthManagement,
+  })),
+);
+const PublicationNotices = lazy(() =>
+  import("@/features/publications/PublicationNotices").then(
+    ({ PublicationNotices }) => ({ default: PublicationNotices }),
+  ),
+);
 const OwnTickets = lazy(() =>
   import("./OwnTickets").then(({ OwnTickets }) => ({ default: OwnTickets })),
 );
@@ -50,11 +73,6 @@ const decisionLabels = new Map([
   ["accepted", "已采纳"],
   ["rejected", "未采纳"],
 ]);
-const dateFormat = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-});
 const activationResponse = z.object({
   rosterVerified: z.literal(true),
 });
@@ -64,48 +82,25 @@ const rosterIdentityResponse = z.object({
     .nullable(),
 });
 
-function dateLabel(value: string | null | undefined) {
-  if (!value) return "时间未知";
-  const stamp = /^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d$/.test(value)
-    ? value.replace(" ", "T") + "Z"
-    : value;
-  const date = new Date(stamp);
-  return Number.isNaN(date.getTime()) ? "时间未知" : dateFormat.format(date);
-}
-
 function excerpt(value: string | null | undefined) {
   const text = value?.replace(/\s+/g, " ").trim() ?? "";
   return text.length > 120 ? text.slice(0, 120) + "…" : text || "未填写正文";
 }
 
-function Panel({
-  heading,
-  description,
-  children,
-  caption,
-}: {
-  heading: string;
-  description: string;
-  children: ReactNode;
-  caption?: ReactNode;
-}) {
-  const id = `personal-panel-${heading.replace(/\s+/g, "-")}`;
-  return (
-    <section className="account-panel" aria-labelledby={id}>
-      <header>
-        <div>
-          <h2 id={id}>{heading}</h2>
-          <p className="account-secondary">{description}</p>
-        </div>
-        {caption}
-      </header>
-      {children}
-    </section>
-  );
-}
-
 function OwnSubmissions() {
   const query = useMySubmissions();
+  const [params, setParams] = useSearchParams();
+  const filter = params.get("submissionStatus") ?? "all";
+  const setFilter = (value: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (value === "all") next.delete("submissionStatus");
+        else next.set("submissionStatus", value);
+        return next;
+      },
+      { preventScrollReset: true },
+    );
   const rows =
     query.error instanceof ApiError &&
     [401, 403, 404].includes(query.error.status)
@@ -113,7 +108,7 @@ function OwnSubmissions() {
       : query.data;
   return (
     <Panel
-      heading="我的投稿"
+      heading="投稿记录"
       description="查看编委会对你提交的内容建议的处理结果。"
       caption={
         rows && <span className="account-decision">{rows.length} 条</span>
@@ -139,33 +134,71 @@ function OwnSubmissions() {
           }
         />
       ) : (
-        <ul className="account-submission-list" aria-label="我的投稿记录">
-          {rows.map((row) => {
-            const decision =
-              row.decision && decisionLabels.has(row.decision)
-                ? row.decision
-                : "pending";
-            return (
-              <li key={row.id}>
-                <article className="account-submission">
-                  <div className="account-submission-top">
-                    <time dateTime={row.created_at ?? ""}>
-                      {dateLabel(row.created_at)}
-                    </time>
-                    <span className="account-decision" data-decision={decision}>
-                      {decisionLabels.get(decision)}
-                    </span>
-                  </div>
-                  <h3>{row.title}</h3>
-                  <p>{excerpt(row.content)}</p>
-                  {row.decision_at && (
-                    <small>结果更新于 {dateLabel(row.decision_at)}</small>
-                  )}
-                </article>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <div className="account-filter">
+            <label>
+              审核状态
+              <Select
+                aria-label="投稿审核状态"
+                value={filter}
+                onChange={(event) => setFilter(event.currentTarget.value)}
+              >
+                <option value="all">全部</option>
+                {[...decisionLabels].map(([value, label]) => (
+                  <option value={value} key={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <Link className="text-link" to="/submit">
+              提交新稿件
+            </Link>
+          </div>
+          {rows.filter(
+            (row) => filter === "all" || (row.decision ?? "pending") === filter,
+          ).length === 0 && <EmptyState title="没有符合条件的投稿" />}
+          <ul className="account-submission-list" aria-label="我的投稿记录">
+            {rows
+              .filter(
+                (row) =>
+                  filter === "all" || (row.decision ?? "pending") === filter,
+              )
+              .map((row) => {
+                const decision =
+                  row.decision && decisionLabels.has(row.decision)
+                    ? row.decision
+                    : "pending";
+                return (
+                  <li key={row.id}>
+                    <article className="account-submission">
+                      <div className="account-submission-top">
+                        <time dateTime={row.created_at ?? ""}>
+                          {dateLabel(row.created_at)}
+                        </time>
+                        <span
+                          className="account-decision"
+                          data-decision={decision}
+                        >
+                          {decisionLabels.get(decision)}
+                        </span>
+                      </div>
+                      <h3>{row.title}</h3>
+                      <p>{excerpt(row.content)}</p>
+                      <details className="account-submission-detail">
+                        <summary>查看投稿详情</summary>
+                        <p>{row.content || "未填写正文"}</p>
+                        <p>审核结果：{decisionLabels.get(decision)}</p>
+                      </details>
+                      {row.decision_at && (
+                        <small>结果更新于 {dateLabel(row.decision_at)}</small>
+                      )}
+                    </article>
+                  </li>
+                );
+              })}
+          </ul>
+        </>
       )}
     </Panel>
   );
@@ -217,10 +250,17 @@ function OwnBiography() {
   );
 }
 
-function PasswordForm({ onSaved }: { onSaved: () => void }) {
+function PasswordForm({
+  onSaved,
+  onDirty,
+}: {
+  onSaved: () => void;
+  onDirty: (dirty: boolean) => void;
+}) {
   const { request, replaceCurrentToken } = useSession();
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
+  const [valid, setValid] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     error?: boolean;
@@ -239,7 +279,6 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
     data.delete("currentPassword");
     data.delete("newPassword");
     data.delete("confirmation");
-    form.reset();
     setNotice(null);
     setPending(true);
     try {
@@ -264,6 +303,9 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
         body: JSON.stringify({ currentPassword, newPassword }),
       });
       if (!controller.signal.aborted) {
+        form.reset();
+        setValid(false);
+        onDirty(false);
         replaceCurrentToken(saved.token);
         onSaved();
       }
@@ -280,6 +322,16 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
       <form
         className="account-form"
         method="post"
+        onInput={(event) => {
+          const data = new FormData(event.currentTarget);
+          const old = String(data.get("currentPassword") ?? ""),
+            next = String(data.get("newPassword") ?? ""),
+            confirmation = String(data.get("confirmation") ?? "");
+          onDirty(!!(old || next || confirmation));
+          setValid(
+            !!old && next.length >= 6 && next === confirmation && old !== next,
+          );
+        }}
         onSubmit={(event) => {
           void submit(event);
         }}
@@ -314,7 +366,11 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
               required
             />
           </label>
-          <Button type="submit" size="lg">
+          <Button
+            type="submit"
+            size="lg"
+            disabled={!valid || pending || !request}
+          >
             {pending ? "正在保存…" : "保存新密码"}
           </Button>
         </fieldset>
@@ -331,10 +387,15 @@ function PasswordForm({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-function ClassIdentityPanel() {
+function ClassIdentityPanel({
+  onDirty,
+}: {
+  onDirty: (dirty: boolean) => void;
+}) {
   const { snapshot, request, retryRestore } = useSession();
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
+  const [valid, setValid] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     error?: boolean;
@@ -361,7 +422,6 @@ function ClassIdentityPanel() {
     const legalName = String(data.get("legalName") ?? "").trim();
     data.delete("examNo");
     data.delete("legalName");
-    form.reset();
     setPending(true);
     setNotice(null);
     try {
@@ -370,7 +430,12 @@ function ClassIdentityPanel() {
         signal: controller.signal,
         body: JSON.stringify({ examNo, legalName }),
       });
-      if (!controller.signal.aborted) retryRestore();
+      if (!controller.signal.aborted) {
+        form.reset();
+        setValid(false);
+        onDirty(false);
+        retryRestore();
+      }
     } catch (error) {
       if (!controller.signal.aborted)
         setNotice({ text: accountError(error, "activation"), error: true });
@@ -382,7 +447,7 @@ function ClassIdentityPanel() {
 
   return (
     <Panel
-      heading="班级身份"
+      heading="认证状态"
       description="绑定本人名册资料；状态由服务器核验并保存。"
     >
       {identity?.rosterVerified ? (
@@ -424,6 +489,15 @@ function ClassIdentityPanel() {
           <form
             className="account-form"
             method="post"
+            onInput={(event) => {
+              const data = new FormData(event.currentTarget);
+              const name = String(data.get("legalName") ?? ""),
+                exam = String(data.get("examNo") ?? "");
+              onDirty(!!(name || exam));
+              setValid(
+                !!name.trim() && /^04242515(0[1-9]|[1-5][0-9]|60)$/.test(exam),
+              );
+            }}
             onSubmit={(event) => {
               void activate(event);
             }}
@@ -452,7 +526,11 @@ function ClassIdentityPanel() {
               <p className="account-secondary">
                 姓名和完整考号须与班级名册完全一致。
               </p>
-              <Button type="submit" size="lg">
+              <Button
+                type="submit"
+                size="lg"
+                disabled={!valid || pending || !request}
+              >
                 {pending ? "正在核验…" : "激活班级身份"}
               </Button>
             </fieldset>
@@ -583,11 +661,13 @@ function CredentialRow({
   now,
   disabled,
   onRevoke,
+  detail = false,
 }: {
   item: McpCredential;
   now: number;
   disabled: boolean;
   onRevoke: (item: McpCredential) => void;
+  detail?: boolean;
 }) {
   const state =
     item.revoked_at !== null
@@ -622,9 +702,17 @@ function CredentialRow({
             撤销于 {credentialTime(item.revoked_at)}
           </p>
         )}
+        {!detail && (
+          <Link
+            className="text-link"
+            to={"/account?tab=apps&credential=" + encodeURIComponent(item.id)}
+          >
+            查看授权详情
+          </Link>
+        )}
         <div className="mcp-credential-controls">
           {scopes ? (
-            <details className="mcp-scope-details">
+            <details className="mcp-scope-details" open={detail || undefined}>
               <summary>授权范围 · {scopes.length} 项</summary>
               <ScopeList scopes={scopes} />
             </details>
@@ -649,7 +737,13 @@ function CredentialRow({
   );
 }
 
-function McpConnectionPanel({ code }: { code: string | null }) {
+function McpConnectionPanel({
+  code,
+  detailId,
+}: {
+  code: string | null;
+  detailId?: string | undefined;
+}) {
   const { snapshot, request } = useSession();
   const [approvalNotice, setApprovalNotice] = useState<McpNotice | null>(null);
   const [revokeNotice, setRevokeNotice] = useState<McpNotice | null>(null);
@@ -918,6 +1012,28 @@ function McpConnectionPanel({ code }: { code: string | null }) {
               />
             ) : !credentials.data ? (
               <LoadingState label="正在读取凭证…" />
+            ) : detailId ? (
+              (() => {
+                const item = credentials.data.find(
+                  (row) => row.id === detailId,
+                );
+                return item ? (
+                  <ul className="mcp-credential-list" aria-label="本人授权详情">
+                    <CredentialRow
+                      item={item}
+                      detail
+                      now={now}
+                      disabled={pending}
+                      onRevoke={setSelected}
+                    />
+                  </ul>
+                ) : (
+                  <EmptyState
+                    title="未找到本人授权记录"
+                    description="该记录不存在或当前账户无权查看。"
+                  />
+                );
+              })()
             ) : (
               <>
                 {active.length > 0 ? (
@@ -1008,16 +1124,63 @@ function McpConnectionPanel({ code }: { code: string | null }) {
 }
 
 export function AccountPage() {
-  const { snapshot } = useSession();
+  const { snapshot, signOut } = useSession();
   const { pathname, search, hash } = useLocation();
-  const tickets = new URLSearchParams(search).get("tab") === "tickets";
-  const mcpLink = new URLSearchParams(search).get("mcp_link") || "manage";
+  const params = new URLSearchParams(search);
+  const mcpLink = params.get("mcp_link") || "manage";
+  const currentTab = params.get("tab");
+  const selectedTab = params.has("mcp_link")
+    ? "apps"
+    : currentTab && accountTabs.includes(currentTab)
+      ? currentTab
+      : "overview";
+  const showMobileList = !currentTab && !params.has("mcp_link");
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [passwordSaved, setPasswordSaved] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const work = useRef<HTMLDivElement>(null);
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      dirty &&
+      (currentLocation.pathname !== nextLocation.pathname ||
+        currentLocation.search !== nextLocation.search),
+  );
   useEffect(() => {
-    document.title = "账户 · 15班史记";
+    if (blocker.state === "blocked") {
+      if (window.confirm("尚有未提交的表单内容，确定离开？")) {
+        setDirty(false);
+        blocker.proceed();
+      } else blocker.reset();
+    }
+  }, [blocker]);
+  useEffect(() => {
+    if (!dirty) return;
+    const before = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const onSignOut = (event: Event) => {
+      if (!window.confirm("尚有未提交的表单内容，确定退出？"))
+        event.preventDefault();
+      else setDirty(false);
+    };
+    window.addEventListener("beforeunload", before);
+    window.addEventListener("archive-editor-before-sign-out", onSignOut);
+    return () => {
+      window.removeEventListener("beforeunload", before);
+      window.removeEventListener("archive-editor-before-sign-out", onSignOut);
+    };
+  }, [dirty]);
+  useEffect(() => {
+    document.title = "个人事务中心 · 15班史记";
   }, []);
-  if (snapshot.status === "restoring") return <AccountPageSkeleton />;
+  useEffect(() => {
+    setDirty(false);
+    setPasswordOpen(false);
+    setPasswordSaved(false);
+    if (!showMobileList) work.current?.focus({ preventScroll: true });
+  }, [selectedTab, showMobileList]);
+  if (snapshot.status === "restoring") return <SettingsSkeleton />;
   const identity = snapshot.identity;
   if (!identity) {
     const current = pathname + search + hash;
@@ -1037,133 +1200,243 @@ export function AccountPage() {
       </section>
     );
   }
+  function taskLink(tab: string) {
+    return accountHref(tab, search);
+  }
+  const ticketDetail = selectedTab === "tickets" && params.has("ticket");
+  const credentialId =
+    selectedTab === "apps" && !params.has("mcp_link")
+      ? params.get("credential")
+      : null;
+  const grantId =
+    selectedTab === "apps" && !params.has("mcp_link")
+      ? params.get("grant")
+      : null;
+  const appDetail = !!(credentialId || grantId);
+  const activeLabel = ticketDetail
+    ? "工单详情"
+    : appDetail
+      ? "授权详情"
+      : accountLabel(selectedTab);
+  const parentParams = new URLSearchParams(search);
+  parentParams.delete("tab");
+  parentParams.delete("ticket");
+  parentParams.delete("mcp_link");
+  parentParams.delete("credential");
+  parentParams.delete("grant");
+  const directoryHref =
+    "/account" + (parentParams.size ? "?" + parentParams : "");
+  function logout() {
+    if (!window.confirm("退出当前账户？此浏览器的登录状态将结束。")) return;
+    if (canSignOutWithUnsavedWork()) void signOut();
+  }
   return (
     <section
-      className="account-page"
+      className="account-page account-center"
       aria-labelledby="account-title"
+      data-mobile-directory={showMobileList}
       key={`${identity.id}:${snapshot.epoch}`}
     >
-      <header className="account-header">
-        <Breadcrumb
-          mobileParentOnly={tickets}
-          parents={tickets ? [{ label: "个人事务中心", to: "/account" }] : []}
-          current={tickets ? "我的工单" : "个人事务中心"}
-        />
-        <p className="account-kicker">个人档案</p>
-        <h1 id="account-title">账户设置</h1>
-        <p className="account-secondary">
-          管理登录信息、班级身份、投稿记录与工单。
+      <Breadcrumb
+        mobileParentOnly={!showMobileList}
+        parents={
+          showMobileList
+            ? []
+            : [
+                { label: "个人事务中心", to: directoryHref },
+                ...(ticketDetail
+                  ? [{ label: "我的工单", to: taskLink("tickets") }]
+                  : appDetail
+                    ? [{ label: "应用授权", to: taskLink("apps") }]
+                    : []),
+              ]
+        }
+        current={showMobileList ? "个人事务中心" : activeLabel}
+      />
+      <header className="account-center-heading">
+        <p className="account-kicker" lang="en">
+          ACCOUNT CENTER
         </p>
-        <nav className="account-setting-row" aria-label="账户设置栏目">
-          <Button asChild variant={tickets ? "outline" : "default"}>
-            <Link aria-current={!tickets ? "page" : undefined} to="/account">
-              账户概览
-            </Link>
-          </Button>
-          <Button asChild variant={tickets ? "default" : "outline"}>
-            <Link
-              aria-current={tickets ? "page" : undefined}
-              to="/account?tab=tickets"
-            >
-              我的工单
-            </Link>
-          </Button>
-        </nav>
+        <h1 id="account-title">
+          {showMobileList ? "个人事务中心" : activeLabel}
+        </h1>
       </header>
-      {tickets ? (
-        <Suspense fallback={<LoadingState label="正在读取我的工单" />}>
-          <OwnTickets />
-        </Suspense>
-      ) : (
-        <>
-          <div className="account-grid">
-            <Panel heading="账户概览" description="当前登录账户与访问范围。">
-              <dl className="account-info">
-                <div>
-                  <dt>
-                    <UserRound size={18} /> 用户名
-                  </dt>
-                  <dd>{identity.username}</dd>
-                </div>
-                <div>
-                  <dt>
-                    <ShieldCheck size={18} /> 角色
-                  </dt>
-                  <dd>{roleLabel(identity.role)}</dd>
-                </div>
+      <AccountShell
+        identity={identity}
+        selectedTab={selectedTab}
+        directory={showMobileList}
+        workRef={work}
+        onSignOut={logout}
+      >
+        {selectedTab === "overview" ? (
+          <>
+            <div className="account-overview-profile">
+              <AccountProfile identity={identity} />
+              <dl className="account-profile-info">
                 <div>
                   <dt>访问权限</dt>
                   <dd>
                     {permissionLabel(identity.role, identity.accessLevel)}
                   </dd>
                 </div>
-                <div>
-                  <dt>班级身份</dt>
-                  <dd>{identity.rosterVerified ? "已认证" : "未认证"}</dd>
-                </div>
               </dl>
-              {isStaffRole(identity.role) && (
-                <Button asChild variant="outline">
-                  <Link to="/admin">进入管理后台</Link>
-                </Button>
-              )}
+            </div>
+            <Panel heading="常用事务" description="直接进入所需的办理工作区。">
+              <ul className="account-quick-links">
+                {isStaffRole(identity.role) && (
+                  <li>
+                    <Link to="/admin">
+                      <LayoutDashboard size={18} aria-hidden="true" />
+                      进入管理后台
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
+                  </li>
+                )}
+                <li>
+                  <Link to={taskLink("tickets")}>
+                    <BookUser size={18} aria-hidden="true" />
+                    查看我的工单
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </Link>
+                </li>
+                <li>
+                  <Link to={taskLink("security")}>
+                    <ShieldCheck size={18} aria-hidden="true" />
+                    管理账户安全
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </Link>
+                </li>
+                <li>
+                  <Link to={taskLink("submissions")}>
+                    <FileText size={18} aria-hidden="true" />
+                    查看投稿
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </Link>
+                </li>
+              </ul>
             </Panel>
-            <PublicationNotices />
-            <McpConnectionPanel key={mcpLink} code={mcpLink} />
-            <PublicOAuthManagement />
-            <ClassIdentityPanel />
-            <Panel
-              heading="账户安全"
-              description="使用当前密码确认身份，保护账户安全。"
-            >
-              <div className="account-setting-row">
-                <span>
-                  <KeyRound size={18} aria-hidden="true" /> 密码
-                </span>
-                <Button
-                  variant="outline"
-                  type="button"
-                  onClick={() => {
-                    setPasswordSaved(false);
-                    setPasswordOpen(true);
-                  }}
-                >
-                  修改密码
-                </Button>
-              </div>
-              {passwordSaved && (
-                <p role="status" className="account-notice">
-                  密码已更新。
-                </p>
-              )}
-            </Panel>
+          </>
+        ) : selectedTab === "identity" ? (
+          <>
+            <ClassIdentityPanel onDirty={setDirty} />
             <OwnBiography />
-            <OwnSubmissions />
-          </div>
-          <Dialog
-            open={passwordOpen}
-            title="修改密码"
-            description="请输入当前密码并设置新密码。"
-            onOpenChange={setPasswordOpen}
+          </>
+        ) : selectedTab === "security" ? (
+          <Panel
+            heading="登录凭证"
+            description="使用当前密码确认身份，保护账户安全。"
           >
-            {passwordOpen && (
-              <PasswordForm
-                onSaved={() => {
-                  setPasswordOpen(false);
-                  setPasswordSaved(true);
+            <div className="account-setting-row">
+              <span>
+                <KeyRound size={18} aria-hidden="true" />
+                密码
+              </span>
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => {
+                  setPasswordSaved(false);
+                  setPasswordOpen(true);
                 }}
+              >
+                修改密码
+              </Button>
+            </div>
+            {passwordSaved && (
+              <p role="status" className="account-notice">
+                密码已更新。
+              </p>
+            )}
+            <p className="account-secondary">
+              当前系统未提供登录设备或会话列表。
+            </p>
+            <Dialog
+              open={passwordOpen}
+              title="修改密码"
+              description="请输入当前密码并设置新密码。"
+              onOpenChange={(open) => {
+                if (!open && dirty && !window.confirm("放弃未提交的密码修改？"))
+                  return;
+                setPasswordOpen(open);
+                if (!open) setDirty(false);
+              }}
+            >
+              {passwordOpen && (
+                <PasswordForm
+                  onDirty={setDirty}
+                  onSaved={() => {
+                    setPasswordOpen(false);
+                    setPasswordSaved(true);
+                    setDirty(false);
+                  }}
+                />
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  if (!dirty || window.confirm("放弃未提交的密码修改？")) {
+                    setPasswordOpen(false);
+                    setDirty(false);
+                  }
+                }}
+              >
+                取消
+              </Button>
+            </Dialog>
+          </Panel>
+        ) : selectedTab === "apps" ? (
+          <>
+            {!grantId && (
+              <McpConnectionPanel
+                key={mcpLink + String(credentialId)}
+                code={mcpLink}
+                detailId={credentialId ?? undefined}
               />
             )}
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setPasswordOpen(false)}
+            {!credentialId && (
+              <Suspense fallback={<LoadingState label="正在读取公开授权" />}>
+                <PublicOAuthManagement
+                  key={grantId ?? "list"}
+                  detailId={grantId ?? undefined}
+                />
+              </Suspense>
+            )}
+          </>
+        ) : selectedTab === "submissions" ? (
+          <OwnSubmissions />
+        ) : selectedTab === "applications" ? (
+          <Suspense fallback={<LoadingState label="正在读取岗位申请" />}>
+            <OwnApplications />
+          </Suspense>
+        ) : selectedTab === "tickets" ? (
+          <Suspense fallback={<LoadingState label="正在读取我的工单" />}>
+            <OwnTickets onDirtyChange={setDirty} />
+          </Suspense>
+        ) : (
+          <>
+            <Suspense fallback={<LoadingState label="正在读取通知" />}>
+              <PublicationNotices />
+            </Suspense>
+            <Panel
+              heading="其他事务消息"
+              description="当前系统未提供跨事务的统一消息与已读状态，以下入口可查看服务端实际办理结果。"
             >
-              取消
-            </Button>
-          </Dialog>
-        </>
-      )}
+              <ul className="account-quick-links">
+                {["submissions", "applications", "tickets"].map((tab) => (
+                  <li key={tab}>
+                    <Link to={taskLink(tab)}>
+                      {accountLabel(tab)}
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          </>
+        )}
+        <span className="sr-only">{accountLabel(selectedTab)}工作区</span>
+      </AccountShell>
     </section>
   );
 }

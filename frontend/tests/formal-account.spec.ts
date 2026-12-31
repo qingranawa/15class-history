@@ -201,7 +201,7 @@ test("class activation is managed from Account, validates exact roster identity,
       });
     },
   );
-  await page.goto("/account");
+  await page.goto("/account?tab=identity");
   await expect(page.getByText("班级身份：未激活")).toBeVisible();
   await expect(page.getByLabel("一次性激活凭据")).toHaveCount(0);
   const examNoInput = page.getByLabel("考号", { exact: true });
@@ -223,6 +223,9 @@ test("class activation is managed from Account, validates exact roster identity,
   await page.getByLabel("姓名", { exact: true }).fill("不匹配的姓名");
   await page.getByRole("button", { name: "激活班级身份" }).click();
   await expect(page.getByRole("alert")).toContainText("无法完成身份激活");
+  await expect(page.getByLabel("姓名", { exact: true })).toHaveValue(
+    "不匹配的姓名",
+  );
   await expect(page.getByText("班级身份：未激活")).toBeVisible();
   await page.getByLabel("姓名", { exact: true }).fill(synthetic.legalName);
   await page.getByLabel("考号", { exact: true }).fill(synthetic.examNo);
@@ -300,7 +303,9 @@ test("ExecutiveDeputyChair is shown as committee highest permission at class lev
     },
   );
   await page.goto("/account");
-  await expect(page.locator(".account-info")).toContainText("委员会最高权限");
+  await expect(page.locator(".account-profile-info")).toContainText(
+    "委员会最高权限",
+  );
   await page.locator(".account-menu > summary").click();
   await expect(page.locator(".account-menu__identity")).toContainText(
     "常务副主任委员",
@@ -342,7 +347,7 @@ test("Account controls and shell navigation fit 320px and 390px viewports", asyn
       return route.abort();
     },
   );
-  await page.goto("/account");
+  await page.goto("/account?tab=identity");
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(
@@ -438,11 +443,16 @@ test("password change uses the site credential; wrong current password keeps a v
   );
   await page.goto("/history/account.html");
   await expect(page).toHaveURL("/account");
-  await page.getByRole("button", { name: "修改密码" }).click();
-  const passwordForm = page.getByRole("dialog", { name: "修改密码" });
+  await page.getByRole("link", { name: "班级身份", exact: true }).click();
   await expect(
     page.getByRole("link", { name: "创建本人列传" }),
   ).toHaveAttribute("href", "/editorial?tab=biography&own=1");
+  await page.getByRole("link", { name: "账户安全", exact: true }).click();
+  await page.getByRole("button", { name: "修改密码" }).click();
+  const passwordForm = page.getByRole("dialog", { name: "修改密码" });
+  await expect(
+    passwordForm.getByRole("button", { name: "保存新密码" }),
+  ).toBeDisabled();
   async function attempt(currentPassword: string) {
     await passwordForm
       .getByLabel("当前密码", { exact: true })
@@ -457,6 +467,12 @@ test("password change uses the site credential; wrong current password keeps a v
   }
   await attempt("Synthetic-wrong-current");
   await expect(passwordForm.getByRole("alert")).toContainText("当前密码错误");
+  await expect(
+    passwordForm.getByLabel("当前密码", { exact: true }),
+  ).toHaveValue("Synthetic-wrong-current");
+  await expect(passwordForm.getByLabel("新密码", { exact: true })).toHaveValue(
+    "Synthetic-password-new",
+  );
   expect(checks).toBeGreaterThanOrEqual(2);
   expect(await page.evaluate(() => localStorage.getItem("site_token"))).toBe(
     siteToken,
@@ -826,8 +842,8 @@ test("MCP management distinguishes existing credentials, keeps history, and hand
       return route.abort();
     },
   );
-  await page.goto("/account");
-  await expect(page).toHaveURL("/account");
+  await page.goto("/account?tab=apps");
+  await expect(page).toHaveURL("/account?tab=apps");
   const panel = page.getByRole("region", { name: "连接班史 MCP" });
   await expect(
     panel.getByText("凭证列表读取失败", { exact: true }),
@@ -998,8 +1014,8 @@ test("ordinary account exposes MCP management before linking and never automatic
       return route.abort();
     },
   );
-  await page.goto("/account");
-  await expect(page).toHaveURL("/account");
+  await page.goto("/account?tab=apps");
+  await expect(page).toHaveURL("/account?tab=apps");
   const panel = page.getByRole("region", { name: "连接班史 MCP" });
   await expect(panel).toBeVisible();
   await expect(panel.getByText("尚未连接", { exact: true })).toBeVisible();

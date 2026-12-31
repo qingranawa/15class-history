@@ -96,7 +96,7 @@ test("account ticket tab scopes list and opens shared detail without guest token
   );
   await page.goto("/account?tab=tickets");
   await expect(
-    page.getByRole("heading", { name: "我的工单", exact: true }),
+    page.getByRole("heading", { name: "我的工单", exact: true, level: 1 }),
   ).toBeVisible();
   await expect(
     page.getByRole("link", { name: "我的工单", exact: true }),
@@ -110,9 +110,19 @@ test("account ticket tab scopes list and opens shared detail without guest token
   );
   await expect.poll(() => filters.includes("supplement")).toBe(true);
   await page.getByRole("button", { name: "查看详情" }).click();
+  await expect(page).toHaveURL(/ticketStatus=supplement.*ticket=QR-/);
+  await expect(
+    page.getByRole("combobox", { name: "办理状态筛选" }),
+  ).toHaveCount(0);
+  await page.reload();
   await expect(page.getByText("合成委员会回复", { exact: true })).toBeVisible();
   await expect(page.getByText("合成请求补料", { exact: true })).toBeVisible();
   await page.getByLabel("补充说明（选填）").fill("合成补充材料");
   await page.getByRole("button", { name: "提交补充材料" }).click();
   await expect(page.getByText("补充材料已登记。")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("combobox", { name: "办理状态筛选" })).toHaveText(
+    "待补充材料",
+  );
+  await expect(page.getByRole("button", { name: "查看详情" })).toBeVisible();
 });
