@@ -263,7 +263,10 @@ test("all verified available positions reach the application center even when ac
     );
     await expect(page.getByText("在线招募申请当前未开放")).toBeVisible();
     await expect(page.getByLabel(/联系邮箱/)).toHaveCount(0);
-    await page.getByRole("link", { name: "返回加入我们" }).click();
+    await page
+      .getByRole("navigation", { name: "面包屑" })
+      .getByRole("link", { name: "加入我们" })
+      .click();
     await expect(page.getByText("可申请", { exact: true })).toHaveCount(4, {
       timeout: 15000,
     });

@@ -155,13 +155,9 @@
   font-size: 0.9rem;
   color: var(--muted-foreground);
 }
-.publication-detail-return {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin: 0 0 1.5rem;
+.publication-detail-breadcrumb {
+  max-width: 52rem;
+  margin-inline: auto;
 }
 .publication-paper {
   max-width: 52rem;
@@ -336,7 +332,7 @@
 @media print {
   #app-root[data-route-path^="/announcements"] .site-header,
   #app-root[data-route-path^="/announcements"] .site-footer,
-  .publication-detail-return,
+  .publication-detail-breadcrumb,
   .publication-action-row,
   .publication-detail-section {
     display: none !important;

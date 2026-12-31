@@ -8,7 +8,7 @@ import {
 } from "react";
 import { ExternalLink, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { LoadingState } from "@/components/ui/states";
 import "./principle.css";
 
@@ -103,7 +103,7 @@ export function PrinciplePage() {
       />
       <div className="principle-page__heading">
         <div className="principle-page__title">
-          <HomeReturnLink />
+          <Breadcrumb current="编纂宪章" />
           <h1 id="principle-title">编纂宪章</h1>
         </div>
         <a

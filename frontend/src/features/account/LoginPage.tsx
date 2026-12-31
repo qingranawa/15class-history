@@ -1,7 +1,8 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { Link } from "react-router";
 import { useRouteSearch } from "@/app/navigation";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
 import { SessionNotice } from "@/components/shared/SessionNotice";
@@ -32,14 +33,18 @@ const validUsername = (value: string) =>
   value.length <= 50 &&
   !/[\u3400-\u4dbf\u4e00-\u9fff]/.test(value);
 
-function AuthLayout({ children }: { children: React.ReactNode }) {
+function AuthLayout({
+  children,
+  registration,
+}: {
+  children: React.ReactNode;
+  registration: boolean;
+}) {
   const brandTitle = useId();
   return (
     <main className="auth-layout editorial-auth" aria-labelledby={brandTitle}>
       <header className="editorial-auth__mast">
-        <Link className="auth-layout__back" to="/">
-          <ArrowLeft size={18} aria-hidden="true" /> 返回首页
-        </Link>
+        <Breadcrumb current={registration ? "注册账户" : "登录账户"} />
         <span>{volumeIdentity.verticalTitle} · 账户服务</span>
       </header>
       <div className="editorial-auth__spread">
@@ -160,7 +165,7 @@ export function LoginPage({ mode = "site" }: { mode?: "site" | "admin" }) {
   }
 
   return (
-    <AuthLayout>
+    <AuthLayout registration={tab === "register"}>
       <section
         className="login-page"
         aria-labelledby={

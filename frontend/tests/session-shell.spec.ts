@@ -415,7 +415,10 @@ test("pending admin revoke cannot block or sign out the site account", async ({
       page.getByRole("button", { name: "登录", exact: true }),
     ).toBeVisible();
     await expect(page.getByText("synthetic-editor-a")).toHaveCount(0);
-    await page.getByRole("link", { name: "返回首页", exact: true }).click();
+    await page
+      .getByRole("navigation", { name: "面包屑" })
+      .getByRole("link", { name: "首页", exact: true })
+      .click();
     await expect(
       page.getByLabel("账户菜单：synthetic-reviewer-b"),
     ).toBeVisible();

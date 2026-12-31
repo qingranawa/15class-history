@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/controls";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { Dialog } from "@/components/ui/dialog";
-import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { useSession } from "@/session/session-context";
 import { PublicationBody } from "./PublicationBody";
 import {
@@ -17,7 +17,6 @@ import {
   effectNames,
   effects,
   importantSchema,
-  listRoute,
   pageSchema,
   publicationDetail,
   usePublicationResource,
@@ -114,7 +113,14 @@ function PublicationList({ kind }: { kind: PublicationKind }) {
   return (
     <>
       <header className="publication-heading">
-        <HomeReturnLink />
+        <Breadcrumb
+          parents={
+            kind === "document"
+              ? [{ label: "公告与文件", to: "/announcements" }]
+              : []
+          }
+          current={kind === "document" ? "委员会文件" : "公告与文件"}
+        />
         <p className="publication-kicker">ANNOUNCEMENTS &amp; DOCUMENTS</p>
         <h1>
           公告与文件<span>。</span>
@@ -529,12 +535,16 @@ function PublicationDetails({
   }, [item]);
   return (
     <>
-      <div className="publication-detail-return">
-        <HomeReturnLink />
-        <Button asChild variant="outline" size="sm">
-          <Link to={listRoute(kind)}>返回{label(kind)}目录</Link>
-        </Button>
-      </div>
+      <Breadcrumb
+        className="publication-detail-breadcrumb"
+        parents={[
+          { label: "公告与文件", to: "/announcements" },
+          ...(kind === "document"
+            ? [{ label: "委员会文件", to: "/announcements/documents" }]
+            : []),
+        ]}
+        current={item?.title ?? (kind === "document" ? "文件详情" : "公告详情")}
+      />
       {detail.result.phase === "loading" ? (
         <LoadingState label={`正在读取${label(kind)}`} />
       ) : !item ? (
@@ -542,11 +552,6 @@ function PublicationDetails({
           title={`${label(kind)}暂不可读取`}
           description="内容可能尚未公开、已撤回或需要相应访问权限。"
           onRetry={detail.retry}
-          recovery={
-            <Button asChild variant="outline">
-              <Link to={listRoute(kind)}>返回目录</Link>
-            </Button>
-          }
         />
       ) : (
         <>
@@ -651,14 +656,18 @@ export default function PublicationPage() {
         validId(kind, id) ? (
           <PublicationDetails kind={kind} id={id} />
         ) : (
-          <ErrorState
-            title="该发布记录不可读取"
-            recovery={
-              <Button asChild variant="outline">
-                <Link to={listRoute(kind)}>返回目录</Link>
-              </Button>
-            }
-          />
+          <>
+            <Breadcrumb
+              parents={[
+                { label: "公告与文件", to: "/announcements" },
+                ...(kind === "document"
+                  ? [{ label: "委员会文件", to: "/announcements/documents" }]
+                  : []),
+              ]}
+              current="记录不可读取"
+            />
+            <ErrorState title="该发布记录不可读取" />
+          </>
         )
       ) : (
         <PublicationList kind={kind} />

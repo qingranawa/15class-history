@@ -390,12 +390,11 @@ test("standalone information pages offer one keyboard-accessible home entry", as
   ]) {
     await page.goto(path);
     const link = page
-      .getByRole("main")
-      .getByRole("link", { name: "返回首页", exact: true });
+      .getByRole("navigation", { name: "面包屑" })
+      .getByRole("link", { name: "首页", exact: true });
     await expect(link).toHaveCount(1);
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", "/");
-    await expect(link).toHaveAttribute("data-slot", "button");
     expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await page.keyboard.press("Tab");
     await link.focus();

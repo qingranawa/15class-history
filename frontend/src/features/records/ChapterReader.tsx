@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { useNavigate } from "react-router";
 import { useRouteNavigate } from "@/app/navigation";
 import { useArchiveHistoryState } from "./records-navigation";
@@ -94,6 +95,10 @@ export function ChapterReader({ item, records }: { item: Chapter | undefined; re
       presentation="reader" open title="班史阅读"
       onOpenChange={(open) => { if (!open) close(); }}
     >
+      <Breadcrumb
+        parents={item ? [{label: {biography: "列传", committee: "委员会史", topic: "专题史"}[item.kind], to: "/?view=" + {biography: "biographies", committee: "committee", topic: "topics"}[item.kind]}] : []}
+        current={item?.title ?? "班史阅读"}
+      />
       {item ? <ChapterArticle item={item} records={records} /> : <EmptyState title="栏目内容暂不可访问" />}
     </Dialog>
   );
