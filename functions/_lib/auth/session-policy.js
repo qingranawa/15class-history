@@ -45,6 +45,54 @@ export function validateNewPassword(password) {
     return "请选择不易猜测的新密码";
   return null;
 }
+// This gate is deliberately closed until a licensed, reviewed, local version is provisioned.
+export async function passwordBlocklistReady(env) {
+  const version = env.AUTH_PASSWORD_BLOCKLIST_VERSION;
+  const sha = env.AUTH_PASSWORD_BLOCKLIST_SHA256;
+  if (
+    env.AUTH_PASSWORD_BLOCKLIST_APPROVED !== "true" ||
+    typeof version !== "string" ||
+    !version ||
+    version.length > 128 ||
+    !/^[a-f0-9]{64}$/.test(sha || "")
+  )
+    return false;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT b.entry_count,(SELECT count(*) FROM auth_password_blocklist_digests d WHERE d.version=b.version) AS actual_count FROM auth_password_blocklists b WHERE b.version=? AND b.source_sha256=? AND length(b.source)>0 AND length(b.license)>0 AND b.reviewed_at>0`,
+    )
+      .bind(version, sha)
+      .first();
+    return Boolean(
+      row &&
+      row.entry_count >= 1000 &&
+      row.entry_count <= 100000 &&
+      row.actual_count === row.entry_count,
+    );
+  } catch {
+    return false;
+  }
+}
+export async function checkNewPassword(env, password) {
+  const invalid = validateNewPassword(password);
+  if (invalid) return { status: 400, message: invalid };
+  if (!passwordKdfApproved(env) || !(await passwordBlocklistReady(env)))
+    return { status: 503, message: "统一认证的密码设置暂不可用" };
+  // Compare the digest of the entire prospective secret locally. No password or digest leaves this service.
+  try {
+    const hit = await env.DB.prepare(
+      "SELECT digest FROM auth_password_blocklist_digests WHERE version=? AND digest=?",
+    )
+      .bind(env.AUTH_PASSWORD_BLOCKLIST_VERSION, await hashSecret(password))
+      .first();
+    return hit
+      ? { status: 400, message: "请选择未被常见或已泄露密码记录收录的新密码" }
+      : null;
+  } catch {
+    return { status: 503, message: "统一认证的密码设置暂不可用" };
+  }
+}
+
 async function policyFor(env, user) {
   const totp = await env.DB.prepare(
     "SELECT user_id FROM auth_totp WHERE user_id=? AND revoked_at IS NULL",
@@ -94,7 +142,10 @@ export async function getAuthCapabilities(env, request) {
     passwordKdfApproved: passwordKdfApproved(env),
     passwordMinLength: active ? 15 : 6,
     passwordMaxLength: active ? 128 : null,
-    passwordWriteEnabled: !active || passwordKdfApproved(env),
+    passwordBlocklistReady: active && (await passwordBlocklistReady(env)),
+    passwordWriteEnabled:
+      !active ||
+      (passwordKdfApproved(env) && (await passwordBlocklistReady(env))),
     passkey:
       active &&
       env.AUTH_PASSKEY_ENABLED === "true" &&

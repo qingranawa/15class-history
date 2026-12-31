@@ -495,3 +495,87 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
     },
   );
 }
+
+for (const root of ["../worker/src/", "../functions/_lib/"]) {
+  test(
+    root +
+      " unified password creation checks separately approved local full values without a network request",
+    async () => {
+      const DB = new IsolatedD1();
+      try {
+        for (const filename of [
+          "schema.sql",
+          "migration-auth-core.sql",
+          "migration-auth-factors.sql",
+          "migration-auth-passkeys.sql",
+          "migration-auth-password-blocklist.sql",
+        ])
+          DB.database.exec(
+            readFileSync(
+              new URL("../worker/" + filename, import.meta.url),
+              "utf8",
+            ),
+          );
+        const { checkNewPassword, passwordBlocklistReady } = await import(
+          root + "auth/session-policy.js"
+        );
+        const blocked = "synthetic-listed-test-phrase";
+        const digest = async (value) =>
+          Array.from(
+            new Uint8Array(
+              await crypto.subtle.digest(
+                "SHA-256",
+                new TextEncoder().encode(value),
+              ),
+            ),
+            (x) => x.toString(16).padStart(2, "0"),
+          ).join("");
+        const env = {
+          DB,
+          AUTH_UNIFIED_ENABLED: "true",
+          AUTH_PASSWORD_KDF_APPROVED: "true",
+          AUTH_PASSWORD_BLOCKLIST_APPROVED: "true",
+          AUTH_PASSWORD_BLOCKLIST_VERSION: "synthetic-test-v1",
+          AUTH_PASSWORD_BLOCKLIST_SHA256: "a".repeat(64),
+        };
+        assert.equal(await passwordBlocklistReady(env), false);
+        assert.equal((await checkNewPassword(env, blocked)).status, 503);
+        DB.database
+          .prepare(
+            "INSERT INTO auth_password_blocklists(version,source,license,source_sha256,entry_count,reviewed_at) VALUES(?,?,?,?,?,?)",
+          )
+          .run(
+            env.AUTH_PASSWORD_BLOCKLIST_VERSION,
+            "synthetic fixture",
+            "test-only",
+            env.AUTH_PASSWORD_BLOCKLIST_SHA256,
+            1000,
+            1,
+          );
+        assert.equal(await passwordBlocklistReady(env), false);
+        const ins = DB.database.prepare(
+          "INSERT INTO auth_password_blocklist_digests(version,digest) VALUES (?,?)",
+        );
+        DB.database.exec("BEGIN");
+        ins.run(env.AUTH_PASSWORD_BLOCKLIST_VERSION, await digest(blocked));
+        for (let i = 1; i < 1000; i++)
+          ins.run(
+            env.AUTH_PASSWORD_BLOCKLIST_VERSION,
+            await digest("synthetic-test-entry-" + i),
+          );
+        DB.database.exec("COMMIT");
+        assert.equal(await passwordBlocklistReady(env), true);
+        assert.equal((await checkNewPassword(env, blocked)).status, 400);
+        assert.equal(await checkNewPassword(env, blocked + "-suffix"), null);
+        env.AUTH_PASSWORD_BLOCKLIST_SHA256 = "b".repeat(64);
+        assert.equal(await passwordBlocklistReady(env), false);
+        assert.equal(
+          (await checkNewPassword(env, blocked + "-other")).status,
+          503,
+        );
+      } finally {
+        DB.close();
+      }
+    },
+  );
+}

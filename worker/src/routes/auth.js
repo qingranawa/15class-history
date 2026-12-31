@@ -13,7 +13,7 @@ import { withAuth, createAuditLog, canManageUser } from "../middleware.js";
 
 import {
   completeVerifiedAuthentication,
-  validateNewPassword,
+  checkNewPassword,
   passwordKdfApproved,
 } from "../auth/session-policy.js";
 import {
@@ -153,8 +153,8 @@ export async function handleRegister(request, env) {
   if (await authPolicyEnforced(env)) {
     if (!passwordKdfApproved(env))
       return errorResponse("统一认证的密码设置暂不可用", 503);
-    const invalid = validateNewPassword(body.password);
-    if (invalid) return errorResponse(invalid, 400);
+    const invalid = await checkNewPassword(env, body.password);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
   }
   if (body.password.length < 6) {
     return errorResponse("密码长度至少 6 位", 400);
@@ -263,8 +263,8 @@ export async function handleChangePassword(request, env) {
   if (await authPolicyEnforced(env)) {
     if (!passwordKdfApproved(env))
       return errorResponse("统一认证的密码设置暂不可用", 503);
-    const invalid = validateNewPassword(body.newPassword);
-    if (invalid) return errorResponse(invalid, 400);
+    const invalid = await checkNewPassword(env, body.newPassword);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
   }
   if (body.newPassword.length < 6) {
     return errorResponse("新密码长度至少 6 位", 400);
@@ -486,7 +486,8 @@ export async function handleActivate(request, env) {
   if (await authPolicyEnforced(env)) {
     if (!passwordKdfApproved(env))
       return errorResponse("统一认证的密码设置暂不可用", 503);
-    if (validateNewPassword(body.password)) return genericError();
+    const invalid = await checkNewPassword(env, body.password);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
   }
   const examNo = body.examNo.trim();
   const legalName = body.legalName.trim();
