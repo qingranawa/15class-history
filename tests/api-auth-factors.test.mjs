@@ -53,8 +53,8 @@ test("additive factor migrations preserve original identities and enforce unique
   const db = new IsolatedD1();
   try {
     db.database.exec(text("../worker/schema.sql"));
-    // Isolated minimal prerequisite owned by the central migration.
-    db.database.exec("CREATE TABLE auth_transactions(id TEXT PRIMARY KEY);");
+    // Exercise the actual central migration rather than duplicating a skeletal test table.
+    db.database.exec(text("../worker/migration-auth-core.sql"));
     for (const migration of ["factors", "email", "social"])
       db.database.exec(text("../worker/migration-auth-" + migration + ".sql"));
     db.database.exec(

@@ -389,3 +389,109 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
     },
   );
 }
+
+for (const root of ["../worker/src/", "../functions/_lib/"]) {
+  test(
+    root +
+      " unapproved modern KDF does not interrupt existing account login or permit weaker new writes",
+    async () => {
+      const { hashPassword, verifyPassword, passwordHashNeedsUpgrade } =
+        await import(root + "utils.js");
+      const { handleLogin, handleRegister } = await import(
+        root + "routes/auth.js"
+      );
+      const { getAuthCapabilities } = await import(
+        root + "auth/session-policy.js"
+      );
+      const DB = new IsolatedD1();
+      try {
+        for (const filename of [
+          "schema.sql",
+          "migration-auth-core.sql",
+          "migration-auth-factors.sql",
+          "migration-auth-passkeys.sql",
+        ])
+          DB.database.exec(
+            readFileSync(
+              new URL("../worker/" + filename, import.meta.url),
+              "utf8",
+            ),
+          );
+        const old = await hashPassword("synthetic login password");
+        DB.database
+          .prepare("INSERT INTO users(id,username,password_hash) VALUES(1,?,?)")
+          .run("existing-test-account", old);
+        const env = {
+          DB,
+          AUTH_UNIFIED_ENABLED: "true",
+          JWT_SECRET: "test-only",
+        };
+        const request = (path, body) =>
+          new Request("https://test.invalid" + path, {
+            method: "POST",
+            headers: {
+              Origin: "https://test.invalid",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+          });
+        const login = () =>
+          handleLogin(
+            request("/api/auth/login", {
+              username: "existing-test-account",
+              password: "synthetic login password",
+            }),
+            env,
+          );
+        const result = await login();
+        assert.equal(result.status, 200);
+        assert.equal((await result.json()).status, "authenticated");
+        assert.equal(
+          DB.database
+            .prepare("SELECT password_hash FROM users WHERE id=1")
+            .get().password_hash,
+          old,
+        );
+        const registration = await handleRegister(
+          request("/api/auth/register", {
+            username: "unapproved-test-account",
+            password: "synthetic registration password",
+          }),
+          env,
+        );
+        assert.equal(registration.status, 503);
+        assert.equal(
+          DB.database.prepare("SELECT COUNT(*) AS n FROM users").get().n,
+          1,
+        );
+        assert.equal(
+          (await getAuthCapabilities(env, request("/api/auth/register", {})))
+            .passwordWriteEnabled,
+          false,
+        );
+        env.AUTH_PASSWORD_KDF_APPROVED = "true";
+        const upgraded = await login();
+        assert.equal(upgraded.status, 200);
+        const modern = DB.database
+          .prepare("SELECT password_hash FROM users WHERE id=1")
+          .get().password_hash;
+        assert.equal(passwordHashNeedsUpgrade(modern), false);
+        assert.equal(
+          await verifyPassword("synthetic login password", modern),
+          true,
+        );
+        env.AUTH_PASSWORD_KDF_APPROVED = "false";
+        const modernLogin = await login();
+        assert.equal(modernLogin.status, 200);
+        assert.equal(
+          DB.database
+            .prepare("SELECT password_hash FROM users WHERE id=1")
+            .get().password_hash,
+          modern,
+        );
+      } finally {
+        DB.close();
+      }
+    },
+  );
+}

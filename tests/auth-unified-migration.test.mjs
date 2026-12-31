@@ -2,14 +2,66 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-const load = (name) => readFileSync(new URL(`../worker/${name}`, import.meta.url), "utf8");
+const load = (name) =>
+  readFileSync(new URL(`../worker/${name}`, import.meta.url), "utf8");
 const marker = "-- Unified authentication V1 additive schema";
-const migrations = ["migration-auth-core.sql", "migration-auth-passkeys.sql", "migration-auth-factors.sql", "migration-auth-email.sql", "migration-auth-social.sql"];
-const known = ["users", "records", "record_versions", "record_default_versions", "class_roster", "roster_character_bindings", "plugin_credentials", "revoked_session_tokens", "mcp_device_links", "mcp_oauth_requests", "mcp_oauth_grants", "mcp_oauth_used_refresh", "audit_logs"];
-function open(schema) { const db = new DatabaseSync(":memory:"); db.exec("PRAGMA foreign_keys=ON;"); db.exec(schema); return db; }
-function tables(db) { return db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(({name}) => name); }
-function objects(db) { return db.prepare("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all(); }
-function snapshot(db, names) { return names.map((name) => ({name, rows: db.prepare(`SELECT * FROM "${name.replaceAll('"','""')}"`).all().filter((row)=> name!=="system_config" || row.config_key!=="auth_policy_migrated").map((row)=>JSON.stringify(row)).sort()})); }
+const migrations = [
+  "migration-auth-core.sql",
+  "migration-auth-passkeys.sql",
+  "migration-auth-factors.sql",
+  "migration-auth-email.sql",
+  "migration-auth-social.sql",
+];
+const known = [
+  "users",
+  "records",
+  "record_versions",
+  "record_default_versions",
+  "class_roster",
+  "roster_character_bindings",
+  "plugin_credentials",
+  "revoked_session_tokens",
+  "mcp_device_links",
+  "mcp_oauth_requests",
+  "mcp_oauth_grants",
+  "mcp_oauth_used_refresh",
+  "audit_logs",
+];
+function open(schema) {
+  const db = new DatabaseSync(":memory:");
+  db.exec("PRAGMA foreign_keys=ON;");
+  db.exec(schema);
+  return db;
+}
+function tables(db) {
+  return db
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
+    .all()
+    .map(({ name }) => name);
+}
+function objects(db) {
+  return db
+    .prepare(
+      "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name",
+    )
+    .all();
+}
+function snapshot(db, names) {
+  return names.map((name) => ({
+    name,
+    rows: db
+      .prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`)
+      .all()
+      .filter(
+        (row) =>
+          name !== "system_config" || row.config_key !== "auth_policy_migrated",
+      )
+      .map((row) => JSON.stringify(row))
+      .sort(),
+  }));
+}
 function seed(db) {
   db.exec(`
     INSERT INTO class_roster (exam_no,legal_name,bound_at,revision) VALUES ('0424251501','合成名册甲','2026-01-01',3);
@@ -30,25 +82,78 @@ function seed(db) {
   `);
 }
 test("additive authentication migrations retain original IDs, roster, privilege, archive, audit and MCP grants, idempotently", () => {
-  const schema = load("schema.sql"); assert.equal(schema.split(marker).length,2,"fresh schema must contain one explicit auth section");
-  const legacy = open(schema.split(marker)[0]); const fresh = open(schema);
-  try { seed(legacy); const names=tables(legacy); for (const name of known) assert.ok(names.includes(name),name);
-    const before=snapshot(legacy,names); const oldSql=objects(legacy); const oldNames=new Set(oldSql.map(({name})=>name));
+  const schema = load("schema.sql");
+  assert.equal(
+    schema.split(marker).length,
+    2,
+    "fresh schema must contain one explicit auth section",
+  );
+  const legacy = open(schema.split(marker)[0]);
+  const fresh = open(schema);
+  try {
+    seed(legacy);
+    const names = tables(legacy);
+    for (const name of known) assert.ok(names.includes(name), name);
+    const before = snapshot(legacy, names);
+    const oldSql = objects(legacy);
+    const oldNames = new Set(oldSql.map(({ name }) => name));
     for (const m of migrations) legacy.exec(load(m));
-    assert.deepEqual(snapshot(legacy,names),before,"all existing rows preserved except new default-disabled config marker");
-    assert.deepEqual(objects(legacy).filter(({name})=>oldNames.has(name)),oldSql);
-    assert.deepEqual(objects(legacy),objects(fresh)); assert.deepEqual(legacy.prepare("PRAGMA foreign_key_check").all(),[]);
-    assert.equal(legacy.prepare("SELECT config_value FROM system_config WHERE config_key='auth_policy_migrated'").get()?.config_value,"0");
-    const added=tables(legacy).filter((name)=>!names.includes(name)); assert.ok(added.length>=10);
-    for(const name of added) assert.equal(legacy.prepare(`SELECT count(*) AS count FROM "${name}"`).get().count,0);
-    for(const m of migrations) legacy.exec(load(m)); assert.deepEqual(snapshot(legacy,names),before); assert.deepEqual(objects(legacy),objects(fresh)); assert.deepEqual(legacy.prepare("PRAGMA foreign_key_check").all(),[]);
-  } finally { legacy.close(); fresh.close(); }
+    assert.deepEqual(
+      snapshot(legacy, names),
+      before,
+      "all existing rows preserved except new default-disabled config marker",
+    );
+    assert.deepEqual(
+      objects(legacy).filter(({ name }) => oldNames.has(name)),
+      oldSql,
+    );
+    assert.deepEqual(objects(legacy), objects(fresh));
+    assert.deepEqual(legacy.prepare("PRAGMA foreign_key_check").all(), []);
+    assert.equal(
+      legacy
+        .prepare(
+          "SELECT config_value FROM system_config WHERE config_key='auth_policy_migrated'",
+        )
+        .get()?.config_value,
+      "0",
+    );
+    const added = tables(legacy).filter((name) => !names.includes(name));
+    assert.ok(added.length >= 10);
+    for (const name of added)
+      assert.equal(
+        legacy.prepare(`SELECT count(*) AS count FROM "${name}"`).get().count,
+        0,
+      );
+    for (const m of migrations) legacy.exec(load(m));
+    assert.deepEqual(snapshot(legacy, names), before);
+    assert.deepEqual(objects(legacy), objects(fresh));
+    assert.deepEqual(legacy.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    legacy.close();
+    fresh.close();
+  }
 });
-test("isolated pre-enrollment migration rehearsal validates safe transaction rollback without overwriting post-enrollment writes",()=>{
-  const schema=load("schema.sql"); assert.equal(schema.split(marker).length,2); const rehearsal=open(schema.split(marker)[0]);
-  try { seed(rehearsal); const names=tables(rehearsal); const before=snapshot(rehearsal,names); // Same DB snapshot, no cross-second timestamp comparison.
-    rehearsal.exec("BEGIN"); assert.throws(()=>{ rehearsal.exec(load(migrations[0])); rehearsal.exec("INSERT INTO nonexistent_auth_rehearsal_table VALUES (1)"); }); rehearsal.exec("ROLLBACK");
-    assert.deepEqual(tables(rehearsal),names); assert.deepEqual(snapshot(rehearsal,names),before); assert.deepEqual(rehearsal.prepare("PRAGMA foreign_key_check").all(),[]);
-    for(const m of migrations) rehearsal.exec(load(m)); assert.deepEqual(snapshot(rehearsal,names),before); assert.ok(tables(rehearsal).includes("auth_sessions"));
-  } finally { rehearsal.close(); }
+test("isolated pre-enrollment migration rehearsal validates safe transaction rollback without overwriting post-enrollment writes", () => {
+  const schema = load("schema.sql");
+  assert.equal(schema.split(marker).length, 2);
+  const rehearsal = open(schema.split(marker)[0]);
+  try {
+    seed(rehearsal);
+    const names = tables(rehearsal);
+    const before = snapshot(rehearsal, names); // Same DB snapshot, no cross-second timestamp comparison.
+    rehearsal.exec("BEGIN");
+    assert.throws(() => {
+      rehearsal.exec(load(migrations[0]));
+      rehearsal.exec("INSERT INTO nonexistent_auth_rehearsal_table VALUES (1)");
+    });
+    rehearsal.exec("ROLLBACK");
+    assert.deepEqual(tables(rehearsal), names);
+    assert.deepEqual(snapshot(rehearsal, names), before);
+    assert.deepEqual(rehearsal.prepare("PRAGMA foreign_key_check").all(), []);
+    for (const m of migrations) rehearsal.exec(load(m));
+    assert.deepEqual(snapshot(rehearsal, names), before);
+    assert.ok(tables(rehearsal).includes("auth_sessions"));
+  } finally {
+    rehearsal.close();
+  }
 });

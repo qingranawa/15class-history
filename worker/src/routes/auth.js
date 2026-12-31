@@ -14,6 +14,7 @@ import { withAuth, createAuditLog, canManageUser } from "../middleware.js";
 import {
   completeVerifiedAuthentication,
   validateNewPassword,
+  passwordKdfApproved,
 } from "../auth/session-policy.js";
 import {
   authPolicyEnforced,
@@ -89,7 +90,10 @@ export async function handleLogin(request, env) {
   if (!valid) return errorResponse("用户名或密码错误", 401);
 
   if (await authPolicyEnforced(env)) {
-    if (passwordHashNeedsUpgrade(user.password_hash)) {
+    if (
+      passwordKdfApproved(env) &&
+      passwordHashNeedsUpgrade(user.password_hash)
+    ) {
       const upgraded = await hashPassword(body.password, { modern: true });
       const result = await env.DB.prepare(
         "UPDATE users SET password_hash=? WHERE id=? AND password_hash=? AND session_epoch=? AND is_active=1",
@@ -147,6 +151,8 @@ export async function handleRegister(request, env) {
     return errorResponse("用户名须在 2-50 个字符之间", 400);
   }
   if (await authPolicyEnforced(env)) {
+    if (!passwordKdfApproved(env))
+      return errorResponse("统一认证的密码设置暂不可用", 503);
     const invalid = validateNewPassword(body.password);
     if (invalid) return errorResponse(invalid, 400);
   }
@@ -255,6 +261,8 @@ export async function handleChangePassword(request, env) {
     return errorResponse("当前密码和新密码为必填项", 400);
   }
   if (await authPolicyEnforced(env)) {
+    if (!passwordKdfApproved(env))
+      return errorResponse("统一认证的密码设置暂不可用", 503);
     const invalid = validateNewPassword(body.newPassword);
     if (invalid) return errorResponse(invalid, 400);
   }
@@ -475,8 +483,11 @@ export async function handleActivate(request, env) {
   )
     return genericError();
 
-  if ((await authPolicyEnforced(env)) && validateNewPassword(body.password))
-    return genericError();
+  if (await authPolicyEnforced(env)) {
+    if (!passwordKdfApproved(env))
+      return errorResponse("统一认证的密码设置暂不可用", 503);
+    if (validateNewPassword(body.password)) return genericError();
+  }
   const examNo = body.examNo.trim();
   const legalName = body.legalName.trim();
   const username = body.username.trim();

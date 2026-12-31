@@ -127,6 +127,9 @@ async function sendMail(env, email, code) {
 }
 const invalid = () => failure("验证码无效或已过期", 401, "INVALID_FACTOR");
 const notConfigured = () => failure("邮箱认证暂不可用", 403, "NOT_CONFIGURED");
+const resetApproved = (env) => env.AUTH_PASSWORD_KDF_APPROVED === "true";
+const resetUnavailable = () =>
+  failure("密码重置暂未开放", 403, "PASSWORD_KDF_NOT_APPROVED");
 async function userEmail(env, userId) {
   return env.DB.prepare(
     "SELECT normalized_email FROM auth_emails WHERE user_id=?",
@@ -152,6 +155,8 @@ async function begin(request, env, body, context) {
   const purpose = body?.purpose;
   if (!anonymousPurposes.has(purpose) && !signedPurposes.has(purpose))
     return failure("无效验证用途");
+  if (purpose === "reset_password" && !resetApproved(env))
+    return resetUnavailable();
   // Recovery and reset are not exposed as an email-only downgrade.
   if (purpose === "recover")
     return failure(
@@ -269,6 +274,8 @@ async function verifyCode(request, env, body) {
   const row = await lookup(env, body?.transactionId);
   if (!row || row.user_id === null || !/^\d{6}$/.test(body.code || ""))
     return invalid();
+  if (row.purpose === "reset_password" && !resetApproved(env))
+    return resetUnavailable();
   if (signedPurposes.has(row.purpose)) {
     const auth = await recent(request, env);
     if (
@@ -385,6 +392,7 @@ async function change(request, env, body) {
 
 async function resetPassword(request, env, body) {
   if (!emailOtpAvailable(env)) return notConfigured();
+  if (!resetApproved(env)) return resetUnavailable();
   const row = await lookup(env, body?.transactionId);
   if (
     !row ||
@@ -414,7 +422,7 @@ async function resetPassword(request, env, body) {
     !(await consumeAuthTransaction(env, input))
   )
     return invalid();
-  const hash = await hashPassword(body.newPassword);
+  const hash = await hashPassword(body.newPassword, { modern: true });
   // Email is only a low-guarantee recovery channel. No account with a
   // stronger registered authenticator or committee role can take this path.
   // Check the policy again in the write itself to avoid a concurrent change.

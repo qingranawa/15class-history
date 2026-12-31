@@ -7,3 +7,5 @@
 核心开关 `AUTH_UNIFIED_ENABLED`、`AUTH_POLICY_ENFORCEMENT_ENABLED` 与持久化策略标记遵循实际源码；任何新凭据/强策略启用后，停止新入口不得撤销必要验证/解密配置、强认证保护或持久标记。`AUTH_REQUIRE_STAFF_STRONG_AUTH`、`AUTH_STAFF_ENROLLMENT_ALLOWED`，通行密钥主域 `AUTH_PASSKEY_ENABLED`，Turnstile site key/secret/host 与 `AUTH_LOGIN_TURNSTILE_REQUIRED`/`AUTH_REGISTER_TURNSTILE_REQUIRED` 必须配置真实有效。其余因素配置见负责Dot文档。Cloudflare免费邮件只能在实际批准的收件能力范围内，禁止绑卡或默认复用别的权限token。
 
 回退必须保留已登记凭据和保护，不可让旧JWT/邮箱低强绕过。只在尚未写新业务数据的隔离事务验证回滚；生产已写新凭据后不得恢复旧快照覆盖新安全信息或删除表。关闭故障新登记、保留已有验证器，必要时撤销受影响会话并按正式恢复渠道处置。不能证明不降级回退则阻断发布。用户相关生产配置及部署需另外授权。
+
+密码预算专门准入：`AUTH_PASSWORD_KDF_APPROVED` 默认 false，只有实际独立配置、计划/CPU资源测试和用户进一步批准后才能设 true。当前本机估算600k约104.25ms/次，不能证明Free 10ms可接受。禁止因此改为低强密码、绕过已启用的保护或擅自付费。旧账户兼容登陆、已存modern验证不可降级；新统一入口中新密码写入及邮箱重置应在核准前明确不可用。原站未启用统一认证时原流程保持不变。

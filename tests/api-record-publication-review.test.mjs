@@ -266,8 +266,11 @@ test("initial publication metadata migration leaves historical records untouched
   );
   const db = new IsolatedD1();
   try {
-    assert.ok(schema.endsWith(migration));
-    db.database.exec(schema.slice(0, -migration.length));
+    // Later additive migrations may follow this historical migration in the fresh schema.
+    const migrationIndex = schema.indexOf(migration);
+    assert.ok(migrationIndex >= 0);
+    assert.equal(migrationIndex, schema.lastIndexOf(migration));
+    db.database.exec(schema.slice(0, migrationIndex));
     db.database.exec(
       "INSERT INTO users(id,username,password_hash,role) VALUES(1,'SYNTHETIC','synthetic','DraftWriter'); INSERT INTO records(id,title,grade,content,author_id,status,revision) VALUES(1,'SYNTHETIC','八上','SYNTHETIC published',1,'approved',7); INSERT INTO record_versions(record_id,name,body,is_original,status) VALUES(1,'original','SYNTHETIC published',1,'published');",
     );

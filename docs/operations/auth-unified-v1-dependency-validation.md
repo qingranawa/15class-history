@@ -21,3 +21,17 @@
 原隔离密码派生真实 Workerd 测试：旧100k验证、新600k验证、版本前缀与错误密码拒绝均准确，四次派生冷启动墙钟约4.19秒，不代表CPU时间。Cloudflare [Workers Limits](https://developers.cloudflare.com/workers/platform/limits/) 官方 Free HTTP CPU 10ms，Paid默认30秒；[Wrangler Limits](https://developers.cloudflare.com/workers/wrangler/configuration/) 官方明确本地开发不执行生产网络限制；WebCrypto [官方说明](https://developers.cloudflare.com/workers/runtime-apis/web-crypto/)。现有账号只读确认独立Worker usage_model standard、实际兼容日2025-05-23/nodejs_compat，无返回自定义 limits，standard不能证明订阅级别；订阅API权限不足。按最严格10ms规划，无法证明实际CPU预算则上线阻断，不擅自付费或削弱KDF。实测登录负载需受控配置及审批，且无真实账户数据。
 
 正式邮件、第三方provider及物理通行密钥验证、跨设备、生产迁移/回退与最终CI、独立安全评审均待验。未部署、未变更生产权限或配置。
+
+## 恢复后实际复测及CPU预算
+
+依赖三套实际 npm ci 再次成功，root544、Worker119、frontend164，ws 两处实际8.23.4。恢复后官方 audit 三套均 exit0：root18 moderate、Worker0、frontend1 moderate，0 high/0 critical；全树正式许可证门禁再次通过798个包实例。原同一时刻的基线差异仍是已取得的历史证据；本轮未把审计源随时间的变化误作依赖引入。
+
+隔离真实 Workerd 20 次合成请求，bash time 的本机进程树 CPU 汇总记录：
+
+| 操作 | 成功 | 运行请求墙钟 | 进程树 user+sys | 扣独立 warm 基线粗估每次CPU |
+|---|---:|---:|---:|---:|
+| 空请求 warm | 20/20 | 93ms | 1.374s | — |
+| 旧100k | 20/20 | 396ms | 1.597s | 11.15ms |
+| 600k | 20/20 | 2101ms | 3.459s | 104.25ms |
+
+另独立有界 5次旧100k 串行128ms、5次600k串行524ms、6次600k双并发588ms，均成功。最初 /proc 采样无法归属 Workerd CPU 所得0无效。上述进程树CPU差分含独立进程启动和环境波动，只能作为本地近似，不是Cloudflare生产计量。实际账户只读核实 usage_model standard，未知具体计划；Free HTTP CPU 10ms是保守标准。由于600k CPU粗估显著超过限制且真实生产CPU未知，**不批准启用新KDF、强制高权或邮件重置**；不得为了运行预算降低密码强度、强制购买付费或引流真实凭据。候选需显式 AUTH_PASSWORD_KDF_APPROVED，默认拒绝新散列或高保证重置而不破坏既有站点兼容；真正启用仍须隔离性能、授权和发布批准。Passkeys 可作为更强认证的优先试点，但必须完成独立策略、恢复、可用性验证。

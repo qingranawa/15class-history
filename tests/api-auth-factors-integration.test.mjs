@@ -26,6 +26,7 @@ const config = (DB) => ({
   AUTH_FACTORS_KEY: "ab".repeat(32),
   AUTH_RECOVERY_REBIND_ENABLED: "true",
   AUTH_EMAIL_OTP_ENABLED: "true",
+  AUTH_PASSWORD_KDF_APPROVED: "true",
   AUTH_EMAIL_DELIVERY_APPROVED: "true",
   AUTH_EMAIL_ACCOUNT_ID: "ab".repeat(16),
   AUTH_EMAIL_TOKEN: "fixture-only",
@@ -286,6 +287,7 @@ test("anonymous verified email resets only ordinary unprotected account; no sess
       "SELECT password_hash,session_epoch FROM users WHERE id=1",
     ).first();
     assert.equal(account.session_epoch, 1);
+    assert.match(account.password_hash, /^pbkdf2-sha256:600000:/);
     assert.equal(
       await verifyPassword(
         "a new synthetic phrase 2026",
@@ -726,6 +728,107 @@ test("verified old & new mailbox proofs are independent, change is one-time, wro
       "new@example.invalid",
     );
     assert.equal((await change(next)).status, 401);
+  } finally {
+    globalThis.fetch = originalFetch;
+    DB.close();
+  }
+});
+
+test("email password reset requires explicit KDF approval at start, verification and final mutation", async () => {
+  const DB = db(),
+    env = config(DB),
+    originalFetch = globalThis.fetch;
+  let code = "",
+    sent = 0;
+  globalThis.fetch = async (url, opts) => {
+    if (new URL(url).hostname === "challenges.cloudflare.com")
+      return Response.json({
+        success: true,
+        action: "auth_email_send",
+        hostname: "history.qingran.vip",
+      });
+    if (new URL(url).hostname === "api.cloudflare.com") {
+      const payload = JSON.parse(opts.body);
+      code = payload.text.match(/\d{6}/)[0];
+      sent++;
+      return Response.json({ success: true, result: { queued: [payload.to] } });
+    }
+    throw new Error("Unexpected external call");
+  };
+  try {
+    await user(DB);
+    DB.database.exec(
+      "INSERT INTO auth_emails VALUES(1,'fixture@example.invalid',1);",
+    );
+    const sendPath = "/api/auth/email/send",
+      verifyPath = "/api/auth/email/verify",
+      resetPath = "/api/auth/email/password-reset";
+    async function begin(purpose) {
+      const jobs = [];
+      const response = await handleAuthEmail(
+        req(sendPath, {
+          purpose,
+          email: "fixture@example.invalid",
+          turnstileToken: "fixture",
+        }),
+        env,
+        sendPath,
+        {
+          waitUntil(p) {
+            jobs.push(p);
+          },
+        },
+      );
+      await Promise.all(jobs);
+      return response;
+    }
+    function verify(tx) {
+      return handleAuthEmail(
+        req(verifyPath, { transactionId: tx.transactionId, code }),
+        env,
+        verifyPath,
+      );
+    }
+    function reset(tx) {
+      return handleAuthEmail(
+        req(resetPath, {
+          transactionId: tx.transactionId,
+          newPassword: "new synthetic passphrase 1234",
+        }),
+        env,
+        resetPath,
+      );
+    }
+    delete env.AUTH_PASSWORD_KDF_APPROVED;
+    const blocked = await begin("reset_password");
+    assert.equal(blocked.status, 403);
+    assert.equal((await blocked.json()).code, "PASSWORD_KDF_NOT_APPROVED");
+    assert.equal(sent, 0);
+    assert.equal((await begin("sign_in")).status, 200);
+    assert.equal(sent, 1);
+    env.AUTH_PASSWORD_KDF_APPROVED = "true";
+    const proof = await (await begin("reset_password")).json();
+    assert.equal(sent, 2);
+    env.AUTH_PASSWORD_KDF_APPROVED = "false";
+    assert.equal((await verify(proof)).status, 403);
+    env.AUTH_PASSWORD_KDF_APPROVED = "true";
+    assert.equal((await verify(proof)).status, 200);
+    delete env.AUTH_PASSWORD_KDF_APPROVED;
+    const denied = await reset(proof);
+    assert.equal(denied.status, 403);
+    assert.equal((await denied.json()).code, "PASSWORD_KDF_NOT_APPROVED");
+    assert.equal(
+      (await DB.prepare("SELECT session_epoch FROM users WHERE id=1").first())
+        .session_epoch,
+      0,
+    );
+    env.AUTH_PASSWORD_KDF_APPROVED = "true";
+    assert.equal((await reset(proof)).status, 200);
+    const account = await DB.prepare(
+      "SELECT password_hash,session_epoch FROM users WHERE id=1",
+    ).first();
+    assert.match(account.password_hash, /^pbkdf2-sha256:600000:/);
+    assert.equal(account.session_epoch, 1);
   } finally {
     globalThis.fetch = originalFetch;
     DB.close();

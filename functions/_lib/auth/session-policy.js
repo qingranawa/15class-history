@@ -27,6 +27,9 @@ const validPurposes = new Set([
   "data_delete",
   "mcp_authorization",
 ]);
+export function passwordKdfApproved(env) {
+  return env.AUTH_PASSWORD_KDF_APPROVED === "true";
+}
 export function validateNewPassword(password) {
   if (
     typeof password !== "string" ||
@@ -87,6 +90,11 @@ export async function getAuthCapabilities(env, request) {
     env.AUTH_TURNSTILE_SITE_KEY,
   );
   return {
+    unifiedAuth: active,
+    passwordKdfApproved: passwordKdfApproved(env),
+    passwordMinLength: active ? 15 : 6,
+    passwordMaxLength: active ? 128 : null,
+    passwordWriteEnabled: !active || passwordKdfApproved(env),
     passkey:
       active &&
       env.AUTH_PASSKEY_ENABLED === "true" &&

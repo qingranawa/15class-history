@@ -14,23 +14,24 @@ This document describes an additive engineering candidate, not production activa
 
 All enabled flags require a reviewed deployment; absent settings do not enable an endpoint. Do not put secret values in source, committed environment files, browser responses or logs. Use production platform secrets only after approval.
 
-| Name                                                      | Required value / purpose                                                                                              |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| AUTH_UNIFIED_ENABLED                                      | Central capability; false when not formally activated                                                                 |
-| AUTH_FACTORS_KEY                                          | Dedicated 32-byte random secret, 64 lowercase hex; encrypted TOTP and PKCE state, keyed OTP and recovery-code digests |
-| AUTH_TOTP_ENABLED                                         | true only when TOTP enrollment is approved and key is present                                                         |
-| AUTH_RECOVERY_REBIND_ENABLED                              | true only for approved ordinary-user password + recovery-code restricted rebind flow                                  |
-| AUTH_EMAIL_OTP_ENABLED                                    | true when auth-specific verified email provider is ready                                                              |
-| AUTH_EMAIL_DELIVERY_APPROVED                              | true only for reviewed authentication-mail sender/recipient scope and actual verified delivery capability             |
-| AUTH_EMAIL_ACCOUNT_ID                                     | Cloudflare account ID, used by the auth email provider only                                                           |
-| AUTH_EMAIL_TOKEN                                          | Dedicated restricted sender token; never reuse recruitment-specific permissions implicitly                            |
-| AUTH_EMAIL_FROM                                           | Auth-specific verified sender                                                                                         |
-| AUTH_TURNSTILE_SECRET                                     | Server-only Turnstile secret                                                                                          |
-| AUTH_TURNSTILE_HOSTNAMES                                  | Exact approved frontend hostnames; production primary host, no localhost or preview                                   |
-| AUTH_SOCIAL_{APPLE,GOOGLE,MICROSOFT,GITHUB}_ENABLED       | Individual activation following real provider configuration and review                                                |
-| AUTH_SOCIAL_{APPLE,GOOGLE,MICROSOFT,GITHUB}_CLIENT_ID     | Approved provider app identifier                                                                                      |
-| AUTH_SOCIAL_{APPLE,GOOGLE,MICROSOFT,GITHUB}_CLIENT_SECRET | Provider secret; Apple developer-signed client secret must be rotated before expiry                                   |
-| AUTH_SOCIAL_MICROSOFT_TENANT_ID                           | Explicit permitted tenant UUID                                                                                        |
+| Name                                                      | Required value / purpose                                                                                                  |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| AUTH_UNIFIED_ENABLED                                      | Central capability; false when not formally activated                                                                     |
+| AUTH_FACTORS_KEY                                          | Dedicated 32-byte random secret, 64 lowercase hex; encrypted TOTP and PKCE state, keyed OTP and recovery-code digests     |
+| AUTH_TOTP_ENABLED                                         | true only when TOTP enrollment is approved and key is present                                                             |
+| AUTH_RECOVERY_REBIND_ENABLED                              | true only for approved ordinary-user password + recovery-code restricted rebind flow                                      |
+| AUTH_PASSWORD_KDF_APPROVED                                | true only after verified production runtime KDF capacity/approval; email password reset is separately disabled by default |
+| AUTH_EMAIL_OTP_ENABLED                                    | true when auth-specific verified email provider is ready                                                                  |
+| AUTH_EMAIL_DELIVERY_APPROVED                              | true only for reviewed authentication-mail sender/recipient scope and actual verified delivery capability                 |
+| AUTH_EMAIL_ACCOUNT_ID                                     | Cloudflare account ID, used by the auth email provider only                                                               |
+| AUTH_EMAIL_TOKEN                                          | Dedicated restricted sender token; never reuse recruitment-specific permissions implicitly                                |
+| AUTH_EMAIL_FROM                                           | Auth-specific verified sender                                                                                             |
+| AUTH_TURNSTILE_SECRET                                     | Server-only Turnstile secret                                                                                              |
+| AUTH_TURNSTILE_HOSTNAMES                                  | Exact approved frontend hostnames; production primary host, no localhost or preview                                       |
+| AUTH_SOCIAL_{APPLE,GOOGLE,MICROSOFT,GITHUB}_ENABLED       | Individual activation following real provider configuration and review                                                    |
+| AUTH_SOCIAL_{APPLE,GOOGLE,MICROSOFT,GITHUB}_CLIENT_ID     | Approved provider app identifier                                                                                          |
+| AUTH_SOCIAL_{APPLE,GOOGLE,MICROSOFT,GITHUB}_CLIENT_SECRET | Provider secret; Apple developer-signed client secret must be rotated before expiry                                       |
+| AUTH_SOCIAL_MICROSOFT_TENANT_ID                           | Explicit permitted tenant UUID                                                                                            |
 
 Authentication email sends use the actual Cloudflare runtime context `waitUntil`, returning a generic response before delivery. Without context, no mail is sent. Use action `auth_email_send` for the Turnstile widget. Register/reset/sign-in anomaly CAPTCHA coverage remains a centralized router integration requirement. No real external sign-ins or email sends were performed in testing.
 
@@ -40,7 +41,7 @@ Apply the central auth migration and passkey migration before `migration-auth-fa
 
 - TOTP setup returns the QR-compatible URI and manual secret only for a recent authenticated enrollment or a restricted recovery proof, never as ordinary account read data. Stored TOTP secret is encrypted with user-bound AEAD.
 - Recovery codes are random, keyed-digest stored, single-use. Ordinary-user self-recovery requires password-verified pending authentication plus a code, then uses a browser-bound restricted proof for new TOTP validation and atomic credential/recovery-code replacement. Existing sessions become invalid via epoch increment. No full session is issued during recovery. Committee-level self-recovery using this flow remains prohibited.
-- Email confirmation and change require a recent interactive session. Old and new addresses use distinct one-time proofs; the old address is checked in the final update. Anonymous reset works only for an ordinary account with a currently verified email and no active TOTP, passkey or social credential. Final mutation checks policy again, increments epoch, never issues a session. Higher-strength account recovery is intentionally denied rather than downgraded.
+- Email confirmation and change require a recent interactive session. Old and new addresses use distinct one-time proofs; the old address is checked in the final update. Anonymous reset requires explicit KDF approval at start, OTP verification and final reset. It works only for an ordinary account with a currently verified email and no active TOTP, passkey or social credential. Final mutation checks policy again, increments epoch, never issues a session. Higher-strength account recovery is intentionally denied rather than downgraded.
 - Third-party links require an existing recent interactive session and browser-bound verified identity plus explicit same-origin confirmation. No new accounts or automatic email matching. Revoked provider subject cannot be reassigned to another user automatically. Provider token material is not kept. Cookie/transactions are short-lived, and callback confirmation is one-time; never link based solely on client-supplied identity fields.
 - Central policy owns real session issuance, trusted devices, security summary/readiness, CSRF, staff policy, security activity and retention. Ensure expired transactions/challenges and invalidated credentials are subject to documented cleanup prior to production.
 

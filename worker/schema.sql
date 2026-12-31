@@ -1008,3 +1008,154 @@ CREATE TABLE IF NOT EXISTS record_publication_reviews (
  collective_confirmed INTEGER CHECK(collective_confirmed IN (0,1)),
  policy_reference_sha256 TEXT
 );
+
+-- Unified authentication V1 additive schema
+
+-- Additive auth transaction storage: legacy user and authorization IDs unchanged.
+CREATE TABLE IF NOT EXISTS auth_transactions (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  session_id TEXT,
+  purpose TEXT NOT NULL,
+  method TEXT NOT NULL,
+  challenge TEXT,
+  metadata TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  CHECK(expires_at > created_at)
+);
+CREATE INDEX IF NOT EXISTS idx_auth_transactions_expiry ON auth_transactions(expires_at);
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT UNIQUE NOT NULL,
+  session_epoch INTEGER NOT NULL,
+  methods TEXT NOT NULL,
+  assurance TEXT NOT NULL CHECK(assurance IN ('single','multi','phishing_resistant')),
+  authenticated_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  idle_expires_at INTEGER NOT NULL,
+  revoked_at INTEGER,
+  device_label TEXT,
+  recent_auth_at INTEGER,
+  recent_auth_assurance TEXT,
+  recent_auth_purpose TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions(user_id,expires_at,revoked_at);
+CREATE TABLE IF NOT EXISTS auth_security_events (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id TEXT,
+  type TEXT NOT NULL,
+  method TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_security_events_user ON auth_security_events(user_id,created_at);
+CREATE TABLE IF NOT EXISTS auth_trusted_devices (
+  id TEXT PRIMARY KEY NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES auth_sessions(id) ON DELETE CASCADE,
+  secret_hash TEXT UNIQUE NOT NULL,
+  label TEXT NOT NULL,
+  last_used_at INTEGER,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER
+);
+
+-- Once migration is installed, rollback of enrollment flags must not bypass existing authentication policy.
+INSERT OR IGNORE INTO system_config(config_key,config_value) VALUES('auth_policy_migrated','0');
+
+-- Additive migration: preserve original integer users.id and all existing data.
+CREATE TABLE IF NOT EXISTS auth_passkey_user_handles (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    user_handle TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS auth_passkeys (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_id TEXT NOT NULL UNIQUE,
+    public_key TEXT NOT NULL,
+    sign_count INTEGER NOT NULL DEFAULT 0 CHECK (sign_count >= 0),
+    device_type TEXT NOT NULL CHECK (device_type IN ('singleDevice', 'multiDevice')),
+    backed_up INTEGER NOT NULL DEFAULT 0 CHECK (backed_up IN (0, 1)),
+    transports TEXT NOT NULL DEFAULT '[]',
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_auth_passkeys_user_active ON auth_passkeys(user_id, revoked_at);
+-- Preserve established security policy even if new enrollment is disabled.
+CREATE TRIGGER IF NOT EXISTS auth_passkeys_mark_policy
+AFTER INSERT ON auth_passkeys WHEN NEW.revoked_at IS NULL
+BEGIN
+    UPDATE system_config SET config_value='1' WHERE config_key='auth_policy_migrated';
+END;
+
+-- Additive. Existing user IDs and credentials remain unchanged.
+CREATE TABLE IF NOT EXISTS auth_totp (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  encrypted_secret TEXT NOT NULL,
+  key_version TEXT NOT NULL,
+  enabled_at INTEGER NOT NULL,
+  last_verified_step INTEGER NOT NULL CHECK(last_verified_step >= 0),
+  revoked_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS auth_recovery_codes (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  consumed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS auth_recovery_codes_user ON auth_recovery_codes(user_id, consumed_at);
+
+-- Keep legacy authentication from silently reappearing after MFA enrollment.
+CREATE TRIGGER IF NOT EXISTS auth_totp_policy_after_insert
+AFTER INSERT ON auth_totp WHEN NEW.revoked_at IS NULL
+BEGIN
+  UPDATE system_config SET config_value='1' WHERE config_key='auth_policy_migrated';
+END;
+CREATE TRIGGER IF NOT EXISTS auth_totp_policy_after_reenable
+AFTER UPDATE OF revoked_at ON auth_totp WHEN NEW.revoked_at IS NULL
+BEGIN
+  UPDATE system_config SET config_value='1' WHERE config_key='auth_policy_migrated';
+END;
+
+-- No unverified email is backfilled from a roster or recruitment application.
+CREATE TABLE IF NOT EXISTS auth_emails (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  normalized_email TEXT NOT NULL UNIQUE,
+  verified_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_email_challenges (
+  transaction_id TEXT PRIMARY KEY REFERENCES auth_transactions(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK(purpose IN ('sign_in','verify','change_old','change_new','reset_password','recover','confirm')),
+  keyed_code_digest TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK(attempts >= 0),
+  consumed_at INTEGER,
+  verified_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS auth_email_challenges_expiry ON auth_email_challenges(expires_at);
+
+-- A provider identity is identified by issuer and subject, never an email.
+CREATE TABLE IF NOT EXISTS auth_social_accounts (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider TEXT NOT NULL CHECK(provider IN ('apple','google','microsoft','github')),
+  issuer TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  display_label TEXT NOT NULL,
+  linked_at INTEGER NOT NULL,
+  last_used_at INTEGER,
+  revoked_at INTEGER,
+  UNIQUE(issuer,subject)
+);
+CREATE INDEX IF NOT EXISTS auth_social_accounts_user ON auth_social_accounts(user_id, revoked_at);
