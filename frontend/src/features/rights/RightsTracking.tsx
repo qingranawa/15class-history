@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { z } from "zod/mini";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select, Textarea } from "@/components/ui/controls";
@@ -41,12 +41,14 @@ export function RightsTracking({
   receipt,
   notice,
   onAppeal,
+  onDirtyChange,
 }: {
   active: boolean;
   mode?: "query" | "account";
   receipt: Receipt | null;
   notice: RightsNotice | null;
   onAppeal: (caseId: string, token?: string, decision?: string) => void;
+  onDirtyChange?: ((dirty: boolean) => void) | undefined;
 }) {
   const { snapshot, request } = useSession();
   const [number, setNumber] = useState(receipt?.case_id ?? "");
@@ -57,9 +59,41 @@ export function RightsTracking({
     token?: string;
   } | null>(null);
   const [items, setItems] = useState<z.infer<typeof casesSchema> | null>(null);
-  const [listPage, setListPage] = useState(1);
-  const [typeFilter, setTypeFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [params, setParams] = useSearchParams();
+  const selectedTicket = mode === "account" ? params.get("ticket") : null;
+  const pageValue = Number(params.get("ticketPage") ?? "1");
+  const listPage =
+    Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
+  const typeValue = params.get("ticketType") ?? "";
+  const typeFilter = issueTypes.some((item) => item.id === typeValue)
+    ? typeValue
+    : "";
+  const statusValue = params.get("ticketStatus") ?? "";
+  const statusFilter = [
+    "pending",
+    "accepted",
+    "processing",
+    "supplement",
+    "execution",
+    "feedback",
+    "closed",
+    "withdrawn",
+    "not_accepted",
+  ].includes(statusValue)
+    ? statusValue
+    : "";
+  const [listRetry, setListRetry] = useState(0);
+  const [detailRetry, setDetailRetry] = useState(0);
+  function updateAccountParams(values: Record<string, string>) {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      for (const [key, value] of Object.entries(values)) {
+        if (!value || (key === "ticketPage" && value === "1")) next.delete(key);
+        else next.set(key, value);
+      }
+      return next;
+    });
+  }
   const [listError, setListError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -83,7 +117,14 @@ export function RightsTracking({
     }
   }, [receipt]);
   useEffect(() => {
-    if (mode !== "account" || !active || !snapshot.identity || !request) return;
+    if (
+      mode !== "account" ||
+      !active ||
+      !snapshot.identity ||
+      !request ||
+      selectedTicket
+    )
+      return;
     const controller = new AbortController();
     setListError("");
     setItems(null);
@@ -111,7 +152,51 @@ export function RightsTracking({
     listPage,
     typeFilter,
     statusFilter,
+    selectedTicket,
+    listRetry,
   ]);
+  useEffect(() => {
+    if (mode !== "account") return;
+    setDetails(null);
+    setAccess(null);
+    setMessage("");
+    setFiles([]);
+    setWithdrawConfirm(false);
+    setFeedback("");
+    setError("");
+    if (!selectedTicket || !request || !snapshot.identity) return;
+    if (!isCaseId(selectedTicket)) {
+      setError("工单编号无效。");
+      return;
+    }
+    const controller = new AbortController();
+    void request(
+      `/api/rights/cases/${encodeURIComponent(selectedTicket)}`,
+      caseSchema,
+      { signal: controller.signal },
+    )
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.case_id !== selectedTicket) throw new Error("case mismatch");
+        setDetails(result);
+        setAccess({ caseId: selectedTicket });
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) setError(safeError(failure));
+      });
+    return () => controller.abort();
+  }, [mode, selectedTicket, request, snapshot.identity, detailRetry]);
+
+  useEffect(() => {
+    if (mode === "account")
+      onDirtyChange?.(message.trim().length > 0 || files.length > 0);
+  }, [mode, message, files, onDirtyChange]);
+  useEffect(
+    () => () => {
+      if (mode === "account") onDirtyChange?.(false);
+    },
+    [mode, onDirtyChange],
+  );
 
   function run(action: () => Promise<void>) {
     if (lock.current) return;
@@ -186,13 +271,13 @@ export function RightsTracking({
 
   return (
     <div className="rights-tracking">
-      {mode === "account" && (
+      {mode === "account" && !selectedTicket && (
         <section
           className="rights-section"
           aria-labelledby="rights-mine-heading"
         >
           <p className="rights-kicker">MY CASES</p>
-          <h2 id="rights-mine-heading">我的工单</h2>
+          <h2 id="rights-mine-heading">办理记录</h2>
           {snapshot.identity ? (
             <>
               <div className="rights-query-filters">
@@ -200,10 +285,10 @@ export function RightsTracking({
                   <Select
                     value={typeFilter}
                     onChange={(e) => {
-                      setListPage(1);
-                      setDetails(null);
-                      setAccess(null);
-                      setTypeFilter(e.currentTarget.value);
+                      updateAccountParams({
+                        ticketPage: "1",
+                        ticketType: e.currentTarget.value,
+                      });
                     }}
                   >
                     <option value="">全部事项</option>
@@ -218,10 +303,10 @@ export function RightsTracking({
                   <Select
                     value={statusFilter}
                     onChange={(e) => {
-                      setListPage(1);
-                      setDetails(null);
-                      setAccess(null);
-                      setStatusFilter(e.currentTarget.value);
+                      updateAccountParams({
+                        ticketPage: "1",
+                        ticketStatus: e.currentTarget.value,
+                      });
                     }}
                   >
                     <option value="">全部状态</option>
@@ -244,9 +329,15 @@ export function RightsTracking({
                 </FormField>
               </div>
               {listError && (
-                <p role="alert" className="rights-error">
-                  {listError}
-                </p>
+                <div role="alert" className="rights-error">
+                  <p>{listError}</p>
+                  <Button
+                    variant="outline"
+                    onClick={() => setListRetry((value) => value + 1)}
+                  >
+                    重试
+                  </Button>
+                </div>
               )}
               {items?.items.length === 0 && <p>当前账户暂无办理事项。</p>}
               {items && items.items.length > 0 && (
@@ -259,11 +350,16 @@ export function RightsTracking({
                           {item.case_id} · {displayTime(item.created_at)} ·{" "}
                           {statusLabel(item.display_status || item.status)}
                         </p>
+                        {item.updated_at && (
+                          <p>最近更新：{displayTime(item.updated_at)}</p>
+                        )}
                       </div>
                       <Button
                         variant="outline"
                         disabled={busy}
-                        onClick={() => selectCase(item.case_id)}
+                        onClick={() =>
+                          updateAccountParams({ ticket: item.case_id })
+                        }
                       >
                         查看详情
                       </Button>
@@ -276,7 +372,9 @@ export function RightsTracking({
                   <Button
                     variant="outline"
                     disabled={listPage <= 1}
-                    onClick={() => setListPage((value) => value - 1)}
+                    onClick={() =>
+                      updateAccountParams({ ticketPage: String(listPage - 1) })
+                    }
                   >
                     上一页
                   </Button>
@@ -284,7 +382,9 @@ export function RightsTracking({
                   <Button
                     variant="outline"
                     disabled={listPage * items.page_size >= items.total}
-                    onClick={() => setListPage((value) => value + 1)}
+                    onClick={() =>
+                      updateAccountParams({ ticketPage: String(listPage + 1) })
+                    }
                   >
                     下一页
                   </Button>
@@ -342,273 +442,291 @@ export function RightsTracking({
           </Button>
         </form>
       )}
+      {selectedTicket && !details && !error && (
+        <p role="status">正在读取工单详情。</p>
+      )}
       {error && (
-        <p role="alert" className="rights-error">
-          {error}
-        </p>
+        <div role="alert" className="rights-error">
+          <p>{error}</p>
+          {selectedTicket && !details && (
+            <Button
+              variant="outline"
+              onClick={() => setDetailRetry((value) => value + 1)}
+            >
+              重试
+            </Button>
+          )}
+        </div>
       )}
       {feedback && <p role="status">{feedback}</p>}
-      {details && access && (
-        <section
-          className="rights-form"
-          aria-labelledby="rights-case-detail-heading"
-        >
-          <h2 id="rights-case-detail-heading">工单详情</h2>
-          {!["record_report", "staff_report"].includes(details.type) && (
-            <p className="rights-muted">
-              依据编纂宪章第十七条，权利保障申请应于五个工作日内予以受理；受理并非办结。
-            </p>
-          )}
-          <dl className="rights-case-detail">
-            <div>
-              <dt>工单编号</dt>
-              <dd>{details.case_id}</dd>
-            </div>
-            <div>
-              <dt>事项类型</dt>
-              <dd>{issueName(details.type, details.form_kind)}</dd>
-            </div>
-            <div>
-              <dt>提交时间</dt>
-              <dd>{displayTime(details.created_at)}</dd>
-            </div>
-            <div>
-              <dt>办理状态</dt>
-              <dd>{statusLabel(details.display_status || details.status)}</dd>
-            </div>
-            {details.timeline.length > 0 && (
+      {details &&
+        access &&
+        (mode !== "account" || details.case_id === selectedTicket) && (
+          <section
+            className="rights-form"
+            aria-labelledby="rights-case-detail-heading"
+          >
+            <h2 id="rights-case-detail-heading">
+              {mode === "account" ? "办理进度详情" : "工单详情"}
+            </h2>
+            {!["record_report", "staff_report"].includes(details.type) && (
+              <p className="rights-muted">
+                依据编纂宪章第十七条，权利保障申请应于五个工作日内予以受理；受理并非办结。
+              </p>
+            )}
+            <dl className="rights-case-detail">
               <div>
-                <dt>最新处理进展</dt>
-                <dd>
-                  {details.timeline.at(-1)?.message ||
-                    statusLabel(details.timeline.at(-1)!.status)}{" "}
-                  · {displayTime(details.timeline.at(-1)!.created_at)}
-                </dd>
+                <dt>工单编号</dt>
+                <dd>{details.case_id}</dd>
+              </div>
+              <div>
+                <dt>事项类型</dt>
+                <dd>{issueName(details.type, details.form_kind)}</dd>
+              </div>
+              <div>
+                <dt>提交时间</dt>
+                <dd>{displayTime(details.created_at)}</dd>
+              </div>
+              <div>
+                <dt>办理状态</dt>
+                <dd>{statusLabel(details.display_status || details.status)}</dd>
+              </div>
+              {details.timeline.length > 0 && (
+                <div>
+                  <dt>最新处理进展</dt>
+                  <dd>
+                    {details.timeline.at(-1)?.message ||
+                      statusLabel(details.timeline.at(-1)!.status)}{" "}
+                    · {displayTime(details.timeline.at(-1)!.created_at)}
+                  </dd>
+                </div>
+              )}
+              {details.record_id != null && (
+                <div>
+                  <dt>关联史事</dt>
+                  <dd>编号 {details.record_id}</dd>
+                </div>
+              )}
+              {details.feedback && (
+                <div>
+                  <dt>办理反馈</dt>
+                  <dd>{details.feedback}</dd>
+                </div>
+              )}
+              {details.related_matter && (
+                <div>
+                  <dt>相关事项</dt>
+                  <dd>{details.related_matter}</dd>
+                </div>
+              )}
+              {details.description && (
+                <div>
+                  <dt>提交内容</dt>
+                  <dd>{details.description}</dd>
+                </div>
+              )}
+              {details.requested_action && (
+                <div>
+                  <dt>处理诉求</dt>
+                  <dd>{details.requested_action}</dd>
+                </div>
+              )}
+              {caseFieldLabels(details.type, details.form_kind).map(
+                ([key, label]) => {
+                  const value =
+                    details.fields?.[
+                      key as keyof NonNullable<typeof details.fields>
+                    ];
+                  return value ? (
+                    <div key={key}>
+                      <dt>{label}</dt>
+                      <dd>
+                        {key === "report_category"
+                          ? (reportCategories.find(
+                              ([id]) => id === value,
+                            )?.[1] ?? value)
+                          : value}
+                      </dd>
+                    </div>
+                  ) : null;
+                },
+              )}
+            </dl>
+            <h3>办理时间线</h3>
+            <ol className="rights-timeline">
+              {details.timeline.map((item, index) => (
+                <li key={`${item.created_at}-${index}`}>
+                  <strong>{statusLabel(item.status)}</strong>
+                  <time>{displayTime(item.created_at)}</time>
+                  {item.message && <p>{item.message}</p>}
+                </li>
+              ))}
+            </ol>
+            {details.attachments.length > 0 && (
+              <>
+                <h3>本人事项材料</h3>
+                <ul className="rights-file-list">
+                  {details.attachments.map((file) => (
+                    <li key={file.id}>
+                      <span>{file.name}</span>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            const client = access.token
+                              ? guestRequest
+                              : request;
+                            if (!client) throw new Error("missing session");
+                            const data = await client(
+                              `/api/rights/cases/${encodeURIComponent(access.caseId)}/attachments/${encodeURIComponent(file.id)}`,
+                              downloadedAttachment,
+                              post({
+                                format: "json",
+                                ...(access.token
+                                  ? { receipt_token: access.token }
+                                  : {}),
+                              }),
+                            );
+                            if (!mounted.current || data.mime !== file.mime)
+                              return;
+                            const bytes = Uint8Array.from(
+                              atob(data.data_base64),
+                              (character) => character.charCodeAt(0),
+                            );
+                            if (bytes.length !== file.size)
+                              throw new Error("attachment size mismatch");
+                            const url = URL.createObjectURL(
+                              new Blob([bytes], { type: data.mime }),
+                            );
+                            const anchor = document.createElement("a");
+                            anchor.href = url;
+                            anchor.download = data.name.replace(/[\\/]/g, "_");
+                            anchor.click();
+                            setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          })
+                        }
+                      >
+                        下载
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {!closed && notice && details.supplements_allowed === true && (
+              <div className="rights-fields">
+                <h3>补充材料</h3>
+                <FormField label="补充说明（选填）">
+                  <Textarea
+                    value={message}
+                    disabled={busy}
+                    maxLength={4000}
+                    onChange={(event) => setMessage(event.target.value)}
+                  />
+                </FormField>
+                <AttachmentInput
+                  files={files}
+                  onChange={setFiles}
+                  notice={notice}
+                  disabled={busy}
+                />
+                <Button
+                  variant="outline"
+                  disabled={busy || (!message.trim() && files.length === 0)}
+                  onClick={() => {
+                    const problem = validateFiles(files, notice.attachments);
+                    if (problem) {
+                      setError(problem);
+                      return;
+                    }
+                    run(async () => {
+                      const result = await postCase("supplements", caseSchema, {
+                        message: message.trim(),
+                        attachments: await encodeFiles(files),
+                      });
+                      if (mounted.current) {
+                        setDetails(result);
+                        setMessage("");
+                        setFiles([]);
+                        setFeedback("补充材料已登记。");
+                      }
+                    });
+                  }}
+                >
+                  提交补充材料
+                </Button>
               </div>
             )}
-            {details.record_id != null && (
-              <div>
-                <dt>关联史事</dt>
-                <dd>编号 {details.record_id}</dd>
-              </div>
+            {!closed && details.supplements_allowed !== true && (
+              <p className="rights-inline-note" role="status">
+                {details.guardian_reverification_required
+                  ? "原监护同意已失效或用途、告知发生变化，新增补充材料需重新核验。目前仍可查询及撤回事项。"
+                  : "当前事项未获补充材料授权，暂不接收新增资料。"}
+              </p>
             )}
-            {details.feedback && (
-              <div>
-                <dt>办理反馈</dt>
-                <dd>{details.feedback}</dd>
-              </div>
-            )}
-            {details.related_matter && (
-              <div>
-                <dt>相关事项</dt>
-                <dd>{details.related_matter}</dd>
-              </div>
-            )}
-            {details.description && (
-              <div>
-                <dt>提交内容</dt>
-                <dd>{details.description}</dd>
-              </div>
-            )}
-            {details.requested_action && (
-              <div>
-                <dt>处理诉求</dt>
-                <dd>{details.requested_action}</dd>
-              </div>
-            )}
-            {caseFieldLabels(details.type, details.form_kind).map(
-              ([key, label]) => {
-                const value =
-                  details.fields?.[
-                    key as keyof NonNullable<typeof details.fields>
-                  ];
-                return value ? (
-                  <div key={key}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {key === "report_category"
-                        ? (reportCategories.find(([id]) => id === value)?.[1] ??
-                          value)
-                        : value}
-                    </dd>
-                  </div>
-                ) : null;
-              },
-            )}
-          </dl>
-          <h3>办理时间线</h3>
-          <ol className="rights-timeline">
-            {details.timeline.map((item, index) => (
-              <li key={`${item.created_at}-${index}`}>
-                <strong>{statusLabel(item.status)}</strong>
-                <time>{displayTime(item.created_at)}</time>
-                {item.message && <p>{item.message}</p>}
-              </li>
-            ))}
-          </ol>
-          {details.attachments.length > 0 && (
-            <>
-              <h3>本人事项材料</h3>
-              <ul className="rights-file-list">
-                {details.attachments.map((file) => (
-                  <li key={file.id}>
-                    <span>{file.name}</span>
+            {!closed && (
+              <div className="rights-fields">
+                {!withdrawConfirm ? (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setWithdrawConfirm(true)}
+                  >
+                    撤回事项
+                  </Button>
+                ) : (
+                  <div
+                    className="rights-withdraw"
+                    role="group"
+                    aria-label="确认撤回"
+                  >
+                    <p>确认撤回此事项？</p>
                     <Button
                       variant="outline"
-                      size="sm"
+                      onClick={() => setWithdrawConfirm(false)}
+                    >
+                      取消
+                    </Button>
+                    <Button
+                      variant="destructive"
                       disabled={busy}
                       onClick={() =>
                         run(async () => {
-                          const client = access.token ? guestRequest : request;
-                          if (!client) throw new Error("missing session");
-                          const data = await client(
-                            `/api/rights/cases/${encodeURIComponent(access.caseId)}/attachments/${encodeURIComponent(file.id)}`,
-                            downloadedAttachment,
-                            post({
-                              format: "json",
-                              ...(access.token
-                                ? { receipt_token: access.token }
-                                : {}),
-                            }),
+                          const result = await postCase(
+                            "withdraw",
+                            caseSchema,
+                            {},
                           );
-                          if (!mounted.current || data.mime !== file.mime)
-                            return;
-                          const bytes = Uint8Array.from(
-                            atob(data.data_base64),
-                            (character) => character.charCodeAt(0),
-                          );
-                          if (bytes.length !== file.size)
-                            throw new Error("attachment size mismatch");
-                          const url = URL.createObjectURL(
-                            new Blob([bytes], { type: data.mime }),
-                          );
-                          const anchor = document.createElement("a");
-                          anchor.href = url;
-                          anchor.download = data.name.replace(/[\\/]/g, "_");
-                          anchor.click();
-                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                          if (mounted.current) {
+                            setDetails(result);
+                            setWithdrawConfirm(false);
+                            setFeedback("事项已撤回。");
+                          }
                         })
                       }
                     >
-                      下载
+                      确认撤回
                     </Button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {!closed && notice && details.supplements_allowed === true && (
-            <div className="rights-fields">
-              <h3>补充材料</h3>
-              <FormField label="补充说明（选填）">
-                <Textarea
-                  value={message}
-                  disabled={busy}
-                  maxLength={4000}
-                  onChange={(event) => setMessage(event.target.value)}
-                />
-              </FormField>
-              <AttachmentInput
-                files={files}
-                onChange={setFiles}
-                notice={notice}
-                disabled={busy}
-              />
-              <Button
-                variant="outline"
-                disabled={busy || (!message.trim() && files.length === 0)}
-                onClick={() => {
-                  const problem = validateFiles(files, notice.attachments);
-                  if (problem) {
-                    setError(problem);
-                    return;
-                  }
-                  run(async () => {
-                    const result = await postCase("supplements", caseSchema, {
-                      message: message.trim(),
-                      attachments: await encodeFiles(files),
-                    });
-                    if (mounted.current) {
-                      setDetails(result);
-                      setMessage("");
-                      setFiles([]);
-                      setFeedback("补充材料已登记。");
-                    }
-                  });
-                }}
-              >
-                提交补充材料
-              </Button>
-            </div>
-          )}
-          {!closed && details.supplements_allowed !== true && (
-            <p className="rights-inline-note" role="status">
-              {details.guardian_reverification_required
-                ? "原监护同意已失效或用途、告知发生变化，新增补充材料需重新核验。目前仍可查询及撤回事项。"
-                : "当前事项未获补充材料授权，暂不接收新增资料。"}
-            </p>
-          )}
-          {!closed && (
-            <div className="rights-fields">
-              {!withdrawConfirm ? (
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setWithdrawConfirm(true)}
-                >
-                  撤回事项
-                </Button>
-              ) : (
-                <div
-                  className="rights-withdraw"
-                  role="group"
-                  aria-label="确认撤回"
-                >
-                  <p>确认撤回此事项？</p>
-                  <Button
-                    variant="outline"
-                    onClick={() => setWithdrawConfirm(false)}
-                  >
-                    取消
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    disabled={busy}
-                    onClick={() =>
-                      run(async () => {
-                        const result = await postCase(
-                          "withdraw",
-                          caseSchema,
-                          {},
-                        );
-                        if (mounted.current) {
-                          setDetails(result);
-                          setWithdrawConfirm(false);
-                          setFeedback("事项已撤回。");
-                        }
-                      })
-                    }
-                  >
-                    确认撤回
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-          <Button
-            variant="outline"
-            onClick={() =>
-              onAppeal(
-                details.case_id,
-                access.token,
-                details.feedback ?? undefined,
-              )
-            }
-          >
-            提出申诉
-          </Button>
-        </section>
-      )}
+                  </div>
+                )}
+              </div>
+            )}
+            <Button
+              variant="outline"
+              onClick={() =>
+                onAppeal(
+                  details.case_id,
+                  access.token,
+                  details.feedback ?? undefined,
+                )
+              }
+            >
+              提出申诉
+            </Button>
+          </section>
+        )}
     </div>
   );
 }

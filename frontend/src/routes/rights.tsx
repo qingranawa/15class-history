@@ -29,7 +29,7 @@ import {
   GuardianConfirmation,
   GuardianRevocation,
 } from "@/features/rights/GuardianConfirmation";
-import { HomeReturnLink } from "@/components/shared/HomeReturnLink";
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { useSession } from "@/session/session-context";
 import { appBrowserCredentials } from "@/session/browser-credentials";
 import {
@@ -406,31 +406,33 @@ function ServiceShell({
   lead,
   children,
   ticket = false,
+  onHallReturn,
 }: {
   title: string;
   kicker: string;
   lead: string;
   children: React.ReactNode;
   ticket?: boolean;
+  onHallReturn?: () => void;
 }) {
   return (
     <div className="rights-page rights-service-page editorial-page-grid">
-      {ticket ? (
-        <nav className="rights-breadcrumb" aria-label="面包屑">
-          <Link to="/rights">权利保障</Link>
-          <ChevronRight size={15} aria-hidden="true" />
-          <Link to="/rights/ticket">业务大厅</Link>
-          <ChevronRight size={15} aria-hidden="true" />
-          <span aria-current="page">{title}</span>
-        </nav>
-      ) : (
-        <>
-          <HomeReturnLink />
-          <Link className="rights-text-link" to="/rights">
-            返回权利保障
-          </Link>
-        </>
-      )}
+      <Breadcrumb
+        className={ticket ? "rights-breadcrumb" : ""}
+        parents={[
+          { label: "权利保障", to: "/rights" },
+          ...(ticket && title !== "权利工单办理大厅"
+            ? [
+                {
+                  label: "业务大厅",
+                  to: "/rights/ticket",
+                  onClick: onHallReturn,
+                },
+              ]
+            : []),
+        ]}
+        current={title === "权利工单办理大厅" ? "业务大厅" : title}
+      />
       <header className="rights-service-header">
         <p className="rights-kicker">{kicker}</p>
         <h1>{title}</h1>
@@ -585,7 +587,6 @@ function ServicePage({
         <div className="rights-secondary-links">
           <Link to="/rights/query">查询工单</Link>
           <Link to="/account?tab=tickets">我的工单</Link>
-          <Link to="/rights/ticket">返回业务大厅</Link>
         </div>
       </aside>
     </ServiceShell>
@@ -782,6 +783,7 @@ function RightsRouter() {
       <ServiceShell
         ticket
         title="工单提交结果"
+        onHallReturn={() => setReceiptResult(null)}
         kicker="TICKET RECEIPT"
         lead="登记结果与后续查询"
       >
@@ -801,9 +803,6 @@ function RightsRouter() {
             查询工单
           </Button>
           <Link to="/account?tab=tickets">我的工单</Link>
-          <Link to="/rights/ticket" onClick={() => setReceiptResult(null)}>
-            返回业务大厅
-          </Link>
         </div>
       </ServiceShell>
     );

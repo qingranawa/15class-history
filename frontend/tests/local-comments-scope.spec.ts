@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-const baseURL = process.env.REACT_TEST_BASE_URL ?? "http://127.0.0.1:4173";
+const baseURL =
+  process.env.REACT_TEST_BASE_URL ??
+  (process.env.REACT_TEST_DEV_SERVER === "1"
+    ? "http://127.0.0.1:4174"
+    : "http://127.0.0.1:4173");
 
 test("online comments use verified public scope, approved identity, consent, server state and no legacy storage", async ({
   page,
@@ -195,15 +199,26 @@ test("online comments use verified public scope, approved identity, consent, ser
   await expect(comments.getByText(publicItem.text)).toBeVisible({
     timeout: 15_000,
   });
-  await expect(body).toHaveCount(0);
+  await expect(body).toBeVisible();
+  await expect(body).toBeDisabled();
+  const disclosure = comments.locator("details");
+  await expect(disclosure).not.toHaveAttribute("open", "");
+  await expect(comments.getByText("合成告知：仅本项处理。")).toBeHidden();
+  await disclosure.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(comments.getByText("合成告知：仅本项处理。")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(comments.getByText("合成告知：仅本项处理。")).toBeHidden();
   await comments.getByLabel("未满十四周岁或暂不确认").check();
-  await expect(body).toHaveCount(0);
+  await expect(body).toBeDisabled();
   expect(posts).toBe(0);
   await comments.getByLabel("已满十四周岁").check();
-  await expect(body).toHaveCount(0);
+  await expect(body).toBeDisabled();
   await comments.getByLabel("已阅读并同意本次评论信息处理说明").check();
   await expect(body).toBeVisible();
-  await expect(comments.getByLabel("署名")).toHaveValue("由系统生成");
+  await expect(body).toBeEnabled();
+  await expect(comments.getByLabel("署名")).toHaveCount(0);
+  await expect(comments.getByText(/署名由服务端生成/)).toBeVisible();
   await expect(comments.getByText("不应作为署名的真实账户")).toHaveCount(0);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
@@ -219,7 +234,7 @@ test("online comments use verified public scope, approved identity, consent, ser
             },
           ),
         );
-      expect(boxes.map((box) => box.height)).toEqual([44, 44, 44]);
+      expect(boxes.map((box) => box.height)).toEqual([44, 44]);
       expect(boxes.every((box) => box.right <= width && box.left >= 0)).toBe(
         true,
       );

@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ShieldCheck, Link2 } from "lucide-react";
@@ -135,6 +136,10 @@ export function PublicOAuthPage() {
           <Link2 aria-hidden="true" />
         </div>
         <header className="oauth-heading">
+          <Breadcrumb
+            parents={[{ label: "个人事务中心", to: "/account" }]}
+            current="连接智能体"
+          />
           <p className="account-kicker">15班史记 · 官方授权</p>
           <h1 id={title}>连接智能体</h1>
           <p className="account-secondary">确认此应用可以使用哪些班史服务。</p>
@@ -231,15 +236,14 @@ export function PublicOAuthPage() {
             )}
           </div>
         )}
-        <Link className="text-link" to="/account">
-          返回账户设置
-        </Link>
       </section>
     </main>
   );
 }
 
-export function PublicOAuthManagement() {
+export function PublicOAuthManagement({
+  detailId,
+}: { detailId?: string | undefined } = {}) {
   const { request, snapshot } = useSession();
   const [grants, setGrants] = useState<Grant[] | null>(null);
   const [enabled, setEnabled] = useState<boolean | null>(null);
@@ -374,73 +378,98 @@ export function PublicOAuthManagement() {
       )}
       {grants === null && !error ? (
         <LoadingState label="正在读取公开授权" />
+      ) : detailId &&
+        grants &&
+        !grants.some((grant) => grant.id === detailId) ? (
+        <p className="account-secondary" role="status">
+          未找到本人授权记录。该记录不存在或当前账户无权查看。
+        </p>
       ) : grants?.length === 0 ? (
         <p className="account-secondary">暂无公开插件授权。</p>
       ) : (
         <ul className="mcp-credential-list">
-          {grants?.map((grant) => {
-            const active =
-              !grant.revoked &&
-              grant.expires_at > Date.now() / 1000 &&
-              grant.client_available;
-            return (
-              <li className="mcp-credential" key={grant.id}>
-                <div className="mcp-credential-icon">
-                  <Link2 aria-hidden="true" />
-                </div>
-                <div className="mcp-credential-body">
-                  <div className="mcp-credential-title">
-                    <strong>{grant.client_name}</strong>
-                    {grant.self_registered && (
-                      <span className="account-secondary">自助登记</span>
-                    )}
-                    <span className="mcp-status" data-active={active}>
-                      {grant.revoked
-                        ? "已撤销"
-                        : active
-                          ? "已授权"
-                          : !grant.client_available
-                            ? "客户端已停用"
-                            : "已过期"}
-                    </span>
+          {grants
+            ?.filter((grant) => !detailId || grant.id === detailId)
+            .map((grant) => {
+              const active =
+                !grant.revoked &&
+                grant.expires_at > Date.now() / 1000 &&
+                grant.client_available;
+              return (
+                <li className="mcp-credential" key={grant.id}>
+                  <div className="mcp-credential-icon">
+                    <Link2 aria-hidden="true" />
                   </div>
-                  <p className="mcp-credential-meta">
-                    授权时间：{date(grant.created_at)} · 到期时间：
-                    {date(grant.expires_at)}
-                  </p>
-                  {!grant.revoked &&
-                    grant.expires_at > Date.now() / 1000 &&
-                    (selected === grant.id ? (
-                      <div className="oauth-actions">
+                  <div className="mcp-credential-body">
+                    <div className="mcp-credential-title">
+                      <strong>{grant.client_name}</strong>
+                      {grant.self_registered && (
+                        <span className="account-secondary">自助登记</span>
+                      )}
+                      <span className="mcp-status" data-active={active}>
+                        {grant.revoked
+                          ? "已撤销"
+                          : active
+                            ? "已授权"
+                            : !grant.client_available
+                              ? "客户端已停用"
+                              : "已过期"}
+                      </span>
+                    </div>
+                    <p className="mcp-credential-meta">
+                      授权时间：{date(grant.created_at)} · 到期时间：
+                      {date(grant.expires_at)}
+                    </p>
+                    <p className="mcp-credential-meta">
+                      授权范围：
+                      {grant.scope === "history:guide"
+                        ? "查看班史指南"
+                        : grant.scope}
+                    </p>
+                    {!detailId && (
+                      <Link
+                        className="text-link"
+                        to={
+                          "/account?tab=apps&grant=" +
+                          encodeURIComponent(grant.id)
+                        }
+                      >
+                        查看授权详情
+                      </Link>
+                    )}
+                    {!grant.revoked &&
+                      grant.expires_at > Date.now() / 1000 &&
+                      (selected === grant.id ? (
+                        <div className="oauth-actions">
+                          <Button
+                            variant="destructive"
+                            disabled={pending}
+                            onClick={() => void revoke(grant.id)}
+                          >
+                            确认撤销
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() => setSelected(null)}
+                          >
+                            取消
+                          </Button>
+                        </div>
+                      ) : (
                         <Button
-                          variant="destructive"
-                          disabled={pending}
-                          onClick={() => void revoke(grant.id)}
-                        >
-                          确认撤销
-                        </Button>
-                        <Button
+                          className="oauth-revoke"
                           variant="outline"
                           disabled={pending}
-                          onClick={() => setSelected(null)}
+                          onClick={() => setSelected(grant.id)}
                         >
-                          取消
+                          撤销授权
                         </Button>
-                      </div>
-                    ) : (
-                      <Button
-                        className="oauth-revoke"
-                        variant="outline"
-                        disabled={pending}
-                        onClick={() => setSelected(grant.id)}
-                      >
-                        撤销授权
-                      </Button>
-                    ))}
-                </div>
-              </li>
-            );
-          })}
+                      ))}
+                  </div>
+                </li>
+              );
+            })}
         </ul>
       )}
     </section>

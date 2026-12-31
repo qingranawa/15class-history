@@ -49,7 +49,10 @@ test("public footer groups real routes and rights has an independent, pending en
     .click();
   await expect(page.getByText(/线上受理所需的正式配置尚未满足/)).toBeVisible();
   await expect(page.getByRole("button", { name: "提交工单" })).toBeDisabled();
-  await page.getByRole("link", { name: "返回权利保障" }).click();
+  await page
+    .getByRole("navigation", { name: "面包屑" })
+    .getByRole("link", { name: "权利保障" })
+    .click();
   await expect(
     page.getByRole("main").getByRole("link", { name: "查阅完整编纂宪章" }),
   ).toHaveAttribute("href", "/principle");
@@ -58,7 +61,9 @@ test("public footer groups real routes and rights has an independent, pending en
     page.getByRole("heading", { name: "权利保障", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("main").getByRole("link", { name: "返回首页" }),
+    page
+      .getByRole("navigation", { name: "面包屑" })
+      .getByRole("link", { name: "首页" }),
   ).toHaveAttribute("href", "/");
 });
 

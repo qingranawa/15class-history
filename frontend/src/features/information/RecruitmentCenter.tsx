@@ -1,3 +1,4 @@
+import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -81,6 +82,20 @@ function Center() {
     <div className="editorial-shell editorial-submission join-recruitment recruitment-center">
       <article className="submission-page" aria-label="招募申请中心">
         <header className="submission-header">
+          <Breadcrumb
+            parents={[
+              { label: "加入我们", to: "/joinus" },
+              ...(id
+                ? [
+                    { label: "岗位申请", to: center },
+                    { label: "我的申请", to: myApplications },
+                  ]
+                : []),
+            ]}
+            current={
+              id ? "申请详情" : mode === "mine" ? "我的申请" : "岗位申请"
+            }
+          />
           <p className="submission-eyebrow" lang="en">
             RECRUITMENT APPLICATION
           </p>
@@ -91,7 +106,6 @@ function Center() {
             壹拾伍班班史编纂委员会 · 招募申请中心
           </p>
           <p className="submission-meta">
-            <Link to="/joinus">← 返回加入我们</Link>
             <Link to="/principle">阅读编纂宪章 ↗</Link>
           </p>
         </header>

@@ -246,6 +246,11 @@ test("publication navigation, search, pagination, safe article and version recor
   await expect(
     page.getByRole("heading", { name: "文件暂不可读取" }),
   ).toBeVisible();
+  const deniedBreadcrumb = page.getByRole("navigation", { name: "面包屑" });
+  await expect(deniedBreadcrumb.locator('[aria-current="page"]')).toHaveText(
+    "文件详情",
+  );
+  await expect(deniedBreadcrumb).not.toContainText(restrictedId);
   await expect(page.getByText("合成授权文件")).toHaveCount(0);
 });
 test("home important notice does not open a modal; five navigation rows and routes remain responsive", async ({
@@ -319,6 +324,14 @@ test("restricted attachment download uses verified site session and no bearer in
   await expect(
     page.getByRole("heading", { name: "合成授权文件", exact: true }),
   ).toBeVisible();
+  const breadcrumb = page.getByRole("navigation", { name: "面包屑" });
+  await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText(
+    "合成授权文件",
+  );
+  await expect(
+    breadcrumb.getByRole("link", { name: "委员会文件" }),
+  ).toHaveAttribute("href", "/announcements/documents");
+  await expect(breadcrumb).not.toContainText(restrictedId);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("button", { name: "下载", exact: true }).click(),

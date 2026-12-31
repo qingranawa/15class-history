@@ -249,7 +249,9 @@ test("账户会话恢复时使用账户骨架，恢复后展示真实账户页�
   await expect(page.getByRole("status", { name: "正在加载账户资料" })).toBeVisible();
   await page.screenshot({ path: "test-results/uiux-skeleton-account-desktop-light.png" });
   release();
-  await expect(page.getByRole("heading", { name: "账户设置" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "个人事务中心" }),
+  ).toBeVisible();
 });
 
 test("three public statistics views count only approved level-zero records, even when signed in", async ({ page }) => {

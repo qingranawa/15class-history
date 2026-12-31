@@ -488,22 +488,12 @@
 }
 
 /* The business hall is a service catalogue, not a collection of form cards. */
-.rights-breadcrumb {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  font-size: 0.85rem;
-  color: var(--muted-foreground);
-}
-.rights-breadcrumb a,
 .rights-secondary-links a {
   color: var(--rights-accent);
   display: inline-flex;
   align-items: center;
   min-height: 44px;
 }
-.rights-breadcrumb a:hover,
 .rights-secondary-links a:hover {
   text-decoration: underline;
   text-underline-offset: 0.2em;
