@@ -1099,6 +1099,191 @@ for (const [name, load] of roots) {
             .get(pending.case_id).n,
           0,
         );
+        // Normal signed-in applicant submits an allowed synthetic case. It
+        // must be recorded against that verified account, not a guest.
+        const currentApplicant = await issue(2);
+        const submitAsApplicant = (
+          session,
+          form,
+          key = randomUUID(),
+          runtime = cookieEnv,
+        ) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/rights/cases",
+            {
+              method: "POST",
+              headers: {
+                Origin: "https://synthetic.invalid",
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "CF-Connecting-IP": "192.0.2.40",
+                Cookie: session.cookie.split(";")[0],
+                "X-Expected-Session": session.session.id,
+              },
+              body: JSON.stringify(form),
+            },
+          );
+          return name === "Worker"
+            ? app.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["rights", "cases"] },
+              });
+        };
+        const application = req("record_objection", {
+          description: "synthetic own application",
+        });
+        const applicationKey = randomUUID();
+        const submitted = await submitAsApplicant(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(submitted.status, 201);
+        const submittedCase = await submitted.json();
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT applicant_user_id FROM rights_cases WHERE case_id=?",
+            )
+            .get(submittedCase.case_id).applicant_user_id,
+          2,
+        );
+        const confirmedOwn = await listMine(
+          currentApplicant,
+          submittedCase.case_id,
+        );
+        assert.equal(confirmedOwn.status, 200);
+        assert.equal(
+          (await confirmedOwn.json()).description,
+          "synthetic own application",
+        );
+        assert.equal(
+          (await listMine(staffSession, submittedCase.case_id)).status,
+          404,
+        );
+        assert.equal((await listMine(null, submittedCase.case_id)).status, 404);
+        const totalAfter = count();
+        const idem = await submitAsApplicant(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(idem.status, 200);
+        assert.equal((await idem.json()).case_id, submittedCase.case_id);
+        assert.equal(count(), totalAfter);
+        assert.equal(
+          (
+            await submitAsApplicant(
+              currentApplicant,
+              req("record_objection", { consent: false }),
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAsApplicant(
+              currentApplicant,
+              req("record_objection", { age_confirmed_14_plus: false }),
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAsApplicant(
+              currentApplicant,
+              req("record_objection"),
+              randomUUID(),
+              { ...cookieEnv, RIGHTS_PRIVACY_APPROVED: "false" },
+            )
+          ).status,
+          503,
+        );
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 2,
+          sessionId: currentApplicant.session.id,
+        });
+        assert.equal(
+          (await submitAsApplicant(currentApplicant, req("record_objection")))
+            .status,
+          401,
+        );
+        const expired = await issue(2);
+        d.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expired.session.id);
+        assert.equal(
+          (await submitAsApplicant(expired, req("record_objection"))).status,
+          401,
+        );
+        const inactive = await issue(2);
+        d.database.prepare("UPDATE users SET is_active=0 WHERE id=2").run();
+        assert.equal(
+          (await submitAsApplicant(inactive, req("record_objection"))).status,
+          401,
+        );
+        d.database.prepare("UPDATE users SET is_active=1 WHERE id=2").run();
+        assert.equal(
+          (
+            await submitAsApplicant(
+              staffSession,
+              req("record_objection"),
+              randomUUID(),
+              { ...cookieEnv, AUTH_REQUIRE_STAFF_STRONG_AUTH: "true" },
+            )
+          ).status,
+          401,
+        );
+        const missingSession = await issue(2);
+        d.database
+          .prepare("DELETE FROM auth_sessions WHERE id=?")
+          .run(missingSession.session.id);
+        assert.equal(
+          (await submitAsApplicant(missingSession, req("record_objection")))
+            .status,
+          401,
+        );
+        assert.equal(count(), totalAfter);
+        // Legacy signed-in and genuinely credential-free intake remain available
+        // under the existing approved synthetic policy.
+        const legacyCase = await create(
+          "record_objection",
+          { description: "synthetic legacy owner" },
+          2,
+        );
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT applicant_user_id FROM rights_cases WHERE case_id=?",
+            )
+            .get(legacyCase.case_id).applicant_user_id,
+          2,
+        );
+        const guestCase = await create("record_objection", {
+          description: "synthetic guest case",
+        });
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT applicant_user_id FROM rights_cases WHERE case_id=?",
+            )
+            .get(guestCase.case_id).applicant_user_id,
+          null,
+        );
+        const guestReceipt = await call(
+          "POST",
+          `/api/rights/cases/${guestCase.case_id}/track`,
+          null,
+          { receipt_token: guestCase.receipt_token },
+        );
+        assert.equal(guestReceipt.status, 200);
+        assert.equal(
+          (await guestReceipt.json()).description,
+          "synthetic guest case",
+        );
       } finally {
         d.close();
       }

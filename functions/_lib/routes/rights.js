@@ -1,5 +1,6 @@
 import { jsonResponse, errorResponse } from "../utils.js";
 import { withAuth, requireRole, getAccessLevel } from "../middleware.js";
+import { SESSION_COOKIE } from "../auth/session-store.js";
 
 const TYPES = [
   ["record_access", "查阅涉及本人的史事", "rights"],
@@ -1211,7 +1212,15 @@ async function guardianSelfRevoke(env, b) {
     .run();
   return jsonResponse({ revoked: true });
 }
-async function submit(request, env, c, b, a, dedicated = false) {
+async function submit(
+  request,
+  env,
+  c,
+  b,
+  a,
+  dedicated = false,
+  ordinaryOwnerSession = false,
+) {
   b = { ...b, type: canonicalType(b.type) };
   const supervision = dedicated || b.type === "record_report";
   const conflicts = b.reported_user_ids ?? [];
@@ -1573,7 +1582,25 @@ async function submit(request, env, c, b, a, dedicated = false) {
     ]),
   ].sort((x, y) => x - y);
   const payload = await sealJSON(env, caseId + ":case", content);
-  const actorGuard = await sessionGuard(request, a);
+  // Keep the same verified interactive session and current account/assurance
+  // in the ordinary applicant's atomic intake statement. Other paths retain
+  // their existing guard, including the independent guest receipt flow.
+  const actorGuard =
+    ordinaryOwnerSession && a.credentialType === "interactive"
+      ? {
+          sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))",
+          args: [
+            a.session.id,
+            a.user.id,
+            a.user.session_epoch,
+            a.user.role,
+            a.user.access_level,
+            a.user.roster_exam_no ?? null,
+            a.session.assurance,
+            env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+          ],
+        }
+      : await sessionGuard(request, a);
   const stmts = [
     env.DB.prepare(
       `INSERT INTO rights_cases(case_id,type,record_id,applicant_user_id,reported_user_hint,subject_user_id,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,guardian_consent_id,retention_days)
@@ -3178,16 +3205,63 @@ export async function handleRights(request, env, path) {
       request.method === "POST"
     ) {
       if (!c.open) return err("线上受理尚未开放", 503, "not_open");
-      const a = await auth(request, env, true);
+      const siteCredential =
+        path === "/api/rights/cases" &&
+        (request.headers.has("X-Expected-Session") ||
+          (request.headers.get("Cookie") || "")
+            .split(";")
+            .some((part) => part.trim().split("=", 1)[0] === SESSION_COOKIE));
+      if (!siteCredential) {
+        const a = await auth(request, env, true);
+        return (
+          a.response ||
+          (await submit(
+            request,
+            env,
+            c,
+            await bodyJSON(request),
+            a,
+            path === "/api/rights/reports",
+          ))
+        );
+      }
+      const b = await bodyJSON(request);
+      const ordinaryOwnerSession =
+        [
+          "record_access",
+          "record_objection",
+          "record_correction",
+          "privacy",
+          "record_deletion",
+        ].includes(canonicalType(b.type)) &&
+        b.person_id == null &&
+        b.reported_user_id == null &&
+        b.form_kind !== "review";
+      // For ordinary owner intake, a presented website credential is never
+      // interpreted as a guest. Other intake flows retain existing behavior.
+      const a = await auth(
+        request,
+        env,
+        !(ordinaryOwnerSession && siteCredential),
+      );
+      if (
+        ordinaryOwnerSession &&
+        siteCredential &&
+        !a.response &&
+        a.credentialType !== "interactive" &&
+        !request.headers.has("Authorization")
+      )
+        return err("请通过站内安全办理渠道", 401);
       return (
         a.response ||
         (await submit(
           request,
           env,
           c,
-          await bodyJSON(request),
+          b,
           a,
           path === "/api/rights/reports",
+          ordinaryOwnerSession,
         ))
       );
     }
