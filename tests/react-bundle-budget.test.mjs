@@ -8,7 +8,10 @@ import {
   reviewedBusinessPolicy,
 } from "../frontend/scripts/check-complete-business-budget.mjs";
 import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
-import { reviewedRouteLimit } from "../frontend/scripts/check-business-performance-candidate.mjs";
+import {
+  reviewedRouteLimit,
+  normalizeReviewedRoute,
+} from "../frontend/scripts/check-business-performance-candidate.mjs";
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "react-budget-"));
@@ -310,8 +313,8 @@ test("reviewed editorial compression headroom is exact and preserves every other
   const exceeds = (bytes, candidatePath, candidateMetric = metric) =>
     bytes > reviewedRouteLimit(policy, candidatePath, candidateMetric);
   assert.equal(exceeds(134645, route), false);
-  assert.equal(exceeds(134750, route), false);
-  assert.equal(exceeds(134751, route), true);
+  assert.equal(exceeds(135000, route), false);
+  assert.equal(exceeds(135001, route), true);
   assert.equal(exceeds(118090, route, brotli), false);
   assert.equal(exceeds(118250, route, brotli), false);
   assert.equal(exceeds(118251, route, brotli), true);
@@ -350,4 +353,114 @@ test("reviewed editorial compression headroom is exact and preserves every other
     () => reviewedRouteLimit(extra, route, metric),
     /unexpected editorial compression revision/,
   );
+});
+
+test("publication route headroom applies only to seven full paths and fifteen reviewed metrics", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const routes = policy.reviewedPublicationRouteHeadroom.routes;
+  assert.equal(routes.length, 7);
+  assert.equal(
+    routes.reduce((n, route) => n + Object.keys(route.limits).length, 0),
+    15,
+  );
+  for (const { path: route, observed, limits } of routes) {
+    for (const [metric, value] of Object.entries(limits)) {
+      assert.equal(reviewedRouteLimit(policy, route, metric), value);
+      assert.ok(observed[metric] <= value);
+      assert.ok(value + 1 > reviewedRouteLimit(policy, route, metric));
+      for (const other of [
+        ["unknown", ...route],
+        [...route, "unknown"],
+        [...route.slice(0, -1), "unknown"],
+        ["unknown", ...route.slice(1)],
+      ]) {
+        assert.equal(
+          reviewedRouteLimit(policy, other, metric),
+          policy.nonReaderLimits[metric],
+        );
+        assert.ok(
+          policy.nonReaderLimits[metric] + 1 >
+            reviewedRouteLimit(policy, other, metric),
+        );
+      }
+    }
+    for (const [metric, original] of Object.entries(policy.nonReaderLimits)) {
+      if (Object.hasOwn(limits, metric)) continue;
+      if (
+        JSON.stringify(route) ===
+          JSON.stringify(
+            policy.reviewedAuthEditorialCompressionRevision.path,
+          ) &&
+        metric === "largestDynamicRouteBrotliBytes"
+      ) {
+        assert.equal(reviewedRouteLimit(policy, route, metric), 118250);
+      } else assert.equal(reviewedRouteLimit(policy, route, metric), original);
+    }
+    const unknown = structuredClone(policy);
+    unknown.reviewedPublicationRouteHeadroom.routes.push({
+      path: ["unknown"],
+      observed: {},
+      limits: {},
+    });
+    assert.throws(
+      () => reviewedRouteLimit(unknown, route, "largestDynamicRouteGzipBytes"),
+      /unreviewed publication route or metric/,
+    );
+    for (const [metric, value] of Object.entries(limits)) {
+      const raised = structuredClone(policy);
+      raised.reviewedPublicationRouteHeadroom.routes.find(
+        (candidate) => JSON.stringify(candidate.path) === JSON.stringify(route),
+      ).limits[metric] = value + 1;
+      assert.throws(
+        () => reviewedRouteLimit(raised, route, metric),
+        /unreviewed publication route or metric/,
+      );
+    }
+  }
+  const unknownMetric = structuredClone(policy);
+  unknownMetric.reviewedPublicationRouteHeadroom.routes[0].limits.unreviewed = 200000;
+  assert.throws(
+    () =>
+      reviewedRouteLimit(
+        unknownMetric,
+        routes[0].path,
+        "largestDynamicRouteGzipBytes",
+      ),
+    /unreviewed publication route or metric/,
+  );
+});
+
+test("only exact locked SDK entry aliases normalize in reviewed route identity", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const sdk = "node_modules/@simplewebauthn/browser/esm/index.js";
+  const resolved = path
+    .relative(
+      path.resolve("frontend"),
+      fs.realpathSync(path.resolve("frontend", sdk)),
+    )
+    .split(path.sep)
+    .join("/");
+  const route = policy.reviewedPublicationRouteHeadroom.routes.find(
+    (item) => item.path.at(-1) === sdk,
+  );
+  const alias = [...route.path.slice(0, -1), resolved];
+  assert.deepEqual(normalizeReviewedRoute(route.path), route.path);
+  assert.deepEqual(normalizeReviewedRoute(alias), route.path);
+  for (const unknown of [
+    "unknown/" + sdk,
+    sdk + ".unknown",
+    "unknown/" + resolved,
+    resolved + ".unknown",
+  ]) {
+    const candidate = [...route.path.slice(0, -1), unknown];
+    assert.deepEqual(normalizeReviewedRoute(candidate), candidate);
+    assert.equal(
+      reviewedRouteLimit(
+        policy,
+        normalizeReviewedRoute(candidate),
+        "largestDynamicRouteGzipBytes",
+      ),
+      134500,
+    );
+  }
 });

@@ -5,6 +5,7 @@ import {
   ApiNetworkError,
   createApiClient,
   type ApiClient,
+  type ApiRequestInit,
 } from "../api/client.ts";
 import { appQueryClient, clearSessionQueries } from "../api/query-client.ts";
 import { isStaffRole } from "./staff-roles.ts";
@@ -202,7 +203,7 @@ export class SessionManager {
     snapshot: SessionSnapshot,
     path: string,
     responseSchema: z.ZodMiniType<T>,
-    init: RequestInit = {},
+    { publicationReauth, ...init }: ApiRequestInit = {},
   ): Promise<T> {
     if (!this.isCurrent(snapshot)) throw abortError();
 
@@ -234,11 +235,18 @@ export class SessionManager {
         if (error.code === "REAUTH_REQUIRED") throw error;
         if (
           error.status === 401 &&
-          path === "/api/auth/password" &&
-          init.method === "PUT"
+          ((path === "/api/auth/password" && init.method === "PUT") ||
+            (publicationReauth &&
+              init.method === "POST" &&
+              [
+                "/api/auth/reauth/verify",
+                "/api/auth/mfa/totp/verify",
+                "/api/auth/passkeys/reauth/options",
+                "/api/auth/passkeys/reauth/verify",
+              ].includes(path)))
         ) {
-          // A wrong current password is also a 401. Confirm the session on
-          // its usual identity route before applying the invalidation rule.
+          // A denied proof is not necessarily an expired session. Confirm the
+          // pinned identity on its usual server route before keeping it.
           const identity = await this.request(
             snapshot,
             "/api/auth/me",

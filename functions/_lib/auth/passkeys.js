@@ -14,6 +14,7 @@ const REAUTH_PURPOSES = new Set([
   "permission_change",
   "data_delete",
   "mcp_authorization",
+  "publication",
 ]);
 const TRANSPORTS = new Set([
   "usb",

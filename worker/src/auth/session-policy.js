@@ -26,6 +26,7 @@ const validPurposes = new Set([
   "permission_change",
   "data_delete",
   "mcp_authorization",
+  "publication",
 ]);
 export function passwordKdfApproved(env) {
   return env.AUTH_PASSWORD_KDF_APPROVED === "true";

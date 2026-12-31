@@ -647,3 +647,70 @@ test("password token rotation retires stale in-flight unauthorized reads without
     { id: 17 },
   );
 });
+
+test("publication proof denial revalidates the current session but an ordinary denial still expires it", async () => {
+  for (const specific of [true, false]) {
+    const credentials = createCredentials("synthetic-publication-session");
+    const calls = [];
+    const manager = new SessionManager({
+      queryClient: createAppQueryClient(),
+      credentials: credentials.credentials,
+      fetcher: async (path, init) => {
+        calls.push(path);
+        assert.equal(init.publicationReauth, undefined);
+        if (path === "/api/auth/me") return jsonResponse(identity());
+        return jsonResponse({ error: "synthetic denied" }, 401);
+      },
+    });
+    const current = manager.setIdentity(identity());
+    await assert.rejects(
+      manager.request(
+        current,
+        "/api/auth/reauth/verify",
+        z.object({ ok: z.literal(true) }),
+        { method: "POST", ...(specific ? { publicationReauth: true } : {}) },
+      ),
+    );
+    assert.equal(
+      manager.getSnapshot().status,
+      specific ? "authenticated" : "anonymous",
+    );
+    assert.equal(
+      credentials.token,
+      specific ? "synthetic-publication-session" : null,
+    );
+    assert.deepEqual(
+      calls,
+      specific
+        ? ["/api/auth/reauth/verify", "/api/auth/me"]
+        : ["/api/auth/reauth/verify"],
+    );
+  }
+});
+
+test("publication proof response from a retired session cannot confirm the replacement identity", async () => {
+  let respond;
+  const credentials = createCredentials("synthetic-old-session");
+  const manager = new SessionManager({
+    queryClient: createAppQueryClient(),
+    credentials: credentials.credentials,
+    fetcher: async () =>
+      new Promise((resolve) => {
+        respond = resolve;
+      }),
+  });
+  const previous = manager.setIdentity(identity());
+  const pending = manager.request(
+    previous,
+    "/api/auth/reauth/verify",
+    z.object({ ok: z.literal(true) }),
+    { method: "POST", publicationReauth: true },
+  );
+  const replacement = manager.setIdentity(
+    identity({ id: 29, username: "synthetic-replacement" }),
+  );
+  respond(jsonResponse({ ok: true }));
+  await assert.rejects(pending, (error) => error?.name === "AbortError");
+  assert.strictEqual(manager.getSnapshot(), replacement);
+  assert.equal(manager.getSnapshot().identity.id, 29);
+});

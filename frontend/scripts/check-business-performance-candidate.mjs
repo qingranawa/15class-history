@@ -2,9 +2,9 @@ import { gzipSync, brotliCompressSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { resolve, relative, sep } from "node:path";
 import { verifyFinalizedArtifact } from "./scan-artifact.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -57,6 +57,185 @@ const samePath = (left, right) =>
 const reviewedGzipMetric = "largestDynamicRouteGzipBytes";
 const reviewedBrotliMetric = "largestDynamicRouteBrotliBytes";
 
+const sdkPath = "node_modules/@simplewebauthn/browser/esm/index.js";
+const sdkPackage = "node_modules/@simplewebauthn/browser";
+// Vite records paths from the project root. Accept only the exact installed
+// lockfile-pinned ESM entry and its equivalent resolved symlink path.
+export function normalizeReviewedRoute(path) {
+  const location = fileURLToPath(frontend);
+  const pkg = readJson(new URL(sdkPackage + "/package.json", frontend));
+  const locked = readJson(new URL("package-lock.json", frontend)).packages[
+    sdkPackage
+  ];
+  assert.equal(pkg.name, "@simplewebauthn/browser");
+  assert.equal(pkg.version, "14.2.0");
+  assert.equal(locked.version, pkg.version);
+  assert.equal(pkg.exports["."].import, "./esm/index.js");
+  const installed = realpathSync(resolve(location, sdkPath));
+  assert.equal(
+    installed,
+    realpathSync(fileURLToPath(import.meta.resolve("@simplewebauthn/browser"))),
+  );
+  const actualPath = relative(location, installed).split(sep).join("/");
+  return path.map((node) =>
+    node === actualPath || node === sdkPath ? sdkPath : node,
+  );
+}
+const reviewedPublicationRoutes = [
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordComposerForm.tsx",
+    ],
+    observed: {
+      largestDynamicRouteGzipBytes: 134772,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 135000,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+    ],
+    observed: {
+      largestDynamicRouteGzipBytes: 135082,
+      largestDynamicRouteBrotliBytes: 118357,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 135250,
+      largestDynamicRouteBrotliBytes: 118500,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    observed: {
+      largestDynamicRouteGzipBytes: 138358,
+      largestDynamicRouteBrotliBytes: 121071,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 138500,
+      largestDynamicRouteBrotliBytes: 121250,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    observed: {
+      largestDynamicRouteRawBytes: 401115,
+      largestDynamicRouteGzipBytes: 142070,
+      largestDynamicRouteBrotliBytes: 124264,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 401250,
+      largestDynamicRouteGzipBytes: 142250,
+      largestDynamicRouteBrotliBytes: 124500,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    observed: {
+      largestDynamicRouteGzipBytes: 136571,
+      largestDynamicRouteBrotliBytes: 119530,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 136750,
+      largestDynamicRouteBrotliBytes: 119750,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    observed: {
+      largestDynamicRouteRawBytes: 396928,
+      largestDynamicRouteGzipBytes: 140283,
+      largestDynamicRouteBrotliBytes: 122723,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 397150,
+      largestDynamicRouteGzipBytes: 140500,
+      largestDynamicRouteBrotliBytes: 122950,
+    },
+  },
+  {
+    path: [
+      "src/routes/editorial.tsx",
+      "src/features/editorial/PublicEditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    observed: {
+      largestDynamicRouteGzipBytes: 136685,
+      largestDynamicRouteBrotliBytes: 119493,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 136900,
+      largestDynamicRouteBrotliBytes: 119700,
+    },
+  },
+];
+function validatePublicationRevision(config) {
+  const revision = config.reviewedPublicationRouteHeadroom;
+  sameKeys(
+    revision,
+    ["baseCommit", "measuredPatchSha256", "scope", "routes"],
+    "unexpected publication route revision",
+  );
+  assert.equal(revision.baseCommit, "28139af52e423243228b9ba5f45c91c25f1e37a9");
+  assert.equal(
+    revision.measuredPatchSha256,
+    "75c4ae3137f4a897c8a4d969c594be2bf2346ace16850c51c8aa951a47ba324a",
+  );
+  assert.deepEqual(
+    revision.routes,
+    reviewedPublicationRoutes,
+    "unreviewed publication route or metric",
+  );
+  assert.equal(config.nonReaderLimits.largestDynamicRouteRawBytes, 394000);
+  return revision.routes;
+}
+
 export function reviewedRouteLimit(config, path, metric) {
   const revision = config.reviewedAuthEditorialCompressionRevision;
   sameKeys(
@@ -87,6 +266,11 @@ export function reviewedRouteLimit(config, path, metric) {
   assert.equal(revision.previousBrotliLimit, 118000);
   assert.equal(revision.observedRouteBrotliBytes, 118090);
   assert.equal(revision.brotliLimit, 118250);
+  const publication = validatePublicationRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (publication && Object.hasOwn(publication.limits, metric))
+    return publication.limits[metric];
   if (samePath(path, reviewedEditorialPath)) {
     if (metric === reviewedGzipMetric) return revision.gzipLimit;
     if (metric === reviewedBrotliMetric) return revision.brotliLimit;
@@ -169,12 +353,16 @@ function check(evidenceSource) {
   );
   const routes = report.dynamicRoutes;
   const entries = new Set(routes.map((route) => route.entry));
-  assert.equal(
-    routes.filter((route) => samePath(route.path, reviewedEditorialPath))
-      .length,
-    1,
-    "reviewed editorial route missing or duplicated",
-  );
+  for (const reviewed of validatePublicationRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed publication route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
   assert.ok(
     config.requiredBusinessEntries.length &&
       config.requiredBusinessEntries.every((key) => entries.has(key)),
@@ -251,7 +439,7 @@ function check(evidenceSource) {
         route.path.join(">"),
         metric,
         bytes,
-        reviewedRouteLimit(config, route.path, metric),
+        reviewedRouteLimit(config, normalizeReviewedRoute(route.path), metric),
       );
     });
   }

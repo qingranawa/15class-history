@@ -48,6 +48,7 @@ export async function handleSessionRoutes(request, env, path) {
         "permission_change",
         "data_delete",
         "mcp_authorization",
+        "publication",
       ].includes(body?.purpose)
     )
       return errorResponse("认证用途无效", 400);

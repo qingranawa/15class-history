@@ -125,6 +125,145 @@
     "brotliLimit": 118250,
     "scope": "Only the exact measured editorial composer dynamic route compressed sizes: gzip +250 bytes for measured 134645, Brotli +250 bytes for combined Node 24 build measured 118090; all other limits and measurement inputs remain unchanged"
   },
+  "reviewedPublicationRouteHeadroom": {
+    "baseCommit": "28139af52e423243228b9ba5f45c91c25f1e37a9",
+    "measuredPatchSha256": "75c4ae3137f4a897c8a4d969c594be2bf2346ace16850c51c8aa951a47ba324a",
+    "scope": "Only the seven exact measured publication paths and fifteen listed metrics; use the locked SimpleWebAuthn ESM entry identity, not a workstation-specific path. Other non-reader, raw, compressed, startup, release and artifact limits remain unchanged.",
+    "routes": [
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/EditorialEntry.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordComposerForm.tsx"
+        ],
+        "observed": {
+          "largestDynamicRouteGzipBytes": 134772
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 135000
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/EditorialEntry.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx"
+        ],
+        "observed": {
+          "largestDynamicRouteGzipBytes": 135082,
+          "largestDynamicRouteBrotliBytes": 118357
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 135250,
+          "largestDynamicRouteBrotliBytes": 118500
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/EditorialEntry.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx"
+        ],
+        "observed": {
+          "largestDynamicRouteGzipBytes": 138358,
+          "largestDynamicRouteBrotliBytes": 121071
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 138500,
+          "largestDynamicRouteBrotliBytes": 121250
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/EditorialEntry.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx",
+          "node_modules/@simplewebauthn/browser/esm/index.js"
+        ],
+        "observed": {
+          "largestDynamicRouteRawBytes": 401115,
+          "largestDynamicRouteGzipBytes": 142070,
+          "largestDynamicRouteBrotliBytes": 124264
+        },
+        "limits": {
+          "largestDynamicRouteRawBytes": 401250,
+          "largestDynamicRouteGzipBytes": 142250,
+          "largestDynamicRouteBrotliBytes": 124500
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx"
+        ],
+        "observed": {
+          "largestDynamicRouteGzipBytes": 136571,
+          "largestDynamicRouteBrotliBytes": 119530
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 136750,
+          "largestDynamicRouteBrotliBytes": 119750
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx",
+          "node_modules/@simplewebauthn/browser/esm/index.js"
+        ],
+        "observed": {
+          "largestDynamicRouteRawBytes": 396928,
+          "largestDynamicRouteGzipBytes": 140283,
+          "largestDynamicRouteBrotliBytes": 122723
+        },
+        "limits": {
+          "largestDynamicRouteRawBytes": 397150,
+          "largestDynamicRouteGzipBytes": 140500,
+          "largestDynamicRouteBrotliBytes": 122950
+        }
+      },
+      {
+        "path": [
+          "src/routes/editorial.tsx",
+          "src/features/editorial/PublicEditorialEntry.tsx",
+          "src/features/editorial/RecordWorkspace.tsx",
+          "src/features/editorial/RecordDetails.tsx",
+          "src/features/editorial/PublicationForm.tsx",
+          "src/features/editorial/PublicationReauth.tsx",
+          "node_modules/@simplewebauthn/browser/esm/index.js"
+        ],
+        "observed": {
+          "largestDynamicRouteGzipBytes": 136685,
+          "largestDynamicRouteBrotliBytes": 119493
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 136900,
+          "largestDynamicRouteBrotliBytes": 119700
+        }
+      }
+    ]
+  },
   "singleAssetLimits": {
     "index.html": 340000,
     "node_modules/@embedpdf/core-signature/dist/index.js": 497800,

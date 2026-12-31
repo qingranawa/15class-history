@@ -17,13 +17,17 @@ const apiErrorSchema = z.looseObject({
   currentRevision: z.optional(z.int().check(z.nonnegative())),
   code: z.optional(z.string()),
   reauthMethods: z.optional(z.array(z.string())),
+  purpose: z.optional(z.string()),
 });
+
+// Local request classification only; never sent as a credential.
+export type ApiRequestInit = RequestInit & { publicationReauth?: true };
 
 export interface ApiClient {
   request<T>(
     path: string,
     responseSchema: z.ZodMiniType<T>,
-    init?: RequestInit,
+    init?: ApiRequestInit,
   ): Promise<T>;
 }
 
@@ -42,6 +46,7 @@ function getApiError(status: number, payload: unknown): ApiError {
     currentRevision,
     parsed.success ? parsed.data.code : undefined,
     parsed.success ? parsed.data.reauthMethods : undefined,
+    parsed.success ? parsed.data.purpose : undefined,
   );
 }
 

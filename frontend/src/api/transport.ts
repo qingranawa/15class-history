@@ -5,6 +5,7 @@ export class ApiError extends Error {
   readonly currentRevision: number | undefined;
   readonly code: string | undefined;
   readonly reauthMethods: readonly string[] | undefined;
+  readonly reauthPurpose: string | undefined;
 
   constructor(
     status: number,
@@ -12,6 +13,7 @@ export class ApiError extends Error {
     currentRevision?: number,
     code?: string,
     reauthMethods?: readonly string[],
+    reauthPurpose?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -19,6 +21,7 @@ export class ApiError extends Error {
     this.currentRevision = currentRevision;
     this.code = code;
     this.reauthMethods = reauthMethods;
+    this.reauthPurpose = reauthPurpose;
   }
 }
 

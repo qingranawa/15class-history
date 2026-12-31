@@ -330,6 +330,13 @@ export function EditorProvider({
           if (
             error instanceof ApiError &&
             error.status < 500 &&
+            !(
+              error.status === 401 &&
+              error.code === "REAUTH_REQUIRED" &&
+              error.reauthPurpose === "publication" &&
+              method === "POST" &&
+              /^\/api\/records\/\d+\/publish$/.test(path)
+            ) &&
             (error.status !== 409 || error.currentRevision !== undefined)
           )
             writes.current.delete(digest);
