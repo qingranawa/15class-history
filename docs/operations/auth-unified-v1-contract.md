@@ -16,6 +16,7 @@
 ## 中央作用域/接口
 
 Dot5 独占 worker/src/auth/session-policy.js、session-store.js、transactions.js、security-events.js 及 Pages 镜像；拥有现有 index/middleware/utils/routes/auth/plugin-credentials 以及 frontend/session/*、共享 API adapter。暴露私有服务（输入细节以各线协调实现为准）：
+
 - completeVerifiedAuthentication(env,request,{userId,method,verifiedAt,userVerified,transactionId,purpose})：仅由服务端验证器调用，读取实时用户/角色/epoch/策略，唯一业务会话发放点。
 - requireRecentAuthentication(request,env,purpose)：当前交互会话、已确认认证方法、用途和时间；未满足返回 REAUTH_REQUIRED，不自行放行。
 - createAuthTransaction(env,input)、consumeAuthTransaction(env,input)：高熵、单用途、短效、持久化、原子消费，绑定用户/会话/认证目的。
@@ -29,6 +30,7 @@ Dot5 独占 worker/src/auth/session-policy.js、session-store.js、transactions.
 ## HTTP 路由
 
 统一前缀 /api/auth，时间为 Unix 秒，异常 {error,code,requestId?,retryAfter?,reauthMethods?}。状态 401 未认证/不足，403 禁止或未配置，409 状态冲突，429 限流；普通写入 {ok:true}，新增可 201。
+
 - GET /capabilities -> {passkey,totp,emailOtp,turnstile:{enabled,siteKey?},socialProviders:('apple'|'google'|'microsoft'|'github')[],recovery}：实际可用性，不是假开关。
 - GET /security -> {password:{configured},email:{masked,verified},mfa:{totpEnabled,passkeyCount,recoveryCodesRemaining},policy:{requiredMethods,enrollmentRequired},session:{id,assurance,methods,authenticatedAt,expiresAt},available:Capabilities}.
 - POST /reauth/start {purpose} -> {transactionId,methods,expiresAt}; POST /reauth/verify {transactionId,method,proof} -> {ok:true,expiresAt}。重新认证不生成额外业务会话；作用域绑定并重新提交原请求。

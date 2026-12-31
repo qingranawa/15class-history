@@ -2,13 +2,13 @@
 
 基线 700d96de9a5cd0c3ae33692b6637a79373965f5d。原云端工作树发生回退，本记录依据已取得的原始工具证据恢复，以下通过结果仅是原候选历史证据；恢复后的新候选须重新核验。架构与迁移回退见 [V1 契约](auth-unified-v1-contract.md)。
 
-| 组件 | 版本 | 许可 | 使用范围 |
-|---|---|---|---|
-| @simplewebauthn/server | 14.2.1 | MIT | Pages Functions、独立 Worker |
-| @simplewebauthn/browser | 14.2.0 | MIT | 前端原生认证交互，14.2.1 浏览器包不存在 |
-| otplib | 13.6.0 | MIT | 服务端 TOTP |
-| openid-client | 6.9.1 | MIT | 服务端 OAuth/OIDC |
-| ws | 8.23.4 | MIT | 既有测试工具传递依赖最小安全更新 |
+| 组件                    | 版本   | 许可 | 使用范围                                |
+| ----------------------- | ------ | ---- | --------------------------------------- |
+| @simplewebauthn/server  | 14.2.1 | MIT  | Pages Functions、独立 Worker            |
+| @simplewebauthn/browser | 14.2.0 | MIT  | 前端原生认证交互，14.2.1 浏览器包不存在 |
+| otplib                  | 13.6.0 | MIT  | 服务端 TOTP                             |
+| openid-client           | 6.9.1  | MIT  | 服务端 OAuth/OIDC                       |
+| ws                      | 8.23.4 | MIT  | 既有测试工具传递依赖最小安全更新        |
 
 官方资料：[SimpleWebAuthn](https://github.com/MasterKale/SimpleWebAuthn)、[release v14.2.1](https://github.com/MasterKale/SimpleWebAuthn/releases/tag/v14.2.1)、[安全公告](https://github.com/MasterKale/SimpleWebAuthn/security/advisories)、[otplib](https://github.com/yeojz/otplib)、[openid-client](https://github.com/panva/openid-client)。
 
@@ -28,10 +28,10 @@
 
 隔离真实 Workerd 20 次合成请求，bash time 的本机进程树 CPU 汇总记录：
 
-| 操作 | 成功 | 运行请求墙钟 | 进程树 user+sys | 扣独立 warm 基线粗估每次CPU |
-|---|---:|---:|---:|---:|
-| 空请求 warm | 20/20 | 93ms | 1.374s | — |
-| 旧100k | 20/20 | 396ms | 1.597s | 11.15ms |
-| 600k | 20/20 | 2101ms | 3.459s | 104.25ms |
+| 操作        |  成功 | 运行请求墙钟 | 进程树 user+sys | 扣独立 warm 基线粗估每次CPU |
+| ----------- | ----: | -----------: | --------------: | --------------------------: |
+| 空请求 warm | 20/20 |         93ms |          1.374s |                           — |
+| 旧100k      | 20/20 |        396ms |          1.597s |                     11.15ms |
+| 600k        | 20/20 |       2101ms |          3.459s |                    104.25ms |
 
 另独立有界 5次旧100k 串行128ms、5次600k串行524ms、6次600k双并发588ms，均成功。最初 /proc 采样无法归属 Workerd CPU 所得0无效。上述进程树CPU差分含独立进程启动和环境波动，只能作为本地近似，不是Cloudflare生产计量。实际账户只读核实 usage_model standard，未知具体计划；Free HTTP CPU 10ms是保守标准。由于600k CPU粗估显著超过限制且真实生产CPU未知，**不批准启用新KDF、强制高权或邮件重置**；不得为了运行预算降低密码强度、强制购买付费或引流真实凭据。候选需显式 AUTH_PASSWORD_KDF_APPROVED，默认拒绝新散列或高保证重置而不破坏既有站点兼容；真正启用仍须隔离性能、授权和发布批准。Passkeys 可作为更强认证的优先试点，但必须完成独立策略、恢复、可用性验证。
