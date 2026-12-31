@@ -29,6 +29,7 @@ import { Link, useLocation, useBlocker, useSearchParams } from "react-router";
 import { canSignOutWithUnsavedWork } from "@/app/before-session-exit";
 import {
   AccountShell,
+  SettingsSkeleton,
   AccountProfile,
   accountHref,
   accountLabel,
@@ -1136,7 +1137,7 @@ export function AccountPage() {
     setPasswordSaved(false);
     if (!showMobileList) work.current?.focus({ preventScroll: true });
   }, [selectedTab, showMobileList]);
-  if (snapshot.status === "restoring") return <AccountPageSkeleton />;
+  if (snapshot.status === "restoring") return <SettingsSkeleton />;
   const identity = snapshot.identity;
   if (!identity) {
     const current = pathname + search + hash;

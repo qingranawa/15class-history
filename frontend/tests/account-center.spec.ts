@@ -136,3 +136,161 @@ test("personal center supports eight workspaces, history, mobile directory and p
     ),
   ).toBe(true);
 });
+
+test("settings directory has real summaries, long identity wrapping, responsive touch rows and safe sign-out", async ({
+  page,
+}, testInfo) => {
+  const username =
+    "synthetic_very_long_account_identifier_for_responsive_validation";
+  let signOuts = 0;
+  await page.addInitScript(() =>
+    localStorage.setItem("site_token", "synthetic-stage-two"),
+  );
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const response = (json: unknown) => route.fulfill({ json });
+    if (path === "/api/auth/me")
+      return response({
+        id: 123,
+        username,
+        role: "Chairperson",
+        accessLevel: 5,
+        rosterVerified: true,
+      });
+    if (path === "/api/auth/revoke-session") {
+      signOuts++;
+      return response({ revoked: true });
+    }
+    if (path === "/api/plugin-credentials")
+      return response([{ revoked_at: null, expires_at: 4102444800 }]);
+    if (path === "/api/mcp/public/grants")
+      return response({
+        enabled: true,
+        grants: [
+          { revoked: false, expires_at: 4102444800, client_available: true },
+        ],
+      });
+    if (path === "/api/materials")
+      return response([
+        {
+          id: 2,
+          submitter_id: 123,
+          title: "合成待处理投稿",
+          content: "合成内容",
+          decision: "pending",
+          created_at: "2026-12-01",
+        },
+      ]);
+    if (path === "/api/recruitment/my/applications")
+      return response({
+        items: [{ status: "pending" }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      });
+    if (path === "/api/rights/mine")
+      return response({
+        items: [{ status: "processing" }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      });
+    if (path === "/api/publications/notices")
+      return response({
+        items: [{ read_at: null }],
+        total: 1,
+        page: 1,
+        page_size: 20,
+      });
+    return route.fulfill({
+      status: 404,
+      json: { error: "synthetic unimplemented route" },
+    });
+  });
+  await page.goto("/account");
+  const nav = page.getByRole("navigation", { name: "个人事务分类" });
+  await expect(nav.getByText("2 项授权")).toBeVisible();
+  await expect(nav.getByText("1 篇待处理")).toBeVisible();
+  await expect(nav.getByText("1 项办理中")).toBeVisible();
+  await expect(nav.getByText("1 件办理中")).toBeVisible();
+  await expect(nav.getByText("1 条未读")).toBeVisible();
+  await expect(nav.getByRole("link", { name: "管理后台" })).toBeVisible();
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    for (const width of [320, 375, 390, 430, 1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: width <= 430 ? 844 : 900 });
+      await expect(nav).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      const rowBounds = await nav
+        .locator(".settings-row a")
+        .evaluateAll((rows) =>
+          rows.map((row) => row.getBoundingClientRect().height),
+        );
+      expect(rowBounds.every((height) => height >= 44)).toBe(true);
+      if (width === 390 || width === 1440)
+        await page.screenshot({
+          path: testInfo.outputPath("stage2-" + width + "-" + theme + ".png"),
+          fullPage: true,
+        });
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 650 });
+  await nav
+    .getByRole("link", { name: "账户安全", exact: true })
+    .scrollIntoViewIfNeeded();
+  const y = await page.evaluate(() => scrollY);
+  await nav.getByRole("link", { name: "账户安全", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "账户安全", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "个人事务中心", level: 1 }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "个人事务中心", exact: true }).click();
+  await expect(nav).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => scrollY))
+    .toBeGreaterThanOrEqual(Math.max(0, y - 2));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await nav.getByRole("link", { name: "账户安全", exact: true }).click();
+  await expect
+    .poll(() =>
+      page
+        .locator(".account-center-work")
+        .evaluate((el) => getComputedStyle(el).animationName),
+    )
+    .toBe("none");
+  await page.screenshot({
+    path: testInfo.outputPath("stage2-security-mobile-dark.png"),
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "修改密码" }).click();
+  const dialog = page.getByRole("dialog", { name: "修改密码" });
+  await expect(
+    dialog.getByRole("button", { name: "保存新密码" }),
+  ).toBeDisabled();
+  await dialog.getByLabel("当前密码", { exact: true }).fill("synthetic-old");
+  page.once("dialog", (d) => d.dismiss());
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("当前密码", { exact: true })).toHaveValue(
+    "synthetic-old",
+  );
+  page.once("dialog", (d) => d.accept());
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("link", { name: "个人事务中心", exact: true }).click();
+  page.once("dialog", (d) => d.dismiss());
+  await nav.getByRole("button", { name: "退出登录" }).click();
+  expect(signOuts).toBe(0);
+  page.once("dialog", (d) => d.accept());
+  await nav.getByRole("button", { name: "退出登录" }).click();
+  await expect(
+    page.getByRole("heading", { name: "账户", level: 1 }),
+  ).toBeVisible();
+  await expect.poll(() => signOuts).toBe(1);
+});

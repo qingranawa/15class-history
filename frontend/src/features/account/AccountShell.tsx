@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/states";
 import { isStaffRole, roleLabel } from "@/session/staff-roles";
 import type { SessionIdentity } from "@/session/session-manager";
 import { useSession } from "@/session/session-context";
@@ -374,5 +375,36 @@ export function AccountShell({
         {children}
       </div>
     </div>
+  );
+}
+
+export function SettingsSkeleton() {
+  return (
+    <section
+      className="account-page account-center account-skeleton"
+      role="status"
+      aria-label="正在加载账户资料"
+      aria-busy="true"
+    >
+      <Skeleton className="account-skeleton-title" />
+      <div className="account-center-layout">
+        <div className="account-skeleton-nav">
+          <Skeleton className="account-skeleton-profile" />
+          {groups.map((group) => (
+            <div key={group.title}>
+              {group.items.map((item) => (
+                <Skeleton key={item.tab} className="account-skeleton-row" />
+              ))}
+            </div>
+          ))}
+        </div>
+        <div className="account-skeleton-content">
+          <Skeleton className="account-skeleton-profile" />
+          {Array.from({ length: 4 }, (_, i) => (
+            <Skeleton key={i} className="account-skeleton-row" />
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
