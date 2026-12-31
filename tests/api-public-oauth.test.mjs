@@ -1756,6 +1756,46 @@ for (const kind of ["worker", "pages"]) {
       const own = await call(headers);
       assert.equal(own.status, 200);
       assert.deepEqual((await own.json()).grants, []);
+      const stamp = Math.floor(Date.now() / 1000);
+      DB.database
+        .prepare(
+          "INSERT INTO mcp_oauth_grants(id,user_id,client_id,redirect_uri,resource,scope,access_hash,refresh_hash,access_expires_at,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        .run(
+          "00000000-0000-4000-8000-000000000001",
+          1,
+          "synthetic-client",
+          redirect,
+          resource,
+          scope,
+          "isolated-fixture-unused-access",
+          "isolated-fixture-unused-refresh",
+          stamp + 60,
+          stamp + 300,
+          stamp,
+          stamp,
+        );
+      const revokeRequest = new Request(
+        site + base + "/grants/00000000-0000-4000-8000-000000000001",
+        { method: "DELETE", headers: { ...headers, Origin: site } },
+      );
+      const revoked =
+        kind === "worker"
+          ? await worker.fetch(revokeRequest, env, {})
+          : await pages({
+              request: revokeRequest,
+              env,
+              params: {
+                path: ["mcp", "public", "grants", "00000000-0000-4000-8000-000000000001"],
+              },
+            });
+      assert.equal(revoked.status, 200);
+      assert.equal((await revoked.json()).revoked, true);
+      assert.ok(
+        DB.database
+          .prepare("SELECT revoked_at FROM mcp_oauth_grants WHERE id=?")
+          .get("00000000-0000-4000-8000-000000000001").revoked_at,
+      );
       await revokeInteractiveSession(env, {
         userId: 1,
         sessionId: issued.session.id,

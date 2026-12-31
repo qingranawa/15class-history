@@ -503,11 +503,11 @@ const cookie = (value, age) =>
   "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" +
   age;
 
-async function session(request, env, allowVerifiedCookieRead = false) {
+async function session(request, env, allowVerifiedCookie = false) {
   const authorization = request.headers.get("Authorization") || "";
-  const cookieRead = allowVerifiedCookieRead && !authorization;
+  const cookieSession = allowVerifiedCookie && !authorization;
   if (
-    !cookieRead &&
+    !cookieSession &&
     (!authorization.startsWith("Bearer ") ||
       authorization.startsWith("Bearer hpc_"))
   )
@@ -516,7 +516,7 @@ async function session(request, env, allowVerifiedCookieRead = false) {
   if (
     auth.error ||
     auth.credentialType === "plugin" ||
-    (cookieRead && auth.credentialType !== "interactive")
+    (cookieSession && auth.credentialType !== "interactive")
   )
     return null;
   const active = await env.DB.prepare(
@@ -524,7 +524,7 @@ async function session(request, env, allowVerifiedCookieRead = false) {
   )
     .bind(auth.user.id)
     .first();
-  return active ? auth.user : null;
+  return active ? auth : null;
 }
 
 async function authorize(request, env, c) {
@@ -596,7 +596,7 @@ async function authorize(request, env, c) {
 async function consent(request, env, c, id) {
   if (!["GET", "POST"].includes(request.method))
     return err("invalid_request", 405);
-  const user = await session(request, env);
+  const user = (await session(request, env))?.user;
   if (!user) return err("login_required", 401);
   if (!(await admitted(env, "consent", "user:" + user.id, 300, 60)))
     return throttled();
@@ -914,8 +914,14 @@ async function revoke(request, env, c) {
   return json({});
 }
 async function management(request, env, c, id) {
-  // Listing is read-only; all grant mutations retain their existing authorization path.
-  const user = await session(request, env, !id && request.method === "GET");
+  // Allow the owner to list or withdraw existing grants using a verified website session.
+  const auth = await session(
+    request,
+    env,
+    (!id && request.method === "GET") ||
+      (Boolean(id) && request.method === "DELETE"),
+  );
+  const user = auth?.user;
   if (!user) return err("login_required", 401);
   if (!(await admitted(env, "management", "user:" + user.id, 600, 120)))
     return throttled();
@@ -963,10 +969,22 @@ async function management(request, env, c, id) {
   if (!id || request.method !== "DELETE") return err("invalid_request", 405);
   if (request.headers.get("Origin") !== c.issuer)
     return err("invalid_origin", 403);
+  // Recheck a verified website session in the same transaction as owner revocation.
+  // Preserve the existing bearer path and all grant ownership and resource predicates.
+  const interactive = auth.credentialType === "interactive";
+  const checkedAt = time();
   const revoked = await revokeGrant(
     env,
-    "id=? AND user_id=? AND resource=?",
-    [id, user.id, c.resource],
+    "id=? AND user_id=? AND resource=?" +
+      (interactive
+        ? " AND EXISTS (SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.user_id=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.idle_expires_at>? AND s.session_epoch=u.session_epoch AND u.is_active=1 AND u.deleted_at IS NULL)"
+        : ""),
+    [
+      id,
+      user.id,
+      c.resource,
+      ...(interactive ? [auth.session.id, user.id, checkedAt, checkedAt] : []),
+    ],
     "账户所有者撤销授权",
   );
   if (!revoked) return err("grant_not_found", 404);
