@@ -105,9 +105,9 @@ test("real browser/Worker/D1: author registers, independent reviewer approves, p
     await expect(note.getByLabel("已满十四周岁")).toBeVisible({
       timeout: 20_000,
     });
-    await expect(note.getByLabel("评论内容")).toHaveCount(0);
+    await expect(note.getByLabel("评论内容")).toBeDisabled();
     await note.getByLabel("未满十四周岁或暂不确认").check();
-    await expect(note.getByLabel("评论内容")).toHaveCount(0);
+    await expect(note.getByLabel("评论内容")).toBeDisabled();
     await note.getByLabel("已满十四周岁").check();
     await note.getByLabel("已阅读并同意本次评论信息处理说明").check();
     await note.getByLabel("评论内容").fill(text);
