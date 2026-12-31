@@ -251,6 +251,63 @@ for (const [name, load] of roots)
         (await (await call("GET", api + "/mine?record_id=10", 4)).json()).total,
         0,
       );
+      const cookieEnv = { ...env, AUTH_UNIFIED_ENABLED: "true" };
+      const { createInteractiveSession, revokeInteractiveSession } =
+        await import("../functions/_lib/auth/session-store.js");
+      const loginRequest = new Request(
+        "https://synthetic.example/api/auth/login",
+        {
+          method: "POST",
+          headers: { Origin: "https://synthetic.example" },
+        },
+      );
+      const issue = (userId) =>
+        createInteractiveSession(cookieEnv, loginRequest, {
+          userId,
+          sessionEpoch: 0,
+          methods: ["password"],
+          assurance: "single",
+        });
+      const owner = await issue(2);
+      const other = await issue(4);
+      const listOwn = (session, recordId = 10) => {
+        const request = new Request(
+          "https://synthetic.example" + api + "/mine?record_id=" + recordId,
+          {
+            headers: session
+              ? {
+                  Cookie: session.cookie.split(";")[0],
+                  "X-Expected-Session": session.session.id,
+                }
+              : {},
+          },
+        );
+        return name === "Worker"
+          ? app.fetch(request, cookieEnv, {})
+          : app.onRequest({
+              request,
+              env: cookieEnv,
+              params: { path: ["record-comments", "mine"] },
+            });
+      };
+      assert.equal((await listOwn()).status, 401);
+      const cookieHistory = await listOwn(owner);
+      assert.equal(cookieHistory.status, 200);
+      assert.deepEqual(await cookieHistory.json(), mine);
+      const otherList = await listOwn(other);
+      assert.equal(otherList.status, 200);
+      assert.deepEqual(
+        await otherList.json(),
+        await (await call("GET", api + "/mine?record_id=10", 4)).json(),
+      );
+      assert.equal((await listOwn(owner, 11)).status, 404);
+      assert.equal((await listOwn(owner, 12)).status, 404);
+      await revokeInteractiveSession(cookieEnv, {
+        userId: 2,
+        sessionId: owner.session.id,
+      });
+      assert.equal((await listOwn(owner)).status, 401);
+
       assert.equal((await call("GET", api + "/admin", 2)).status, 403);
       const q = await (
         await call("GET", api + "/admin?status=pending", 3)
