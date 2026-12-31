@@ -331,6 +331,45 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
               <p>当前账户尚无已核验的评论发布资格。</p>
             ) : (
               <>
+                <form
+                  onSubmit={(event) => void submit(event)}
+                  className="archive-parity-comment-form"
+                >
+                  <label>
+                    评论内容
+                    <Textarea
+                      name="comment"
+                      value={draft}
+                      onChange={(event) => setDraft(event.currentTarget.value)}
+                      required
+                      maxLength={1200}
+                      rows={1}
+                      placeholder="留下你的评注…"
+                      aria-describedby="comment-author-help"
+                      disabled={busy || age !== "adult" || !consentCurrent}
+                    />
+                  </label>
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    className="archive-comment-submit"
+                    disabled={
+                      busy ||
+                      age !== "adult" ||
+                      !consentCurrent ||
+                      !draft.trim()
+                    }
+                  >
+                    {busy ? "提交中…" : "提交评论"}
+                  </Button>
+                </form>
+                <p
+                  id="comment-author-help"
+                  className="archive-local-comments__storage-note"
+                >
+                  署名由服务端生成，不公开账户真实姓名。请勿填写他人个人信息。
+                  {!consentCurrent && " 请先完成下方确认，再输入评论。"}
+                </p>
                 <fieldset
                   className="archive-comment-eligibility"
                   disabled={busy}
@@ -365,70 +404,27 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
                     <Link to="/rights">权利保障</Link>联系依法处理相关事项。
                   </p>
                 )}
-                {age === "adult" && (
-                  <>
+                {publicList.privacy_notice && (
+                  <details className="archive-comment-notice">
+                    <summary>评论信息处理说明</summary>
                     <p className="archive-local-comments__storage-note">
                       {publicList.privacy_notice}
                     </p>
-                    <label className="archive-comment-consent">
-                      <Checkbox
-                        checked={consentCurrent}
-                        disabled={busy || !notice || !publicList.privacy_notice}
-                        onChange={(event) => {
-                          setConsent(event.currentTarget.checked);
-                          setAcceptedNotice(notice);
-                          if (!event.currentTarget.checked) setDraft("");
-                        }}
-                      />{" "}
-                      已阅读并同意本次评论信息处理说明
-                    </label>
-                    {consentCurrent && (
-                      <form
-                        onSubmit={(event) => void submit(event)}
-                        className="archive-parity-comment-form"
-                      >
-                        <label>
-                          署名
-                          <Input
-                            readOnly
-                            value="由系统生成"
-                            aria-describedby="comment-author-help"
-                          />
-                        </label>
-                        <label>
-                          评论内容
-                          <Textarea
-                            name="comment"
-                            value={draft}
-                            onChange={(event) =>
-                              setDraft(event.currentTarget.value)
-                            }
-                            required
-                            maxLength={1200}
-                            rows={1}
-                            placeholder="留下你的评注…"
-                            disabled={busy}
-                          />
-                        </label>
-                        <Button
-                          type="submit"
-                          variant="outline"
-                          className="archive-comment-submit"
-                          disabled={busy || !draft.trim()}
-                        >
-                          {busy ? "提交中…" : "提交评论"}
-                        </Button>
-                      </form>
-                    )}
-                    {consentCurrent && (
-                      <p
-                        id="comment-author-help"
-                        className="archive-local-comments__storage-note"
-                      >
-                        署名由服务端生成，不公开账户真实姓名。请勿填写他人个人信息。
-                      </p>
-                    )}
-                  </>
+                  </details>
+                )}
+                {age === "adult" && (
+                  <label className="archive-comment-consent">
+                    <Checkbox
+                      checked={consentCurrent}
+                      disabled={busy || !notice || !publicList.privacy_notice}
+                      onChange={(event) => {
+                        setConsent(event.currentTarget.checked);
+                        setAcceptedNotice(notice);
+                        if (!event.currentTarget.checked) setDraft("");
+                      }}
+                    />{" "}
+                    已阅读并同意本次评论信息处理说明
+                  </label>
                 )}
               </>
             )}
