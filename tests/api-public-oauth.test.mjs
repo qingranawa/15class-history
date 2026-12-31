@@ -1475,10 +1475,32 @@ for (const kind of ["worker", "pages"]) {
       ]) {
         assert.equal((await register(bad, "native")).status, 400, bad);
       }
-      assert.equal(
-        (await register("http://localhost:8787/callback", "web")).status,
-        400,
-      );
+      // Clients declaring the OIDC default "web" may still register a
+      // canonical loopback callback and start authorization with it.
+      {
+        const redirect = "http://localhost:8787/callback";
+        const response = await register(redirect, "web");
+        assert.equal(response.status, 201, await response.clone().text());
+        const registered = await response.json();
+        assert.equal(registered.application_type, "native");
+        assert.deepEqual(registered.redirect_uris, [redirect]);
+        const start = await call(
+          base +
+            "/authorize?" +
+            new URLSearchParams({
+              response_type: "code",
+              client_id: registered.client_id,
+              redirect_uri: redirect,
+              resource,
+              scope,
+              state,
+              code_challenge: challenge,
+              code_challenge_method: "S256",
+            }),
+        );
+        assert.equal(start.status, 303);
+        assert.match(start.headers.get("Location"), /authorize-agent/);
+      }
       const callbacks = [
         "http://localhost:8787/callback",
         "http://127.0.0.1:8788/oauth/callback",
