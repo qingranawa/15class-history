@@ -709,6 +709,66 @@ for (const [name, load] of roots) {
         const mine = await (await call("GET", "/api/rights/mine", 2)).json();
         assert.equal(mine.total, 1);
         assert.equal(mine.items[0].case_id, report.case_id);
+        // The existing private owner list must work with the central website
+        // session without changing identity or the result's ownership scope.
+        const cookieEnv = { ...env, AUTH_UNIFIED_ENABLED: "true" };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          {
+            method: "POST",
+            headers: { Origin: "https://synthetic.invalid" },
+          },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(cookieEnv, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const ownerSession = await issue(2);
+        const staffSession = await issue(4);
+        const listMine = (session) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/rights/mine",
+            {
+              headers: session
+                ? {
+                    Cookie: session.cookie.split(";")[0],
+                    "X-Expected-Session": session.session.id,
+                  }
+                : {},
+            },
+          );
+          return name === "Worker"
+            ? app.fetch(request, cookieEnv, {})
+            : app.onRequest({
+                request,
+                env: cookieEnv,
+                params: { path: ["rights", "mine"] },
+              });
+        };
+        assert.equal((await listMine()).status, 401);
+        const cookieMine = await listMine(ownerSession);
+        assert.equal(cookieMine.status, 200);
+        assert.deepEqual(await cookieMine.json(), mine);
+        const staffMine = await listMine(staffSession);
+        assert.equal(staffMine.status, 200);
+        const staffItems = await staffMine.json();
+        assert.deepEqual(
+          staffItems,
+          await (await call("GET", "/api/rights/mine", 4)).json(),
+        );
+        assert.ok(
+          !staffItems.items.some((item) => item.case_id === report.case_id),
+        );
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 2,
+          sessionId: ownerSession.session.id,
+        });
+        assert.equal((await listMine(ownerSession)).status, 401);
         const privCred = await call("POST", "/api/plugin-credentials", 1, {
           scopes: ["rights:read", "rights:review"],
           expires_in_seconds: 900,
