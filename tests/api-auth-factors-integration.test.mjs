@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { generate } from "otplib";
 import { IsolatedD1 } from "./helpers/d1-adapter.mjs";
 import { handleAuthFactors } from "../functions/_lib/auth/factors.js";
@@ -15,8 +16,33 @@ const contents = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 function db() {
   const DB = new IsolatedD1();
   DB.database.exec(contents("../worker/schema.sql"));
-  for (const file of ["core", "passkeys", "factors", "email", "social"])
+  for (const file of [
+    "core",
+    "passkeys",
+    "factors",
+    "email",
+    "social",
+    "password-blocklist",
+  ])
     DB.database.exec(contents("../worker/migration-auth-" + file + ".sql"));
+  // Synthetic rows test readiness/count and exact-value membership only. They
+  // are deliberately not a production corpus or a collection of passwords.
+  DB.database
+    .prepare(
+      "INSERT OR IGNORE INTO auth_password_blocklists(version,source,license,source_sha256,entry_count,reviewed_at) VALUES(?,?,?,?,1000,1)",
+    )
+    .run("fixture-v1", "synthetic-fixture", "fixture-only", "12".repeat(32));
+  const insert = DB.database.prepare(
+    "INSERT OR IGNORE INTO auth_password_blocklist_digests(version,digest) VALUES(?,?)",
+  );
+  for (let i = 0; i < 999; i++)
+    insert.run("fixture-v1", i.toString(16).padStart(64, "0"));
+  insert.run(
+    "fixture-v1",
+    createHash("sha256")
+      .update("blocked synthetic fixture phrase")
+      .digest("hex"),
+  );
   return DB;
 }
 const config = (DB) => ({
@@ -27,6 +53,9 @@ const config = (DB) => ({
   AUTH_RECOVERY_REBIND_ENABLED: "true",
   AUTH_EMAIL_OTP_ENABLED: "true",
   AUTH_PASSWORD_KDF_APPROVED: "true",
+  AUTH_PASSWORD_BLOCKLIST_APPROVED: "true",
+  AUTH_PASSWORD_BLOCKLIST_VERSION: "fixture-v1",
+  AUTH_PASSWORD_BLOCKLIST_SHA256: "12".repeat(32),
   AUTH_EMAIL_DELIVERY_APPROVED: "true",
   AUTH_EMAIL_ACCOUNT_ID: "ab".repeat(16),
   AUTH_EMAIL_TOKEN: "fixture-only",
@@ -789,11 +818,11 @@ test("email password reset requires explicit KDF approval at start, verification
         verifyPath,
       );
     }
-    function reset(tx) {
+    function reset(tx, newPassword = "new synthetic passphrase 1234") {
       return handleAuthEmail(
         req(resetPath, {
           transactionId: tx.transactionId,
-          newPassword: "new synthetic passphrase 1234",
+          newPassword,
         }),
         env,
         resetPath,
@@ -807,8 +836,20 @@ test("email password reset requires explicit KDF approval at start, verification
     assert.equal((await begin("sign_in")).status, 200);
     assert.equal(sent, 1);
     env.AUTH_PASSWORD_KDF_APPROVED = "true";
+    delete env.AUTH_PASSWORD_BLOCKLIST_APPROVED;
+    const withoutList = await begin("reset_password");
+    assert.equal(withoutList.status, 503);
+    assert.equal(
+      (await withoutList.json()).code,
+      "PASSWORD_BLOCKLIST_NOT_READY",
+    );
+    assert.equal(sent, 1);
+    env.AUTH_PASSWORD_BLOCKLIST_APPROVED = "true";
     const proof = await (await begin("reset_password")).json();
     assert.equal(sent, 2);
+    env.AUTH_PASSWORD_BLOCKLIST_SHA256 = "34".repeat(32);
+    assert.equal((await verify(proof)).status, 503);
+    env.AUTH_PASSWORD_BLOCKLIST_SHA256 = "12".repeat(32);
     env.AUTH_PASSWORD_KDF_APPROVED = "false";
     assert.equal((await verify(proof)).status, 403);
     env.AUTH_PASSWORD_KDF_APPROVED = "true";
@@ -823,6 +864,19 @@ test("email password reset requires explicit KDF approval at start, verification
       0,
     );
     env.AUTH_PASSWORD_KDF_APPROVED = "true";
+    delete env.AUTH_PASSWORD_BLOCKLIST_APPROVED;
+    assert.equal((await reset(proof)).status, 503);
+    env.AUTH_PASSWORD_BLOCKLIST_APPROVED = "true";
+    const rejectedValue = await reset(
+      proof,
+      "blocked synthetic fixture phrase",
+    );
+    assert.equal(rejectedValue.status, 400);
+    assert.equal(
+      (await DB.prepare("SELECT session_epoch FROM users WHERE id=1").first())
+        .session_epoch,
+      0,
+    );
     assert.equal((await reset(proof)).status, 200);
     const account = await DB.prepare(
       "SELECT password_hash,session_epoch FROM users WHERE id=1",

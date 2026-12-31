@@ -2,7 +2,8 @@ import { jsonResponse, parseBody, hashPassword } from "../utils.js";
 import {
   completeVerifiedAuthentication,
   requireRecentAuthentication,
-  validateNewPassword,
+  checkNewPassword,
+  passwordBlocklistReady,
 } from "./session-policy.js";
 import {
   createAuthTransaction,
@@ -130,6 +131,8 @@ const notConfigured = () => failure("邮箱认证暂不可用", 403, "NOT_CONFIG
 const resetApproved = (env) => env.AUTH_PASSWORD_KDF_APPROVED === "true";
 const resetUnavailable = () =>
   failure("密码重置暂未开放", 403, "PASSWORD_KDF_NOT_APPROVED");
+const blocklistUnavailable = () =>
+  failure("密码重置暂未开放", 503, "PASSWORD_BLOCKLIST_NOT_READY");
 async function userEmail(env, userId) {
   return env.DB.prepare(
     "SELECT normalized_email FROM auth_emails WHERE user_id=?",
@@ -155,8 +158,10 @@ async function begin(request, env, body, context) {
   const purpose = body?.purpose;
   if (!anonymousPurposes.has(purpose) && !signedPurposes.has(purpose))
     return failure("无效验证用途");
-  if (purpose === "reset_password" && !resetApproved(env))
-    return resetUnavailable();
+  if (purpose === "reset_password") {
+    if (!resetApproved(env)) return resetUnavailable();
+    if (!(await passwordBlocklistReady(env))) return blocklistUnavailable();
+  }
   // Recovery and reset are not exposed as an email-only downgrade.
   if (purpose === "recover")
     return failure(
@@ -274,8 +279,10 @@ async function verifyCode(request, env, body) {
   const row = await lookup(env, body?.transactionId);
   if (!row || row.user_id === null || !/^\d{6}$/.test(body.code || ""))
     return invalid();
-  if (row.purpose === "reset_password" && !resetApproved(env))
-    return resetUnavailable();
+  if (row.purpose === "reset_password") {
+    if (!resetApproved(env)) return resetUnavailable();
+    if (!(await passwordBlocklistReady(env))) return blocklistUnavailable();
+  }
   if (signedPurposes.has(row.purpose)) {
     const auth = await recent(request, env);
     if (
@@ -393,6 +400,7 @@ async function change(request, env, body) {
 async function resetPassword(request, env, body) {
   if (!emailOtpAvailable(env)) return notConfigured();
   if (!resetApproved(env)) return resetUnavailable();
+  if (!(await passwordBlocklistReady(env))) return blocklistUnavailable();
   const row = await lookup(env, body?.transactionId);
   if (
     !row ||
@@ -401,8 +409,15 @@ async function resetPassword(request, env, body) {
     row.session_id !== null
   )
     return invalid();
-  const invalidPassword = validateNewPassword(body.newPassword);
-  if (invalidPassword) return failure(invalidPassword, 400, "INVALID_PASSWORD");
+  const invalidPassword = await checkNewPassword(env, body.newPassword);
+  if (invalidPassword)
+    return failure(
+      invalidPassword.message,
+      invalidPassword.status,
+      invalidPassword.status === 503
+        ? "PASSWORD_BLOCKLIST_NOT_READY"
+        : "INVALID_PASSWORD",
+    );
   const input = {
     transactionId: row.id,
     userId: row.user_id,
