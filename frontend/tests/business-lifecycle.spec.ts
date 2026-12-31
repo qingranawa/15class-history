@@ -137,8 +137,13 @@ test("site credential login preserves old return URL and does not change staff c
   await expect(page.locator(".account-menu > summary")).toContainText(
     site.username,
   );
-  await page.getByRole("navigation", {name:"个人事务分类"}).getByRole("link",{name:"我的投稿",exact:true}).click();
-  await expect(page.getByRole("heading", { name: "我的投稿",level:1 })).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "个人事务分类" })
+    .getByRole("link", { name: "我的投稿", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "我的投稿", level: 1 }),
+  ).toBeVisible();
   expect(seen.find(({ path }) => path === "/api/auth/login")?.bearer).toBe("");
   expect(
     seen.find(({ path }) => path === "/api/materials?mine=1")?.bearer,
