@@ -3157,7 +3157,7 @@ async function ownRecords(request, env, c, a) {
   if (b.consent !== true || b.notice_version !== c.notice_version)
     return err("仅可核查经验证的本人身份及当前告知", 403);
   const identity = await env.DB.prepare(
-    `SELECT cr.legal_name,u.access_level,u.role ${liveBinding} AND EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=?)`,
+    `SELECT cr.legal_name,u.access_level,u.role,1 AS roster_verified ${liveBinding} AND EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=?)`,
   )
     .bind(a.user.id, ...guard.args, c.revision)
     .first();

@@ -214,7 +214,7 @@ export async function withAuth(request, env) {
       return { error: "插件凭证权限不足", status: 403 };
     }
     const user = await env.DB.prepare(
-      `SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch
+      `SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch, EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified
       FROM users WHERE id=?`,
     )
       .bind(credential.user_id)
@@ -243,7 +243,7 @@ export async function withAuth(request, env) {
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_policy_migrated'), '0') AS auth_policy_marker FROM users WHERE id = ?",
+    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch, EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_policy_migrated'), '0') AS auth_policy_marker FROM users WHERE id = ?",
   )
     .bind(payload.userId)
     .first();
@@ -325,6 +325,8 @@ export function getAccessLevel(user) {
   // can access all member content for management without changing the stored
   // class access level or requiring a roster binding.
   if (hasMinRole(user?.role, "Chairperson")) return 5;
+  // Stored member clearance is not an independent identity proof.
+  if (user?.roster_verified !== true && user?.roster_verified !== 1) return 0;
   return Number.isInteger(user?.access_level) &&
     user.access_level >= 0 &&
     user.access_level <= 5

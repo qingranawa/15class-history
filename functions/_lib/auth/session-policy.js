@@ -183,7 +183,10 @@ export async function getAuthenticationPolicy(env, user) {
 export function sensitivePurpose(request) {
   const path = new URL(request.url).pathname;
   const method = request.method;
-  if (method === "PUT" && path === "/api/auth/password")
+  if (
+    (method === "PUT" && path === "/api/auth/password") ||
+    (method === "POST" && path === "/api/auth/roster/unbind")
+  )
     return "credential_change";
   if (method === "PUT" && /^\/api\/users\/\d+\/(role|access-level)$/.test(path))
     return "permission_change";
@@ -272,7 +275,7 @@ export async function readEnrollmentAuthentication(
   const metadata = JSON.parse(row.metadata);
   if (metadata.binding !== (await hashSecret(proof))) return null;
   const user = await env.DB.prepare(
-    "SELECT id,username,role,access_level,session_epoch FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
+    "SELECT id,username,role,access_level,session_epoch,EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
   )
     .bind(row.user_id)
     .first();
@@ -334,7 +337,7 @@ export async function completeVerifiedAuthentication(
   )
     return errorResponse("身份确认已失效", 401);
   const user = await env.DB.prepare(
-    "SELECT id,username,role,access_level,session_epoch FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
+    "SELECT id,username,role,access_level,session_epoch,EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
   )
     .bind(userId)
     .first();
@@ -535,7 +538,7 @@ export async function completeVerifiedAuthentication(
         id: user.id,
         username: user.username,
         role: user.role,
-        accessLevel: user.access_level,
+        accessLevel: user.roster_verified ? user.access_level : 0,
       },
       session: issued.session,
     },

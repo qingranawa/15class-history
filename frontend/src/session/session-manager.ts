@@ -236,10 +236,14 @@ export class SessionManager {
         if (
           error.status === 401 &&
           ((path === "/api/auth/password" && init.method === "PUT") ||
-            ((recentProofPurpose === "publication" ||
-              recentProofPurpose === "permission_change" ||
-              recentProofPurpose === "data_delete" ||
-              recentProofPurpose === "mcp_authorization") &&
+            (path === "/api/auth/roster/unbind" && init.method === "POST") ||
+            ([
+              "publication",
+              "permission_change",
+              "data_delete",
+              "mcp_authorization",
+              "credential_change",
+            ].includes(recentProofPurpose ?? "") &&
               init.method === "POST" &&
               [
                 "/api/auth/reauth/verify",

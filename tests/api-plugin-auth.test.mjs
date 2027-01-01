@@ -55,6 +55,9 @@ function database() {
     VALUES (?, ?, 'synthetic-only', ?, ?)`,
     )
     .run(3, "synthetic-chair", "Chairperson", 3);
+  db.database.exec(
+    `INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251559','Synthetic writer',datetime('now')),('0424251510','Synthetic reviewer',datetime('now')),('0424251511','Synthetic chair',datetime('now')); UPDATE users SET roster_exam_no='0424251510' WHERE id=2; UPDATE users SET roster_exam_no='0424251511' WHERE id=3;`,
+  );
   return db;
 }
 
@@ -906,7 +909,7 @@ for (const implementation of implementations) {
     // supervisor may not mutate archived biography identity through the roster.
     db.database
       .prepare(
-        "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251559','Synthetic archived person',datetime('now'))",
+        "UPDATE class_roster SET legal_name='Synthetic archived person',bound_at=datetime('now') WHERE exam_no='0424251559'",
       )
       .run();
     db.database

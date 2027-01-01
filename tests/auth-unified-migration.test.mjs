@@ -12,6 +12,7 @@ const migrations = [
   "migration-auth-email.sql",
   "migration-auth-social.sql",
   "migration-auth-password-blocklist.sql",
+  "migration-roster-identity-policy.sql",
 ];
 const known = [
   "users",
@@ -156,5 +157,42 @@ test("isolated pre-enrollment migration rehearsal validates safe transaction rol
     assert.ok(tables(rehearsal).includes("auth_sessions"));
   } finally {
     rehearsal.close();
+  }
+});
+
+test("isolated roster identity policy migration is additive, idempotent and rolls back before activation", () => {
+  const marker = "-- Additive, idempotent account identity safety state.";
+  const schema = load("schema.sql");
+  assert.equal(schema.split(marker).length, 2);
+  const db = open(schema.split(marker)[0]);
+  try {
+    seed(db);
+    const names = tables(db);
+    const rows = snapshot(db, names);
+    const oldObjects = objects(db);
+    const migration = load("migration-roster-identity-policy.sql");
+    db.exec("BEGIN");
+    db.exec(migration);
+    db.exec("ROLLBACK");
+    assert.deepEqual(objects(db), oldObjects);
+    assert.deepEqual(snapshot(db, names), rows);
+    db.exec(migration);
+    const added = tables(db).filter((name) => !names.includes(name));
+    assert.deepEqual(added, [
+      "roster_identity_account_cooldowns",
+      "roster_identity_failures",
+    ]);
+    for (const name of added)
+      assert.equal(
+        db.prepare(`SELECT count(*) AS count FROM "${name}"`).get().count,
+        0,
+      );
+    const migrated = objects(db);
+    db.exec(migration);
+    assert.deepEqual(objects(db), migrated);
+    assert.deepEqual(snapshot(db, names), rows);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
   }
 });

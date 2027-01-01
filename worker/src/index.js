@@ -23,6 +23,7 @@ import {
   handleMe,
   handleActivate,
   handleActivateRosterIdentity,
+  handleUnbindRosterIdentity,
   handleGetRosterIdentity,
 } from "./routes/auth.js";
 import {
@@ -175,6 +176,8 @@ export default {
         response = await handleActivate(request, env);
       } else if (path === "/api/auth/roster/activate" && method === "POST") {
         response = await handleActivateRosterIdentity(request, env);
+      } else if (path === "/api/auth/roster/unbind" && method === "POST") {
+        response = await handleUnbindRosterIdentity(request, env);
       } else if (path === "/api/auth/roster/identity" && method === "GET") {
         response = await handleGetRosterIdentity(request, env);
       } else if (
