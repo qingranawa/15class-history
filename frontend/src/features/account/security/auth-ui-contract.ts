@@ -67,7 +67,10 @@ export const securitySchema = z.object({
     enrollmentRequired: z.boolean(),
   }),
   session: sessionSchema,
-  available: capabilitiesSchema,
+  available: z.extend(capabilitiesSchema, {
+    totpRegistration: z.optional(z.boolean()),
+    voluntaryTotp: z.optional(z.boolean()),
+  }),
 });
 export const providers = {
   apple: "Apple",

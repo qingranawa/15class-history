@@ -1,4 +1,4 @@
-import { passkeyCredentialStage } from "./session-store.js";
+import { passkeyCredentialStage, voluntaryTotpStage } from "./session-store.js";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -589,10 +589,14 @@ export function createPasskeyHandler(services) {
       const allowLast =
         policyAllowsLast &&
         (phase.scope !== "voluntary" ||
-          actor.session.recentAuthAssurance === "single");
+          ["single", "multi"].includes(actor.session.recentAuthAssurance));
+      const retainStaffAlternative =
+        phase.scope === "voluntary" && (await voluntaryTotpStage(env)).active
+          ? `AND (NOT EXISTS(SELECT 1 FROM users u JOIN auth_voluntary_totp t ON t.user_id=u.id AND t.revoked_at IS NULL WHERE u.id=auth_voluntary_passkeys.user_id AND u.role<>'user') OR (SELECT COUNT(*) FROM auth_voluntary_passkeys p WHERE p.user_id=auth_voluntary_passkeys.user_id AND p.revoked_at IS NULL)>1)`
+          : "";
       const revoke = env.DB.prepare(
         `UPDATE ${phase.table} SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL AND
-         (?=1 OR (SELECT COUNT(*) FROM ${phase.table} WHERE user_id=? AND revoked_at IS NULL)>1)`,
+         (?=1 OR (SELECT COUNT(*) FROM ${phase.table} WHERE user_id=? AND revoked_at IS NULL)>1) ${retainStaffAlternative}`,
       ).bind(now(), id, actor.user.id, Number(allowLast), actor.user.id);
       const result =
         phase.scope === "voluntary"
@@ -609,10 +613,14 @@ export function createPasskeyHandler(services) {
         return fail(
           409,
           phase.scope === "voluntary" && !allowLast
-            ? "PASSKEY_PASSWORD_CONFIRMATION_REQUIRED"
+            ? policyAllowsLast
+              ? "PASSKEY_PASSWORD_CONFIRMATION_REQUIRED"
+              : "PASSKEY_STRONG_ALTERNATIVE_REQUIRED"
             : "PASSKEY_REVOKE_UNAVAILABLE",
           phase.scope === "voluntary" && !allowLast
-            ? "撤销最后一把通行密钥前，请使用当前密码确认身份。"
+            ? policyAllowsLast
+              ? "撤销最后一把通行密钥前，请使用当前密码确认身份。"
+              : "需保留已登记通行密钥用于安全恢复。"
             : undefined,
         );
       await services.recordSecurityEvent(env, {

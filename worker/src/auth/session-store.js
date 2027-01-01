@@ -42,15 +42,41 @@ export async function voluntaryPasskeyStage(env) {
       row.decision.trim().length > 0,
   };
 }
+export async function voluntaryTotpStage(env) {
+  if (!env?.DB) return { active: false, enrollmentOpen: false };
+  const row = await env.DB.prepare(
+    `SELECT
+    MAX(CASE WHEN config_key='auth_voluntary_totp_started' THEN config_value END) AS started,
+    MAX(CASE WHEN config_key='auth_voluntary_totp_enrollment' THEN config_value END) AS enrollment,
+    MAX(CASE WHEN config_key='auth_voluntary_totp_decision' THEN config_value END) AS decision
+    FROM system_config WHERE config_key IN ('auth_voluntary_totp_started','auth_voluntary_totp_enrollment','auth_voluntary_totp_decision')`,
+  ).first();
+  const active = row?.started === "1";
+  return {
+    active,
+    enrollmentOpen:
+      row?.started === "1" &&
+      row?.enrollment === "open" &&
+      typeof row?.decision === "string" &&
+      row.decision.trim().length > 0,
+  };
+}
 export async function centralSessionActive(
   env,
   persistedMarker,
   voluntaryMarker,
+  voluntaryTotpMarker,
 ) {
   if (await authPolicyEnforced(env, persistedMarker)) return true;
-  return voluntaryMarker === undefined
-    ? (await voluntaryPasskeyStage(env)).active
-    : voluntaryMarker === "1";
+  if (
+    voluntaryMarker === undefined
+      ? (await voluntaryPasskeyStage(env)).active
+      : voluntaryMarker === "1"
+  )
+    return true;
+  return voluntaryTotpMarker === undefined
+    ? (await voluntaryTotpStage(env)).active
+    : voluntaryTotpMarker === "1";
 }
 // Full/global policy is authoritative. No voluntary credential is silently promoted to it.
 export async function passkeyCredentialStage(env) {

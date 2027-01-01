@@ -71,6 +71,7 @@ for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
                       username: "editor",
                       auth_policy_marker: "0",
                       voluntary_passkey_marker: "0",
+                      voluntary_totp_marker: "0",
                       role: "Chairperson",
                       access_level: 5,
                     };
@@ -190,6 +191,7 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
                       username: "test",
                       auth_policy_marker: "0",
                       voluntary_passkey_marker: "0",
+                      voluntary_totp_marker: "0",
                       role,
                       access_level: accessLevel,
                       roster_verified: accessLevel > 0 ? 1 : 0,
@@ -474,6 +476,7 @@ for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
                       username: "writer",
                       auth_policy_marker: "0",
                       voluntary_passkey_marker: "0",
+                      voluntary_totp_marker: "0",
                       role: "DraftWriter",
                       access_level: 0,
                     };
@@ -514,6 +517,7 @@ for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
                         username: "writer",
                         auth_policy_marker: "0",
                         voluntary_passkey_marker: "0",
+                        voluntary_totp_marker: "0",
                         role: "DraftWriter",
                         access_level: 0,
                       };
