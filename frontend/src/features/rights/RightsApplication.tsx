@@ -10,6 +10,7 @@ import {
   displayTime,
   encodeFiles,
   guestRequest,
+  anonymousReportRequest,
   guardianVerificationSchema,
   isReceiptToken,
   issueName,
@@ -197,6 +198,8 @@ export function RightsApplication({
   const selected = issueTypes.find((item) => item.id === type);
   const isReport = type === "record_report" || type === "staff_report";
   const anonymousReport = isReport && anonymous;
+  const anonymousUnavailable =
+    anonymousReport && notice?.anonymous_submission_enabled !== true;
   const needsContact = isReport && !anonymous && !snapshot.identity;
   const allowed = Boolean(
     notice?.open &&
@@ -319,7 +322,7 @@ export function RightsApplication({
       !ageReady
     )
       return;
-    if (anonymousReport && !notice.anonymous_submission_enabled) {
+    if (anonymousUnavailable) {
       setError("匿名举报尚未获准开放。请选择其他适用的办理方式。");
       return;
     }
@@ -460,9 +463,11 @@ export function RightsApplication({
         receipt_token: transaction.token,
       };
       const received = await (
-        snapshot.identity && request && !anonymousReport
-          ? request
-          : guestRequest
+        anonymousReport
+          ? anonymousReportRequest
+          : snapshot.identity && request
+            ? request
+            : guestRequest
       )(
         isReport ? "/api/rights/reports" : "/api/rights/cases",
         receiptSchema,
@@ -714,13 +719,13 @@ export function RightsApplication({
             disabled={busy}
             onChange={setFiles}
           />
-          {isReport && (
+          {isReport && (notice.anonymous_submission_enabled || anonymous) && (
             <div className="rights-fields">
               <p>
                 举报身份方式：
                 {notice.anonymous_submission_enabled
-                  ? "可选择经批准的匿名方式；匿名不绑定账户，不收集联系方式。"
-                  : "匿名举报制度配置尚未获准，当前仅提供实名核验方式。"}
+                  ? "匿名举报不绑定账户，不收集联系方式；仍须完成适用的年龄及监护同意核验。"
+                  : "原匿名方式已关闭，不会自动转为实名；如需继续，请重新选择实名并确认告知。"}
               </p>
               <div
                 className="rights-actions"
@@ -731,22 +736,27 @@ export function RightsApplication({
                   type="button"
                   variant="outline"
                   aria-pressed={!anonymous}
-                  onClick={() => setAnonymous(false)}
+                  onClick={() => {
+                    if (anonymous) setConsent(false);
+                    setAnonymous(false);
+                  }}
                 >
                   实名举报
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-pressed={anonymous}
-                  disabled={!notice.anonymous_submission_enabled}
-                  onClick={() => {
-                    setAnonymous(true);
-                    setContact("");
-                  }}
-                >
-                  匿名举报
-                </Button>
+                {notice.anonymous_submission_enabled && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-pressed={anonymous}
+                    onClick={() => {
+                      if (!anonymous) setConsent(false);
+                      setAnonymous(true);
+                      setContact("");
+                    }}
+                  >
+                    匿名举报
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -787,7 +797,12 @@ export function RightsApplication({
         className="rights-primary rights-submit"
         type="submit"
         disabled={
-          busy || guardianBusy || !allowed || !activeConsent || !ageReady
+          busy ||
+          guardianBusy ||
+          !allowed ||
+          !activeConsent ||
+          !ageReady ||
+          anonymousUnavailable
         }
       >
         {busy ? "正在登记…" : report ? "提交监督工单" : "提交工单"}

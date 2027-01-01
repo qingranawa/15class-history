@@ -293,6 +293,12 @@ export const actionSchema = z.looseObject({
 });
 
 export const guestRequest: ApiClient["request"] = createApiClient().request;
+// The explicit anonymous reporting choice must not link a browser session to
+// the submission, including after migration from bearer tokens to cookies.
+export const anonymousReportRequest: ApiClient["request"] = createApiClient({
+  fetcher: (input, init) =>
+    globalThis.fetch(input, { ...init, credentials: "omit" }),
+}).request;
 
 export function post(body: unknown, idempotencyKey?: string): RequestInit {
   return {
