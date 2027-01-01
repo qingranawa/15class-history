@@ -75,6 +75,8 @@ test("security center shows real response metadata without inventing unknown dev
 }, info) => {
   const seconds = Math.floor(Date.now() / 1000);
   let sessionDeviceLabel: string | null | number = null;
+  let newTotpEnrollmentOpen = true;
+  let totpEnrolled = true;
   await page.addInitScript(() =>
     localStorage.setItem("site_token", "synthetic-security-ui"),
   );
@@ -98,7 +100,7 @@ test("security center shows real response metadata without inventing unknown dev
               password: { configured: true },
               email: { masked: "s***@example.test", verified: true },
               mfa: {
-                totpEnabled: true,
+                totpEnabled: totpEnrolled,
                 passkeyCount: 5,
                 recoveryCodesRemaining: 8,
               },
@@ -110,7 +112,7 @@ test("security center shows real response metadata without inventing unknown dev
                 methods: ["password", "totp"],
                 assurance: "multi_factor",
               },
-              available: capabilities,
+              available: { ...capabilities, totp: newTotpEnrollmentOpen },
             },
           });
         case "/api/auth/passkeys":
@@ -271,6 +273,19 @@ test("security center shows real response metadata without inventing unknown dev
   sessionDeviceLabel = 42;
   await page.reload();
   await expect(sessionPanel.getByText("读取失败")).toBeVisible();
+  sessionDeviceLabel = null;
+  newTotpEnrollmentOpen = false;
+  await page.reload();
+  await expect(page.getByText("已登记 · 新登记未开放")).toBeVisible();
+  await expect(page.getByText("剩余 8 个")).toBeVisible();
+  await expect(page.getByRole("button", { name: "重新生成" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "设置", exact: true }),
+  ).toHaveCount(0);
+  totpEnrolled = false;
+  await page.reload();
+  await expect(page.getByText("仅已登记动态验证码的账户")).toBeVisible();
+  await expect(page.getByRole("button", { name: "重新生成" })).toHaveCount(0);
 });
 test("staff enrollment outcome does not expose account actions or silently sign in", async ({
   page,

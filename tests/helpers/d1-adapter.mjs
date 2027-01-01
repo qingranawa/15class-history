@@ -15,7 +15,10 @@ export class IsolatedD1 {
     const totalChanges = () =>
       Number(database.prepare("SELECT total_changes() AS count").get().count);
     const bind = (values) => ({
-      returnsRows: /^\s*SELECT\b/i.test(sql),
+      returnsRows:
+        /^\s*SELECT\b/i.test(sql) ||
+        (/^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql) &&
+          /\bRETURNING\s+[a-z_][\w, ]*\s*;?\s*$/i.test(sql)),
       async first() {
         return database.prepare(sql).get(...values) ?? null;
       },

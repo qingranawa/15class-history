@@ -31,9 +31,13 @@ import {
 const scope = "credential_change";
 const pendingCookie = "__Host-history-auth-pending";
 export const recoveryAvailable = (env) =>
-  totpAvailable(env) && env.AUTH_RECOVERY_REBIND_ENABLED === "true";
+  isUnifiedAuthEnabled(env) &&
+  keyConfigured(env) &&
+  env.AUTH_RECOVERY_REBIND_ENABLED === "true";
 export const totpAvailable = (env) =>
-  env.AUTH_TOTP_ENABLED === "true" && keyConfigured(env);
+  isUnifiedAuthEnabled(env) &&
+  env.AUTH_TOTP_ENABLED === "true" &&
+  keyConfigured(env);
 const getTotp = (env, userId) =>
   env.DB.prepare(
     "SELECT * FROM auth_totp WHERE user_id=? AND revoked_at IS NULL",
@@ -47,24 +51,29 @@ async function recent(request, env) {
 const recentFailure = (r) =>
   failure(r.error, r.status || 401, "REAUTH_REQUIRED");
 
-async function recoverySet(env, userId, credential = null) {
+async function recoverySet(env, userId, credential = null, returning = false) {
   const recoveryCodes = Array.from({ length: 10 }, () => randomHex(16));
+  const expected = [];
   const statements = await Promise.all(
-    recoveryCodes.map(async (code) =>
-      env.DB.prepare(
-        credential
-          ? "INSERT INTO auth_recovery_codes(id,user_id,code_hash,created_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM auth_totp WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL)"
-          : "INSERT INTO auth_recovery_codes(id,user_id,code_hash,created_at) VALUES (?,?,?,?)",
+    recoveryCodes.map(async (code, index) => {
+      const id = randomHex(16);
+      const hash = await digest(env, "recovery:" + userId, code);
+      if (returning) expected[index] = { id, user_id: userId, code_hash: hash };
+      const sql = credential
+        ? "INSERT INTO auth_recovery_codes(id,user_id,code_hash,created_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM auth_totp WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL)"
+        : "INSERT INTO auth_recovery_codes(id,user_id,code_hash,created_at) VALUES (?,?,?,?)";
+      return env.DB.prepare(
+        sql + (returning ? " RETURNING id,user_id,code_hash" : ""),
       ).bind(
-        randomHex(16),
+        id,
         userId,
-        await digest(env, "recovery:" + userId, code),
+        hash,
         nowSeconds(),
         ...(credential ? [userId, credential] : []),
-      ),
-    ),
+      );
+    }),
   );
-  return { recoveryCodes, statements };
+  return { recoveryCodes, statements, expected };
 }
 
 async function setup(request, env) {
@@ -119,13 +128,14 @@ async function enable(request, env, body) {
   });
   if (!verified.valid) return invalid();
   if (!(await consumeAuthTransaction(env, input))) return invalid();
-  const set = await recoverySet(env, auth.user.id, transaction.challenge);
+  const set = await recoverySet(env, auth.user.id, transaction.challenge, true);
   // Only an inactive credential can be replaced. A duplicate setup must not
   // replace an already enabled authenticator or regenerate recovery codes.
   const inserted = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO auth_totp(user_id,encrypted_secret,key_version,enabled_at,last_verified_step,revoked_at) VALUES (?,?,'v1',?,?,NULL)
-      ON CONFLICT(user_id) DO UPDATE SET encrypted_secret=excluded.encrypted_secret,key_version='v1',enabled_at=excluded.enabled_at,last_verified_step=excluded.last_verified_step,revoked_at=NULL WHERE auth_totp.revoked_at IS NOT NULL`,
+      ON CONFLICT(user_id) DO UPDATE SET encrypted_secret=excluded.encrypted_secret,key_version='v1',enabled_at=excluded.enabled_at,last_verified_step=excluded.last_verified_step,revoked_at=NULL WHERE auth_totp.revoked_at IS NOT NULL
+      RETURNING user_id,encrypted_secret,key_version,last_verified_step`,
     ).bind(
       auth.user.id,
       transaction.challenge,
@@ -137,8 +147,50 @@ async function enable(request, env, body) {
     ).bind(auth.user.id, auth.user.id, transaction.challenge),
     ...set.statements,
   ]);
-  if (Number(inserted[0].meta?.changes) !== 1)
+  // D1 counts trigger writes in meta.changes. Only actual rows returned by
+  // this constrained batch identify the newly enrolled credential and codes.
+  const invalidResult = () =>
+    failure("认证状态保存失败", 500, "TOTP_ENROLLMENT_RESULT_INVALID");
+  if (!Array.isArray(inserted) || inserted.length !== 12)
+    return invalidResult();
+  const [credentialResult, deleted, ...codeResults] = inserted;
+  if (
+    !Array.isArray(credentialResult?.results) ||
+    !Number.isInteger(deleted?.meta?.changes) ||
+    deleted.meta.changes < 0 ||
+    (deleted.results !== undefined &&
+      deleted.results !== null &&
+      (!Array.isArray(deleted.results) || deleted.results.length !== 0)) ||
+    codeResults.some((result) => !Array.isArray(result?.results))
+  )
+    return invalidResult();
+  if (credentialResult.results.length === 0) {
+    if (
+      deleted.meta.changes !== 0 ||
+      codeResults.some((result) => result.results.length !== 0)
+    )
+      return invalidResult();
     return failure("动态验证码已启用", 409, "ALREADY_ENABLED");
+  }
+  const row = credentialResult.results[0];
+  if (
+    credentialResult.results.length !== 1 ||
+    row?.user_id !== auth.user.id ||
+    row.encrypted_secret !== transaction.challenge ||
+    row.key_version !== "v1" ||
+    row.last_verified_step !== verified.timeStep ||
+    codeResults.some((result, index) => {
+      const code = result.results[0];
+      const expected = set.expected[index];
+      return (
+        result.results.length !== 1 ||
+        code?.id !== expected.id ||
+        code.user_id !== expected.user_id ||
+        code.code_hash !== expected.code_hash
+      );
+    })
+  )
+    return invalidResult();
   await recordSecurityEvent(env, {
     userId: auth.user.id,
     type: "totp_enabled",

@@ -3,18 +3,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { generate } from "otplib";
+import { digest } from "../functions/_lib/auth/factor-primitives.js";
 import { IsolatedD1 } from "./helpers/d1-adapter.mjs";
 import { handleAuthFactors } from "../functions/_lib/auth/factors.js";
+import { handleAuthFactors as workerAuthFactors } from "../worker/src/auth/factors.js";
 import { handleAuthEmail } from "../functions/_lib/auth/email.js";
 import { handleAuthSocial } from "../functions/_lib/auth/social.js";
-import { completeVerifiedAuthentication } from "../functions/_lib/auth/session-policy.js";
+import {
+  completeVerifiedAuthentication,
+  getAuthCapabilities,
+} from "../functions/_lib/auth/session-policy.js";
+import { getAuthCapabilities as workerCapabilities } from "../worker/src/auth/session-policy.js";
 import { readInteractiveSession } from "../functions/_lib/auth/session-store.js";
 import { hashPassword, verifyPassword } from "../functions/_lib/utils.js";
 const base = "https://history.qingran.vip";
 const now = () => Math.floor(Date.now() / 1000);
 const contents = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-function db() {
-  const DB = new IsolatedD1();
+function db(aggregateChanges = false) {
+  const DB = new IsolatedD1({ aggregateChanges });
   DB.database.exec(contents("../worker/schema.sql"));
   for (const file of [
     "core",
@@ -118,6 +124,522 @@ async function recent(env, id, session) {
 async function callFactor(env, path, body, cookie) {
   return handleAuthFactors(req(path, body, cookie), env, path);
 }
+test("normal TOTP enable recognizes committed recovery codes independently of change counts", async () => {
+  for (const handle of [handleAuthFactors, workerAuthFactors]) {
+    for (const aggregate of [false, true]) {
+      const DB = db(aggregate),
+        env = config(DB);
+      try {
+        await user(DB);
+        const signed = await login(env);
+        const session = extract(signed, "__Host-history-session");
+        await recent(env, 1, session);
+        const setupPath = "/api/auth/mfa/totp/setup";
+        const enablePath = "/api/auth/mfa/totp/enable";
+        const setup = await handle(req(setupPath, {}, session), env, setupPath);
+        assert.equal(setup.status, 200);
+        const enrollment = await setup.json();
+        // D1 statements without RETURNING can have a null results field.
+        if (aggregate) {
+          const batch = DB.batch.bind(DB);
+          DB.batch = async (statements) => {
+            const results = await batch(statements);
+            if (statements.length === 12) results[1].results = null;
+            return results;
+          };
+        }
+        const enabled = await handle(
+          req(
+            enablePath,
+            {
+              transactionId: enrollment.transactionId,
+              code: await generate({ secret: enrollment.manualKey }),
+            },
+            session,
+          ),
+          env,
+          enablePath,
+        );
+        assert.equal(enabled.status, 200);
+        const result = await enabled.json();
+        assert.equal(result.recoveryCodes.length, 10);
+        const rows = await DB.prepare(
+          "SELECT code_hash FROM auth_recovery_codes WHERE user_id=1 AND consumed_at IS NULL",
+        ).all();
+        assert.equal(rows.results.length, 10);
+        const stored = new Set(rows.results.map((row) => row.code_hash));
+        const actual = await Promise.all(
+          result.recoveryCodes.map((code) => digest(env, "recovery:1", code)),
+        );
+        assert.equal(new Set(actual).size, 10);
+        assert.ok(actual.every((hash) => stored.has(hash)));
+        const count = await DB.prepare(
+          "SELECT count(*) AS n FROM auth_security_events WHERE user_id=1 AND type='totp_enabled'",
+        ).first();
+        assert.equal(count.n, 1);
+      } finally {
+        DB.close();
+      }
+    }
+  }
+});
+test("normal TOTP re-enrollment replaces only a previously revoked credential", async () => {
+  for (const handle of [handleAuthFactors, workerAuthFactors]) {
+    const DB = db(true),
+      env = config(DB);
+    try {
+      await user(DB);
+      await DB.prepare(
+        "INSERT INTO auth_totp(user_id,encrypted_secret,key_version,enabled_at,last_verified_step,revoked_at) VALUES (1,'retired-synthetic','v1',1,0,1)",
+      ).run();
+      await DB.prepare(
+        "INSERT INTO auth_recovery_codes(id,user_id,code_hash,created_at,consumed_at) VALUES ('retired-code',1,'retired-synthetic-hash',1,1)",
+      ).run();
+      const signed = await login(env);
+      const session = extract(signed, "__Host-history-session");
+      await recent(env, 1, session);
+      const setupPath = "/api/auth/mfa/totp/setup";
+      const enablePath = "/api/auth/mfa/totp/enable";
+      const setup = await handle(req(setupPath, {}, session), env, setupPath);
+      assert.equal(setup.status, 200);
+      const enrollment = await setup.json();
+      const enabled = await handle(
+        req(
+          enablePath,
+          {
+            transactionId: enrollment.transactionId,
+            code: await generate({ secret: enrollment.manualKey }),
+          },
+          session,
+        ),
+        env,
+        enablePath,
+      );
+      assert.equal(enabled.status, 200);
+      assert.equal((await enabled.json()).recoveryCodes.length, 10);
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_totp WHERE user_id=1 AND revoked_at IS NULL",
+          ).first()
+        ).n,
+        1,
+      );
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_recovery_codes WHERE user_id=1 AND consumed_at IS NULL",
+          ).first()
+        ).n,
+        10,
+      );
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_recovery_codes WHERE id='retired-code'",
+          ).first()
+        ).n,
+        0,
+      );
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_security_events WHERE user_id=1 AND type='totp_enabled'",
+          ).first()
+        ).n,
+        1,
+      );
+    } finally {
+      DB.close();
+    }
+  }
+});
+
+test("TOTP enrollment preserves the existing credential on a second normal submission", async () => {
+  for (const handle of [handleAuthFactors, workerAuthFactors]) {
+    const DB = db(true),
+      env = config(DB);
+    try {
+      await user(DB);
+      const signed = await login(env);
+      const session = extract(signed, "__Host-history-session");
+      await recent(env, 1, session);
+      const setupPath = "/api/auth/mfa/totp/setup";
+      const enablePath = "/api/auth/mfa/totp/enable";
+      const setups = await Promise.all(
+        [1, 2].map(() => handle(req(setupPath, {}, session), env, setupPath)),
+      );
+      assert.ok(setups.every((response) => response.status === 200));
+      const pending = await Promise.all(
+        setups.map((response) => response.json()),
+      );
+      const responses = await Promise.all(
+        pending.map(async (enrollment) =>
+          handle(
+            req(
+              enablePath,
+              {
+                transactionId: enrollment.transactionId,
+                code: await generate({ secret: enrollment.manualKey }),
+              },
+              session,
+            ),
+            env,
+            enablePath,
+          ),
+        ),
+      );
+      assert.equal(
+        responses.filter((response) => response.status === 200).length,
+        1,
+      );
+      const failed = responses.find((response) => response.status !== 200);
+      assert.ok([401, 403, 409].includes(failed.status));
+      assert.equal((await failed.json()).recoveryCodes, undefined);
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_totp WHERE user_id=1 AND revoked_at IS NULL",
+          ).first()
+        ).n,
+        1,
+      );
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_recovery_codes WHERE user_id=1 AND consumed_at IS NULL",
+          ).first()
+        ).n,
+        10,
+      );
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_security_events WHERE user_id=1 AND type='totp_enabled'",
+          ).first()
+        ).n,
+        1,
+      );
+    } finally {
+      DB.close();
+    }
+  }
+});
+
+test("TOTP enable does not publish codes or success audit on inconsistent storage results", async () => {
+  for (const handle of [handleAuthFactors, workerAuthFactors]) {
+    for (const anomaly of [
+      "credential-mismatch",
+      "code-missing",
+      "code-mismatch",
+      "shape",
+    ]) {
+      const DB = db(true),
+        env = config(DB);
+      try {
+        await user(DB);
+        const signed = await login(env);
+        const session = extract(signed, "__Host-history-session");
+        await recent(env, 1, session);
+        const setupPath = "/api/auth/mfa/totp/setup";
+        const enablePath = "/api/auth/mfa/totp/enable";
+        const setup = await handle(req(setupPath, {}, session), env, setupPath);
+        assert.equal(setup.status, 200);
+        const enrollment = await setup.json();
+        const batch = DB.batch.bind(DB);
+        DB.batch = async (statements) => {
+          const results = await batch(statements);
+          if (statements.length !== 12) return results;
+          if (anomaly === "credential-mismatch")
+            results[0].results[0].user_id = -1;
+          if (anomaly === "code-missing") results[2].results = [];
+          if (anomaly === "code-mismatch")
+            results[2].results[0].id = "synthetic-wrong-id";
+          if (anomaly === "shape") return results.slice(0, 11);
+          return results;
+        };
+        const enabled = await handle(
+          req(
+            enablePath,
+            {
+              transactionId: enrollment.transactionId,
+              code: await generate({ secret: enrollment.manualKey }),
+            },
+            session,
+          ),
+          env,
+          enablePath,
+        );
+        assert.equal(enabled.status, 500);
+        assert.equal((await enabled.json()).recoveryCodes, undefined);
+        assert.equal(
+          (
+            await DB.prepare(
+              "SELECT count(*) AS n FROM auth_security_events WHERE user_id=1 AND type='totp_enabled'",
+            ).first()
+          ).n,
+          0,
+        );
+      } finally {
+        DB.close();
+      }
+    }
+  }
+});
+
+test("stopping new TOTP enrollment preserves existing verification and approved recovery", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  for (const [handle, capabilities] of [
+    [handleAuthFactors, getAuthCapabilities],
+    [workerAuthFactors, workerCapabilities],
+  ]) {
+    const DB = db(true),
+      env = config(DB);
+    try {
+      await user(DB);
+      await user(DB, 2);
+      const signed = await login(env);
+      const session = extract(signed, "__Host-history-session");
+      await recent(env, 1, session);
+      const setupPath = "/api/auth/mfa/totp/setup";
+      const enablePath = "/api/auth/mfa/totp/enable";
+      const verifyPath = "/api/auth/mfa/totp/verify";
+      const recoveryPath = "/api/auth/mfa/recovery/verify";
+      const setup = await handle(req(setupPath, {}, session), env, setupPath);
+      assert.equal(setup.status, 200);
+      const enrollment = await setup.json();
+      const enabled = await handle(
+        req(
+          enablePath,
+          {
+            transactionId: enrollment.transactionId,
+            code: await generate({ secret: enrollment.manualKey }),
+          },
+          session,
+        ),
+        env,
+        enablePath,
+      );
+      assert.equal(enabled.status, 200);
+      const { recoveryCodes } = await enabled.json();
+      assert.equal(recoveryCodes.length, 10);
+      env.AUTH_TOTP_ENABLED = "false";
+      const available = await capabilities(
+        env,
+        req("/api/auth/capabilities", {}, "", "GET"),
+      );
+      assert.equal(available.totp, false);
+      assert.equal(available.recovery, true);
+
+      const newcomer = await login(env, 2);
+      const newcomerSession = extract(newcomer, "__Host-history-session");
+      await recent(env, 2, newcomerSession);
+      const closed = await handle(
+        req(setupPath, {}, newcomerSession),
+        env,
+        setupPath,
+      );
+      assert.equal(closed.status, 403);
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_totp WHERE user_id=2",
+          ).first()
+        ).n,
+        0,
+      );
+
+      const retainedKey = env.AUTH_FACTORS_KEY;
+      for (const unavailableConfig of ["recovery-approval", "factor-key"]) {
+        if (unavailableConfig === "recovery-approval")
+          env.AUTH_RECOVERY_REBIND_ENABLED = "false";
+        else env.AUTH_FACTORS_KEY = "";
+        const unavailable = await capabilities(
+          env,
+          req("/api/auth/capabilities", {}, "", "GET"),
+        );
+        assert.equal(unavailable.recovery, false);
+        const pending = await login(env);
+        const body = await pending.json();
+        assert.equal(body.status, "requires_factor");
+        assert.ok(!body.methods.includes("recovery_code"));
+        const blocked = await handle(
+          req(
+            recoveryPath,
+            {
+              transactionId: body.transactionId,
+              code: recoveryCodes[0],
+            },
+            extract(pending, "__Host-history-auth-pending"),
+          ),
+          env,
+          recoveryPath,
+        );
+        assert.equal(blocked.status, 403);
+        assert.ok(!extract(blocked, "__Host-history-session"));
+        assert.equal(
+          (
+            await DB.prepare(
+              "SELECT count(*) AS n FROM auth_recovery_codes WHERE user_id=1 AND consumed_at IS NULL",
+            ).first()
+          ).n,
+          10,
+        );
+        env.AUTH_RECOVERY_REBIND_ENABLED = "true";
+        env.AUTH_FACTORS_KEY = retainedKey;
+      }
+
+      t.mock.timers.tick(31_000);
+      const pending = await login(env);
+      const pendingBody = await pending.json();
+      assert.equal(pendingBody.status, "requires_factor");
+      assert.ok(pendingBody.methods.includes("totp"));
+      assert.ok(pendingBody.methods.includes("recovery_code"));
+      const verified = await handle(
+        req(
+          verifyPath,
+          {
+            transactionId: pendingBody.transactionId,
+            code: await generate({ secret: enrollment.manualKey }),
+          },
+          extract(pending, "__Host-history-auth-pending"),
+        ),
+        env,
+        verifyPath,
+      );
+      assert.equal(verified.status, 200);
+      const verifiedSession = extract(verified, "__Host-history-session");
+      assert.ok(verifiedSession);
+
+      const recoveryPending = await login(env);
+      const pendingRecoveryBody = await recoveryPending.json();
+      const cookie = extract(recoveryPending, "__Host-history-auth-pending");
+      const recovery = await handle(
+        req(
+          recoveryPath,
+          {
+            transactionId: pendingRecoveryBody.transactionId,
+            code: recoveryCodes[0],
+          },
+          cookie,
+        ),
+        env,
+        recoveryPath,
+      );
+      assert.equal(recovery.status, 200);
+      assert.ok(!extract(recovery, "__Host-history-session"));
+      const proof = await recovery.json();
+      assert.equal(proof.status, "requires_enrollment");
+      const recoverySetup = await handle(
+        req(setupPath, { transactionId: proof.transactionId }, cookie),
+        env,
+        setupPath,
+      );
+      assert.equal(recoverySetup.status, 200);
+      const replacement = await recoverySetup.json();
+      const rebound = await handle(
+        req(
+          enablePath,
+          {
+            transactionId: replacement.transactionId,
+            code: await generate({ secret: replacement.manualKey }),
+            recovery: true,
+          },
+          cookie,
+        ),
+        env,
+        enablePath,
+      );
+      assert.equal(rebound.status, 200);
+      const reboundBody = await rebound.json();
+      assert.equal(reboundBody.reloginRequired, true);
+      assert.equal(reboundBody.recoveryCodes.length, 10);
+      assert.ok(!extract(rebound, "__Host-history-session"));
+      const hashes = new Set(
+        (
+          await DB.prepare(
+            "SELECT code_hash FROM auth_recovery_codes WHERE user_id=1 AND consumed_at IS NULL",
+          ).all()
+        ).results.map((row) => row.code_hash),
+      );
+      assert.equal(hashes.size, 10);
+      assert.ok(
+        (
+          await Promise.all(
+            reboundBody.recoveryCodes.map((code) =>
+              digest(env, "recovery:1", code),
+            ),
+          )
+        ).every((hash) => hashes.has(hash)),
+      );
+      assert.ok(
+        !(
+          await Promise.all(
+            recoveryCodes.map((code) => digest(env, "recovery:1", code)),
+          )
+        ).some((hash) => hashes.has(hash)),
+      );
+      assert.equal(
+        (await DB.prepare("SELECT session_epoch FROM users WHERE id=1").first())
+          .session_epoch,
+        1,
+      );
+      assert.equal(
+        await readInteractiveSession(
+          req("/api/auth/me", {}, verifiedSession, "GET"),
+          env,
+        ),
+        null,
+      );
+      assert.equal(
+        await readInteractiveSession(
+          req("/api/auth/me", {}, session, "GET"),
+          env,
+        ),
+        null,
+      );
+
+      env.AUTH_UNIFIED_ENABLED = "false";
+      env.AUTH_TOTP_ENABLED = "true";
+      const unavailable = await capabilities(
+        env,
+        req("/api/auth/capabilities", {}, "", "GET"),
+      );
+      assert.equal(unavailable.totp, false);
+      assert.equal(unavailable.recovery, false);
+      const stoppedPending = await login(env);
+      const stoppedBody = await stoppedPending.json();
+      assert.equal(stoppedBody.status, "requires_factor");
+      assert.ok(!stoppedBody.methods.includes("recovery_code"));
+      t.mock.timers.tick(31_000);
+      const stopped = await handle(
+        req(
+          verifyPath,
+          {
+            transactionId: stoppedBody.transactionId,
+            code: await generate({ secret: replacement.manualKey }),
+          },
+          extract(stoppedPending, "__Host-history-auth-pending"),
+        ),
+        env,
+        verifyPath,
+      );
+      assert.equal(stopped.status, 403);
+      assert.ok(!extract(stopped, "__Host-history-session"));
+      assert.equal(
+        (
+          await DB.prepare(
+            "SELECT count(*) AS n FROM auth_totp WHERE user_id=1 AND revoked_at IS NULL",
+          ).first()
+        ).n,
+        1,
+      );
+    } finally {
+      DB.close();
+    }
+  }
+});
+
 test("isolated password pending + TOTP enrollment + one-time recovery rebind; no session issued by recovery", async () => {
   const DB = db(),
     env = config(DB);

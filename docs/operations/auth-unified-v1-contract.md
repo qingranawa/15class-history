@@ -31,7 +31,7 @@ Dot5 独占 worker/src/auth/session-policy.js、session-store.js、transactions.
 
 统一前缀 /api/auth，时间为 Unix 秒，异常 {error,code,requestId?,retryAfter?,reauthMethods?}。状态 401 未认证/不足，403 禁止或未配置，409 状态冲突，429 限流；普通写入 {ok:true}，新增可 201。
 
-- GET /capabilities -> {passkey,totp,emailOtp,turnstile:{enabled,siteKey?},socialProviders:('apple'|'google'|'microsoft'|'github')[],recovery}：实际可用性，不是假开关。
+- GET /capabilities -> {passkey,totp,emailOtp,turnstile:{enabled,siteKey?},socialProviders:('apple'|'google'|'microsoft'|'github')[],recovery}：实际可用性，不是假开关。totp 表示新登记可用；recovery 表示独立配置的普通账户受限恢复能力，具体资格仍由当前已登记TOTP、密码验证、一次性恢复码及服务端策略决定。停新登记不得停既有验证；已有强凭据后须保留全局入口和必要密钥，全局硬停失败关闭、只能受控前向恢复。
 - GET /security -> {password:{configured},email:{masked,verified},mfa:{totpEnabled,passkeyCount,recoveryCodesRemaining},policy:{requiredMethods,enrollmentRequired},session:{id,assurance,methods,authenticatedAt,expiresAt},available:Capabilities}.
 - POST /reauth/start {purpose} -> {transactionId,methods,expiresAt}; POST /reauth/verify {transactionId,method,proof} -> {ok:true,expiresAt}。重新认证不生成额外业务会话；作用域绑定并重新提交原请求。
 - GET /passkeys -> {items:[{id,name,createdAt,lastUsedAt,deviceType:'singleDevice'|'multiDevice',backedUp,transports}]}; POST /passkeys/register/options {name} -> {transactionId,options,expiresAt}; POST /passkeys/register/verify {transactionId,response} -> {ok:true,item}; POST /passkeys/login/options {username?} -> {transactionId,options,expiresAt}; POST /passkeys/login/verify {transactionId,response} -> AuthOutcome; PUT /passkeys/:id {name}; DELETE /passkeys/:id. Canonical RP history.qingran.vip；备域不共用 RP 或 cookie。新增/撤销/改名需交互与近期强验证；最后可用认证方式保留。

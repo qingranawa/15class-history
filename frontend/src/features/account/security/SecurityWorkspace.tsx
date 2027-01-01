@@ -532,11 +532,13 @@ export default function SecurityWorkspace({
                 <Row
                   title="动态验证码"
                   detail={
-                    enabled?.totp
-                      ? query.data.mfa.totpEnabled
+                    query.data.mfa.totpEnabled
+                      ? enabled?.totp
                         ? "已启用"
-                        : "未启用"
-                      : "当前未开放"
+                        : "已登记 · 新登记未开放"
+                      : enabled?.totp
+                        ? "未启用"
+                        : "当前未开放"
                   }
                 >
                   {enabled?.totp && (
@@ -581,7 +583,11 @@ export default function SecurityWorkspace({
                   title="恢复代码"
                   detail={
                     enabled?.recovery
-                      ? "剩余 " + query.data.mfa.recoveryCodesRemaining + " 个"
+                      ? query.data.mfa.totpEnabled
+                        ? "剩余 " +
+                          query.data.mfa.recoveryCodesRemaining +
+                          " 个"
+                        : "仅已登记动态验证码的账户"
                       : "当前未开放"
                   }
                 >

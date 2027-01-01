@@ -432,7 +432,7 @@ export async function completeVerifiedAuthentication(
           "totp",
           ...(purpose === "login" &&
           user.role === "user" &&
-          env.AUTH_RECOVERY_REBIND_ENABLED === "true" &&
+          recoveryAvailable(env) &&
           (await env.DB.prepare(
             "SELECT id FROM auth_recovery_codes WHERE user_id=? AND consumed_at IS NULL LIMIT 1",
           )
