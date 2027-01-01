@@ -5146,3 +5146,131 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name} public archive output preserves the authorized reader contract only`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import("../worker/src/utils.js");
+    const tokens = {};
+    for (const id of [1, 2, 5])
+      tokens[id] = await signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (method, path, userId) =>
+      appCall(implementation, env, method, path, userId);
+    const fields = [
+      "id",
+      "title",
+      "date",
+      "grade",
+      "type",
+      "status",
+      "access_level",
+      "related_character_ids",
+      "content",
+      "honorific",
+      "notes",
+    ].sort();
+    try {
+      for (const userId of [null, 2]) {
+        const list = await call("GET", "/records", userId);
+        assert.equal(list.status, 200);
+        const rows = await list.json();
+        assert.equal(rows.length, 1);
+        assert.deepEqual(Object.keys(rows[0]).sort(), fields);
+        assert.equal(rows[0].content, "SYNTHETIC-PUBLIC-BODY");
+        const paged = await call("GET", "/records?page=1&pageSize=1", userId);
+        assert.equal(paged.status, 200);
+        const page = await paged.json();
+        assert.equal(page.total, 1);
+        assert.deepEqual(Object.keys(page.items[0]).sort(), fields);
+        const detail = await call("GET", "/records/10", userId);
+        assert.equal(detail.status, 200);
+        assert.deepEqual(Object.keys(await detail.json()).sort(), fields);
+      }
+      const editorial = await call("GET", "/records/10", 5);
+      assert.equal(editorial.status, 200);
+      assert.ok(Number.isInteger((await editorial.json()).revision));
+    } finally {
+      adapter.close();
+    }
+  });
+
+  test(`${root.name} reading version access follows the authorized parent record and author relationship`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import("../worker/src/utils.js");
+    const tokens = {};
+    for (const id of [2, 5, 7, 8, 9])
+      tokens[id] = await signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (method, path, userId) =>
+      appCall(implementation, env, method, path, userId);
+    try {
+      adapter.database
+        .prepare(
+          "INSERT INTO users(id,username,password_hash,role,access_level) VALUES (7,'synthetic-writer-a','fixture','DraftWriter',0),(8,'synthetic-writer-b','fixture','DraftWriter',0),(9,'synthetic-reviewer','fixture','Reviewer',0)",
+        )
+        .run();
+      adapter.database
+        .prepare(
+          "INSERT INTO records(id,title,grade,content,honorific,notes,date,type,status,access_level,author_id) VALUES(12,'SYNTHETIC-DRAFT','八上','','','','2026-04-02','zhengshi','draft',0,7)",
+        )
+        .run();
+      const v = adapter.database
+        .prepare(
+          "INSERT INTO record_versions(record_id,name,body,access_level,status,is_original) VALUES(12,'Synthetic draft','fixture draft text',0,'draft',1)",
+        )
+        .run();
+      const draftId = Number(v.lastInsertRowid);
+      const alternate = adapter.database
+        .prepare(
+          "INSERT INTO record_versions(record_id,name,body,access_level,status,is_original) VALUES(10,'Synthetic unpublished reading','fixture unpublished text',0,'draft',0)",
+        )
+        .run();
+      const alternateId = Number(alternate.lastInsertRowid);
+      for (const userId of [7, 9]) {
+        assert.equal(
+          (await call("GET", "/records/12/versions", userId)).status,
+          200,
+        );
+        assert.equal(
+          (await call("GET", `/record-versions/${draftId}`, userId)).status,
+          200,
+        );
+      }
+      assert.equal((await call("GET", "/records/12/versions", 8)).status, 404);
+      assert.equal(
+        (await call("GET", `/record-versions/${draftId}`, 8)).status,
+        404,
+      );
+      for (const userId of [2, 8]) {
+        const response = await call("GET", "/records/10/versions", userId);
+        assert.equal(response.status, 200);
+        assert.ok(
+          (await response.json()).every((item) => item.status === "published"),
+        );
+        assert.equal(
+          (await call("GET", `/record-versions/${alternateId}`, userId)).status,
+          404,
+        );
+      }
+      assert.equal(
+        (await call("GET", `/record-versions/${alternateId}`, 9)).status,
+        200,
+      );
+    } finally {
+      adapter.close();
+    }
+  });
+}

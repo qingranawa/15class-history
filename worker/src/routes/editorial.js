@@ -1088,18 +1088,24 @@ async function recordRelatedRoute(request, env, path) {
     const parent = await readRecord(env.DB, recordId, user, request);
     if (!parent) return errorResponse("史事不存在", 404);
     if (request.method === "GET") {
+      const reviewer = !requireRole(user, "Reviewer");
+      const owner = !auth.error && parent.author_id === user.id;
+      if (parent.status !== "approved" && !reviewer && !owner)
+        return errorResponse("史事不存在", 404);
       const sql = `SELECT v.id, v.record_id, v.name, v.body, v.notes, v.commentary, v.sort_order,
         v.access_level, v.revision, v.status, v.is_original,
         CASE WHEN v.id=d.version_id THEN 1 ELSE 0 END AS is_default,
-        ${hasManageRole(user) ? "d.revision" : "NULL"} AS default_revision
+        ${reviewer || owner ? "d.revision" : "NULL"} AS default_revision
         FROM record_versions v JOIN records r ON r.id=v.record_id
         LEFT JOIN record_default_versions d ON d.record_id=v.record_id
         WHERE v.record_id=? AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
-        ${hasManageRole(user) ? "" : "AND r.status='approved' AND v.status='published'"} ORDER BY v.sort_order, v.id`;
+        AND (?=1 OR r.author_id=? OR (r.status='approved' AND v.status='published')) ORDER BY v.sort_order, v.id`;
       const page = await collectionRows(env.DB, request, sql, [
         recordId,
         getRecordAccessLevel(user, request),
         getRecordAccessLevel(user, request),
+        reviewer ? 1 : 0,
+        auth.error ? null : user.id,
       ]);
       return page.response ?? page.respond();
     }
@@ -1365,23 +1371,48 @@ async function recordRelatedRoute(request, env, path) {
   }
 
   if (versionIdMatch && request.method === "GET") {
+    const reviewer = !requireRole(user, "Reviewer");
     const row = await env.DB.prepare(
-      `SELECT v.*,
+      `SELECT v.*, r.author_id AS parent_author_id,
       CASE WHEN v.id=d.version_id THEN 1 ELSE 0 END AS is_default,
-      ${hasManageRole(user) ? "d.revision" : "NULL"} AS default_revision
+      d.revision AS default_revision
       FROM record_versions v JOIN records r ON r.id=v.record_id
       LEFT JOIN record_default_versions d ON d.record_id=v.record_id
       WHERE v.id=? AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
-      ${hasManageRole(user) ? "" : "AND r.status='approved' AND v.status='published'"}`,
+      AND (?=1 OR r.author_id=? OR (r.status='approved' AND v.status='published'))`,
     )
       .bind(
         Number(versionIdMatch[1]),
         getRecordAccessLevel(user, request),
         getRecordAccessLevel(user, request),
+        reviewer ? 1 : 0,
+        auth.error ? null : user.id,
       )
       .first();
     if (!row) return errorResponse("阅读版本不存在或当前不可访问", 404);
-    return jsonResponse(row);
+    const { parent_author_id: authorId, ...version } = row;
+    if (reviewer || (!auth.error && authorId === user.id))
+      return jsonResponse(version);
+    const readerFields = [
+      "id",
+      "record_id",
+      "name",
+      "body",
+      "notes",
+      "commentary",
+      "sort_order",
+      "access_level",
+      "revision",
+      "status",
+      "is_original",
+      "is_default",
+    ];
+    return jsonResponse({
+      ...Object.fromEntries(
+        readerFields.map((field) => [field, version[field]]),
+      ),
+      default_revision: null,
+    });
   }
 
   if (versionIdMatch && ["PUT", "DELETE"].includes(request.method)) {

@@ -354,6 +354,32 @@ async function validateRelatedCharacters(db, value) {
 }
 
 /** GET /api/records —— 查询史事列表 */
+// Reader-facing archive DTO: authorization has already selected a readable
+// version. Editorial metadata remains available only to its owner or reviewers.
+const PUBLIC_RECORD_FIELDS = [
+  "id",
+  "title",
+  "date",
+  "grade",
+  "type",
+  "status",
+  "access_level",
+  "related_character_ids",
+  "content",
+  "honorific",
+  "notes",
+];
+function recordReadResponse(record, auth) {
+  if (
+    !auth.error &&
+    (!requireRole(auth.user, "Reviewer") || record.author_id === auth.user.id)
+  )
+    return record;
+  return Object.fromEntries(
+    PUBLIC_RECORD_FIELDS.map((field) => [field, record[field]]),
+  );
+}
+
 export async function handleListRecords(request, env) {
   const params = getQueryParams(new URL(request.url));
   let sql =
@@ -473,7 +499,9 @@ export async function handleListRecords(request, env) {
     request,
   );
   await attachPublicationReview(env, page.results, auth);
-  return page.respond();
+  return page.respond(
+    page.results.map((record) => recordReadResponse(record, auth)),
+  );
 }
 
 /** GET /api/records/:id —— 详情必须先由服务端验证等级与发布状态。 */
@@ -495,7 +523,7 @@ export async function handleGetRecord(request, env, recordId) {
   }
   const result = await attachReadableVersion(env.DB, record, user, request);
   await attachPublicationReview(env, [result], auth);
-  return jsonResponse(result);
+  return jsonResponse(recordReadResponse(result, auth));
 }
 
 /** POST /api/records —— 创建史事 */
