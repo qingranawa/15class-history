@@ -135,6 +135,24 @@ export const listSchema = z.object({
     not_accepted: z.optional(count),
   }),
 });
+// Applicant-owned summary only. Do not use the administrative list or detail
+// schema here: the editor must never receive or display handling materials.
+export const ownListSchema = z.object({
+  items: z.array(
+    z.pick(row, {
+      case_id: true,
+      type: true,
+      form_kind: true,
+      status: true,
+      created_at: true,
+      disposition: true,
+      display_status: true,
+    }),
+  ),
+  total: count,
+  page: z.int().check(z.positive()),
+  page_size: z.int().check(z.positive()),
+});
 export const handlerSchema = z.object({
   id,
   username: z.string(),
