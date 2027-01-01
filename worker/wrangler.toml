@@ -9,9 +9,35 @@ binding = "DB"
 database_name = "15class-history-db"
 database_id = "caaf84d4-e0eb-4533-ad74-e23996e95c43"
 
+# Same-account internal credential service; the new password policy remains closed.
+[[durable_objects.bindings]]
+name = "PASSWORD_KDF"
+class_name = "PasswordKdf"
+script_name = "15class-history-auth-kdf"
+
 [vars]
 # JWT_SECRET must be provisioned as a Worker secret; never commit its value.
 CORS_ORIGIN = "https://history.qingran.vip"
+
+# Production preparation only. Enabling any new authentication or delivery capability requires approval.
+AUTH_UNIFIED_ENABLED = "false"
+AUTH_POLICY_ENFORCEMENT_ENABLED = "false"
+AUTH_PASSWORD_KDF_APPROVED = "false"
+AUTH_PASSWORD_BLOCKLIST_APPROVED = "false"
+AUTH_PASSKEY_ENABLED = "false"
+AUTH_TOTP_ENABLED = "false"
+AUTH_EMAIL_OTP_ENABLED = "false"
+AUTH_EMAIL_DELIVERY_APPROVED = "false"
+AUTH_RECOVERY_REBIND_ENABLED = "false"
+AUTH_REQUIRE_STAFF_STRONG_AUTH = "false"
+AUTH_STAFF_ENROLLMENT_ALLOWED = "false"
+AUTH_LOGIN_TURNSTILE_REQUIRED = "false"
+AUTH_REGISTER_TURNSTILE_REQUIRED = "false"
+AUTH_SECURITY_NOTICE_ENABLED = "false"
+AUTH_SECURITY_NOTICE_DELIVERY_APPROVED = "false"
+AUTH_SECURITY_NOTICE_DISPATCH_APPROVED = "false"
+AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED = "false"
+AUTH_SECURITY_NOTICE_RETENTION_APPROVED = "false"
 
 # Separate Worker deployment only; installing a trigger is not operational approval.
 # Actual policy pins and approved retention flags must be configured independently.
