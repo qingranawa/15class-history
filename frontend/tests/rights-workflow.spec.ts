@@ -736,11 +736,25 @@ test("each independent rights workflow shows only applicable fields and preserve
 
 test("supervision uses independent categorized reporting; anonymous policy and credential separation stay enforced", async ({
   page,
+  context,
 }) => {
   let anonymousAllowed = false;
   let writes = 0;
+  await page.addInitScript(() =>
+    localStorage.setItem("site_token", "synthetic-signed-in-reporter"),
+  );
   await page.route("**/api/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me")
+      return route.fulfill({
+        json: {
+          id: 42,
+          username: "synthetic",
+          role: "user",
+          accessLevel: 0,
+          rosterVerified: false,
+        },
+      });
     if (path === "/api/rights")
       return route.fulfill({
         json: {
@@ -760,7 +774,9 @@ test("supervision uses independent categorized reporting; anonymous policy and c
           alleged_behavior: "合成举报事实",
         },
       });
-      expect(route.request().headers().authorization).toBeUndefined();
+      const headers = await route.request().allHeaders();
+      expect(headers.authorization).toBeUndefined();
+      expect(headers.cookie).toBeUndefined();
       return route.fulfill({
         status: 201,
         json: {
@@ -777,10 +793,13 @@ test("supervision uses independent categorized reporting; anonymous policy and c
     return route.fulfill({ status: 401, json: {} });
   });
   await page.goto("/rights/report");
+  await context.addCookies([
+    { name: "synthetic_session", value: "not-a-real-session", url: page.url() },
+  ]);
   await page.getByRole("button", { name: "本人已满14周岁" }).click();
   await expect(
     page.getByRole("button", { name: "匿名举报", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   anonymousAllowed = true;
   await page.reload();
   await page.getByRole("button", { name: "本人已满14周岁" }).click();
