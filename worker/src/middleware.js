@@ -243,7 +243,7 @@ export async function withAuth(request, env) {
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch, EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_policy_migrated'), '0') AS auth_policy_marker, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_voluntary_passkeys_started'), '0') AS voluntary_passkey_marker FROM users WHERE id = ?",
+    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch, EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_policy_migrated'), '0') AS auth_policy_marker, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_voluntary_passkeys_started'), '0') AS voluntary_passkey_marker, COALESCE((SELECT config_value FROM system_config WHERE config_key='auth_voluntary_totp_started'),'0') AS voluntary_totp_marker FROM users WHERE id = ?",
   )
     .bind(payload.userId)
     .first();
@@ -263,9 +263,15 @@ export async function withAuth(request, env) {
   const {
     auth_policy_marker: marker,
     voluntary_passkey_marker: voluntary,
+    voluntary_totp_marker: voluntaryTotp,
     ...identity
   } = user;
-  const enforcement = await centralSessionActive(env, marker, voluntary);
+  const enforcement = await centralSessionActive(
+    env,
+    marker,
+    voluntary,
+    voluntaryTotp,
+  );
   if (enforcement && sensitivePurpose(request))
     return { error: "此操作需要近期身份确认", status: 401 };
   if (!(await legacyPolicyPermits(env, identity, enforcement)))

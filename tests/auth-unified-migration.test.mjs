@@ -14,6 +14,7 @@ const migrations = [
   "migration-auth-password-blocklist.sql",
   "migration-roster-identity-policy.sql",
   "migration-auth-voluntary-passkeys.sql",
+  "migration-auth-voluntary-totp.sql",
 ];
 const known = [
   "users",
@@ -65,6 +66,9 @@ function snapshot(db, names) {
             "auth_voluntary_passkeys_started",
             "auth_voluntary_passkeys_enrollment",
             "auth_voluntary_passkeys_decision",
+            "auth_voluntary_totp_started",
+            "auth_voluntary_totp_enrollment",
+            "auth_voluntary_totp_decision",
           ].includes(row.config_key),
       )
       .map((row) => JSON.stringify(row))

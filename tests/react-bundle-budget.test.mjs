@@ -11,7 +11,8 @@ import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
 import {
   beforeJointSyncRouteLimit as reviewedRouteLimit,
   beforeVoluntaryPasskeyRouteLimit as finalReviewedRouteLimit,
-  reviewedRouteLimit as voluntaryReviewedRouteLimit,
+  beforeVoluntaryTotpRouteLimit as voluntaryReviewedRouteLimit,
+  reviewedRouteLimit as totpReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -853,4 +854,48 @@ test("voluntary passkey confirmation only calibrates measured existing paths and
       voluntaryReviewedRouteLimit(policy, ["unrelated"], metric),
       finalReviewedRouteLimit(policy, ["unrelated"], metric),
     );
+});
+
+test("voluntary TOTP applies only four measured raw caps and preserves all compressed and generic limits", () => {
+  const policy = JSON.parse(
+    fs.readFileSync(
+      new URL(
+        "../frontend/performance-business-budget.candidate.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const revision = policy.reviewedVoluntaryTotpHeadroom;
+  assert.equal(revision.routes.length, 4);
+  const metric = "largestDynamicRouteRawBytes";
+  for (const route of revision.routes) {
+    assert.deepEqual(Object.keys(route.limits), [metric]);
+    assert.equal(
+      voluntaryReviewedRouteLimit(policy, route.path, metric),
+      route.previousLimits[metric],
+    );
+    assert.equal(
+      totpReviewedRouteLimit(policy, route.path, metric),
+      Math.ceil(route.observed[metric] / 50) * 50,
+    );
+    assert.ok(route.observed[metric] - route.previousLimits[metric] < 200);
+    for (const compressed of [
+      "largestDynamicRouteGzipBytes",
+      "largestDynamicRouteBrotliBytes",
+    ])
+      assert.equal(
+        totpReviewedRouteLimit(policy, route.path, compressed),
+        voluntaryReviewedRouteLimit(policy, route.path, compressed),
+      );
+    const tampered = structuredClone(policy);
+    tampered.reviewedVoluntaryTotpHeadroom.routes.find(
+      (other) => JSON.stringify(other.path) === JSON.stringify(route.path),
+    ).limits[metric] += 50;
+    assert.throws(() => totpReviewedRouteLimit(tampered, route.path, metric));
+  }
+  assert.equal(
+    totpReviewedRouteLimit(policy, ["unrelated"], metric),
+    voluntaryReviewedRouteLimit(policy, ["unrelated"], metric),
+  );
 });

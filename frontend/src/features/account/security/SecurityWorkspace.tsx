@@ -145,9 +145,11 @@ export default function SecurityWorkspace({
     gcTime: 0,
   });
   const enabled = query.data?.available;
+  const voluntary = enabled?.voluntaryPasskeys || enabled?.voluntaryTotp;
   const [dialog, setDialog] = useState<ActionDialog | null>(null),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
+    [reloginAfterCodes, setReloginAfterCodes] = useState(false),
     [reauthSecondFactor, setReauthSecondFactor] = useState(false),
     [preferPassword, setPreferPassword] = useState(false),
     [emailHumanToken, setEmailHumanToken] = useState(""),
@@ -204,7 +206,7 @@ export default function SecurityWorkspace({
     queryKey: [...baseKey, "social"],
     queryFn: ({ signal }) =>
       request!("/api/auth/social/accounts", socialSchema, { signal }),
-    enabled: !!request && !!query.data && !enabled?.voluntaryPasskeys,
+    enabled: !!request && !!query.data && !voluntary,
     retry: false,
     gcTime: 0,
   });
@@ -222,6 +224,8 @@ export default function SecurityWorkspace({
     gcTime: 0,
   });
   function open(next: ActionDialog | null) {
+    if (!next && reloginAfterCodes) void signOut();
+    setReloginAfterCodes(false);
     setPreferPassword(false);
     setDialog(next);
     setNotice("");
@@ -239,7 +243,7 @@ export default function SecurityWorkspace({
       query.refetch(),
       sessions.refetch(),
       trusted.refetch(),
-      ...(!enabled?.voluntaryPasskeys ? [social.refetch()] : []),
+      ...(!voluntary ? [social.refetch()] : []),
       events.refetch(),
       ...(enabled?.passkey ? [passkeys.refetch()] : []),
     ]);
@@ -258,6 +262,24 @@ export default function SecurityWorkspace({
         open({ kind: "reauth", title: "用密码确认身份" });
         setPreferPassword(true);
         setNotice("撤销最后一把需先用密码确认，确认后重试。");
+      } else if (
+        (error as { code?: string }).code ===
+        "PASSKEY_STRONG_ALTERNATIVE_REQUIRED"
+      ) {
+        setNotice("须保留至少一把通行密钥作为安全恢复途径。");
+      } else if (
+        (error as { code?: string }).code === "STRONG_FACTOR_REQUIRED" &&
+        enabled?.voluntaryTotp &&
+        dialog?.kind === "totp"
+      ) {
+        open({ kind: "reauth", title: "用通行密钥确认身份" });
+        setNotice("职员须先登记通行密钥并确认身份。");
+      } else if (
+        (error as { code?: string }).code ===
+        "TOTP_FACTOR_CONFIRMATION_REQUIRED"
+      ) {
+        open({ kind: "reauth", title: "确认认证方式" });
+        setNotice("请用密码和动态验证码，或保留的通行密钥确认后重试。");
       } else if ((error as { code?: string }).code === "REAUTH_REQUIRED") {
         open({ kind: "reauth", title: "重新确认身份" });
         setNotice("确认身份后，请重新执行原操作。");
@@ -324,17 +346,31 @@ export default function SecurityWorkspace({
           }
           const result = await request(
             "/api/auth/mfa/totp/enable",
-            z.extend(codesSchema, { ok: z.literal(true) }),
+            z.extend(codesSchema, {
+              ok: z.literal(true),
+              reloginRequired: z.optional(z.boolean()),
+            }),
             json({ transactionId: setup.transactionId, code }),
           );
           setSetup(null);
           setCodes(result.recoveryCodes);
-          await refresh();
+          if (result.reloginRequired) setReloginAfterCodes(true);
+          else await refresh();
           return;
         }
-        case "totp-disable":
-          await request("/api/auth/mfa/totp", okSchema, { method: "DELETE" });
+        case "totp-disable": {
+          const result = await request(
+            "/api/auth/mfa/totp",
+            z.extend(okSchema, { reloginRequired: z.optional(z.boolean()) }),
+            { method: "DELETE" },
+          );
+          if (result.reloginRequired) {
+            open(null);
+            await signOut();
+            return;
+          }
           break;
+        }
         case "recovery":
           setCodes(
             (
@@ -543,31 +579,35 @@ export default function SecurityWorkspace({
                   title="动态验证码"
                   detail={
                     query.data.mfa.totpEnabled
-                      ? enabled?.totp
-                        ? "已启用"
-                        : "已登记 · 新登记未开放"
-                      : enabled?.totp
+                      ? enabled?.voluntaryTotp
+                        ? "密码登录需动态验证码"
+                        : enabled?.totp
+                          ? "已启用"
+                          : "已登记 · 新登记未开放"
+                      : enabled?.totp && enabled.totpRegistration !== false
                         ? "未启用"
                         : "当前未开放"
                   }
                 >
-                  {enabled?.totp && (
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        open({
-                          kind: query.data.mfa.totpEnabled
-                            ? "totp-disable"
-                            : "totp",
-                          title: query.data.mfa.totpEnabled
-                            ? "停用动态验证码"
-                            : "绑定动态验证码",
-                        })
-                      }
-                    >
-                      {query.data.mfa.totpEnabled ? "停用" : "设置"}
-                    </Button>
-                  )}
+                  {enabled?.totp &&
+                    (query.data.mfa.totpEnabled ||
+                      enabled.totpRegistration !== false) && (
+                      <Button
+                        variant="outline"
+                        onClick={() =>
+                          open({
+                            kind: query.data.mfa.totpEnabled
+                              ? "totp-disable"
+                              : "totp",
+                            title: query.data.mfa.totpEnabled
+                              ? "停用动态验证码"
+                              : "绑定动态验证码",
+                          })
+                        }
+                      >
+                        {query.data.mfa.totpEnabled ? "停用" : "设置"}
+                      </Button>
+                    )}
                 </Row>
                 <Row
                   title="邮箱"
@@ -673,7 +713,7 @@ export default function SecurityWorkspace({
               ))}
             </Panel>
           )}
-          {!enabled?.voluntaryPasskeys && (
+          {!voluntary && (
             <Panel
               heading="第三方账户"
               description="仅显示已配置的提供商，不自动关联同邮箱的其他账户。"
@@ -862,6 +902,13 @@ export default function SecurityWorkspace({
                 />
               </label>
             )}
+            {dialog.kind === "totp" && enabled?.voluntaryTotp && !setup && (
+              <p>
+                启用后密码登录须动态验证码；已登记通行密钥仍可安全登录。请保存恢复代码并重新登录。
+                {snapshot.identity?.role !== "user" &&
+                  "职员须保留已登记通行密钥；恢复码不支持职员在线恢复。"}
+              </p>
+            )}
             {dialog.kind === "totp" && setup && (
               <>
                 <p>请用验证器扫描二维码，或手动输入密钥。</p>
@@ -880,7 +927,10 @@ export default function SecurityWorkspace({
             )}
             {codes && (
               <>
-                <p>请安全保存下列一次性恢复代码。关闭后无法再次查看。</p>
+                <p>
+                  请安全保存一次性恢复代码，关闭后无法再查看。
+                  {reloginAfterCodes && "保存后请重新登录。"}
+                </p>
                 <ul className="security-code">
                   {codes.map((value, index) => (
                     <li key={index}>{value}</li>

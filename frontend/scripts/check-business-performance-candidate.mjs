@@ -1567,12 +1567,129 @@ function validateVoluntaryPasskeyRevision(config) {
   );
   return revision.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforeVoluntaryTotpRouteLimit(config, path, metric) {
   const previous = beforeVoluntaryPasskeyRouteLimit(config, path, metric);
   const revision = validateVoluntaryPasskeyRevision(config).find((route) =>
     samePath(path, route.path),
   );
   if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      measured - previous < 200 &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      (limit - previous) / previous < 0.01,
+  );
+  return limit;
+}
+
+const reviewedVoluntaryTotp = {
+  baseCommit: "fbd6748014f6b86da04109f425c1a5813a10d961",
+  measuredSourceTree: "491dc1aeddaa6b2ef3ba9b062a10c9b51c8de107",
+  scope:
+    "Voluntary TOTP security-detail capabilities; four existing dynamic raw metrics only; Node 24.24.0 actual measurement; no compression or generic limit change.",
+  routes: [
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteRawBytes: 404850,
+      },
+      observed: {
+        largestDynamicRouteRawBytes: 404887,
+      },
+      limits: {
+        largestDynamicRouteRawBytes: 404900,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteRawBytes: 400450,
+      },
+      observed: {
+        largestDynamicRouteRawBytes: 400493,
+      },
+      limits: {
+        largestDynamicRouteRawBytes: 400500,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteRawBytes: 400650,
+      },
+      observed: {
+        largestDynamicRouteRawBytes: 400699,
+      },
+      limits: {
+        largestDynamicRouteRawBytes: 400700,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteRawBytes: 396250,
+      },
+      observed: {
+        largestDynamicRouteRawBytes: 396305,
+      },
+      limits: {
+        largestDynamicRouteRawBytes: 396350,
+      },
+    },
+  ],
+};
+function validateVoluntaryTotpRevision(config) {
+  const revision = config.reviewedVoluntaryTotpHeadroom;
+  assert.deepEqual(
+    revision,
+    reviewedVoluntaryTotp,
+    "unreviewed voluntary TOTP route or metric",
+  );
+  return revision.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeVoluntaryTotpRouteLimit(config, path, metric);
+  const revision = validateVoluntaryTotpRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(metric, "largestDynamicRouteRawBytes");
   assert.equal(previous, revision.previousLimits[metric]);
   const measured = revision.observed[metric],
     limit = revision.limits[metric];
@@ -1661,6 +1778,16 @@ function check(evidenceSource) {
   );
   const routes = report.dynamicRoutes;
   const entries = new Set(routes.map((route) => route.entry));
+  for (const reviewed of validateVoluntaryTotpRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed voluntary TOTP route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
   for (const reviewed of validateVoluntaryPasskeyRevision(config)) {
     assert.equal(
       routes.filter((route) =>

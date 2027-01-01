@@ -1,4 +1,10 @@
-import { totpAvailable, recoveryAvailable } from "./factors.js";
+import {
+  totpAvailable,
+  recoveryAvailable,
+  getTotpPolicy,
+  totpRecoveryAvailable,
+  recoveryCodeCount,
+} from "./factors.js";
 import { emailOtpAvailable } from "./email.js";
 import { availableSocialProviders } from "./social.js";
 import { jsonResponse, errorResponse } from "../utils.js";
@@ -13,6 +19,7 @@ import {
   authPolicyEnforced,
   centralSessionActive,
   voluntaryPasskeyStage,
+  voluntaryTotpStage,
   passkeyCredentialStage,
   sameOriginMutation,
 } from "./session-store.js";
@@ -97,11 +104,7 @@ export async function checkNewPassword(env, password) {
 }
 
 async function policyFor(env, user) {
-  const totp = await env.DB.prepare(
-    "SELECT user_id FROM auth_totp WHERE user_id=? AND revoked_at IS NULL",
-  )
-    .bind(user.id)
-    .first();
+  const totpScope = await getTotpPolicy(env, user.id);
   const { table } = await passkeyCredentialStage(env);
   const passkeys = await env.DB.prepare(
     `SELECT COUNT(*) AS count FROM ${table} WHERE user_id=? AND revoked_at IS NULL`,
@@ -109,7 +112,8 @@ async function policyFor(env, user) {
     .bind(user.id)
     .first();
   return {
-    totpEnabled: Boolean(totp),
+    totpEnabled: Boolean(totpScope),
+    totpScope,
     passkeyCount: Number(passkeys?.count || 0),
     staffStrongRequired:
       env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" && user.role !== "user",
@@ -130,7 +134,10 @@ export async function canRevokeAuthenticationMethod(
     return false;
   const policy = await policyFor(env, user);
   return (
-    method !== "passkey" || !policy.staffStrongRequired || remainingCount > 0
+    method !== "passkey" ||
+    (!policy.staffStrongRequired &&
+      !(user.role !== "user" && policy.totpScope === "voluntary")) ||
+    remainingCount > 0
   );
 }
 export async function getAuthCapabilities(env, request) {
@@ -138,7 +145,10 @@ export async function getAuthCapabilities(env, request) {
   const voluntary = passwordPolicy
     ? { active: false, enrollmentOpen: false }
     : await voluntaryPasskeyStage(env);
-  const active = passwordPolicy || voluntary.active;
+  const voluntaryTotp = await voluntaryTotpStage(env);
+  const active = passwordPolicy || voluntary.active || voluntaryTotp.active;
+  const voluntaryTotpAvailable =
+    voluntaryTotp.active && (await totpRecoveryAvailable(env, "voluntary"));
   const phase = await passkeyCredentialStage(env);
   const passkeyAvailable = phase.available;
   const passkeyRegistration = phase.enrollmentOpen;
@@ -163,7 +173,13 @@ export async function getAuthCapabilities(env, request) {
     voluntaryPasskeys: phase.scope === "voluntary",
     passkeyRegistration:
       active && passkeyRegistration && origin === "https://history.qingran.vip",
-    totp: passwordPolicy && totpAvailable(env),
+    totp: (passwordPolicy && totpAvailable(env)) || voluntaryTotpAvailable,
+    voluntaryTotp: !passwordPolicy && voluntaryTotp.active,
+    totpRegistration:
+      (passwordPolicy && totpAvailable(env)) ||
+      (!passwordPolicy &&
+        voluntaryTotpAvailable &&
+        voluntaryTotp.enrollmentOpen),
     emailOtp: passwordPolicy && emailOtpAvailable(env) && turnstile,
     turnstile: {
       enabled: passwordPolicy && turnstile,
@@ -172,7 +188,8 @@ export async function getAuthCapabilities(env, request) {
       ...(turnstile ? { siteKey: env.AUTH_TURNSTILE_SITE_KEY } : {}),
     },
     socialProviders: passwordPolicy ? availableSocialProviders(env) : [],
-    recovery: passwordPolicy && recoveryAvailable(env),
+    recovery:
+      (passwordPolicy && recoveryAvailable(env)) || voluntaryTotpAvailable,
   };
 }
 export async function getPendingAuthentication(env, request, transactionId) {
@@ -343,6 +360,7 @@ export async function completeVerifiedAuthentication(
     reauthPurpose,
     credentialId,
     credentialStage = "global",
+    factorScope = "global",
   } = verifiedResult;
   if (
     !Number.isInteger(userId) ||
@@ -367,7 +385,7 @@ export async function completeVerifiedAuthentication(
       (credentialStage === "voluntary" &&
         (!phase.available ||
           policy.staffStrongRequired ||
-          policy.totpEnabled)) ||
+          policy.totpScope === "global")) ||
       !(await env.DB.prepare(
         `SELECT id FROM ${phase.table} WHERE id=? AND user_id=? AND revoked_at IS NULL`,
       )
@@ -401,6 +419,8 @@ export async function completeVerifiedAuthentication(
       pending.user_id !== userId ||
       pending.purpose !== purpose ||
       pending.metadata.epoch !== user.session_epoch ||
+      (pending.metadata.factorScope ?? "global") !== factorScope ||
+      policy.totpScope !== factorScope ||
       (purpose === "reauth" && pending.metadata.reauthPurpose !== reauthPurpose)
     )
       return errorResponse("认证请求已失效", 401);
@@ -452,6 +472,7 @@ export async function completeVerifiedAuthentication(
         primary: method,
         epoch: user.session_epoch,
         reauthPurpose: reauthPurpose ?? null,
+        factorScope: policy.totpScope,
       },
     });
     return jsonResponse(
@@ -462,12 +483,8 @@ export async function completeVerifiedAuthentication(
           "totp",
           ...(purpose === "login" &&
           user.role === "user" &&
-          recoveryAvailable(env) &&
-          (await env.DB.prepare(
-            "SELECT id FROM auth_recovery_codes WHERE user_id=? AND consumed_at IS NULL LIMIT 1",
-          )
-            .bind(userId)
-            .first())
+          (await totpRecoveryAvailable(env, policy.totpScope)) &&
+          (await recoveryCodeCount(env, userId, policy.totpScope)) > 0
             ? ["recovery_code"]
             : []),
         ],
@@ -587,7 +604,7 @@ export async function interactivePolicyPermits(env, auth) {
     auth.session.methods?.includes("voluntary_passkey") &&
     ((await authPolicyEnforced(env)) ||
       policy.staffStrongRequired ||
-      policy.totpEnabled)
+      policy.totpScope === "global")
   )
     return false;
   return (

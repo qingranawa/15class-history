@@ -1,3 +1,4 @@
+import { recoveryCodeCount } from "./factors.js";
 import { listSecurityNotices } from "./security-notices.js";
 import { takeAuthRate } from "../routes/auth.js";
 import { requireRecentAuthentication } from "./session-policy.js";
@@ -119,11 +120,7 @@ export async function handleSessionRoutes(request, env, path) {
       )
         .bind(user.id)
         .first(),
-      env.DB.prepare(
-        "SELECT COUNT(*) AS count FROM auth_recovery_codes WHERE user_id=? AND consumed_at IS NULL",
-      )
-        .bind(user.id)
-        .first(),
+      recoveryCodeCount(env, user.id, policy.totpScope),
     ]);
     const masked = email?.normalized_email
       ? email.normalized_email.slice(0, 1) +
@@ -136,7 +133,7 @@ export async function handleSessionRoutes(request, env, path) {
       mfa: {
         totpEnabled: policy.totpEnabled,
         passkeyCount: policy.passkeyCount,
-        recoveryCodesRemaining: Number(recovery?.count || 0),
+        recoveryCodesRemaining: recovery,
       },
       policy: {
         requiredMethods: policy.staffStrongRequired

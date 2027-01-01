@@ -11,7 +11,11 @@ import {
   getAuthTransaction,
   consumeAuthTransaction,
 } from "./transactions.js";
-import { sameOriginMutation, isUnifiedAuthEnabled } from "./session-store.js";
+import {
+  sameOriginMutation,
+  isUnifiedAuthEnabled,
+  voluntaryTotpStage,
+} from "./session-store.js";
 import { recordSecurityEvent } from "./security-events.js";
 import {
   digest,
@@ -455,6 +459,7 @@ async function resetPassword(request, env, body) {
     WHERE id=? AND role='user' AND is_active=1 AND deleted_at IS NULL
     AND EXISTS(SELECT 1 FROM auth_emails WHERE user_id=users.id AND normalized_email=?)
     AND NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=users.id AND revoked_at IS NULL)
+    ${(await voluntaryTotpStage(env)).active ? "AND NOT EXISTS(SELECT 1 FROM auth_voluntary_totp WHERE user_id=users.id AND revoked_at IS NULL)" : ""}
     AND NOT EXISTS(SELECT 1 FROM auth_passkeys WHERE user_id=users.id AND revoked_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM auth_voluntary_passkeys WHERE user_id=users.id AND revoked_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM auth_social_accounts WHERE user_id=users.id AND revoked_at IS NULL)`,
