@@ -19,6 +19,12 @@ import {
 } from "./transactions.js";
 import { recordSecurityEvent } from "./security-events.js";
 import { passwordKdfApproved } from "./password-kdf.js";
+import {
+  passwordScreeningMode,
+  officialScreeningPermitted,
+  screenOfficialPassword,
+  officialScreeningNotice,
+} from "./password-screening.js";
 const now = () => Math.floor(Date.now() / 1000);
 const pendingCookie = "__Host-history-auth-pending";
 const enrollmentCookie = "__Host-history-auth-enrollment";
@@ -47,6 +53,7 @@ export function validateNewPassword(password) {
 }
 // This gate is deliberately closed until a licensed, reviewed, local version is provisioned.
 export async function passwordBlocklistReady(env) {
+  if ((await passwordScreeningMode(env)) !== "offline") return false;
   const version = env.AUTH_PASSWORD_BLOCKLIST_VERSION;
   const sha = env.AUTH_PASSWORD_BLOCKLIST_SHA256;
   if (
@@ -73,11 +80,34 @@ export async function passwordBlocklistReady(env) {
     return false;
   }
 }
-export async function checkNewPassword(env, password) {
+export async function checkNewPassword(env, password, context = undefined) {
   const invalid = validateNewPassword(password);
   if (invalid) return { status: 400, message: invalid };
-  if (!passwordKdfApproved(env) || !(await passwordBlocklistReady(env)))
-    return { status: 503, message: "统一认证的密码设置暂不可用" };
+  const unavailable = { status: 503, message: "统一认证的密码设置暂不可用" };
+  if (!passwordKdfApproved(env)) return unavailable;
+  const mode = await passwordScreeningMode(env);
+  if (mode === "hibp-self-v1") {
+    if (env.AUTH_PASSWORD_BLOCKLIST_APPROVED !== "true" || !context)
+      return unavailable;
+    if (!(await officialScreeningPermitted(env, context)))
+      return {
+        status: 403,
+        message:
+          "尚未获得本次密码安全核验的适用隐私授权。" + officialScreeningNotice,
+      };
+    const hit = await screenOfficialPassword(password);
+    if (
+      hit === null ||
+      (await passwordScreeningMode(env)) !== "hibp-self-v1" ||
+      !(await officialScreeningPermitted(env, context))
+    )
+      return unavailable;
+    return hit
+      ? { status: 400, message: "请选择未被常见或已泄露密码记录收录的新密码" }
+      : null;
+  }
+  if (mode !== "offline" || !(await passwordBlocklistReady(env)))
+    return unavailable;
   // Compare the digest of the entire prospective secret locally. No password or digest leaves this service.
   try {
     const hit = await env.DB.prepare(

@@ -12,6 +12,7 @@ const migrations = [
   "migration-auth-email.sql",
   "migration-auth-social.sql",
   "migration-auth-password-blocklist.sql",
+  "migration-auth-password-screening-policy.sql",
   "migration-roster-identity-policy.sql",
 ];
 const known = [

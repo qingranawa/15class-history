@@ -18,7 +18,9 @@ import {
   completeVerifiedAuthentication,
   checkNewPassword,
   passwordKdfApproved,
+  requireRecentAuthentication,
 } from "../auth/session-policy.js";
+import { passwordScreeningMode } from "../auth/password-screening.js";
 import {
   authPolicyEnforced,
   createInteractiveSession,
@@ -283,7 +285,8 @@ export async function handleChangePassword(request, env) {
     return errorResponse("当前密码和新密码为必填项", 400);
   }
   const enforced = await authPolicyEnforced(env);
-  if (enforced) {
+  const screeningMode = enforced ? await passwordScreeningMode(env) : "offline";
+  if (enforced && screeningMode !== "hibp-self-v1") {
     if (!passwordKdfApproved(env))
       return errorResponse("统一认证的密码设置暂不可用", 503);
     const invalid = await checkNewPassword(env, body.newPassword);
@@ -296,6 +299,31 @@ export async function handleChangePassword(request, env) {
     return errorResponse("新密码不能与当前密码相同", 400);
   }
 
+  if (screeningMode === "hibp-self-v1") {
+    if (
+      env.AUTH_PASSWORD_BLOCKLIST_APPROVED !== "true" ||
+      !passwordKdfApproved(env)
+    )
+      return errorResponse("统一认证的密码设置暂不可用", 503);
+    if (auth.credentialType !== "interactive")
+      return errorResponse("请通过网站重新认证", 401);
+    const recent = await requireRecentAuthentication(
+      request,
+      env,
+      "credential_change",
+    );
+    if (recent.error) return errorResponse(recent.error, recent.status);
+    if (
+      !(await takeAuthRate(
+        env,
+        "password-screening-self",
+        String(auth.user.id),
+        5,
+      )) ||
+      !(await takeAuthRate(env, "password-screening-global", "all", 40))
+    )
+      return errorResponse("操作过于频繁，请稍后重试", 429);
+  }
   const user = await env.DB.prepare(
     "SELECT password_hash FROM users WHERE id = ?",
   )
@@ -315,7 +343,13 @@ export async function handleChangePassword(request, env) {
     // A verified versioned credential must never be rewritten as the legacy format.
     !passwordHashNeedsUpgrade(user.password_hash) ||
     (await authPolicyEnforced(env));
-  if (modern && !enforced) {
+  if (modern && screeningMode === "hibp-self-v1") {
+    const invalid = await checkNewPassword(env, body.newPassword, {
+      recentSelfUserId: auth.user.id,
+      noticeVersion: body.externalScreeningNoticeVersion,
+    });
+    if (invalid) return errorResponse(invalid.message, invalid.status);
+  } else if (modern && !enforced) {
     const invalid = await checkNewPassword(env, body.newPassword);
     if (invalid) return errorResponse(invalid.message, invalid.status);
   }
