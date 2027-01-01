@@ -1,4 +1,5 @@
-import { jsonResponse, parseBody, hashPassword } from "../utils.js";
+import { jsonResponse, parseBody } from "../utils.js";
+import { createAccountPassword, passwordKdfApproved } from "./password-kdf.js";
 import {
   completeVerifiedAuthentication,
   requireRecentAuthentication,
@@ -128,7 +129,7 @@ async function sendMail(env, email, code) {
 }
 const invalid = () => failure("验证码无效或已过期", 401, "INVALID_FACTOR");
 const notConfigured = () => failure("邮箱认证暂不可用", 403, "NOT_CONFIGURED");
-const resetApproved = (env) => env.AUTH_PASSWORD_KDF_APPROVED === "true";
+const resetApproved = passwordKdfApproved;
 const resetUnavailable = () =>
   failure("密码重置暂未开放", 403, "PASSWORD_KDF_NOT_APPROVED");
 const blocklistUnavailable = () =>
@@ -437,7 +438,15 @@ async function resetPassword(request, env, body) {
     !(await consumeAuthTransaction(env, input))
   )
     return invalid();
-  const hash = await hashPassword(body.newPassword, { modern: true });
+  const hash = await createAccountPassword(env, body.newPassword, {
+    modern: true,
+  });
+  if (hash === null)
+    return failure(
+      "密码设置暂不可用，请稍后重试",
+      503,
+      "PASSWORD_KDF_UNAVAILABLE",
+    );
   // Email is only a low-guarantee recovery channel. No account with a
   // stronger registered authenticator or committee role can take this path.
   // Check the policy again in the write itself to avoid a concurrent change.

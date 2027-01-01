@@ -1,3 +1,4 @@
+import { passwordKdfFixture } from "./helpers/auth-password-kdf-fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -292,6 +293,7 @@ for (const root of ["../worker/src/", "../functions/_lib/"])
           ...configs,
           AUTH_UNIFIED_ENABLED: "true",
           AUTH_PASSWORD_KDF_APPROVED: "true",
+          PASSWORD_KDF: passwordKdfFixture(),
           AUTH_PASSWORD_BLOCKLIST_APPROVED: "true",
           AUTH_PASSWORD_BLOCKLIST_VERSION: "synthetic-v1",
           AUTH_PASSWORD_BLOCKLIST_SHA256: "ab".repeat(32),

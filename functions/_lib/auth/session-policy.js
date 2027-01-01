@@ -18,6 +18,7 @@ import {
   consumeAuthTransaction,
 } from "./transactions.js";
 import { recordSecurityEvent } from "./security-events.js";
+import { passwordKdfApproved } from "./password-kdf.js";
 const now = () => Math.floor(Date.now() / 1000);
 const pendingCookie = "__Host-history-auth-pending";
 const enrollmentCookie = "__Host-history-auth-enrollment";
@@ -28,9 +29,7 @@ const validPurposes = new Set([
   "mcp_authorization",
   "publication",
 ]);
-export function passwordKdfApproved(env) {
-  return env.AUTH_PASSWORD_KDF_APPROVED === "true";
-}
+export { passwordKdfApproved };
 export function validateNewPassword(password) {
   if (
     typeof password !== "string" ||

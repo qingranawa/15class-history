@@ -11,7 +11,10 @@ const PROFILE = Object.freeze({
 });
 const STORED = /^scrypt-v1:([a-f0-9]{32}):([a-f0-9]{64})$/;
 const validInput = (value) =>
-  typeof value === "string" && value.length > 0 && value.length <= 128;
+  typeof value === "string" &&
+  value.length > 0 &&
+  value.length <= 256 &&
+  Array.from(value).length <= 128;
 
 function derive(password, salt) {
   return new Promise((resolve, reject) => {

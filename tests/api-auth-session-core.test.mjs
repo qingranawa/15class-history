@@ -1,3 +1,4 @@
+import { passwordKdfFixture } from "./helpers/auth-password-kdf-fixture.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -395,8 +396,12 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
     root +
       " unapproved modern KDF does not interrupt existing account login or permit weaker new writes",
     async () => {
-      const { hashPassword, verifyPassword, passwordHashNeedsUpgrade } =
-        await import(root + "utils.js");
+      const { hashPassword, passwordHashNeedsUpgrade } = await import(
+        root + "utils.js"
+      );
+      const { verifyAccountPassword } = await import(
+        root + "auth/password-kdf.js"
+      );
       const { handleLogin, handleRegister } = await import(
         root + "routes/auth.js"
       );
@@ -470,19 +475,47 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
           false,
         );
         env.AUTH_PASSWORD_KDF_APPROVED = "true";
+        assert.equal(
+          (await getAuthCapabilities(env, request("/api/auth/register", {})))
+            .passwordKdfApproved,
+          false,
+        );
+        env.PASSWORD_KDF = {
+          getByName() {
+            return {
+              async createCredential() {
+                throw new Error("synthetic service unavailable");
+              },
+            };
+          },
+        };
+        assert.equal((await login()).status, 200);
+        assert.equal(
+          DB.database
+            .prepare("SELECT password_hash FROM users WHERE id=1")
+            .get().password_hash,
+          old,
+        );
+        env.PASSWORD_KDF = passwordKdfFixture();
         const upgraded = await login();
         assert.equal(upgraded.status, 200);
         const modern = DB.database
           .prepare("SELECT password_hash FROM users WHERE id=1")
           .get().password_hash;
         assert.equal(passwordHashNeedsUpgrade(modern), false);
+        assert.match(modern, /^scrypt-v1:/);
         assert.equal(
-          await verifyPassword("synthetic login password", modern),
+          await verifyAccountPassword(env, "synthetic login password", modern),
           true,
         );
         env.AUTH_PASSWORD_KDF_APPROVED = "false";
         const modernLogin = await login();
         assert.equal(modernLogin.status, 200);
+        const retainedBinding = env.PASSWORD_KDF;
+        delete env.PASSWORD_KDF;
+        assert.equal((await login()).status, 503);
+        env.PASSWORD_KDF = retainedBinding;
+        assert.equal((await login()).status, 200);
         assert.equal(
           DB.database
             .prepare("SELECT password_hash FROM users WHERE id=1")
@@ -534,6 +567,7 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
           DB,
           AUTH_UNIFIED_ENABLED: "true",
           AUTH_PASSWORD_KDF_APPROVED: "true",
+          PASSWORD_KDF: passwordKdfFixture(),
           AUTH_PASSWORD_BLOCKLIST_APPROVED: "true",
           AUTH_PASSWORD_BLOCKLIST_VERSION: "synthetic-test-v1",
           AUTH_PASSWORD_BLOCKLIST_SHA256: "a".repeat(64),

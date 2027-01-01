@@ -15,7 +15,9 @@ import {
 } from "../functions/_lib/auth/session-policy.js";
 import { getAuthCapabilities as workerCapabilities } from "../worker/src/auth/session-policy.js";
 import { readInteractiveSession } from "../functions/_lib/auth/session-store.js";
-import { hashPassword, verifyPassword } from "../functions/_lib/utils.js";
+import { hashPassword } from "../functions/_lib/utils.js";
+import { verifyAccountPassword } from "../functions/_lib/auth/password-kdf.js";
+import { passwordKdfFixture } from "./helpers/auth-password-kdf-fixture.mjs";
 const base = "https://history.qingran.vip";
 const now = () => Math.floor(Date.now() / 1000);
 const contents = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
@@ -59,6 +61,7 @@ const config = (DB) => ({
   AUTH_RECOVERY_REBIND_ENABLED: "true",
   AUTH_EMAIL_OTP_ENABLED: "true",
   AUTH_PASSWORD_KDF_APPROVED: "true",
+  PASSWORD_KDF: passwordKdfFixture(),
   AUTH_PASSWORD_BLOCKLIST_APPROVED: "true",
   AUTH_PASSWORD_BLOCKLIST_VERSION: "fixture-v1",
   AUTH_PASSWORD_BLOCKLIST_SHA256: "12".repeat(32),
@@ -838,9 +841,10 @@ test("anonymous verified email resets only ordinary unprotected account; no sess
       "SELECT password_hash,session_epoch FROM users WHERE id=1",
     ).first();
     assert.equal(account.session_epoch, 1);
-    assert.match(account.password_hash, /^pbkdf2-sha256:600000:/);
+    assert.match(account.password_hash, /^scrypt-v1:/);
     assert.equal(
-      await verifyPassword(
+      await verifyAccountPassword(
+        env,
         "a new synthetic phrase 2026",
         account.password_hash,
       ),
@@ -1407,7 +1411,7 @@ test("email password reset requires explicit KDF approval at start, verification
     const account = await DB.prepare(
       "SELECT password_hash,session_epoch FROM users WHERE id=1",
     ).first();
-    assert.match(account.password_hash, /^pbkdf2-sha256:600000:/);
+    assert.match(account.password_hash, /^scrypt-v1:/);
     assert.equal(account.session_epoch, 1);
   } finally {
     globalThis.fetch = originalFetch;
@@ -1487,6 +1491,24 @@ for (const [target, routes, utils] of [
       );
       assert.equal(verified.status, 200);
       const newPassword = "ordinary synthetic updated password phrase";
+      env.AUTH_PASSWORD_KDF_APPROVED = "false";
+      const paused = await handleChangePassword(
+        req(
+          "/api/auth/password",
+          { currentPassword: input.password, newPassword },
+          session,
+          "PUT",
+        ),
+        env,
+      );
+      assert.equal(paused.status, 503);
+      assert.equal(
+        DB.database
+          .prepare("SELECT password_hash FROM users WHERE id=?")
+          .get(created.id).password_hash,
+        stored.password_hash,
+      );
+      env.AUTH_PASSWORD_KDF_APPROVED = "true";
       const changed = await handleChangePassword(
         req(
           "/api/auth/password",

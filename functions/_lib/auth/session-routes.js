@@ -1,17 +1,13 @@
 import { listSecurityNotices } from "./security-notices.js";
 import { takeAuthRate } from "../routes/auth.js";
 import { requireRecentAuthentication } from "./session-policy.js";
+import { verifyAccountPassword } from "./password-kdf.js";
 import {
   createAuthTransaction,
   getAuthTransaction,
   consumeAuthTransaction,
 } from "./transactions.js";
-import {
-  jsonResponse,
-  errorResponse,
-  parseBody,
-  verifyPassword,
-} from "../utils.js";
+import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 import {
   authPolicyEnforced,
   readInteractiveSession,
@@ -90,8 +86,15 @@ export async function handleSessionRoutes(request, env, path) {
     )
       .bind(user.id)
       .first();
-    if (!row || !(await verifyPassword(body.proof, row.password_hash)))
-      return errorResponse("身份确认失败", 401);
+    if (!row) return errorResponse("身份确认失败", 401);
+    const valid = await verifyAccountPassword(
+      env,
+      body.proof,
+      row.password_hash,
+    );
+    if (valid === null)
+      return errorResponse("密码验证暂不可用，请稍后重试", 503);
+    if (!valid) return errorResponse("身份确认失败", 401);
     return completeVerifiedAuthentication(env, request, {
       userId: user.id,
       method: "password",
