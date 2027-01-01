@@ -13,6 +13,7 @@ async function fixture(
   page: Page,
   signedIn: boolean,
   dynamicCallback?: { registered: string; displayed: string },
+  recentConfirmation: boolean | "late" = false,
 ) {
   if (signedIn)
     await page.addInitScript(
@@ -21,6 +22,7 @@ async function fixture(
     );
   const decisions: boolean[] = [];
   let revoked = false;
+  let confirmed = false;
   await page.route("https://client.invalid/**", (route) =>
     route.fulfill({ body: "synthetic callback" }),
   );
@@ -55,6 +57,32 @@ async function fixture(
             },
           },
         });
+      if (recentConfirmation && path === "/api/auth/reauth/start") {
+        expect(req.postDataJSON().purpose).toBe("mcp_authorization");
+        return route.fulfill({
+          json: {
+            transactionId: "synthetic-reauth",
+            expiresAt: Math.floor(Date.now() / 1000) + 120,
+            methods: ["password"],
+          },
+        });
+      }
+      if (recentConfirmation && path === "/api/auth/reauth/verify") {
+        expect(req.postDataJSON().method).toBe("password");
+        return route.fulfill({
+          json: {
+            status: "requires_factor",
+            transactionId: "synthetic-factor",
+            expiresAt: Math.floor(Date.now() / 1000) + 120,
+            methods: ["totp"],
+          },
+        });
+      }
+      if (recentConfirmation && path === "/api/auth/mfa/totp/verify") {
+        expect(req.postDataJSON().transactionId).toBe("synthetic-factor");
+        confirmed = true;
+        return route.fulfill({ json: { ok: true } });
+      }
       if (path === consentPath) {
         expect(req.headers().authorization).toBe("Bearer " + token);
         if (req.method() === "GET")
@@ -63,6 +91,9 @@ async function fixture(
               client_name: "Synthetic Agent",
               scope: "history:guide",
               expires_at: Math.floor(Date.now() / 1000) + 600,
+              ...(recentConfirmation === true
+                ? { recent_confirmation_required: true }
+                : {}),
               redirect_origin: dynamicCallback
                 ? new URL(dynamicCallback.registered).origin
                 : "https://client.invalid",
@@ -74,6 +105,16 @@ async function fixture(
                 : {}),
             },
           });
+        if (recentConfirmation === "late" && !confirmed)
+          return route.fulfill({
+            status: 401,
+            json: {
+              error: "近期身份确认已失效",
+              code: "REAUTH_REQUIRED",
+              purpose: "mcp_authorization",
+            },
+          });
+        if (recentConfirmation) expect(confirmed).toBe(true);
         decisions.push(req.postDataJSON().approve);
         const suffix = decisions.at(-1)
           ? "code=" + "b".repeat(64)
@@ -577,3 +618,46 @@ for (const displayed of [
     },
   );
 }
+
+test("explicit Agent consent waits for normal purpose-specific password and TOTP confirmation and a separate final decision", async ({
+  page,
+}) => {
+  const { decisions } = await fixture(page, true, undefined, true);
+  await page.goto(requestPath);
+  await expect(
+    page.getByText("Synthetic Agent", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "同意并连接" }).click();
+  expect(decisions).toEqual([]);
+  await page.getByRole("button", { name: "发起身份确认" }).click();
+  await page.getByLabel("当前密码").fill("synthetic fixture proof");
+  await page.getByRole("button", { name: "确认身份", exact: true }).click();
+  await page.getByLabel("动态验证码").fill("123456");
+  await page.getByRole("button", { name: "确认身份", exact: true }).click();
+  await expect(page.getByRole("button", { name: "同意并连接" })).toBeEnabled();
+  expect(decisions).toEqual([]);
+  await page.getByRole("button", { name: "同意并连接" }).click();
+  await expect(page).toHaveURL(/https:\/\/client.invalid\/callback\?code=/);
+  expect(decisions).toEqual([true]);
+});
+
+test("Agent consent recovers when the server newly requests confirmation after the consent page loaded", async ({
+  page,
+}) => {
+  const { decisions } = await fixture(page, true, undefined, "late");
+  await page.goto(requestPath);
+  await expect(
+    page.getByText("Synthetic Agent", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "同意并连接" }).click();
+  await page.getByRole("button", { name: "发起身份确认" }).click();
+  await page.getByLabel("当前密码").fill("synthetic fixture proof");
+  await page.getByRole("button", { name: "确认身份", exact: true }).click();
+  await page.getByLabel("动态验证码").fill("123456");
+  await page.getByRole("button", { name: "确认身份", exact: true }).click();
+  await expect(page.getByRole("button", { name: "同意并连接" })).toBeEnabled();
+  expect(decisions).toEqual([]);
+  await page.getByRole("button", { name: "同意并连接" }).click();
+  await expect(page).toHaveURL(/https:\/\/client.invalid\/callback\?code=/);
+  expect(decisions).toEqual([true]);
+});

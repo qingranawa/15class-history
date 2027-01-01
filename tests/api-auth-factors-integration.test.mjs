@@ -1414,3 +1414,266 @@ test("email password reset requires explicit KDF approval at start, verification
     DB.close();
   }
 });
+
+for (const [target, routes, utils] of [
+  ["Worker", "../worker/src/routes/auth.js", "../worker/src/utils.js"],
+  ["Pages", "../functions/_lib/routes/auth.js", "../functions/_lib/utils.js"],
+])
+  test(`${target} ordinary registration, login and password change remain available with both factors enabled and approved synthetic password policy`, async () => {
+    const DB = db();
+    try {
+      await user(DB, 1, "Chairperson");
+      const env = {
+        ...config(DB),
+        AUTH_PASSKEY_ENABLED: "true",
+        AUTH_EMAIL_OTP_ENABLED: "false",
+        AUTH_EMAIL_DELIVERY_APPROVED: "false",
+        JWT_SECRET: "synthetic-test-only-signing-key",
+      };
+      const { handleRegister, handleLogin, handleChangePassword } =
+        await import(routes);
+      const { handleSessionRoutes } = await import(
+        routes.replace("routes/auth.js", "auth/session-routes.js")
+      );
+      const { passwordHashNeedsUpgrade } = await import(utils);
+      const capabilities = await getAuthCapabilities(
+        env,
+        req("/api/auth/register"),
+      );
+      assert.equal(capabilities.passkey, true);
+      assert.equal(capabilities.totp, true);
+      assert.equal(capabilities.passwordWriteEnabled, true);
+      const input = {
+        username: "ordinary-factor-fixture",
+        password: "ordinary synthetic registration phrase",
+      };
+      const registered = await handleRegister(
+        req("/api/auth/register", input),
+        env,
+      );
+      assert.equal(registered.status, 201);
+      const created = await registered.json();
+      assert.equal(created.role, "user");
+      const stored = DB.database
+        .prepare("SELECT password_hash,role FROM users WHERE id=?")
+        .get(created.id);
+      assert.equal(stored.role, "user");
+      assert.equal(passwordHashNeedsUpgrade(stored.password_hash), false);
+      const loggedIn = await handleLogin(req("/api/auth/login", input), env);
+      assert.equal(loggedIn.status, 200);
+      assert.equal((await loggedIn.json()).status, "authenticated");
+      const session = extract(loggedIn, "__Host-history-session");
+      assert.ok(session);
+      const reauthPath = "/api/auth/reauth/start";
+      const started = await handleSessionRoutes(
+        req(reauthPath, { purpose: "credential_change" }, session),
+        env,
+        reauthPath,
+      );
+      assert.equal(started.status, 200);
+      const verifyPath = "/api/auth/reauth/verify";
+      const verified = await handleSessionRoutes(
+        req(
+          verifyPath,
+          {
+            transactionId: (await started.json()).transactionId,
+            method: "password",
+            proof: input.password,
+          },
+          session,
+        ),
+        env,
+        verifyPath,
+      );
+      assert.equal(verified.status, 200);
+      const newPassword = "ordinary synthetic updated password phrase";
+      const changed = await handleChangePassword(
+        req(
+          "/api/auth/password",
+          { currentPassword: input.password, newPassword },
+          session,
+          "PUT",
+        ),
+        env,
+      );
+      assert.equal(changed.status, 200);
+      const loggedInAgain = await handleLogin(
+        req("/api/auth/login", {
+          username: input.username,
+          password: newPassword,
+        }),
+        env,
+      );
+      assert.equal(loggedInAgain.status, 200);
+      assert.equal((await loggedInAgain.json()).status, "authenticated");
+      assert.equal(
+        DB.database.prepare("SELECT role FROM users WHERE id=?").get(created.id)
+          .role,
+        "user",
+      );
+    } finally {
+      DB.close();
+    }
+  });
+
+for (const [target, root, factor] of [
+  ["Worker", "../worker/src/", workerAuthFactors],
+  ["Pages", "../functions/_lib/", handleAuthFactors],
+])
+  test(`${target} existing ordinary TOTP account completes normal password change and factor sign-in again`, async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const DB = db();
+    try {
+      await user(DB, 1, "user");
+      const env = {
+        ...config(DB),
+        AUTH_PASSKEY_ENABLED: "true",
+        AUTH_EMAIL_OTP_ENABLED: "false",
+        AUTH_EMAIL_DELIVERY_APPROVED: "false",
+        JWT_SECRET: "synthetic-test-only-signing-key",
+      };
+      const { handleLogin, handleChangePassword } = await import(
+        root + "routes/auth.js"
+      );
+      const { handleSessionRoutes } = await import(
+        root + "auth/session-routes.js"
+      );
+      const password = "old fixture password phrase";
+      const newPassword = "ordinary synthetic replacement phrase";
+      const loginWithPassword = (value) =>
+        handleLogin(
+          req("/api/auth/login", { username: "fixture1", password: value }),
+          env,
+        );
+      const reauthenticate = async (cookie, value, secret) => {
+        const startPath = "/api/auth/reauth/start";
+        const start = await handleSessionRoutes(
+          req(startPath, { purpose: "credential_change" }, cookie),
+          env,
+          startPath,
+        );
+        assert.equal(start.status, 200);
+        const verifyPath = "/api/auth/reauth/verify";
+        const result = await handleSessionRoutes(
+          req(
+            verifyPath,
+            {
+              transactionId: (await start.json()).transactionId,
+              method: "password",
+              proof: value,
+            },
+            cookie,
+          ),
+          env,
+          verifyPath,
+        );
+        assert.equal(result.status, 200);
+        const outcome = await result.json();
+        if (secret) {
+          assert.equal(outcome.status, "requires_factor");
+          assert.ok(outcome.methods.includes("totp"));
+          const pendingCookie = extract(result, "__Host-history-auth-pending");
+          assert.ok(pendingCookie);
+          t.mock.timers.tick(31_000);
+          const factorPath = "/api/auth/mfa/totp/verify";
+          const stepUp = await factor(
+            req(
+              factorPath,
+              {
+                transactionId: outcome.transactionId,
+                code: await generate({ secret }),
+              },
+              [cookie, pendingCookie].join("; "),
+            ),
+            env,
+            factorPath,
+          );
+          assert.equal(stepUp.status, 200);
+        }
+      };
+      const initial = await loginWithPassword(password);
+      assert.equal(initial.status, 200);
+      const initialSession = extract(initial, "__Host-history-session");
+      assert.ok(initialSession);
+      await reauthenticate(initialSession, password);
+      const setupPath = "/api/auth/mfa/totp/setup";
+      const setup = await factor(
+        req(setupPath, {}, initialSession),
+        env,
+        setupPath,
+      );
+      assert.equal(setup.status, 200);
+      const enrollment = await setup.json();
+      const enablePath = "/api/auth/mfa/totp/enable";
+      const enabled = await factor(
+        req(
+          enablePath,
+          {
+            transactionId: enrollment.transactionId,
+            code: await generate({ secret: enrollment.manualKey }),
+          },
+          initialSession,
+        ),
+        env,
+        enablePath,
+      );
+      assert.equal(enabled.status, 200);
+      const normalFactorLogin = async (value) => {
+        t.mock.timers.tick(31_000);
+        const pending = await loginWithPassword(value);
+        assert.equal(pending.status, 200);
+        const body = await pending.json();
+        assert.equal(body.status, "requires_factor");
+        const pendingCookie = extract(pending, "__Host-history-auth-pending");
+        assert.ok(pendingCookie);
+        const verifyPath = "/api/auth/mfa/totp/verify";
+        const verified = await factor(
+          req(
+            verifyPath,
+            {
+              transactionId: body.transactionId,
+              code: await generate({ secret: enrollment.manualKey }),
+            },
+            pendingCookie,
+          ),
+          env,
+          verifyPath,
+        );
+        assert.equal(verified.status, 200);
+        assert.equal((await verified.json()).status, "authenticated");
+        const session = extract(verified, "__Host-history-session");
+        assert.ok(session);
+        return session;
+      };
+      const current = await normalFactorLogin(password);
+      await reauthenticate(current, password, enrollment.manualKey);
+      const changed = await handleChangePassword(
+        req(
+          "/api/auth/password",
+          { currentPassword: password, newPassword },
+          current,
+          "PUT",
+        ),
+        env,
+      );
+      assert.equal(
+        changed.status,
+        200,
+        JSON.stringify(await changed.clone().json()),
+      );
+      const final = await normalFactorLogin(newPassword);
+      assert.ok(final);
+      const state = DB.database
+        .prepare("SELECT role FROM users WHERE id=1")
+        .get();
+      assert.equal(state.role, "user");
+      assert.equal(
+        DB.database
+          .prepare("SELECT count(*) AS n FROM auth_totp WHERE user_id=1")
+          .get().n,
+        1,
+      );
+    } finally {
+      DB.close();
+    }
+  });

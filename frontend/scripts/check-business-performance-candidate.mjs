@@ -722,7 +722,7 @@ function validateFormalDeletionRevision(config) {
   );
   return revision.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+function beforeMcpAuthorizationRouteLimit(config, path, metric) {
   const previous = priorReviewedRouteLimit(config, path, metric);
   const deletion = validateFormalDeletionRevision(config).find((route) =>
     samePath(path, route.path),
@@ -737,6 +737,277 @@ export function reviewedRouteLimit(config, path, metric) {
     return limit;
   }
   return previous;
+}
+
+const reviewedMcpAuthorizationRoutes = [
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 139700,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 139762,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 139800,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteRawBytes: 404500,
+      largestDynamicRouteGzipBytes: 143250,
+      largestDynamicRouteBrotliBytes: 125250,
+    },
+    observed: {
+      largestDynamicRouteRawBytes: 404653,
+      largestDynamicRouteGzipBytes: 143474,
+      largestDynamicRouteBrotliBytes: 125372,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 404700,
+      largestDynamicRouteGzipBytes: 143500,
+      largestDynamicRouteBrotliBytes: 125400,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 137450,
+      largestDynamicRouteBrotliBytes: 120250,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 137530,
+      largestDynamicRouteBrotliBytes: 120344,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 137550,
+      largestDynamicRouteBrotliBytes: 120350,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/EditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteRawBytes: 400000,
+      largestDynamicRouteGzipBytes: 141200,
+      largestDynamicRouteBrotliBytes: 123500,
+    },
+    observed: {
+      largestDynamicRouteRawBytes: 400214,
+      largestDynamicRouteGzipBytes: 141242,
+      largestDynamicRouteBrotliBytes: 123537,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 400250,
+      largestDynamicRouteGzipBytes: 141250,
+      largestDynamicRouteBrotliBytes: 123550,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 137750,
+      largestDynamicRouteBrotliBytes: 120500,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 137964,
+      largestDynamicRouteBrotliBytes: 120661,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 138000,
+      largestDynamicRouteBrotliBytes: 120700,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteRawBytes: 400250,
+      largestDynamicRouteGzipBytes: 141500,
+      largestDynamicRouteBrotliBytes: 123750,
+    },
+    observed: {
+      largestDynamicRouteRawBytes: 400466,
+      largestDynamicRouteGzipBytes: 141676,
+      largestDynamicRouteBrotliBytes: 123854,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 400500,
+      largestDynamicRouteGzipBytes: 141700,
+      largestDynamicRouteBrotliBytes: 123900,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 135700,
+      largestDynamicRouteBrotliBytes: 118750,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 135732,
+      largestDynamicRouteBrotliBytes: 118826,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 135750,
+      largestDynamicRouteBrotliBytes: 118850,
+    },
+  },
+  {
+    path: [
+      "src/routes/admin.tsx",
+      "src/features/admin/AdminPage.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteRawBytes: 395750,
+      largestDynamicRouteGzipBytes: 139250,
+      largestDynamicRouteBrotliBytes: 122000,
+    },
+    observed: {
+      largestDynamicRouteRawBytes: 396027,
+      largestDynamicRouteGzipBytes: 139444,
+      largestDynamicRouteBrotliBytes: 122019,
+    },
+    limits: {
+      largestDynamicRouteRawBytes: 396050,
+      largestDynamicRouteGzipBytes: 139450,
+      largestDynamicRouteBrotliBytes: 122050,
+    },
+  },
+  {
+    path: [
+      "src/routes/editorial.tsx",
+      "src/features/editorial/PublicEditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationForm.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 137950,
+      largestDynamicRouteBrotliBytes: 120500,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 138097,
+      largestDynamicRouteBrotliBytes: 120574,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 138100,
+      largestDynamicRouteBrotliBytes: 120600,
+    },
+  },
+  {
+    path: [
+      "src/routes/editorial.tsx",
+      "src/features/editorial/PublicEditorialEntry.tsx",
+      "src/features/editorial/RecordWorkspace.tsx",
+      "src/features/editorial/RecordDetails.tsx",
+      "src/features/editorial/PublicationReauth.tsx",
+      "node_modules/@simplewebauthn/browser/esm/index.js",
+    ],
+    previousLimits: {
+      largestDynamicRouteGzipBytes: 135750,
+    },
+    observed: {
+      largestDynamicRouteGzipBytes: 135865,
+    },
+    limits: {
+      largestDynamicRouteGzipBytes: 135900,
+    },
+  },
+];
+function validateMcpAuthorizationRevision(config) {
+  const revision = config.reviewedMcpAuthorizationHeadroom;
+  sameKeys(
+    revision,
+    ["baseCommit", "measuredPatchSha256", "scope", "routes"],
+    "unexpected MCP authorization budget revision",
+  );
+  assert.equal(revision.baseCommit, "36c5ee403b1a24344b8abd134f123041276e4b48");
+  assert.equal(
+    revision.measuredPatchSha256,
+    "85e56978de1935b690db3d50ab53f7e6dcf50da2e2aa999de5049393e57b2817",
+  );
+  assert.deepEqual(
+    revision.routes,
+    reviewedMcpAuthorizationRoutes,
+    "unreviewed MCP authorization route or metric",
+  );
+  return revision.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeMcpAuthorizationRouteLimit(config, path, metric);
+  const revision = validateMcpAuthorizationRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      measured - previous <= 500 &&
+      limit >= measured &&
+      limit - measured <= 49 &&
+      (limit - previous) / previous < 0.01,
+  );
+  return limit;
 }
 
 function check(evidenceSource) {

@@ -238,7 +238,8 @@ export class SessionManager {
           ((path === "/api/auth/password" && init.method === "PUT") ||
             ((recentProofPurpose === "publication" ||
               recentProofPurpose === "permission_change" ||
-              recentProofPurpose === "data_delete") &&
+              recentProofPurpose === "data_delete" ||
+              recentProofPurpose === "mcp_authorization") &&
               init.method === "POST" &&
               [
                 "/api/auth/reauth/verify",
