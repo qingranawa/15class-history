@@ -345,9 +345,7 @@ test("后续审议绑定实际修订与摘要并记录结果，过期候选不�
   }
 });
 
-test("访问等级页面阻断正式史事扩大公开，单项导向修订及混合批量不部分执行", async ({
-  page,
-}) => {
+test("访问等级页面要求正式审议依据，混合批量不部分执行", async ({ page }) => {
   const fixture = await startAdminRecordFixture();
   const writes: string[] = [];
   try {
@@ -378,11 +376,9 @@ test("访问等级页面阻断正式史事扩大公开，单项导向修订及�
     await dialog.getByRole("combobox", { name: "目标访问等级" }).click();
     await page.getByRole("option", { name: "Lv.4", exact: true }).click();
     await expect(
-      dialog.getByRole("button", { name: "确认调整" }),
+      dialog.getByRole("button", { name: "提交审议申请" }),
     ).toBeDisabled();
-    await expect(
-      dialog.getByRole("link", { name: "前往史事修订申请 →" }),
-    ).toHaveAttribute("href", "/admin?tab=records&editRecord=10");
+    await expect(dialog.getByLabel("申请理由及依据")).toBeVisible();
     page.once("dialog", (confirmation) => confirmation.accept());
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await page.getByRole("checkbox", { name: "选择史事 #10" }).check();
@@ -391,7 +387,7 @@ test("访问等级页面阻断正式史事扩大公开，单项导向修订及�
     await page.getByRole("option", { name: "Lv.4", exact: true }).click();
     await page.getByRole("button", { name: "应用调整" }).click();
     await expect(
-      dialog.getByRole("button", { name: "确认调整" }),
+      dialog.getByRole("button", { name: "提交审议申请" }),
     ).toBeDisabled();
     await expect(
       dialog.getByText(/扩大正式史事的公开范围必须逐项提交独立审定/),
@@ -473,6 +469,86 @@ test("阅读版本保护性收紧直接生效，不修改正文及状态", async
   } finally {
     await page.unrouteAll({ behavior: "wait" });
     await page.close();
+    await fixture.close();
+  }
+});
+
+test("触屏权限扩展进入统一待审议队列，独立审核不直接改动史事", async ({
+  browser,
+  baseURL,
+}) => {
+  const fixture = await startAdminRecordFixture();
+  // Synthetic only: the independent reviewer has sufficient content clearance.
+  fixture.db.database.exec("UPDATE users SET access_level=5 WHERE id=3");
+  const first = await browser.newContext({
+    baseURL,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+  });
+  const second = await browser.newContext({
+    baseURL,
+    viewport: { width: 390, height: 844 },
+  });
+  try {
+    for (const [context, index] of [
+      [first, 0],
+      [second, 2],
+    ] as const) {
+      await context.addInitScript(
+        (token) => localStorage.setItem("admin_token", token),
+        fixture.tokens[index],
+      );
+      await context.route(
+        (url) => url.pathname.startsWith("/api/"),
+        async (route) => {
+          const u = new URL(route.request().url());
+          await route.fulfill({
+            response: await route.fetch({
+              url: fixture.url + u.pathname + u.search,
+            }),
+          });
+        },
+      );
+    }
+    const applicant = await first.newPage();
+    await applicant.goto("/admin?tab=access");
+    await applicant.getByRole("tab", { name: "史事访问等级" }).tap();
+    await applicant
+      .getByRole("row")
+      .filter({ hasText: "合成已发布史事" })
+      .getByRole("button", { name: "调整" })
+      .tap();
+    const dialog = applicant.getByRole("dialog", { name: "调整史事访问等级" });
+    await dialog.getByRole("combobox", { name: "目标访问等级" }).tap();
+    await applicant.getByRole("option", { name: "Lv.4", exact: true }).tap();
+    await dialog.getByLabel("申请理由及依据").fill("合成公开范围审议依据");
+    await dialog.getByRole("button", { name: "提交审议申请" }).tap();
+    await expect(applicant.getByText(/已提交.*审议/)).toBeVisible();
+    expect(
+      fixture.db.database
+        .prepare("SELECT access_level FROM records WHERE id=10")
+        .get(),
+    ).toMatchObject({ access_level: 5 });
+    const reviewer = await second.newPage();
+    await reviewer.goto("/admin?tab=review");
+    const inbox = reviewer.getByRole("region", { name: "治理审议队列" });
+    await expect(
+      inbox.getByText("合成已发布史事", { exact: true }),
+    ).toBeVisible();
+    await inbox.getByRole("combobox", { name: "审定结果" }).click();
+    await reviewer.getByRole("option", { name: "通过", exact: true }).click();
+    await inbox.getByLabel("实际决定或会议记录依据").fill("合成独立审定记录");
+    await inbox.getByLabel("已实际完成独立审查，并核实上述依据。").check();
+    await inbox.getByRole("button", { name: "登记审定结果" }).click();
+    await expect(inbox.getByText(/审定通过.*待执行/)).toBeVisible();
+    expect(
+      fixture.db.database
+        .prepare("SELECT access_level FROM records WHERE id=10")
+        .get(),
+    ).toMatchObject({ access_level: 5 });
+  } finally {
+    await first.close();
+    await second.close();
     await fixture.close();
   }
 });
