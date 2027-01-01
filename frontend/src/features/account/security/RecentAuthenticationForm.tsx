@@ -39,13 +39,15 @@ export default function RecentAuthenticationForm({
     typeof methodsSchema
   > | null>(null);
   const [second, setSecond] = useState(false);
+  const [preferPassword, setPreferPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
   const method = second
     ? "totp"
-    : transaction?.methods.includes("passkey")
+    : transaction?.methods.includes("passkey") &&
+        (!preferPassword || !transaction.methods.includes("password"))
       ? "passkey"
       : transaction?.methods.includes("password")
         ? "password"
@@ -161,6 +163,20 @@ export default function RecentAuthenticationForm({
       aria-label={label}
     >
       <p>{description}</p>
+      {transaction &&
+        !second &&
+        transaction.methods.includes("passkey") &&
+        transaction.methods.includes("password") && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => setPreferPassword(!preferPassword)}
+          >
+            {preferPassword ? "用通行密钥" : "改用密码"}
+          </Button>
+        )}
+
       {transaction && method === "password" && (
         <label>
           当前密码{" "}
@@ -182,7 +198,7 @@ export default function RecentAuthenticationForm({
           />
         </label>
       )}
-      {transaction && method === "passkey" && <p>使用已登记的通行密钥确认。</p>}
+      {transaction && method === "passkey" && <p>用已登记通行密钥确认。</p>}
       {transaction && !method && <p role="alert">当前没有可用的认证方式。</p>}
       {notice && <p role="alert">{notice}</p>}
       <Button type="submit" disabled={busy || (!!transaction && !method)}>

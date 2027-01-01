@@ -456,6 +456,7 @@ async function resetPassword(request, env, body) {
     AND EXISTS(SELECT 1 FROM auth_emails WHERE user_id=users.id AND normalized_email=?)
     AND NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=users.id AND revoked_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM auth_passkeys WHERE user_id=users.id AND revoked_at IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM auth_voluntary_passkeys WHERE user_id=users.id AND revoked_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM auth_social_accounts WHERE user_id=users.id AND revoked_at IS NULL)`,
   )
     .bind(hash, row.user_id, tx.metadata.email)

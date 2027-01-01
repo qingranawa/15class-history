@@ -1,6 +1,8 @@
 import { z } from "zod/mini";
 export const capabilitiesSchema = z.object({
   passkey: z.boolean(),
+  passkeyRegistration: z.optional(z.boolean()),
+  voluntaryPasskeys: z.optional(z.boolean()),
   totp: z.boolean(),
   emailOtp: z.boolean(),
   recovery: z.boolean(),
@@ -79,6 +81,7 @@ export function methodLabel(method: string) {
       {
         password: "密码",
         passkey: "通行密钥",
+        voluntary_passkey: "通行密钥（自愿）",
         totp: "动态验证码",
         email: "邮箱验证码",
         emailOtp: "邮箱验证码",

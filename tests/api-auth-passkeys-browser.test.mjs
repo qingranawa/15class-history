@@ -46,6 +46,7 @@ for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"]) {
       };
       const { createPasskeyHandler } = await import(root + "passkeys.js");
       const handler = createPasskeyHandler({
+        interactivePolicyPermits: async () => true,
         readInteractiveSession: async () => actor,
         requireRecentAuthentication: async () => actor,
         createAuthTransaction: async (_, input) => {

@@ -21,6 +21,7 @@ import {
 } from "../auth/session-policy.js";
 import {
   authPolicyEnforced,
+  centralSessionActive,
   createInteractiveSession,
 } from "../auth/session-store.js";
 const ASSIGNABLE_ROLES = [
@@ -97,8 +98,9 @@ export async function handleLogin(request, env) {
   if (valid === null) return errorResponse("密码验证暂不可用，请稍后重试", 503);
   if (!valid) return errorResponse("用户名或密码错误", 401);
 
-  if (await authPolicyEnforced(env)) {
+  if (await centralSessionActive(env)) {
     if (
+      (await authPolicyEnforced(env)) &&
       passwordKdfApproved(env) &&
       passwordHashNeedsUpgrade(user.password_hash)
     ) {
@@ -332,7 +334,7 @@ export async function handleChangePassword(request, env) {
     .bind(passwordHash, auth.user.id, user.password_hash)
     .first();
   if (!refreshed) return errorResponse("密码已变更，请重新登录后核对。", 409);
-  if (await authPolicyEnforced(env)) {
+  if (await centralSessionActive(env)) {
     try {
       await recordSecurityEvent(env, {
         userId: refreshed.id,
@@ -343,7 +345,7 @@ export async function handleChangePassword(request, env) {
     }
   }
   if (
-    (await authPolicyEnforced(env)) &&
+    (await centralSessionActive(env)) &&
     auth.credentialType === "interactive"
   ) {
     const issued = await createInteractiveSession(env, request, {
@@ -501,7 +503,7 @@ export async function handleUnbindRosterIdentity(request, env) {
   const userId = auth.user.id,
     examNo = auth.user.roster_exam_no;
   if (!examNo) return errorResponse("账户尚未绑定班级身份", 409);
-  const enforced = await authPolicyEnforced(env);
+  const enforced = await centralSessionActive(env);
   if (!enforced) {
     if (typeof body.currentPassword !== "string" || !body.currentPassword)
       return errorResponse("请确认当前账户密码", 400);

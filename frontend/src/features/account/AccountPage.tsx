@@ -272,6 +272,8 @@ function PasswordForm({
   const minPassword = capabilities?.passwordMinLength ?? 6,
     maxPassword = capabilities?.passwordMaxLength;
   const passwordWriteDisabled = capabilities?.passwordWriteEnabled === false;
+  const unified = capabilities?.unifiedAuth === true;
+  const [recentReady, setRecentReady] = useState(false);
   const validPassword = (value: string) =>
     Array.from(value).length >= minPassword &&
     (maxPassword == null || Array.from(value).length <= maxPassword);
@@ -285,7 +287,7 @@ function PasswordForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!request || passwordWriteDisabled) return;
+    if (!request || passwordWriteDisabled || (unified && !recentReady)) return;
     const form = event.currentTarget;
     const controller = operation.begin();
     if (!controller) return;
@@ -321,6 +323,7 @@ function PasswordForm({
       });
       if (!controller.signal.aborted) {
         form.reset();
+        setRecentReady(false);
         setValid(false);
         onDirty(false);
         replaceCurrentToken(saved.token);
@@ -336,6 +339,19 @@ function PasswordForm({
   }
   return (
     <>
+      {unified && !recentReady && request && !passwordWriteDisabled && (
+        <Suspense fallback={<p role="status">正在加载…</p>}>
+          <IdentityReauth
+            purpose="credential_change"
+            read={request}
+            label="修改密码前身份确认"
+            description="确认身份后再保存。"
+            failureNotice="尚未确认，密码未修改。"
+            confirmed={() => setRecentReady(true)}
+            cancel={() => setRecentReady(false)}
+          />
+        </Suspense>
+      )}
       <form
         className="account-form"
         method="post"
@@ -361,7 +377,14 @@ function PasswordForm({
             当前密码管理暂不可用，现有密码仍可正常登录。
           </p>
         )}
-        <fieldset disabled={pending || !request || passwordWriteDisabled}>
+        <fieldset
+          disabled={
+            pending ||
+            !request ||
+            passwordWriteDisabled ||
+            (unified && !recentReady)
+          }
+        >
           <label>
             当前密码
             <PasswordInput
@@ -394,7 +417,13 @@ function PasswordForm({
           <Button
             type="submit"
             size="lg"
-            disabled={!valid || pending || !request || passwordWriteDisabled}
+            disabled={
+              !valid ||
+              pending ||
+              !request ||
+              passwordWriteDisabled ||
+              (unified && !recentReady)
+            }
           >
             {pending ? "正在保存…" : "保存新密码"}
           </Button>
