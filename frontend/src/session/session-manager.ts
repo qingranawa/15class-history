@@ -5,6 +5,7 @@ import {
   ApiNetworkError,
   createApiClient,
   type ApiClient,
+  type ApiRequestInit,
 } from "../api/client.ts";
 import { appQueryClient, clearSessionQueries } from "../api/query-client.ts";
 import { isStaffRole } from "./staff-roles.ts";
@@ -29,10 +30,39 @@ export const sessionIdentitySchema = z.object({
 
 export type SessionIdentity = z.infer<typeof sessionIdentitySchema>;
 
-const loginResult = z.object({
-  token: z.string().check(z.trim(), z.minLength(1)),
-  user: z.object({ id: z.int().check(z.positive()) }),
+const legacyLoginResult = z.object({
+  token: z.string(),
+  user: z.object({ id: z.int() }),
 });
+const authenticatedOutcome = z.object({
+  status: z.literal("authenticated"),
+  user: z.object({
+    id: z.int(),
+    username: z.string(),
+    role: z.string(),
+    accessLevel: z.int(),
+  }),
+  session: z.object({
+    id: z.string(),
+    authenticatedAt: z.int(),
+    expiresAt: z.int(),
+    methods: z.array(z.string()),
+    assurance: z.string(),
+  }),
+  redirectTo: z.optional(z.string()),
+});
+const pendingOutcome = z.object({
+  status: z.union([
+    z.literal("requires_factor"),
+    z.literal("requires_enrollment"),
+  ]),
+  transactionId: z.string(),
+  methods: z.array(z.string()),
+  expiresAt: z.int(),
+});
+const authOutcomeSchema = z.union([authenticatedOutcome, pendingOutcome]);
+export type AuthOutcome = z.infer<typeof authOutcomeSchema>;
+const loginResult = z.union([legacyLoginResult, authOutcomeSchema]);
 
 export type SessionStatus = "anonymous" | "restoring" | "authenticated";
 export type SessionFault =
@@ -173,7 +203,7 @@ export class SessionManager {
     snapshot: SessionSnapshot,
     path: string,
     responseSchema: z.ZodMiniType<T>,
-    init: RequestInit = {},
+    { recentProofPurpose, ...init }: ApiRequestInit = {},
   ): Promise<T> {
     if (!this.isCurrent(snapshot)) throw abortError();
 
@@ -202,13 +232,24 @@ export class SessionManager {
       if (!this.isCurrent(snapshot)) throw abortError();
       if (error instanceof ApiError) {
         this.getPinnedAccessToken();
+        if (error.code === "REAUTH_REQUIRED") throw error;
         if (
           error.status === 401 &&
-          path === "/api/auth/password" &&
-          init.method === "PUT"
+          ((path === "/api/auth/password" && init.method === "PUT") ||
+            ((recentProofPurpose === "publication" ||
+              recentProofPurpose === "permission_change" ||
+              recentProofPurpose === "data_delete" ||
+              recentProofPurpose === "mcp_authorization") &&
+              init.method === "POST" &&
+              [
+                "/api/auth/reauth/verify",
+                "/api/auth/mfa/totp/verify",
+                "/api/auth/passkeys/reauth/options",
+                "/api/auth/passkeys/reauth/verify",
+              ].includes(path)))
         ) {
-          // A wrong current password is also a 401. Confirm the session on
-          // its usual identity route before applying the invalidation rule.
+          // A denied proof is not necessarily an expired session. Confirm the
+          // pinned identity on its usual server route before keeping it.
           const identity = await this.request(
             snapshot,
             "/api/auth/me",
@@ -291,16 +332,18 @@ export class SessionManager {
     username: string,
     password: string,
     signal: AbortSignal,
-  ): Promise<void> {
-    return this.signIn("site", username, password, signal);
+    turnstileToken?: string,
+  ): Promise<AuthOutcome | void> {
+    return this.signIn("site", username, password, signal, turnstileToken);
   }
 
   signInAdmin(
     username: string,
     password: string,
     signal: AbortSignal,
-  ): Promise<void> {
-    return this.signIn("admin", username, password, signal);
+    turnstileToken?: string,
+  ): Promise<AuthOutcome | void> {
+    return this.signIn("admin", username, password, signal, turnstileToken);
   }
 
   private async signIn(
@@ -308,7 +351,8 @@ export class SessionManager {
     username: string,
     password: string,
     signal: AbortSignal,
-  ): Promise<void> {
+    turnstileToken?: string,
+  ): Promise<AuthOutcome | void> {
     const credentials = this.credentials;
     const correctScope = () =>
       scope === "admin"
@@ -330,16 +374,22 @@ export class SessionManager {
       this.isCurrent(previousSnapshot) &&
       this.credentials.getAccessToken() === previousToken;
 
-    const { token, user } = await this.createClient(() => null).request(
+    const outcome = await this.createClient(() => null).request(
       "/api/auth/login",
       loginResult,
       {
         method: "POST",
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, turnstileToken }),
         signal,
       },
     );
     if (!stillCurrent()) throw abortError();
+    if ("status" in outcome) {
+      if (outcome.status === "authenticated")
+        await this.completeAuthentication(outcome);
+      return outcome;
+    }
+    const { token, user } = outcome;
     const identity = await this.createClient(() => token).request(
       "/api/auth/me",
       sessionIdentitySchema,
@@ -356,6 +406,80 @@ export class SessionManager {
     this.credentialToken = token;
     this.initialRestoreStarted = true;
     this.rotateSession(identity, "authenticated");
+  }
+
+  async completeAuthentication(outcome: AuthOutcome): Promise<void> {
+    if (outcome.status !== "authenticated") return;
+    const marker = "cookie-session:" + outcome.session.id;
+    const prior = this.credentials.getAccessToken();
+    const epoch = this.credentials.scopeEpoch;
+    const snapshot = this.currentSnapshot;
+    const identity = await this.createClient(() => marker).request(
+      "/api/auth/me",
+      sessionIdentitySchema,
+    );
+    if (
+      identity.id !== outcome.user.id ||
+      identity.username !== outcome.user.username
+    )
+      throw new Error("登录身份核对失败");
+    if (
+      this.credentials.getAccessToken() !== prior ||
+      this.credentials.scopeEpoch !== epoch ||
+      !this.isCurrent(snapshot)
+    )
+      throw abortError();
+    if (this.credentials.isAdminScope?.() && !isStaffRole(identity.role))
+      throw new ApiError(403, "管理系统仅限编纂委员访问");
+    const replace = this.credentials.isAdminScope?.()
+      ? this.credentials.replaceAdminToken
+      : this.credentials.replaceSiteToken;
+    if (!replace?.call(this.credentials, prior, marker))
+      throw new Error("浏览器无法保存会话标识");
+    this.credentialToken = marker;
+    this.initialRestoreStarted = true;
+    this.rotateSession(identity, "authenticated");
+  }
+
+  // Explicit return hint is not authentication: verify the server's concrete
+  // interactive session and then its existing session-bound identity policy.
+  async restoreReturnedSession(signal: AbortSignal): Promise<SessionSnapshot> {
+    if (signal.aborted || !this.credentials.isSiteScope?.()) throw abortError();
+    const prior = this.credentials.getAccessToken();
+    const epoch = this.credentials.scopeEpoch;
+    this.observedScopeEpoch = epoch ?? 0;
+    this.credentialToken = prior;
+    const restoring = this.rotateSession(null, "restoring");
+    const sameScope = () =>
+      this.credentials.isSiteScope?.() &&
+      this.credentials.scopeEpoch === epoch &&
+      this.credentials.getAccessToken() === prior &&
+      this.isCurrent(restoring);
+    const stillCurrent = () => !signal.aborted && sameScope();
+    try {
+      const { session } = await this.createClient(() => null).request(
+        "/api/auth/security",
+        z.object({ session: z.object({ id: z.uuid() }) }),
+        { signal },
+      );
+      if (!stillCurrent()) throw abortError();
+      const marker = "cookie-session:" + session.id;
+      const identity = await this.createClient(() => marker).request(
+        "/api/auth/me",
+        sessionIdentitySchema,
+        { signal },
+      );
+      if (!stillCurrent()) throw abortError();
+      if (!this.credentials.replaceSiteToken?.(prior, marker))
+        throw new Error("浏览器无法保存会话标识");
+      this.credentialToken = marker;
+      this.initialRestoreStarted = true;
+      return this.rotateSession(identity, "authenticated");
+    } catch (error) {
+      if (stillCurrent()) this.restoreFailed(error);
+      else if (signal.aborted && sameScope()) this.invalidate();
+      throw error;
+    }
   }
 
   replaceCurrentToken(nextToken: string): void {
@@ -444,7 +568,9 @@ export class SessionManager {
     // Revocation must neither inherit a new credential nor run its 401/403 hooks.
     try {
       const result = await this.createClient(() => token).request(
-        "/api/auth/revoke-session",
+        token?.startsWith("cookie-session:")
+          ? "/api/auth/sessions/logout"
+          : "/api/auth/revoke-session",
         z.object({ revoked: z.literal(true) }),
         { method: "POST", keepalive: true },
       );

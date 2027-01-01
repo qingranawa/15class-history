@@ -3,12 +3,25 @@ const API_ORIGIN = "https://api.invalid";
 export class ApiError extends Error {
   readonly status: number;
   readonly currentRevision: number | undefined;
+  readonly code: string | undefined;
+  readonly reauthMethods: readonly string[] | undefined;
+  readonly reauthPurpose: string | undefined;
 
-  constructor(status: number, message: string, currentRevision?: number) {
+  constructor(
+    status: number,
+    message: string,
+    currentRevision?: number,
+    code?: string,
+    reauthMethods?: readonly string[],
+    reauthPurpose?: string,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.currentRevision = currentRevision;
+    this.code = code;
+    this.reauthMethods = reauthMethods;
+    this.reauthPurpose = reauthPurpose;
   }
 }
 
@@ -95,9 +108,11 @@ type ErrorDecoder = (status: number, payload: unknown) => ApiError;
 
 export function createApiTransport(
   options: ApiClientOptions = {},
-  getApiError: ErrorDecoder = (status) => new ApiError(status, `请求失败（HTTP ${status}）`),
+  getApiError: ErrorDecoder = (status) =>
+    new ApiError(status, `请求失败（HTTP ${status}）`),
 ) {
-  const fetcher = options.fetcher ?? ((input, init) => globalThis.fetch(input, init));
+  const fetcher =
+    options.fetcher ?? ((input, init) => globalThis.fetch(input, init));
   return async function requestApiPayload(
     path: string,
     init: RequestInit = {},
@@ -110,7 +125,9 @@ export function createApiTransport(
     // remain owned by the session layer added in the next migration batch.
     headers.delete("Authorization");
     const token = options.getAccessToken?.()?.trim();
-    if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (token?.startsWith("cookie-session:"))
+      headers.set("X-Expected-Session", token.slice("cookie-session:".length));
+    else if (token) headers.set("Authorization", `Bearer ${token}`);
 
     if (
       init.body !== undefined &&
@@ -145,8 +162,7 @@ export function createApiTransport(
 
     if (!response.ok) throw getApiError(response.status, payload);
 
-    const isEmptyResponse =
-      response.status === 204 || response.status === 205;
+    const isEmptyResponse = response.status === 204 || response.status === 205;
     const contentType = response.headers.get("content-type") ?? "";
     if (
       !isEmptyResponse &&

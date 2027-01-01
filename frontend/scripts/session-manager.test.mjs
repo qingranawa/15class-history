@@ -647,3 +647,85 @@ test("password token rotation retires stale in-flight unauthorized reads without
     { id: 17 },
   );
 });
+
+test("only the three allowed proof purposes revalidate the current session after a verification denial", async () => {
+  for (const purpose of [
+    "publication",
+    "permission_change",
+    "data_delete",
+    "unrelated",
+    undefined,
+  ]) {
+    const specific =
+      purpose === "publication" ||
+      purpose === "permission_change" ||
+      purpose === "data_delete";
+    const credentials = createCredentials("synthetic-publication-session");
+    const calls = [];
+    const manager = new SessionManager({
+      queryClient: createAppQueryClient(),
+      credentials: credentials.credentials,
+      fetcher: async (path, init) => {
+        calls.push(path);
+        assert.equal(init.recentProofPurpose, undefined);
+        if (path === "/api/auth/me") return jsonResponse(identity());
+        return jsonResponse({ error: "synthetic denied" }, 401);
+      },
+    });
+    const current = manager.setIdentity(identity());
+    await assert.rejects(
+      manager.request(
+        current,
+        "/api/auth/reauth/verify",
+        z.object({ ok: z.literal(true) }),
+        {
+          method: "POST",
+          ...(purpose ? { recentProofPurpose: purpose } : {}),
+        },
+      ),
+    );
+    assert.equal(
+      manager.getSnapshot().status,
+      specific ? "authenticated" : "anonymous",
+    );
+    assert.equal(
+      credentials.token,
+      specific ? "synthetic-publication-session" : null,
+    );
+    assert.deepEqual(
+      calls,
+      specific
+        ? ["/api/auth/reauth/verify", "/api/auth/me"]
+        : ["/api/auth/reauth/verify"],
+    );
+  }
+});
+
+test("a purpose-bound proof response from a retired session cannot confirm the replacement identity", async () => {
+  for (const purpose of ["publication", "permission_change", "data_delete"]) {
+    let respond;
+    const credentials = createCredentials("synthetic-old-session");
+    const manager = new SessionManager({
+      queryClient: createAppQueryClient(),
+      credentials: credentials.credentials,
+      fetcher: async () =>
+        new Promise((resolve) => {
+          respond = resolve;
+        }),
+    });
+    const previous = manager.setIdentity(identity());
+    const pending = manager.request(
+      previous,
+      "/api/auth/reauth/verify",
+      z.object({ ok: z.literal(true) }),
+      { method: "POST", recentProofPurpose: purpose },
+    );
+    const replacement = manager.setIdentity(
+      identity({ id: 29, username: "synthetic-replacement" }),
+    );
+    respond(jsonResponse({ ok: true }));
+    await assert.rejects(pending, (error) => error?.name === "AbortError");
+    assert.strictEqual(manager.getSnapshot(), replacement);
+    assert.equal(manager.getSnapshot().identity.id, 29);
+  }
+});

@@ -1,5 +1,5 @@
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
-import { useEffect, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ShieldCheck, Link2 } from "lucide-react";
 import { z } from "zod";
@@ -14,6 +14,9 @@ import "./account.css";
 import "./public-oauth.css";
 
 const base = "/api/mcp/public";
+const RecentAuthenticationForm = lazy(
+  () => import("./security/RecentAuthenticationForm"),
+);
 const consentSchema = z.object({
   client_name: z.string(),
   scope: z.literal("history:guide"),
@@ -21,6 +24,7 @@ const consentSchema = z.object({
   redirect_origin: z.string(),
   self_registered: z.boolean().optional(),
   redirect_uri: z.string().optional(),
+  recent_confirmation_required: z.boolean().optional(),
 });
 const callbackSchema = z.object({ redirect: z.string() });
 const grantSchema = z.object({
@@ -63,6 +67,8 @@ export function PublicOAuthPage() {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState(false);
+  const [recentConfirmed, setRecentConfirmed] = useState(false);
+  const [showReauth, setShowReauth] = useState(false);
   const operation = useLocalRequest();
 
   useEffect(() => {
@@ -71,6 +77,8 @@ export function PublicOAuthPage() {
   useEffect(() => {
     setConsent(null);
     setError("");
+    setRecentConfirmed(false);
+    setShowReauth(false);
     if (!request || !id) return;
     const controller = new AbortController();
     void request(base + "/consent/" + id, consentSchema, {
@@ -88,6 +96,10 @@ export function PublicOAuthPage() {
 
   async function resolve(approve: boolean) {
     if (!request || !id || !consent) return;
+    if (consent.recent_confirmation_required && !recentConfirmed) {
+      setShowReauth(true);
+      return;
+    }
     const controller = operation.begin();
     if (!controller) return;
     setPending(true);
@@ -118,9 +130,14 @@ export function PublicOAuthPage() {
       )
         throw new Error("callback");
       if (!controller.signal.aborted) window.location.replace(target.href);
-    } catch {
-      if (!controller.signal.aborted)
-        setError("未能完成授权，请检查连接或返回原智能体 重新发起。");
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        if (cause instanceof ApiError && cause.code === "REAUTH_REQUIRED") {
+          setRecentConfirmed(false);
+          setShowReauth(true);
+          setError("近期身份确认已失效，请重新确认后再决定是否授权。");
+        } else setError("未能完成授权，请检查连接或返回原智能体 重新发起。");
+      }
     } finally {
       operation.end(controller);
       if (!controller.signal.aborted) setPending(false);
@@ -206,14 +223,42 @@ export function PublicOAuthPage() {
                   <p role="alert">授权请求已过期，请重新发起。</p>
                 ) : (
                   <div className="oauth-actions">
+                    {showReauth && request && (
+                      <Suspense
+                        fallback={<LoadingState label="正在加载身份确认" />}
+                      >
+                        <RecentAuthenticationForm
+                          purpose="mcp_authorization"
+                          read={request}
+                          label="智能体连接身份确认"
+                          description="确认身份不会自动授权，完成后仍需你明确同意或拒绝。"
+                          failureNotice="身份确认未完成。授权尚未提交，请重新确认。"
+                          confirmed={() => {
+                            setRecentConfirmed(true);
+                            setShowReauth(false);
+                            setError("");
+                          }}
+                          cancel={() => {
+                            setRecentConfirmed(false);
+                            setShowReauth(false);
+                          }}
+                        />
+                      </Suspense>
+                    )}
+                    {(consent.recent_confirmation_required || showReauth) &&
+                      !recentConfirmed && (
+                        <p className="account-secondary">
+                          授权提交前需要近期身份确认；确认身份不会自动授权。
+                        </p>
+                      )}
                     <Button
-                      disabled={pending}
+                      disabled={pending || showReauth}
                       onClick={() => void resolve(true)}
                     >
                       同意并连接
                     </Button>
                     <Button
-                      disabled={pending}
+                      disabled={pending || showReauth}
                       variant="outline"
                       onClick={() => void resolve(false)}
                     >

@@ -83,7 +83,11 @@ export const RecordSelection = createContext<{
   retire(): void;
 } | null>(null);
 
-export function useSave(after: () => Promise<unknown>, retryable = false) {
+export function useSave(
+  after: () => Promise<unknown>,
+  retryable = false,
+  handleDenied?: (error: unknown) => boolean,
+) {
   const {
     confirmDiscard,
     refreshQueries,
@@ -107,6 +111,10 @@ export function useSave(after: () => Promise<unknown>, retryable = false) {
         try {
           await change();
         } catch (error) {
+          if (handleDenied?.(error)) {
+            setStatus("idle");
+            return;
+          }
           if (
             !retryable &&
             selection &&

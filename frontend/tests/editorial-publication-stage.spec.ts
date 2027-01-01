@@ -9,7 +9,10 @@ test("分离审核与正式发布、依据服务端授权和集体审议操作",
   const fixture = await startAdminRecordFixture();
   let reviewed = false,
     published = false,
-    allowed = false;
+    allowed = false,
+    reauthenticated = false,
+    proofAttempts = 0,
+    starts = 0;
   const calls: {
     method: string;
     path: string;
@@ -51,6 +54,45 @@ test("分离审核与正式发布、依据服务端授权和集体审议操作",
             },
           });
         }
+        if (url.pathname === "/api/auth/reauth/start") {
+          expect(req.postDataJSON()).toEqual({ purpose: "publication" });
+          starts++;
+          return route.fulfill({
+            json: {
+              transactionId: "synthetic-proof-" + starts,
+              methods: ["password"],
+              expiresAt: Math.floor(Date.now() / 1000) + 60,
+            },
+          });
+        }
+        if (url.pathname === "/api/auth/reauth/verify") {
+          proofAttempts++;
+          expect(req.postDataJSON()).toMatchObject({
+            method: "password",
+            transactionId: "synthetic-proof-" + starts,
+          });
+          if (proofAttempts === 1)
+            return route.fulfill({
+              status: 401,
+              json: { error: "synthetic denied proof" },
+            });
+          return route.fulfill({
+            json: {
+              status: "requires_factor",
+              transactionId: "synthetic-publication-totp",
+              methods: ["totp"],
+              expiresAt: Math.floor(Date.now() / 1000) + 60,
+            },
+          });
+        }
+        if (url.pathname === "/api/auth/mfa/totp/verify") {
+          expect(req.postDataJSON()).toEqual({
+            transactionId: "synthetic-publication-totp",
+            code: "123456",
+          });
+          reauthenticated = true;
+          return route.fulfill({ json: { ok: true } });
+        }
         if (
           url.pathname === "/api/records/12/publish" &&
           req.method() === "POST"
@@ -62,6 +104,15 @@ test("分离审核与正式发布、依据服务端授权和集体审议操作",
             tag: req.headers()["if-match"],
             key: req.headers()["idempotency-key"],
           });
+          if (!reauthenticated)
+            return route.fulfill({
+              status: 401,
+              json: {
+                error: "正式发布需要近期身份确认",
+                code: "REAUTH_REQUIRED",
+                purpose: "publication",
+              },
+            });
           published = true;
           return route.fulfill({ json: { status: "approved", revision: 2 } });
         }
@@ -150,6 +201,49 @@ test("分离审核与正式发布、依据服务端授权和集体审议操作",
         collective_confirmed: true,
       },
     });
+    await expect(
+      page.getByRole("form", { name: "正式发布身份确认" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("正式收录决定依据")).toHaveValue(
+      "合成正式收录及集体审议记录",
+    );
+    await expect(
+      page.getByLabel("确认委员会已实际完成集体审议。"),
+    ).toBeChecked();
+    await expect(
+      page.getByRole("button", { name: "办理正式收录与发布" }),
+    ).toBeDisabled();
+    await page.getByRole("button", { name: "发起身份确认" }).click();
+    await expect(page.getByLabel("当前密码")).toBeVisible();
+    expect(starts).toBe(1);
+    await page.getByRole("button", { name: "取消身份确认" }).click();
+    expect(calls).toHaveLength(2);
+    await page.getByRole("button", { name: "重新确认身份" }).click();
+    await expect(page.getByLabel("当前密码")).toHaveCount(0);
+    await page.getByRole("button", { name: "发起身份确认" }).click();
+    await expect(page.getByLabel("当前密码")).toBeVisible();
+    expect(starts).toBe(2);
+    await page.getByLabel("当前密码").fill("synthetic-test-proof");
+    await page.getByRole("button", { name: "确认身份", exact: true }).click();
+    await expect(
+      page.getByText("身份确认未完成。原发布表单保留，请重新发起确认。"),
+    ).toBeVisible();
+    await expect(page.getByLabel("正式收录决定依据")).toHaveValue(
+      "合成正式收录及集体审议记录",
+    );
+    expect(calls).toHaveLength(2);
+    await page.getByRole("button", { name: "发起身份确认" }).click();
+    await page.getByLabel("当前密码").fill("synthetic-test-proof");
+    await page.getByRole("button", { name: "确认身份", exact: true }).click();
+    await expect(page.getByLabel("动态验证码")).toBeVisible();
+    expect(calls).toHaveLength(2);
+    await page.getByLabel("动态验证码").fill("123456");
+    await page.getByRole("button", { name: "确认身份", exact: true }).click();
+    await expect(page.getByText(/身份确认已完成。尚未发布/)).toBeVisible();
+    expect(calls).toHaveLength(2);
+    await page.getByRole("button", { name: "办理正式收录与发布" }).click();
+    await expect.poll(() => calls.length).toBe(3);
+    expect(calls[2]).toEqual(calls[1]);
     expect(calls.every((call) => !!call.key)).toBe(true);
     expect(new Set(calls.map((call) => call.key)).size).toBe(2);
     await expect(

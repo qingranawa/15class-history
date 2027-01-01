@@ -1,14 +1,28 @@
+import { recordSecurityEvent } from "../auth/security-events.js";
+import { verifyHuman } from "../auth/email.js";
 // ===================== 认证路由 =====================
 import {
   jsonResponse,
   errorResponse,
   parseBody,
-  hashPassword,
-  verifyPassword,
+  passwordHashNeedsUpgrade,
   signJWT,
 } from "../utils.js";
 import { withAuth, createAuditLog, canManageUser } from "../middleware.js";
+import {
+  createAccountPassword,
+  verifyAccountPassword,
+} from "../auth/password-kdf.js";
 
+import {
+  completeVerifiedAuthentication,
+  checkNewPassword,
+  passwordKdfApproved,
+} from "../auth/session-policy.js";
+import {
+  authPolicyEnforced,
+  createInteractiveSession,
+} from "../auth/session-store.js";
 const ASSIGNABLE_ROLES = [
   "user",
   "MaterialCollector",
@@ -30,7 +44,7 @@ async function authBucket(kind, key) {
     .join("");
 }
 
-async function takeAuthRate(env, kind, key, limit, windowSeconds = 600) {
+export async function takeAuthRate(env, kind, key, limit, windowSeconds = 600) {
   const now = Math.floor(Date.now() / 1000);
   const period = Math.floor(now / windowSeconds);
   const bucket = await authBucket(kind, `${key}:${period}`);
@@ -53,6 +67,11 @@ export async function handleLogin(request, env) {
     return errorResponse("请输入用户名和密码", 400);
   }
 
+  if (
+    env.AUTH_LOGIN_TURNSTILE_REQUIRED === "true" &&
+    !(await verifyHuman(env, request, body.turnstileToken, "auth_login"))
+  )
+    return errorResponse("请完成人机验证", 403);
   const usernameKey = String(body.username).trim().toLowerCase();
   if (
     !(await takeAuthRate(env, "login-user", usernameKey, 8)) ||
@@ -70,9 +89,42 @@ export async function handleLogin(request, env) {
   if (!user || user.is_active === 0)
     return errorResponse("用户名或密码错误", 401);
 
-  const valid = await verifyPassword(body.password, user.password_hash);
+  const valid = await verifyAccountPassword(
+    env,
+    body.password,
+    user.password_hash,
+  );
+  if (valid === null) return errorResponse("密码验证暂不可用，请稍后重试", 503);
   if (!valid) return errorResponse("用户名或密码错误", 401);
 
+  if (await authPolicyEnforced(env)) {
+    if (
+      passwordKdfApproved(env) &&
+      passwordHashNeedsUpgrade(user.password_hash)
+    ) {
+      const upgraded = await createAccountPassword(env, body.password, {
+        modern: true,
+      });
+      // Legacy verification already succeeded. A busy private service does
+      // not invalidate it or disable central factor policy; retry migration later.
+      if (upgraded !== null) {
+        const result = await env.DB.prepare(
+          "UPDATE users SET password_hash=? WHERE id=? AND password_hash=? AND session_epoch=? AND is_active=1",
+        )
+          .bind(upgraded, user.id, user.password_hash, user.session_epoch)
+          .run();
+        if (!result.meta.changes)
+          return errorResponse("认证状态已变化，请重新登录", 409);
+      }
+    }
+    return completeVerifiedAuthentication(env, request, {
+      userId: user.id,
+      method: "password",
+      verifiedAt: Math.floor(Date.now() / 1000),
+      userVerified: false,
+      purpose: "login",
+    });
+  }
   const token = await signJWT(
     {
       userId: user.id,
@@ -104,8 +156,20 @@ export async function handleRegister(request, env) {
   if (!body || !body.username || !body.password) {
     return errorResponse("用户名和密码为必填项", 400);
   }
+  if (
+    env.AUTH_REGISTER_TURNSTILE_REQUIRED === "true" &&
+    !(await verifyHuman(env, request, body.turnstileToken, "auth_register"))
+  )
+    return errorResponse("请完成人机验证", 403);
   if (body.username.length < 2 || body.username.length > 50) {
     return errorResponse("用户名须在 2-50 个字符之间", 400);
+  }
+  const enforced = await authPolicyEnforced(env);
+  if (enforced) {
+    if (!passwordKdfApproved(env))
+      return errorResponse("统一认证的密码设置暂不可用", 503);
+    const invalid = await checkNewPassword(env, body.password);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
   }
   if (body.password.length < 6) {
     return errorResponse("密码长度至少 6 位", 400);
@@ -161,7 +225,16 @@ export async function handleRegister(request, env) {
     .first();
   if (existing) return errorResponse("用户名已被占用", 409);
 
-  const passwordHash = await hashPassword(body.password);
+  const modern = enforced || (await authPolicyEnforced(env));
+  if (modern && !enforced) {
+    const invalid = await checkNewPassword(env, body.password);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
+  }
+  const passwordHash = await createAccountPassword(env, body.password, {
+    modern,
+  });
+  if (passwordHash === null)
+    return errorResponse("密码设置暂不可用，请稍后重试", 503);
   const result = await env.DB.prepare(
     "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
   )
@@ -209,6 +282,13 @@ export async function handleChangePassword(request, env) {
   ) {
     return errorResponse("当前密码和新密码为必填项", 400);
   }
+  const enforced = await authPolicyEnforced(env);
+  if (enforced) {
+    if (!passwordKdfApproved(env))
+      return errorResponse("统一认证的密码设置暂不可用", 503);
+    const invalid = await checkNewPassword(env, body.newPassword);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
+  }
   if (body.newPassword.length < 6) {
     return errorResponse("新密码长度至少 6 位", 400);
   }
@@ -221,14 +301,29 @@ export async function handleChangePassword(request, env) {
   )
     .bind(auth.user.id)
     .first();
-  if (
-    !user ||
-    !(await verifyPassword(body.currentPassword, user.password_hash))
-  ) {
-    return errorResponse("当前密码错误", 401);
-  }
+  if (!user) return errorResponse("当前密码错误", 401);
+  const valid = await verifyAccountPassword(
+    env,
+    body.currentPassword,
+    user.password_hash,
+  );
+  if (valid === null) return errorResponse("密码验证暂不可用，请稍后重试", 503);
+  if (!valid) return errorResponse("当前密码错误", 401);
 
-  const passwordHash = await hashPassword(body.newPassword);
+  const modern =
+    enforced ||
+    // A verified versioned credential must never be rewritten as the legacy format.
+    !passwordHashNeedsUpgrade(user.password_hash) ||
+    (await authPolicyEnforced(env));
+  if (modern && !enforced) {
+    const invalid = await checkNewPassword(env, body.newPassword);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
+  }
+  const passwordHash = await createAccountPassword(env, body.newPassword, {
+    modern,
+  });
+  if (passwordHash === null)
+    return errorResponse("密码设置暂不可用，请稍后重试", 503);
   // Only the request that still holds the verified prior hash may change
   // it; return its exact new epoch atomically rather than reading a later one.
   const refreshed = await env.DB.prepare(
@@ -237,6 +332,40 @@ export async function handleChangePassword(request, env) {
     .bind(passwordHash, auth.user.id, user.password_hash)
     .first();
   if (!refreshed) return errorResponse("密码已变更，请重新登录后核对。", 409);
+  if (await authPolicyEnforced(env)) {
+    try {
+      await recordSecurityEvent(env, {
+        userId: refreshed.id,
+        type: "password_changed",
+      });
+    } catch {
+      // Password mutation is already committed; do not report a false failure.
+    }
+  }
+  if (
+    (await authPolicyEnforced(env)) &&
+    auth.credentialType === "interactive"
+  ) {
+    const issued = await createInteractiveSession(env, request, {
+      userId: refreshed.id,
+      sessionEpoch: refreshed.session_epoch,
+      methods: auth.session.methods,
+      assurance: auth.session.assurance,
+    });
+    await createAuditLog(
+      env.DB,
+      auth.user.id,
+      "change_password",
+      "user",
+      auth.user.id,
+      "修改账户密码",
+    );
+    return jsonResponse(
+      { message: "密码修改成功", token: "cookie-session:" + issued.session.id },
+      200,
+      { "Set-Cookie": issued.cookie },
+    );
+  }
   const token = await signJWT(
     {
       userId: refreshed.id,
@@ -400,6 +529,13 @@ export async function handleActivate(request, env) {
   )
     return genericError();
 
+  const enforced = await authPolicyEnforced(env);
+  if (enforced) {
+    if (!passwordKdfApproved(env))
+      return errorResponse("统一认证的密码设置暂不可用", 503);
+    const invalid = await checkNewPassword(env, body.password);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
+  }
   const examNo = body.examNo.trim();
   const legalName = body.legalName.trim();
   const username = body.username.trim();
@@ -424,7 +560,16 @@ export async function handleActivate(request, env) {
   const tokenHash = [...new Uint8Array(digest)]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
-  const passwordHash = await hashPassword(body.password);
+  const modern = enforced || (await authPolicyEnforced(env));
+  if (modern && !enforced) {
+    const invalid = await checkNewPassword(env, body.password);
+    if (invalid) return errorResponse(invalid.message, invalid.status);
+  }
+  const passwordHash = await createAccountPassword(env, body.password, {
+    modern,
+  });
+  if (passwordHash === null)
+    return errorResponse("密码设置暂不可用，请稍后重试", 503);
   try {
     const operationId = crypto.randomUUID();
     const statements = [

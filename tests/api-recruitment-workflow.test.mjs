@@ -454,6 +454,77 @@ for (const [name, load, position, decision] of [
           (await call("/my/applications", "GET", null, 3)).data.total,
           1,
         );
+        const cookieEnv = { ...env, AUTH_UNIFIED_ENABLED: "true" };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          {
+            method: "POST",
+            headers: { Origin: "https://synthetic.invalid" },
+          },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(cookieEnv, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const owner = await issue(3);
+        const other = await issue(4);
+        const listOwn = (session, applicationId) => {
+          const path =
+            "/my/applications" + (applicationId ? "/" + applicationId : "");
+          const request = new Request(
+            "https://synthetic.invalid/api/recruitment" + path,
+            {
+              headers: session
+                ? {
+                    Cookie: session.cookie.split(";")[0],
+                    "X-Expected-Session": session.session.id,
+                  }
+                : {},
+            },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, cookieEnv, {})
+            : app.onRequest({
+                request,
+                env: cookieEnv,
+                params: {
+                  path: ["recruitment", ...path.split("/").filter(Boolean)],
+                },
+              });
+        };
+        assert.equal((await listOwn()).status, 401);
+        const own = await listOwn(owner);
+        assert.equal(own.status, 200);
+        assert.deepEqual(
+          await own.json(),
+          (await call("/my/applications", "GET", null, 3)).data,
+        );
+        const otherList = await listOwn(other);
+        assert.equal(otherList.status, 200);
+        assert.deepEqual(
+          await otherList.json(),
+          (await call("/my/applications", "GET", null, 4)).data,
+        );
+        assert.equal((await listOwn(null, id)).status, 401);
+        const ownDetail = await listOwn(owner, id);
+        assert.equal(ownDetail.status, 200);
+        assert.deepEqual(
+          await ownDetail.json(),
+          (await call(my, "GET", null, 3)).data,
+        );
+        assert.equal((await listOwn(other, id)).status, 404);
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 3,
+          sessionId: owner.session.id,
+        });
+        assert.equal((await listOwn(owner)).status, 401);
+        assert.equal((await listOwn(owner, id)).status, 401);
+
         assert.equal((await call(my, "GET", null, 4)).status, 404);
         assert.equal((await call(my)).status, 401);
         assert.equal(
@@ -649,6 +720,194 @@ for (const [name, load, position, decision] of [
           (await call("/my/applications", "GET", null, 4)).data.total,
           1,
         );
+        // The approved synthetic intake must retain the currently signed-in
+        // applicant's actual account, exactly as the existing bearer path does.
+        const currentApplicant = await issue(3);
+        const application = {
+          ...payload,
+          name: "合成会话申请",
+          email: "cookie-fixture@example.invalid",
+        };
+        const applicationKey = crypto.randomUUID();
+        const submitAs = (
+          session,
+          data,
+          key = crypto.randomUUID(),
+          runtime = cookieEnv,
+          origin = "https://synthetic.invalid",
+        ) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/recruitment/applications",
+            {
+              method: "POST",
+              headers: {
+                Origin: origin,
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "CF-Connecting-IP": "192.0.2.20",
+                Cookie: session.cookie.split(";")[0],
+                "X-Expected-Session": session.session.id,
+              },
+              body: JSON.stringify(data),
+            },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["recruitment", "applications"] },
+              });
+        };
+        const cookieSubmission = await submitAs(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(cookieSubmission.status, 201);
+        const cookieCase = await cookieSubmission.json();
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT owner_id FROM recruitment_application_workflow WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).owner_id,
+          3,
+        );
+        const cookieOwnedDetail = await listOwn(
+          currentApplicant,
+          cookieCase.application_id,
+        );
+        assert.equal(cookieOwnedDetail.status, 200);
+        assert.equal((await cookieOwnedDetail.json()).name, "合成会话申请");
+        assert.equal(
+          (await listOwn(other, cookieCase.application_id)).status,
+          404,
+        );
+        assert.equal(
+          (await listOwn(null, cookieCase.application_id)).status,
+          401,
+        );
+        const rowsAfter = () =>
+          ["recruitment_applications", "recruitment_mail_outbox"].map(
+            (table) =>
+              db.database.prepare("SELECT count(*) n FROM " + table).get().n,
+          );
+        const acceptedCounts = rowsAfter();
+        const repeat = await submitAs(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(repeat.status, 200);
+        assert.equal(
+          (await repeat.json()).application_id,
+          cookieCase.application_id,
+        );
+        const privacyRow = db.database
+          .prepare(
+            "SELECT name,email,reason FROM recruitment_applications WHERE application_id=?",
+          )
+          .get(cookieCase.application_id);
+        assert.deepEqual(
+          { ...privacyRow },
+          { name: "", email: "", reason: "" },
+        );
+        const privateCookieRow = db.database
+          .prepare(
+            "SELECT private_cipher FROM recruitment_application_workflow WHERE application_id=?",
+          )
+          .get(cookieCase.application_id);
+        assert.ok(privateCookieRow.private_cipher.startsWith("rc1."));
+        assert.ok(!privateCookieRow.private_cipher.includes(application.name));
+        const freshForm = { ...application, email: "negative@example.invalid" };
+        assert.equal(
+          (await submitAs(currentApplicant, { ...freshForm, consent: false }))
+            .status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAs(currentApplicant, {
+              ...freshForm,
+              notice_version: "synthetic-obsolete",
+            })
+          ).status,
+          409,
+        );
+        assert.equal(
+          (
+            await submitAs(currentApplicant, {
+              ...freshForm,
+              age_14_or_over: false,
+            })
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAs(currentApplicant, freshForm, crypto.randomUUID(), {
+              ...cookieEnv,
+              RECRUITMENT_ENABLED: "false",
+            })
+          ).status,
+          503,
+        );
+        assert.equal(
+          (
+            await submitAs(
+              currentApplicant,
+              freshForm,
+              crypto.randomUUID(),
+              cookieEnv,
+              "https://different.invalid",
+            )
+          ).status,
+          403,
+        );
+        db.database
+          .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+          .run(
+            JSON.stringify(
+              roles.map((role) =>
+                role.id === position ? { ...role, status: "paused" } : role,
+              ),
+            ),
+          );
+        assert.equal((await submitAs(currentApplicant, freshForm)).status, 409);
+        db.database
+          .prepare("UPDATE recruitment_config SET roles_json=? WHERE id=1")
+          .run(JSON.stringify(roles));
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 3,
+          sessionId: currentApplicant.session.id,
+        });
+        assert.equal((await submitAs(currentApplicant, freshForm)).status, 401);
+        const expired = await issue(3);
+        db.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expired.session.id);
+        assert.equal((await submitAs(expired, freshForm)).status, 401);
+        const missing = await issue(3);
+        db.database
+          .prepare("DELETE FROM auth_sessions WHERE id=?")
+          .run(missing.session.id);
+        assert.equal((await submitAs(missing, freshForm)).status, 401);
+        const inactive = await issue(3);
+        db.database.prepare("UPDATE users SET is_active=0 WHERE id=3").run();
+        assert.equal((await submitAs(inactive, freshForm)).status, 401);
+        db.database.prepare("UPDATE users SET is_active=1 WHERE id=3").run();
+        const staff = await issue(1);
+        assert.equal(
+          (
+            await submitAs(staff, freshForm, crypto.randomUUID(), {
+              ...cookieEnv,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          401,
+        );
+        assert.deepEqual(rowsAfter(), acceptedCounts);
         db.database
           .prepare("UPDATE recruitment_config SET requested_open=0 WHERE id=1")
           .run();
@@ -688,6 +947,211 @@ for (const [name, load, position, decision] of [
           ).status,
           200,
         );
+        // The existing applicant's right to withdraw survives closed intake.
+        // Verify that a current website session can exercise this normal action.
+        const withdrawalSession = await issue(3);
+        const ownedCurrent = await (
+          await listOwn(withdrawalSession, cookieCase.application_id)
+        ).json();
+        const withdrawAs = (
+          session,
+          key = crypto.randomUUID(),
+          expected = ownedCurrent.revision,
+          runtime = { ...cookieEnv, RECRUITMENT_ENABLED: "false" },
+        ) => {
+          const path = [
+            "recruitment",
+            "my",
+            "applications",
+            cookieCase.application_id,
+            "withdraw",
+          ];
+          const request = new Request(
+            "https://synthetic.invalid/api/" + path.join("/"),
+            {
+              method: "POST",
+              headers: {
+                Origin: "https://synthetic.invalid",
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "If-Match": '"' + expected + '"',
+                "CF-Connecting-IP": "192.0.2.21",
+                ...(session
+                  ? {
+                      Cookie: session.cookie.split(";")[0],
+                      "X-Expected-Session": session.session.id,
+                    }
+                  : {}),
+              },
+              body: "{}",
+            },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, runtime, {})
+            : app.onRequest({ request, env: runtime, params: { path } });
+        };
+        // A simulated unsubmitted outbox entry can be cancelled only by the
+        // successful authorized withdrawal. No provider is contacted.
+        db.database
+          .prepare(
+            "UPDATE recruitment_mail_outbox SET state='not_attempted' WHERE application_id=?",
+          )
+          .run(cookieCase.application_id);
+        const originalWithdrawal = () => ({
+          application: {
+            ...db.database
+              .prepare(
+                "SELECT status,revision,erased_at FROM recruitment_applications WHERE application_id=?",
+              )
+              .get(cookieCase.application_id),
+          },
+          workflow: {
+            ...db.database
+              .prepare(
+                "SELECT owner_id,private_cipher,workflow_status FROM recruitment_application_workflow WHERE application_id=?",
+              )
+              .get(cookieCase.application_id),
+          },
+          mail: {
+            ...db.database
+              .prepare(
+                "SELECT state,recipient,updated_at FROM recruitment_mail_outbox WHERE application_id=?",
+              )
+              .get(cookieCase.application_id),
+          },
+          history: db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM recruitment_history WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).n,
+          mutations: db.database
+            .prepare(
+              "SELECT COUNT(*) n FROM recruitment_workflow_mutations WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).n,
+        });
+        const originalState = originalWithdrawal();
+        assert.equal((await withdrawAs(null)).status, 401);
+        assert.equal((await withdrawAs(other)).status, 404);
+        const revokedWithdrawal = await issue(3);
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 3,
+          sessionId: revokedWithdrawal.session.id,
+        });
+        assert.equal((await withdrawAs(revokedWithdrawal)).status, 401);
+        const expiredWithdrawal = await issue(3);
+        db.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expiredWithdrawal.session.id);
+        assert.equal((await withdrawAs(expiredWithdrawal)).status, 401);
+        const missingWithdrawal = await issue(3);
+        db.database
+          .prepare("DELETE FROM auth_sessions WHERE id=?")
+          .run(missingWithdrawal.session.id);
+        assert.equal((await withdrawAs(missingWithdrawal)).status, 401);
+        const inactiveWithdrawal = await issue(3);
+        db.database.prepare("UPDATE users SET is_active=0 WHERE id=3").run();
+        assert.equal((await withdrawAs(inactiveWithdrawal)).status, 401);
+        db.database.prepare("UPDATE users SET is_active=1 WHERE id=3").run();
+        db.database
+          .prepare("UPDATE users SET role='Reviewer' WHERE id=3")
+          .run();
+        assert.equal(
+          (
+            await withdrawAs(
+              withdrawalSession,
+              crypto.randomUUID(),
+              ownedCurrent.revision,
+              {
+                ...cookieEnv,
+                RECRUITMENT_ENABLED: "false",
+                AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+              },
+            )
+          ).status,
+          401,
+        );
+        db.database.prepare("UPDATE users SET role='user' WHERE id=3").run();
+        assert.deepEqual(originalWithdrawal(), originalState);
+        // Post-fix isolated local persistence acceptance: a session that
+        // becomes invalid cannot partially clear any application or outbox.
+        const atomicWithdrawal = await issue(3);
+        const originalBatch = db.batch.bind(db);
+        db.batch = async (statements) => {
+          db.batch = originalBatch;
+          db.database
+            .prepare("UPDATE auth_sessions SET revoked_at=1 WHERE id=?")
+            .run(atomicWithdrawal.session.id);
+          return originalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawAs(atomicWithdrawal)).status, 409);
+        } finally {
+          db.batch = originalBatch;
+        }
+        assert.deepEqual(originalWithdrawal(), originalState);
+        db.batch = async (statements) => {
+          db.batch = originalBatch;
+          db.database
+            .prepare(
+              "UPDATE recruitment_applications SET revision=revision+1 WHERE application_id=?",
+            )
+            .run(cookieCase.application_id);
+          return originalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawAs(withdrawalSession)).status, 409);
+        } finally {
+          db.batch = originalBatch;
+        }
+        assert.deepEqual(originalWithdrawal(), {
+          ...originalState,
+          application: {
+            ...originalState.application,
+            revision: originalState.application.revision + 1,
+          },
+        });
+        const latestRevision = ownedCurrent.revision + 1;
+        const withdrawalKey = crypto.randomUUID();
+        const cookieWithdrawal = await withdrawAs(
+          withdrawalSession,
+          withdrawalKey,
+          latestRevision,
+        );
+        assert.equal(cookieWithdrawal.status, 200);
+        const cookieWithdrawn = await cookieWithdrawal.json();
+        assert.equal(cookieWithdrawn.status, "withdrawn");
+        assert.equal(cookieWithdrawn.name, "");
+        assert.equal(
+          db.database
+            .prepare(
+              "SELECT private_cipher FROM recruitment_application_workflow WHERE application_id=?",
+            )
+            .get(cookieCase.application_id).private_cipher,
+          null,
+        );
+        assert.equal(
+          (await withdrawAs(withdrawalSession, withdrawalKey, latestRevision))
+            .status,
+          200,
+        );
+        assert.equal(
+          (
+            await withdrawAs(
+              withdrawalSession,
+              crypto.randomUUID(),
+              latestRevision + 1,
+            )
+          ).status,
+          409,
+        );
+        assert.equal(originalWithdrawal().mail.state, "cancelled");
+        assert.equal(originalWithdrawal().mail.recipient, "");
+        assert.equal(originalWithdrawal().history, originalState.history + 1);
+        assert.equal(
+          originalWithdrawal().mutations,
+          originalState.mutations + 1,
+        );
         assert.equal(
           db.database.prepare("PRAGMA foreign_key_check").all().length,
           0,
@@ -701,3 +1165,149 @@ for (const [name, load, position, decision] of [
 function atSeconds() {
   return Math.floor(Date.now() / 1000);
 }
+
+for (const [name, load] of [
+  ["Worker", () => import("../worker/src/index.js")],
+  ["Pages", () => import("../functions/api/[[path]].js")],
+])
+  test(
+    name +
+      " existing recruitment administration list preserves verified website role and privacy boundaries",
+    async () => {
+      const db = new IsolatedD1();
+      try {
+        db.database.exec(schema);
+        db.database.exec(
+          "INSERT INTO users(id,username,password_hash,role) VALUES(1,'fixture-chair','synthetic','Chairperson'),(2,'fixture-deputy','synthetic','ExecutiveDeputyChair'),(3,'fixture-user','synthetic','user'),(4,'fixture-writer','synthetic','DraftWriter');",
+        );
+        const app = await load(),
+          env = {
+            DB: db,
+            JWT_SECRET: "synthetic-recruitment-read-only",
+            RECRUITMENT_SECRET: "synthetic-recruitment-encryption-test-entropy",
+            AUTH_UNIFIED_ENABLED: "true",
+          };
+        const { encryptRecruitment } =
+          await import("../functions/_lib/routes/recruitment-workflow.js");
+        const stamp = atSeconds();
+        const insert = db.database.prepare(
+          "INSERT INTO recruitment_applications(application_id,idempotency_hash,request_hash,withdrawal_hash,name,role_id,email,reason,notice_version,notice_hash,age_attested,status,created_at,updated_at,expires_at) VALUES(?,?,?,?, '', 'writer','','','fixture-notice',?,1,?,?,?,?)",
+        );
+        const liveId = "APP-" + crypto.randomUUID(),
+          expiredId = "APP-" + crypto.randomUUID();
+        for (const [id, state, expires] of [
+          [liveId, "pending", stamp + 900],
+          [expiredId, "withdrawn", stamp - 1],
+        ]) {
+          insert.run(
+            id,
+            "fixture-idem-" + id,
+            "fixture-request-" + id,
+            "fixture-withdraw-" + id,
+            "fixture-notice",
+            state,
+            stamp,
+            stamp,
+            expires,
+          );
+          db.database
+            .prepare(
+              "INSERT INTO recruitment_mail_outbox(application_id,recipient,updated_at) VALUES(?,'fixture@example.invalid',?)",
+            )
+            .run(id, stamp);
+          const cipher = await encryptRecruitment(env, id + ":application", {
+            name: "合成申请人",
+            email: "applicant@example.invalid",
+            reason: "private synthetic reason",
+          });
+          db.database
+            .prepare(
+              "INSERT INTO recruitment_application_workflow(application_id,owner_id,workflow_status,private_cipher,updated_at) VALUES(?,3,?,?,?)",
+            )
+            .run(id, state, cipher, stamp);
+        }
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          { method: "POST", headers: { Origin: "https://synthetic.invalid" } },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(env, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const chair = await issue(1),
+          deputy = await issue(2),
+          ordinary = await issue(3),
+          writer = await issue(4);
+        const legacy = (id) =>
+          signJWT({ userId: id, exp: stamp + 3600 }, env.JWT_SECRET);
+        const read = (headers = {}, runtime = env) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/recruitment/admin/applications",
+            { headers },
+          );
+          return name === "Worker"
+            ? app.default.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["recruitment", "admin", "applications"] },
+              });
+        };
+        const cookie = (session) => ({
+          Cookie: session.cookie.split(";")[0],
+          "X-Expected-Session": session.session.id,
+        });
+        const chairToken = await legacy(1),
+          ordinaryToken = await legacy(3);
+        const old = await read({ Authorization: "Bearer " + chairToken });
+        assert.equal(old.status, 200);
+        const existing = await old.json();
+        assert.equal(existing.total, 1);
+        assert.equal(existing.items[0].application_id, liveId);
+        assert.equal(existing.items[0].name, "合成申请人");
+        assert.ok(
+          !JSON.stringify(existing).includes("private synthetic reason"),
+        );
+        for (const session of [chair, deputy]) {
+          const current = await read(cookie(session));
+          assert.equal(current.status, 200);
+          assert.deepEqual(await current.json(), existing);
+        }
+        assert.equal((await read()).status, 401);
+        assert.equal((await read(cookie(ordinary))).status, 403);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + ordinaryToken })).status,
+          403,
+        );
+        assert.equal((await read(cookie(writer))).status, 403);
+        assert.equal(
+          (
+            await read(cookie(chair), {
+              ...env,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          401,
+        );
+        await revokeInteractiveSession(env, {
+          userId: 1,
+          sessionId: chair.session.id,
+        });
+        assert.equal((await read(cookie(chair))).status, 401);
+        const inactive = await issue(1);
+        db.database.prepare("UPDATE users SET is_active=0 WHERE id=1").run();
+        assert.equal((await read(cookie(inactive))).status, 401);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + chairToken })).status,
+          401,
+        );
+      } finally {
+        db.close();
+      }
+    },
+  );

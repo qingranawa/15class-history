@@ -11,7 +11,11 @@ import {
 import type { ApiClient } from "../api/client";
 import { resetLoadedAppQueries } from "../api/query-reset";
 import { appBrowserCredentials } from "./browser-credentials";
-import type { SessionManager, SessionSnapshot } from "./session-manager";
+import type {
+  AuthOutcome,
+  SessionManager,
+  SessionSnapshot,
+} from "./session-manager";
 
 const anonymous: SessionSnapshot = {
   epoch: 0,
@@ -46,12 +50,16 @@ export interface SessionContextValue {
     username: string,
     password: string,
     signal: AbortSignal,
-  ): Promise<void>;
+    turnstileToken?: string,
+  ): Promise<AuthOutcome | void>;
   signInAdmin(
     username: string,
     password: string,
     signal: AbortSignal,
-  ): Promise<void>;
+    turnstileToken?: string,
+  ): Promise<AuthOutcome | void>;
+  completeAuthentication(outcome: AuthOutcome): Promise<void>;
+  restoreReturnedSession(signal: AbortSignal): Promise<void>;
   signOut(): Promise<boolean>;
   retryRestore(): void;
   replaceCurrentToken(nextToken: string): void;
@@ -120,21 +128,64 @@ export function SessionProvider({ children, manager }: SessionProviderProps) {
   useEffect(() => activeManager?.start(), [activeManager]);
 
   const signInSite = useCallback(
-    async (username: string, password: string, signal: AbortSignal) => {
+    async (
+      username: string,
+      password: string,
+      signal: AbortSignal,
+      turnstileToken?: string,
+    ) => {
       const signingManager = await managerForSignIn(signal);
       if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
-      await signingManager.signInSite(username, password, signal);
+      const outcome = await signingManager.signInSite(
+        username,
+        password,
+        signal,
+        turnstileToken,
+      );
       if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
+      return outcome;
     },
     [activeManager, managerForSignIn],
   );
 
   const signInAdmin = useCallback(
-    async (username: string, password: string, signal: AbortSignal) => {
+    async (
+      username: string,
+      password: string,
+      signal: AbortSignal,
+      turnstileToken?: string,
+    ) => {
       const signingManager = await managerForSignIn(signal);
       if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
-      await signingManager.signInAdmin(username, password, signal);
+      const outcome = await signingManager.signInAdmin(
+        username,
+        password,
+        signal,
+        turnstileToken,
+      );
       if (!activeManager && !signal.aborted) setLoadedManager(signingManager);
+      return outcome;
+    },
+    [activeManager, managerForSignIn],
+  );
+
+  const completeAuthentication = useCallback(
+    async (outcome: AuthOutcome) => {
+      const signingManager = await managerForSignIn(
+        new AbortController().signal,
+      );
+      await signingManager.completeAuthentication(outcome);
+      if (!activeManager) setLoadedManager(signingManager);
+    },
+    [activeManager, managerForSignIn],
+  );
+
+  const restoreReturnedSession = useCallback(
+    async (signal: AbortSignal) => {
+      const returningManager = await managerForSignIn(signal);
+      if (signal.aborted) throw new DOMException("请求已取消", "AbortError");
+      await returningManager.restoreReturnedSession(signal);
+      if (!activeManager && !signal.aborted) setLoadedManager(returningManager);
     },
     [activeManager, managerForSignIn],
   );
@@ -170,6 +221,8 @@ export function SessionProvider({ children, manager }: SessionProviderProps) {
       request,
       signInSite,
       signInAdmin,
+      completeAuthentication,
+      restoreReturnedSession,
       signOut,
       retryRestore,
       replaceCurrentToken,
@@ -183,6 +236,8 @@ export function SessionProvider({ children, manager }: SessionProviderProps) {
       snapshot,
       signInSite,
       signInAdmin,
+      completeAuthentication,
+      restoreReturnedSession,
       signOut,
       replaceCurrentToken,
     ],

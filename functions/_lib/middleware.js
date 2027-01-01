@@ -1,5 +1,17 @@
 // ===================== 认证中间件 =====================
 import { verifyJWT, hasMinRole, ROLE_LEVELS } from "./utils.js";
+import {
+  readInteractiveSession,
+  cookieValue,
+  SESSION_COOKIE,
+  authPolicyEnforced,
+} from "./auth/session-store.js";
+import {
+  legacyPolicyPermits,
+  sensitivePurpose,
+  requireRecentAuthentication,
+  interactivePolicyPermits,
+} from "./auth/session-policy.js";
 
 /** 从请求中提取 Bearer token */
 function extractToken(request) {
@@ -130,6 +142,35 @@ const COMPATIBLE_PLUGIN_SCOPES = {
 /** 认证中间件：验证 JWT 并将 user 附加到 request */
 export async function withAuth(request, env) {
   const token = extractToken(request);
+  if (cookieValue(request, SESSION_COOKIE) && !token?.startsWith("hpc_")) {
+    const auth = await readInteractiveSession(request, env);
+    if (!auth) return { error: "认证已失效，请重新登录", status: 401 };
+    if (!(await interactivePolicyPermits(env, auth)))
+      return { error: "请使用已启用的认证方式重新登录", status: 401 };
+    const purpose = sensitivePurpose(request);
+    if (
+      purpose &&
+      (await requireRecentAuthentication(request, env, purpose)).error
+    ) {
+      // Only the existing role-restoration handler consumes this internal
+      // context to offer a recoverable confirmation, never as authorization.
+      if (
+        (purpose === "permission_change" &&
+          /^\/api\/users\/\d+\/role$/.test(new URL(request.url).pathname)) ||
+        (purpose === "data_delete" &&
+          request.method === "DELETE" &&
+          /^\/api\/records\/\d+$/.test(new URL(request.url).pathname))
+      )
+        return {
+          error: "此操作需要近期身份确认",
+          status: 401,
+          recentRequired: true,
+          recentUser: auth.user,
+        };
+      return { error: "此操作需要近期身份确认", status: 401 };
+    }
+    return auth;
+  }
   if (!token) return { error: "未提供认证令牌", status: 401 };
 
   if (token.startsWith("hpc_")) {
@@ -202,7 +243,7 @@ export async function withAuth(request, env) {
 
   // 查询用户最新信息（确保角色是最新的）
   const user = await env.DB.prepare(
-    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch FROM users WHERE id = ?",
+    "SELECT id, username, role, access_level, roster_exam_no, is_active, session_epoch, COALESCE((SELECT config_value FROM system_config WHERE config_key = 'auth_policy_migrated'), '0') AS auth_policy_marker FROM users WHERE id = ?",
   )
     .bind(payload.userId)
     .first();
@@ -219,7 +260,13 @@ export async function withAuth(request, env) {
   if (tokenEpoch !== userEpoch)
     return { error: "认证已失效，请重新登录", status: 401 };
 
-  return { user };
+  const { auth_policy_marker: marker, ...identity } = user;
+  const enforcement = await authPolicyEnforced(env, marker);
+  if (enforcement && sensitivePurpose(request))
+    return { error: "此操作需要近期身份确认", status: 401 };
+  if (!(await legacyPolicyPermits(env, identity, enforcement)))
+    return { error: "请使用已启用的认证方式重新登录", status: 401 };
+  return { user: identity };
 }
 
 /** 角色检查：返回错误或 null（表示通过） */

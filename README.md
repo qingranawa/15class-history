@@ -7,6 +7,7 @@
 - 前端：`frontend/`，React 19、TypeScript、Vite、React Router 7、TanStack Query、Tailwind CSS；共享 UI 和业务域组件按职责划分。
 - API：`functions/api/[[path]].js`（Cloudflare Pages Functions）与 `worker/src/`（Cloudflare Worker），共享同一 API 契约；数据库为 Cloudflare D1。
 - 生产制品：`frontend/dist`；仓库已删除旧 `history/` 业务前端。兼容路由承接历史 URL；API 失败时显示错误状态。
+- 统一身份认证与账户安全 V1 为独立候选，涵盖账户凭据、会话管理和兼容迁移；入口默认关闭，实际开放以正式站点服务端能力为准。已有账户、名册、角色权限和 MCP 授权保持，候选验证不代表生产上线。
 
 ## 页面与入口
 
@@ -60,6 +61,9 @@ npm --prefix frontend run dev
 - [当前前端架构](docs/project-knowledge/react-frontend-architecture.md)
 - [构建与发布约定](docs/operations/react-pages-build.md)
 - [CI/CD 质量保障](docs/project-knowledge/ci-cd-quality-assurance.md)
+- [统一身份认证 V1 架构契约](docs/operations/auth-unified-v1-contract.md)
+- [迁移及回退手册](docs/operations/auth-unified-v1-runbook.md)
+- [候选验收状态](docs/operations/auth-unified-release-readiness.md)
 
 - [招募受理与邮件服务交接](docs/operations/recruitment.md)
 - [权利保障与监督受理接口](docs/api/rights-contract.md)

@@ -1716,3 +1716,296 @@ for (const kind of ["worker", "pages"]) {
     },
   );
 }
+
+for (const kind of ["worker", "pages"]) {
+  test(
+    kind +
+      " lists owned public application grants using a verified website session",
+    async (t) => {
+      const DB = new IsolatedD1();
+      t.after(() => DB.close());
+      DB.database.exec(fullSchema);
+      DB.database.exec(
+        "INSERT INTO users(id,username,password_hash) VALUES(1,'synthetic-cookie-owner','unused')",
+      );
+      const env = {
+        DB,
+        AUTH_UNIFIED_ENABLED: "true",
+        JWT_SECRET: "synthetic-session-secret",
+        PUBLIC_MCP_ISSUER: site,
+        PUBLIC_MCP_CLIENTS: JSON.stringify([
+          {
+            id: "synthetic-client",
+            name: "Synthetic Agent",
+            redirect_uri: redirect,
+          },
+        ]),
+      };
+      const { createInteractiveSession, revokeInteractiveSession } =
+        await import(
+          kind === "worker"
+            ? "../worker/src/auth/session-store.js"
+            : "../functions/_lib/auth/session-store.js"
+        );
+      const issued = await createInteractiveSession(
+        env,
+        new Request(site + "/api/auth/login", {
+          method: "POST",
+          headers: { Origin: site },
+        }),
+        {
+          userId: 1,
+          sessionEpoch: 0,
+          methods: ["password"],
+          assurance: "single",
+        },
+      );
+      const call = (headers = {}) => {
+        const request = new Request(site + base + "/grants", { headers });
+        return kind === "worker"
+          ? worker.fetch(request, env, {})
+          : pages({
+              request,
+              env,
+              params: { path: ["mcp", "public", "grants"] },
+            });
+      };
+      const headers = {
+        Cookie: issued.cookie.split(";")[0],
+        "X-Expected-Session": issued.session.id,
+      };
+      assert.equal((await call()).status, 401);
+      const own = await call(headers);
+      assert.equal(own.status, 200);
+      assert.deepEqual((await own.json()).grants, []);
+      const stamp = Math.floor(Date.now() / 1000);
+      DB.database
+        .prepare(
+          "INSERT INTO mcp_oauth_grants(id,user_id,client_id,redirect_uri,resource,scope,access_hash,refresh_hash,access_expires_at,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        .run(
+          "00000000-0000-4000-8000-000000000001",
+          1,
+          "synthetic-client",
+          redirect,
+          resource,
+          scope,
+          "isolated-fixture-unused-access",
+          "isolated-fixture-unused-refresh",
+          stamp + 60,
+          stamp + 300,
+          stamp,
+          stamp,
+        );
+      const revokeRequest = new Request(
+        site + base + "/grants/00000000-0000-4000-8000-000000000001",
+        { method: "DELETE", headers: { ...headers, Origin: site } },
+      );
+      const revoked =
+        kind === "worker"
+          ? await worker.fetch(revokeRequest, env, {})
+          : await pages({
+              request: revokeRequest,
+              env,
+              params: {
+                path: [
+                  "mcp",
+                  "public",
+                  "grants",
+                  "00000000-0000-4000-8000-000000000001",
+                ],
+              },
+            });
+      assert.equal(revoked.status, 200);
+      assert.equal((await revoked.json()).revoked, true);
+      assert.ok(
+        DB.database
+          .prepare("SELECT revoked_at FROM mcp_oauth_grants WHERE id=?")
+          .get("00000000-0000-4000-8000-000000000001").revoked_at,
+      );
+      await revokeInteractiveSession(env, {
+        userId: 1,
+        sessionId: issued.session.id,
+      });
+      assert.equal((await call(headers)).status, 401);
+    },
+  );
+}
+
+for (const kind of ["worker", "pages"])
+  test(`${kind} a normally authenticated website session can explicitly approve its own public Agent consent after recent confirmation`, async (t) => {
+    const DB = new IsolatedD1();
+    t.after(() => DB.close());
+    DB.database.exec(fullSchema);
+    const root = kind === "worker" ? "../worker/src/" : "../functions/_lib/";
+    const { hashPassword } = await import(root + "utils.js");
+    const fixture = {
+      username: "synthetic-consent-owner",
+      password: "synthetic normal consent login phrase",
+    };
+    DB.database
+      .prepare("INSERT INTO users(id,username,password_hash) VALUES(1,?,?)")
+      .run(fixture.username, await hashPassword(fixture.password));
+    const env = {
+      DB,
+      AUTH_UNIFIED_ENABLED: "true",
+      JWT_SECRET: "synthetic-session-only",
+      PUBLIC_MCP_ISSUER: site,
+      PUBLIC_MCP_CLIENTS: JSON.stringify([
+        {
+          id: "synthetic-client",
+          name: "Synthetic Agent",
+          redirect_uri: redirect,
+        },
+      ]),
+    };
+    const call = (path, method = "GET", headers = {}, body) => {
+      const request = new Request(site + path, { method, headers, body });
+      return kind === "worker"
+        ? worker.fetch(request, env, {})
+        : pages({
+            request,
+            env,
+            params: { path: new URL(request.url).pathname.slice(5).split("/") },
+          });
+    };
+    const login = await call(
+      "/api/auth/login",
+      "POST",
+      { Origin: site, "Content-Type": "application/json" },
+      JSON.stringify(fixture),
+    );
+    assert.equal(login.status, 200);
+    const authenticated = await login.json();
+    assert.equal(authenticated.status, "authenticated");
+    const sessionCookie = login.headers
+      .getSetCookie()
+      .map((x) => x.split(";")[0])
+      .find((x) => x.startsWith("__Host-history-session="));
+    assert.ok(sessionCookie);
+    const start = await call(
+      base +
+        "/authorize?" +
+        new URLSearchParams({
+          response_type: "code",
+          client_id: "synthetic-client",
+          redirect_uri: redirect,
+          scope,
+          resource,
+          state,
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        }),
+    );
+    assert.equal(start.status, 303);
+    const consentCookie = start.headers
+      .getSetCookie()
+      .map((x) => x.split(";")[0])
+      .find((x) => x.startsWith(cookieName + "="));
+    assert.ok(consentCookie);
+    const requestId = new URL(start.headers.get("Location")).searchParams.get(
+      "request",
+    );
+    const consentPath = base + "/consent/" + requestId;
+    const headers = {
+      Cookie: [sessionCookie, consentCookie].join("; "),
+      "X-Expected-Session": authenticated.session.id,
+    };
+    const consentPage = await call(consentPath, "GET", headers);
+    assert.equal(
+      consentPage.status,
+      200,
+      "normal signed-in user could not open their own explicit consent",
+    );
+    assert.equal((await consentPage.json()).recent_confirmation_required, true);
+    assert.equal(
+      DB.database.prepare("SELECT COUNT(*) AS n FROM mcp_oauth_grants").get().n,
+      0,
+    );
+
+    const writeHeaders = {
+      ...headers,
+      Origin: site,
+      "Content-Type": "application/json",
+    };
+    const beforeConfirmation = await call(
+      consentPath,
+      "POST",
+      writeHeaders,
+      JSON.stringify({ approve: true }),
+    );
+    assert.equal(beforeConfirmation.status, 401);
+    // The centralized request gate may reject before endpoint-specific response shaping.
+    assert.ok((await beforeConfirmation.json()).error);
+    assert.equal(
+      DB.database.prepare("SELECT COUNT(*) AS n FROM mcp_oauth_grants").get().n,
+      0,
+    );
+    const recent = await call(
+      "/api/auth/reauth/start",
+      "POST",
+      writeHeaders,
+      JSON.stringify({ purpose: "mcp_authorization" }),
+    );
+    assert.equal(recent.status, 200);
+    const verified = await call(
+      "/api/auth/reauth/verify",
+      "POST",
+      writeHeaders,
+      JSON.stringify({
+        transactionId: (await recent.json()).transactionId,
+        method: "password",
+        proof: fixture.password,
+      }),
+    );
+    assert.equal(verified.status, 200);
+    const approved = await call(
+      consentPath,
+      "POST",
+      writeHeaders,
+      JSON.stringify({ approve: true }),
+    );
+    assert.equal(
+      approved.status,
+      200,
+      "authenticated owner could not submit explicit recently-confirmed consent",
+    );
+    const callback = new URL((await approved.json()).redirect);
+    assert.equal(callback.origin + callback.pathname, redirect);
+    assert.equal(callback.searchParams.get("state"), state);
+    assert.ok(callback.searchParams.get("code"));
+    const exchange = await call(
+      base + "/token",
+      "POST",
+      { "Content-Type": "application/x-www-form-urlencoded" },
+      new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: "synthetic-client",
+        resource,
+        redirect_uri: redirect,
+        code: callback.searchParams.get("code"),
+        code_verifier: verifier,
+      }),
+    );
+    assert.equal(exchange.status, 200);
+    assert.equal((await exchange.json()).scope, scope);
+    const listed = await call(base + "/grants", "GET", headers);
+    assert.equal(listed.status, 200);
+    const grants = (await listed.json()).grants;
+    assert.equal(grants.length, 1);
+    assert.equal(grants[0].scope, scope);
+    const revoked = await call(
+      base + "/grants/" + grants[0].id,
+      "DELETE",
+      writeHeaders,
+    );
+    assert.equal(revoked.status, 200);
+    assert.equal(
+      DB.database
+        .prepare(
+          "SELECT count(*) AS n FROM mcp_oauth_grants WHERE user_id=1 AND revoked_at IS NOT NULL",
+        )
+        .get().n,
+      1,
+    );
+  });

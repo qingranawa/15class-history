@@ -709,6 +709,87 @@ for (const [name, load] of roots) {
         const mine = await (await call("GET", "/api/rights/mine", 2)).json();
         assert.equal(mine.total, 1);
         assert.equal(mine.items[0].case_id, report.case_id);
+        // The existing private owner list must work with the central website
+        // session without changing identity or the result's ownership scope.
+        const cookieEnv = { ...env, AUTH_UNIFIED_ENABLED: "true" };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          {
+            method: "POST",
+            headers: { Origin: "https://synthetic.invalid" },
+          },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(cookieEnv, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const ownerSession = await issue(2);
+        const staffSession = await issue(4);
+        const listMine = (session, caseId) => {
+          const path = caseId
+            ? ["rights", "cases", caseId]
+            : ["rights", "mine"];
+          const request = new Request(
+            "https://synthetic.invalid/api/" + path.join("/"),
+            {
+              headers: session
+                ? {
+                    Cookie: session.cookie.split(";")[0],
+                    "X-Expected-Session": session.session.id,
+                  }
+                : {},
+            },
+          );
+          return name === "Worker"
+            ? app.fetch(request, cookieEnv, {})
+            : app.onRequest({
+                request,
+                env: cookieEnv,
+                params: { path },
+              });
+        };
+        assert.equal((await listMine()).status, 401);
+        const cookieMine = await listMine(ownerSession);
+        assert.equal(cookieMine.status, 200);
+        assert.deepEqual(await cookieMine.json(), mine);
+        const staffMine = await listMine(staffSession);
+        assert.equal(staffMine.status, 200);
+        const staffItems = await staffMine.json();
+        assert.deepEqual(
+          staffItems,
+          await (await call("GET", "/api/rights/mine", 4)).json(),
+        );
+        assert.ok(
+          !staffItems.items.some((item) => item.case_id === report.case_id),
+        );
+        const oldDetail = await call(
+          "GET",
+          `/api/rights/cases/${report.case_id}`,
+          2,
+        );
+        assert.equal(oldDetail.status, 200);
+        const ownDetail = await listMine(ownerSession, report.case_id);
+        assert.equal(ownDetail.status, 200);
+        assert.deepEqual(await ownDetail.json(), await oldDetail.json());
+        assert.equal(
+          (await listMine(staffSession, report.case_id)).status,
+          404,
+        );
+        assert.equal((await listMine(null, report.case_id)).status, 404);
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 2,
+          sessionId: ownerSession.session.id,
+        });
+        assert.equal((await listMine(ownerSession)).status, 401);
+        assert.equal(
+          (await listMine(ownerSession, report.case_id)).status,
+          404,
+        );
         const privCred = await call("POST", "/api/plugin-credentials", 1, {
           scopes: ["rights:read", "rights:review"],
           expires_in_seconds: 900,
@@ -1017,6 +1098,364 @@ for (const [name, load] of roots) {
             .prepare("SELECT count(*) AS n FROM rights_cases WHERE case_id=?")
             .get(pending.case_id).n,
           0,
+        );
+        // Normal signed-in applicant submits an allowed synthetic case. It
+        // must be recorded against that verified account, not a guest.
+        const currentApplicant = await issue(2);
+        const submitAsApplicant = (
+          session,
+          form,
+          key = randomUUID(),
+          runtime = cookieEnv,
+        ) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/rights/cases",
+            {
+              method: "POST",
+              headers: {
+                Origin: "https://synthetic.invalid",
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "CF-Connecting-IP": "192.0.2.40",
+                Cookie: session.cookie.split(";")[0],
+                "X-Expected-Session": session.session.id,
+              },
+              body: JSON.stringify(form),
+            },
+          );
+          return name === "Worker"
+            ? app.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["rights", "cases"] },
+              });
+        };
+        const application = req("record_objection", {
+          description: "synthetic own application",
+          attachments: [
+            {
+              name: "synthetic.txt",
+              mime: "text/plain",
+              data_base64: "c3ludGhldGljLWV2aWRlbmNl",
+            },
+          ],
+        });
+        const applicationKey = randomUUID();
+        const submitted = await submitAsApplicant(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(submitted.status, 201);
+        const submittedCase = await submitted.json();
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT applicant_user_id FROM rights_cases WHERE case_id=?",
+            )
+            .get(submittedCase.case_id).applicant_user_id,
+          2,
+        );
+        const confirmedOwn = await listMine(
+          currentApplicant,
+          submittedCase.case_id,
+        );
+        assert.equal(confirmedOwn.status, 200);
+        assert.equal(
+          (await confirmedOwn.json()).description,
+          "synthetic own application",
+        );
+        assert.equal(
+          (await listMine(staffSession, submittedCase.case_id)).status,
+          404,
+        );
+        assert.equal((await listMine(null, submittedCase.case_id)).status, 404);
+        const totalAfter = count();
+        const idem = await submitAsApplicant(
+          currentApplicant,
+          application,
+          applicationKey,
+        );
+        assert.equal(idem.status, 200);
+        assert.equal((await idem.json()).case_id, submittedCase.case_id);
+        assert.equal(count(), totalAfter);
+        // Verify only the existing ordinary applicant's withdrawal behavior
+        // with the same directly verified website session.
+        const withdrawOwn = (
+          session,
+          key = randomUUID(),
+          runtime = cookieEnv,
+        ) => {
+          const path = ["rights", "cases", submittedCase.case_id, "withdraw"];
+          const request = new Request(
+            "https://synthetic.invalid/api/" + path.join("/"),
+            {
+              method: "POST",
+              headers: {
+                Origin: "https://synthetic.invalid",
+                "Content-Type": "application/json",
+                "Idempotency-Key": key,
+                "CF-Connecting-IP": "192.0.2.41",
+                ...(session
+                  ? {
+                      Cookie: session.cookie.split(";")[0],
+                      "X-Expected-Session": session.session.id,
+                    }
+                  : {}),
+              },
+              body: "{}",
+            },
+          );
+          return name === "Worker"
+            ? app.fetch(request, runtime, {})
+            : app.onRequest({ request, env: runtime, params: { path } });
+        };
+        const withdrawalSnapshot = () => ({
+          case: {
+            ...d.database
+              .prepare(
+                "SELECT status,payload,revision FROM rights_cases WHERE case_id=?",
+              )
+              .get(submittedCase.case_id),
+          },
+          attachments: d.database
+            .prepare(
+              "SELECT count(*) n FROM rights_attachments WHERE case_id=?",
+            )
+            .get(submittedCase.case_id).n,
+          events: d.database
+            .prepare("SELECT count(*) n FROM rights_events WHERE case_id=?")
+            .get(submittedCase.case_id).n,
+          actions: d.database
+            .prepare("SELECT count(*) n FROM rights_actions WHERE case_id=?")
+            .get(submittedCase.case_id).n,
+        });
+        const unmodified = withdrawalSnapshot();
+        assert.equal(unmodified.attachments, 1);
+        assert.equal((await withdrawOwn(null)).status, 404);
+        assert.equal((await withdrawOwn(staffSession)).status, 404);
+        const revokedWithdrawal = await issue(2);
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 2,
+          sessionId: revokedWithdrawal.session.id,
+        });
+        assert.equal((await withdrawOwn(revokedWithdrawal)).status, 404);
+        const expiredWithdrawal = await issue(2);
+        d.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expiredWithdrawal.session.id);
+        assert.equal((await withdrawOwn(expiredWithdrawal)).status, 404);
+        const inactiveWithdrawal = await issue(2);
+        d.database.prepare("UPDATE users SET is_active=0 WHERE id=2").run();
+        assert.equal((await withdrawOwn(inactiveWithdrawal)).status, 404);
+        d.database.prepare("UPDATE users SET is_active=1 WHERE id=2").run();
+        d.database.prepare("UPDATE users SET role='Reviewer' WHERE id=2").run();
+        assert.equal(
+          (
+            await withdrawOwn(currentApplicant, randomUUID(), {
+              ...cookieEnv,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          404,
+        );
+        d.database.prepare("UPDATE users SET role='user' WHERE id=2").run();
+        assert.deepEqual(withdrawalSnapshot(), unmodified);
+        // Isolated post-fix transactional acceptance: local session lifecycle
+        // change before persistence does not partially clear case data.
+        const localWithdrawal = await issue(2);
+        const originalWithdrawalBatch = d.batch.bind(d);
+        let localBatches = 0;
+        d.batch = async (statements) => {
+          if (++localBatches === 2)
+            d.database
+              .prepare("UPDATE auth_sessions SET revoked_at=1 WHERE id=?")
+              .run(localWithdrawal.session.id);
+          return originalWithdrawalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawOwn(localWithdrawal)).status, 409);
+        } finally {
+          d.batch = originalWithdrawalBatch;
+        }
+        assert.deepEqual(withdrawalSnapshot(), unmodified);
+        // Simulate a concurrent legitimate revision in the isolated D1
+        // persistence boundary; no withdrawal cleanup may partially apply.
+        let revisionBatches = 0;
+        d.batch = async (statements) => {
+          if (++revisionBatches === 2)
+            d.database
+              .prepare(
+                "UPDATE rights_cases SET revision=revision+1 WHERE case_id=?",
+              )
+              .run(submittedCase.case_id);
+          return originalWithdrawalBatch(statements);
+        };
+        try {
+          assert.equal((await withdrawOwn(currentApplicant)).status, 409);
+        } finally {
+          d.batch = originalWithdrawalBatch;
+        }
+        assert.deepEqual(withdrawalSnapshot(), {
+          ...unmodified,
+          case: { ...unmodified.case, revision: unmodified.case.revision + 1 },
+        });
+        const withdrawKey = randomUUID();
+        const withdrawnOwn = await withdrawOwn(currentApplicant, withdrawKey, {
+          ...cookieEnv,
+          RIGHTS_ACCEPTANCE_ENABLED: "false",
+          RIGHTS_PRIVACY_APPROVED: "false",
+        });
+        assert.equal(withdrawnOwn.status, 200);
+        const withdrawnResult = await withdrawnOwn.json();
+        assert.equal(withdrawnResult.status, "withdrawn");
+        assert.equal(withdrawnResult.description, "");
+        assert.equal(withdrawnResult.attachments.length, 0);
+        assert.equal(
+          (await withdrawOwn(currentApplicant, withdrawKey)).status,
+          200,
+        );
+        assert.equal((await withdrawOwn(currentApplicant)).status, 409);
+        assert.equal(withdrawalSnapshot().attachments, 0);
+        assert.equal(withdrawalSnapshot().actions, 1);
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT count(*) n FROM rights_events WHERE case_id=? AND action<>'withdraw' AND (public_payload<>'' OR private_payload<>'' )",
+            )
+            .get(submittedCase.case_id).n,
+          0,
+        );
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT count(*) n FROM rights_events WHERE case_id=? AND action='withdraw'",
+            )
+            .get(submittedCase.case_id).n,
+          1,
+        );
+
+        assert.equal(
+          (
+            await submitAsApplicant(
+              currentApplicant,
+              req("record_objection", { consent: false }),
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAsApplicant(
+              currentApplicant,
+              req("record_objection", { age_confirmed_14_plus: false }),
+            )
+          ).status,
+          400,
+        );
+        assert.equal(
+          (
+            await submitAsApplicant(
+              currentApplicant,
+              req("record_objection"),
+              randomUUID(),
+              { ...cookieEnv, RIGHTS_PRIVACY_APPROVED: "false" },
+            )
+          ).status,
+          503,
+        );
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 2,
+          sessionId: currentApplicant.session.id,
+        });
+        assert.equal(
+          (await submitAsApplicant(currentApplicant, req("record_objection")))
+            .status,
+          401,
+        );
+        const expired = await issue(2);
+        d.database
+          .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+          .run(expired.session.id);
+        assert.equal(
+          (await submitAsApplicant(expired, req("record_objection"))).status,
+          401,
+        );
+        const inactive = await issue(2);
+        d.database.prepare("UPDATE users SET is_active=0 WHERE id=2").run();
+        assert.equal(
+          (await submitAsApplicant(inactive, req("record_objection"))).status,
+          401,
+        );
+        d.database.prepare("UPDATE users SET is_active=1 WHERE id=2").run();
+        assert.equal(
+          (
+            await submitAsApplicant(
+              staffSession,
+              req("record_objection"),
+              randomUUID(),
+              { ...cookieEnv, AUTH_REQUIRE_STAFF_STRONG_AUTH: "true" },
+            )
+          ).status,
+          401,
+        );
+        const missingSession = await issue(2);
+        d.database
+          .prepare("DELETE FROM auth_sessions WHERE id=?")
+          .run(missingSession.session.id);
+        assert.equal(
+          (await submitAsApplicant(missingSession, req("record_objection")))
+            .status,
+          401,
+        );
+        assert.equal(count(), totalAfter);
+        // Legacy signed-in and genuinely credential-free intake remain available
+        // under the existing approved synthetic policy.
+        const legacyCase = await create(
+          "record_objection",
+          { description: "synthetic legacy owner" },
+          2,
+        );
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT applicant_user_id FROM rights_cases WHERE case_id=?",
+            )
+            .get(legacyCase.case_id).applicant_user_id,
+          2,
+        );
+        const legacyWithdraw = await call(
+          "POST",
+          `/api/rights/cases/${legacyCase.case_id}/withdraw`,
+          2,
+          {},
+          null,
+          randomUUID(),
+        );
+        assert.equal(legacyWithdraw.status, 200);
+        assert.equal((await legacyWithdraw.json()).status, "withdrawn");
+        const guestCase = await create("record_objection", {
+          description: "synthetic guest case",
+        });
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT applicant_user_id FROM rights_cases WHERE case_id=?",
+            )
+            .get(guestCase.case_id).applicant_user_id,
+          null,
+        );
+        const guestReceipt = await call(
+          "POST",
+          `/api/rights/cases/${guestCase.case_id}/track`,
+          null,
+          { receipt_token: guestCase.receipt_token },
+        );
+        assert.equal(guestReceipt.status, 200);
+        assert.equal(
+          (await guestReceipt.json()).description,
+          "synthetic guest case",
         );
       } finally {
         d.close();
@@ -2798,6 +3237,214 @@ test("dedicated form metadata migration is additive and repeatable", () => {
     fresh.close();
   }
 });
+
+for (const [name, load] of roots)
+  test(
+    name +
+      " existing rights administration list preserves verified website handler and recusal boundaries",
+    async () => {
+      const d = setup();
+      try {
+        // Existing independently approved synthetic policy fixture, no API mutation.
+        const policy = {
+          notice_version: "fixture-policy",
+          privacy_notice: "fixture notice",
+          retention_days: 30,
+          allowed_handler_ids: [1, 3],
+          conflict_screener_ids: [3],
+          approved_policy_reference: "fixture decision",
+          anonymous_submission_enabled: false,
+          guardian_consent_enabled: false,
+          guardian_verifier_ids: [],
+        };
+        const policyHash = createHash("sha256")
+          .update(JSON.stringify(policy))
+          .digest("hex");
+        d.database
+          .prepare(
+            "UPDATE rights_config SET notice_version=?,privacy_notice=?,retention_days=?,allowed_handler_ids=?,conflict_screener_ids=?,approved_policy_reference=? WHERE id=1",
+          )
+          .run(
+            policy.notice_version,
+            policy.privacy_notice,
+            policy.retention_days,
+            JSON.stringify(policy.allowed_handler_ids),
+            JSON.stringify(policy.conflict_screener_ids),
+            policy.approved_policy_reference,
+          );
+        const stamp = Math.floor(Date.now() / 1000);
+        const insert = d.database.prepare(
+          "INSERT INTO rights_cases(case_id,type,status,applicant_user_id,reported_user_hint,subject_user_id,subject_verified,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,retention_days,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        );
+        const fixtures = [
+          {
+            type: "record_objection",
+            applicant: 2,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: null,
+          },
+          {
+            type: "record_objection",
+            applicant: 1,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: null,
+          },
+          {
+            type: "staff_report",
+            applicant: 2,
+            hint: 1,
+            subject: 1,
+            verified: 1,
+            expires: null,
+          },
+          {
+            type: "staff_report",
+            applicant: 2,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: null,
+          },
+          {
+            type: "record_objection",
+            applicant: 2,
+            hint: null,
+            subject: null,
+            verified: 0,
+            expires: stamp - 1,
+          },
+        ];
+        for (const fixture of fixtures) {
+          fixture.id = "QR-" + randomUUID().replaceAll("-", "");
+          insert.run(
+            fixture.id,
+            fixture.type,
+            "pending",
+            fixture.applicant,
+            fixture.hint,
+            fixture.subject,
+            fixture.verified,
+            "fixture-receipt-" + fixture.id,
+            "fixture-key-" + fixture.id,
+            "fixture-hash-" + fixture.id,
+            "private fixture payload",
+            policy.notice_version,
+            policyHash,
+            30,
+            fixture.expires,
+          );
+        }
+        const app = await load();
+        const env = {
+          DB: d,
+          JWT_SECRET: SECRET,
+          RIGHTS_DATA_KEY: key,
+          RIGHTS_PRIVACY_APPROVED: "true",
+          RIGHTS_RECUSAL_POLICY_APPROVED: "true",
+          RIGHTS_POLICY_SHA256: policyHash,
+          AUTH_UNIFIED_ENABLED: "true",
+        };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          { method: "POST", headers: { Origin: "https://synthetic.invalid" } },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(env, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const chair = await issue(1),
+          ordinary = await issue(2),
+          screener = await issue(3),
+          unlisted = await issue(4);
+        const legacy = (id) => signJWT({ userId: id }, SECRET);
+        const read = (headers = {}, runtime = env) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/rights/admin/cases",
+            { headers },
+          );
+          return name === "Worker"
+            ? app.fetch(request, runtime, {})
+            : app.onRequest({
+                request,
+                env: runtime,
+                params: { path: ["rights", "admin", "cases"] },
+              });
+        };
+        const cookie = (session) => ({
+          Cookie: session.cookie.split(";")[0],
+          "X-Expected-Session": session.session.id,
+        });
+        const chairToken = await legacy(1),
+          ordinaryToken = await legacy(2),
+          screenerToken = await legacy(3);
+        const old = await read({ Authorization: "Bearer " + chairToken });
+        assert.equal(old.status, 200);
+        const existing = await old.json();
+        assert.deepEqual(
+          existing.items.map((item) => item.case_id),
+          [fixtures[0].id],
+        );
+        assert.ok(
+          !JSON.stringify(existing).includes("private fixture payload"),
+        );
+        const current = await read(cookie(chair));
+        assert.equal(current.status, 200);
+        assert.deepEqual(await current.json(), existing);
+        const oldScreener = await read({
+          Authorization: "Bearer " + screenerToken,
+        });
+        assert.equal(oldScreener.status, 200);
+        const screenerExisting = await oldScreener.json();
+        assert.ok(
+          screenerExisting.items.some(
+            (item) => item.case_id === fixtures[3].id,
+          ),
+        );
+        const currentScreener = await read(cookie(screener));
+        assert.equal(currentScreener.status, 200);
+        assert.deepEqual(await currentScreener.json(), screenerExisting);
+        assert.equal((await read()).status, 401);
+        assert.equal((await read(cookie(ordinary))).status, 403);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + ordinaryToken })).status,
+          403,
+        );
+        assert.equal((await read(cookie(unlisted))).status, 403);
+        assert.equal(
+          (
+            await read(cookie(chair), {
+              ...env,
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            })
+          ).status,
+          401,
+        );
+        await revokeInteractiveSession(env, {
+          userId: 1,
+          sessionId: chair.session.id,
+        });
+        assert.equal((await read(cookie(chair))).status, 401);
+        const inactive = await issue(1);
+        d.database.prepare("UPDATE users SET is_active=0 WHERE id=1").run();
+        assert.equal((await read(cookie(inactive))).status, 401);
+        assert.equal(
+          (await read({ Authorization: "Bearer " + chairToken })).status,
+          401,
+        );
+      } finally {
+        d.close();
+      }
+    },
+  );
 
 for (const [name, load] of roots) {
   test(`${name} independent anonymous policy preserves existing cases and guardian policy`, async () => {

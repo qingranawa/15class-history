@@ -4896,3 +4896,381 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name} existing ordinary role restoration preserves actual authorization`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    try {
+      adapter.database
+        .prepare(
+          "INSERT INTO users(id,username,password_hash,role) VALUES(7,'synthetic-managed','synthetic','SupervisorGeneral')",
+        )
+        .run();
+      const { signJWT } = await import("../worker/src/utils.js");
+      const { createInteractiveSession, revokeInteractiveSession } =
+        await import(
+          root.name === "Worker"
+            ? "../worker/src/auth/session-store.js"
+            : "../functions/_lib/auth/session-store.js"
+        );
+      const { completeVerifiedAuthentication } = await import(
+        root.name === "Worker"
+          ? "../worker/src/auth/session-policy.js"
+          : "../functions/_lib/auth/session-policy.js"
+      );
+      const origin = "https://test.invalid";
+      const call = (
+        method,
+        path,
+        credentialHeaders,
+        body,
+        revision,
+        key = crypto.randomUUID(),
+      ) => {
+        const request = new Request(origin + path, {
+          method,
+          headers: {
+            Origin: origin,
+            "Content-Type": "application/json",
+            "If-Match": '"' + revision + '"',
+            "Idempotency-Key": key,
+            ...credentialHeaders,
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        return root.name === "Worker"
+          ? module.default.fetch(request, env, {})
+          : module.onRequest({
+              request,
+              env,
+              params: { path: path.slice(5).split("/") },
+              waitUntil() {},
+            });
+      };
+      const revision = (id) =>
+        adapter.database
+          .prepare("SELECT revision FROM users WHERE id=?")
+          .get(id).revision;
+      const state = () => [
+        adapter.database
+          .prepare(
+            "SELECT id,role,access_level,revision FROM users ORDER BY id",
+          )
+          .all(),
+        adapter.database.prepare("SELECT * FROM audit_logs").all(),
+      ];
+      const body = { role: "user" };
+      const legacy = await call(
+        "PUT",
+        "/api/users/6/role",
+        {
+          Authorization: "Bearer " + (await signJWT({ userId: 1 }, JWT_SECRET)),
+        },
+        body,
+        revision(6),
+      );
+      assert.equal(legacy.status, 200);
+      assert.equal(
+        adapter.database.prepare("SELECT role FROM users WHERE id=6").get()
+          .role,
+        "user",
+      );
+      env.AUTH_UNIFIED_ENABLED = "true";
+      env.AUTH_REQUIRE_STAFF_STRONG_AUTH = "true";
+      const issue = (userId, strong) =>
+        createInteractiveSession(
+          env,
+          new Request(origin + "/api/auth/login", {
+            method: "POST",
+            headers: { Origin: origin },
+          }),
+          {
+            userId,
+            sessionEpoch: 0,
+            methods: strong ? ["passkey"] : ["password"],
+            assurance: strong ? "phishing_resistant" : "single",
+          },
+        );
+      const chair = await issue(1, true);
+      const ordinary = await issue(2, false);
+      const revoked = await issue(1, true);
+      const low = await issue(1, false);
+      await revokeInteractiveSession(env, {
+        userId: 1,
+        sessionId: revoked.session.id,
+      });
+      const cookie = (session) => ({ Cookie: session.cookie.split(";")[0] });
+      const initial = state();
+      const rev = revision(5);
+      for (const session of [ordinary, revoked, low]) {
+        assert.ok(
+          [401, 403].includes(
+            (await call("PUT", "/api/users/5/role", cookie(session), body, rev))
+              .status,
+          ),
+        );
+        assert.deepEqual(state(), initial);
+      }
+      const key = crypto.randomUUID();
+      const checkRequired = async () => {
+        const blocked = await call(
+          "PUT",
+          "/api/users/5/role",
+          cookie(chair),
+          body,
+          rev,
+          key,
+        );
+        assert.equal(blocked.status, 401);
+        assert.equal((await blocked.json()).code, "REAUTH_REQUIRED");
+        assert.deepEqual(state(), initial);
+        assert.equal(
+          adapter.database
+            .prepare(
+              "SELECT COUNT(*) n FROM editorial_mutations WHERE actor_user_id=? AND idempotency_key=?",
+            )
+            .get(1, key).n,
+          0,
+        );
+      };
+      await checkRequired();
+      assert.equal(
+        (
+          await call(
+            "POST",
+            "/api/auth/reauth/start",
+            cookie(chair),
+            { purpose: "permission_change" },
+            rev,
+          )
+        ).status,
+        200,
+      );
+      await checkRequired();
+      adapter.database
+        .prepare(
+          "INSERT INTO auth_passkeys(id,user_id,credential_id,public_key,device_type,name,created_at) VALUES('synthetic-credential',1,'synthetic','synthetic','singleDevice','synthetic',?)",
+        )
+        .run(Math.floor(Date.now() / 1000));
+      // Isolated server-verified result fixture; browser cryptographic ceremony is covered separately.
+      const confirm = (purpose) =>
+        completeVerifiedAuthentication(
+          env,
+          new Request(origin + "/api/auth/passkeys/reauth/verify", {
+            method: "POST",
+            headers: { ...cookie(chair), Origin: origin },
+          }),
+          {
+            userId: 1,
+            method: "passkey",
+            userVerified: true,
+            verifiedAt: Math.floor(Date.now() / 1000),
+            credentialId: "synthetic-credential",
+            purpose: "reauth",
+            reauthPurpose: purpose,
+          },
+        );
+      assert.equal((await confirm("publication")).status, 200);
+      await checkRequired();
+      assert.equal((await confirm("permission_change")).status, 200);
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            "/api/users/1/role",
+            cookie(chair),
+            body,
+            revision(1),
+          )
+        ).status,
+        403,
+      );
+      assert.equal(
+        (await call("PUT", "/api/users/5/role", cookie(chair), body, rev + 1))
+          .status,
+        409,
+      );
+      assert.deepEqual(state(), initial);
+      const restored = await call(
+        "PUT",
+        "/api/users/5/role",
+        cookie(chair),
+        body,
+        rev,
+        key,
+      );
+      assert.equal(restored.status, 200, await restored.clone().text());
+      assert.deepEqual(
+        {
+          ...adapter.database
+            .prepare("SELECT role,revision,access_level FROM users WHERE id=5")
+            .get(),
+        },
+        { role: "user", revision: rev + 1, access_level: 0 },
+      );
+      const final = state();
+      assert.ok(
+        adapter.database
+          .prepare(
+            "SELECT COUNT(*) n FROM audit_logs WHERE user_id=1 AND target_id=5 AND action='change_role'",
+          )
+          .get().n === 1,
+      );
+      assert.equal(
+        (await call("PUT", "/api/users/5/role", cookie(chair), body, rev, key))
+          .status,
+        200,
+      );
+      assert.deepEqual(state(), final);
+      const batch = adapter.batch.bind(adapter);
+      adapter.batch = async (statements) => {
+        adapter.batch = batch;
+        adapter.database
+          .prepare("UPDATE auth_sessions SET idle_expires_at=? WHERE id=?")
+          .run(Math.floor(Date.now() / 1000) - 1, chair.session.id);
+        return batch(statements);
+      };
+      const interrupted = await call(
+        "PUT",
+        "/api/users/7/role",
+        cookie(chair),
+        body,
+        revision(7),
+      );
+      assert.equal(interrupted.status, 409);
+      assert.deepEqual(state(), final);
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} public archive output preserves the authorized reader contract only`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import("../worker/src/utils.js");
+    const tokens = {};
+    for (const id of [1, 2, 5])
+      tokens[id] = await signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (method, path, userId) =>
+      appCall(implementation, env, method, path, userId);
+    const fields = [
+      "id",
+      "title",
+      "date",
+      "grade",
+      "type",
+      "status",
+      "access_level",
+      "related_character_ids",
+      "content",
+      "honorific",
+      "notes",
+    ].sort();
+    try {
+      for (const userId of [null, 2]) {
+        const list = await call("GET", "/records", userId);
+        assert.equal(list.status, 200);
+        const rows = await list.json();
+        assert.equal(rows.length, 1);
+        assert.deepEqual(Object.keys(rows[0]).sort(), fields);
+        assert.equal(rows[0].content, "SYNTHETIC-PUBLIC-BODY");
+        const paged = await call("GET", "/records?page=1&pageSize=1", userId);
+        assert.equal(paged.status, 200);
+        const page = await paged.json();
+        assert.equal(page.total, 1);
+        assert.deepEqual(Object.keys(page.items[0]).sort(), fields);
+        const detail = await call("GET", "/records/10", userId);
+        assert.equal(detail.status, 200);
+        assert.deepEqual(Object.keys(await detail.json()).sort(), fields);
+      }
+      const editorial = await call("GET", "/records/10", 5);
+      assert.equal(editorial.status, 200);
+      assert.ok(Number.isInteger((await editorial.json()).revision));
+    } finally {
+      adapter.close();
+    }
+  });
+
+  test(`${root.name} reading version access follows the authorized parent record and author relationship`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import("../worker/src/utils.js");
+    const tokens = {};
+    for (const id of [2, 5, 7, 8, 9])
+      tokens[id] = await signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (method, path, userId) =>
+      appCall(implementation, env, method, path, userId);
+    try {
+      adapter.database
+        .prepare(
+          "INSERT INTO users(id,username,password_hash,role,access_level) VALUES (7,'synthetic-writer-a','fixture','DraftWriter',0),(8,'synthetic-writer-b','fixture','DraftWriter',0),(9,'synthetic-reviewer','fixture','Reviewer',0)",
+        )
+        .run();
+      adapter.database
+        .prepare(
+          "INSERT INTO records(id,title,grade,content,honorific,notes,date,type,status,access_level,author_id) VALUES(12,'SYNTHETIC-DRAFT','八上','','','','2026-04-02','zhengshi','draft',0,7)",
+        )
+        .run();
+      const v = adapter.database
+        .prepare(
+          "INSERT INTO record_versions(record_id,name,body,access_level,status,is_original) VALUES(12,'Synthetic draft','fixture draft text',0,'draft',1)",
+        )
+        .run();
+      const draftId = Number(v.lastInsertRowid);
+      const alternate = adapter.database
+        .prepare(
+          "INSERT INTO record_versions(record_id,name,body,access_level,status,is_original) VALUES(10,'Synthetic unpublished reading','fixture unpublished text',0,'draft',0)",
+        )
+        .run();
+      const alternateId = Number(alternate.lastInsertRowid);
+      for (const userId of [7, 9]) {
+        assert.equal(
+          (await call("GET", "/records/12/versions", userId)).status,
+          200,
+        );
+        assert.equal(
+          (await call("GET", `/record-versions/${draftId}`, userId)).status,
+          200,
+        );
+      }
+      assert.equal((await call("GET", "/records/12/versions", 8)).status, 404);
+      assert.equal(
+        (await call("GET", `/record-versions/${draftId}`, 8)).status,
+        404,
+      );
+      for (const userId of [2, 8]) {
+        const response = await call("GET", "/records/10/versions", userId);
+        assert.equal(response.status, 200);
+        assert.ok(
+          (await response.json()).every((item) => item.status === "published"),
+        );
+        assert.equal(
+          (await call("GET", `/record-versions/${alternateId}`, userId)).status,
+          404,
+        );
+      }
+      assert.equal(
+        (await call("GET", `/record-versions/${alternateId}`, 9)).status,
+        200,
+      );
+    } finally {
+      adapter.close();
+    }
+  });
+}

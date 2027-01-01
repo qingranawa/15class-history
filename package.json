@@ -7,7 +7,7 @@
     "check:html": "html-validate frontend/index.html frontend/tests/fixtures/select-interactions.html",
     "test:unit": "node --test tests/api-auth.test.mjs tests/static-links.test.mjs tests/quality-infrastructure.test.mjs tests/feature-parity.test.mjs tests/deployment-smoke.test.mjs tests/react-bundle-budget.test.mjs && npm --prefix frontend run test:unit",
     "check:public-artifact": "node --test tests/public-artifact.test.mjs tests/public-build.test.mjs",
-    "test:integration": "node --test tests/migration-rehearsal.test.mjs tests/roster-management-migration.test.mjs tests/api-auth.test.mjs tests/api-review-fixes.test.mjs tests/api-backend-integration.test.mjs tests/api-plugin-auth.test.mjs tests/api-public-oauth.test.mjs tests/api-recruitment.test.mjs tests/api-recruitment-workflow.test.mjs tests/public-mcp-client-registry.test.mjs tests/api-character-update.test.mjs tests/admin-record-edit.test.mjs tests/api-rights.test.mjs tests/api-publications.test.mjs tests/api-record-comments.test.mjs tests/api-material-record-links.test.mjs tests/api-editorial-governance.test.mjs tests/api-record-publication-review.test.mjs",
+    "test:integration": "node --test tests/migration-rehearsal.test.mjs tests/roster-management-migration.test.mjs tests/api-auth.test.mjs tests/api-review-fixes.test.mjs tests/api-backend-integration.test.mjs tests/api-plugin-auth.test.mjs tests/api-public-oauth.test.mjs tests/api-recruitment.test.mjs tests/api-recruitment-workflow.test.mjs tests/public-mcp-client-registry.test.mjs tests/api-character-update.test.mjs tests/admin-record-edit.test.mjs tests/api-rights.test.mjs tests/api-publications.test.mjs tests/api-record-comments.test.mjs tests/api-material-record-links.test.mjs tests/api-editorial-governance.test.mjs tests/api-record-publication-review.test.mjs tests/auth-unified-migration.test.mjs tests/api-auth-passkeys.test.mjs tests/api-auth-session-core.test.mjs tests/api-auth-factors.test.mjs tests/api-auth-factors-integration.test.mjs tests/api-auth-security-notices.test.mjs tests/api-auth-kdf-service.test.mjs",
     "format:check": "node scripts/ci/format-check.mjs",
     "check:type": "node scripts/ci/typecheck.mjs",
     "check:architecture": "node scripts/ci/architecture-check.mjs",
@@ -27,7 +27,8 @@
     "check": "npm run check:js && npm run check:css && npm run check:html && npm run format:check && npm run check:type && npm run check:architecture && npm run test:unit && npm run test:integration && npm run check:public-artifact",
     "test:browser": "npm --prefix frontend run test:e2e --",
     "test:components": "npm --prefix frontend run test:e2e -- tests/foundation-components.spec.ts tests/select-interactions.spec.ts tests/local-comments-scope.spec.ts tests/public-insights.spec.ts",
-    "test:visual": "node scripts/ci/run-react-visual-regression.mjs"
+    "test:visual": "node scripts/ci/run-react-visual-regression.mjs",
+    "test:auth:browser": "node --test tests/api-auth-passkeys-browser.test.mjs tests/api-auth-passkeys-central-browser.test.mjs"
   },
   "devDependencies": {
     "@lhci/cli": "0.17.0",
@@ -43,9 +44,15 @@
   "overrides": {
     "glob": "14.0.6",
     "minimatch": "11.0.12",
-    "tar": "8.1.7"
+    "tar": "8.1.7",
+    "ws": "8.23.4"
   },
   "engines": {
     "node": ">=24.15.0"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "14.2.1",
+    "openid-client": "6.9.1",
+    "otplib": "13.6.0"
   }
 }

@@ -681,7 +681,7 @@ export function RecordWorkspace({
       )}
       {unavailable && (
         <p role="alert">
-          记录或阅读版本已不可用，或当前操作未获授权。原表单已清除，请重新选择。
+          记录或阅读版本不可用，或操作未获授权。原表单已清除，请重新选择。
         </p>
       )}
       {items}

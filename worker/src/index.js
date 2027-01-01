@@ -1,3 +1,13 @@
+import {
+  dispatchSecurityNotices,
+  maintainSecurityNotices,
+  securityNoticeAvailable,
+} from "./auth/security-notices.js";
+import { handlePasskeyRoute } from "./auth/passkeys.js";
+import { handleAuthFactors } from "./auth/factors.js";
+import { handleAuthEmail } from "./auth/email.js";
+import { handleAuthSocial } from "./auth/social.js";
+import { handleSessionRoutes } from "./auth/session-routes.js";
 // ===================== 15class-history Worker 入口 =====================
 import {
   handleCORS,
@@ -58,6 +68,18 @@ export default {
       ctx.waitUntil(runScheduledCommentRetention(env));
     if (env.PUBLICATIONS_SCHEDULER_ENABLED === "true")
       ctx.waitUntil(runScheduledPublications(env));
+    if (env.AUTH_SECURITY_NOTICE_MAINTENANCE_APPROVED === "true")
+      ctx.waitUntil(
+        maintainSecurityNotices(env).catch(() => {
+          console.warn("Security notice maintenance unavailable");
+        }),
+      );
+    if (securityNoticeAvailable(env))
+      ctx.waitUntil(
+        dispatchSecurityNotices(env).catch(() => {
+          console.warn("Security notice dispatch unavailable");
+        }),
+      );
   },
   // Optional trusted Email Sending event subscription; this handler has no HTTP route.
   async queue(batch, env) {
@@ -122,6 +144,23 @@ export default {
         path.startsWith("/api/plugin-credentials/")
       ) {
         response = await handlePluginCredentials(request, env, path);
+      } else if (
+        path === "/api/auth/passkeys" ||
+        path.startsWith("/api/auth/passkeys/")
+      ) {
+        response = await handlePasskeyRoute(request, env);
+      } else if (path.startsWith("/api/auth/mfa/")) {
+        response = await handleAuthFactors(request, env, path);
+      } else if (path.startsWith("/api/auth/email/")) {
+        response = await handleAuthEmail(request, env, path, ctx);
+      } else if (path.startsWith("/api/auth/social/")) {
+        response = await handleAuthSocial(request, env, path);
+      } else if (
+        /^\/api\/auth\/(?:capabilities|security-events|security|sessions|reauth|trusted-devices)(?:\/|$)/.test(
+          path,
+        )
+      ) {
+        response = await handleSessionRoutes(request, env, path);
       } else if (path === "/api/auth/revoke-session" && method === "POST") {
         response = await handleRevokeSession(request, env);
       } else if (path === "/api/auth/login" && method === "POST") {

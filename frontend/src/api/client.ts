@@ -1,5 +1,10 @@
 import { z } from "zod/mini";
-import { ApiError, ApiResponseValidationError, createApiTransport, type ApiClientOptions } from "./transport.ts";
+import {
+  ApiError,
+  ApiResponseValidationError,
+  createApiTransport,
+  type ApiClientOptions,
+} from "./transport.ts";
 export {
   ApiError,
   ApiNetworkError,
@@ -10,13 +15,23 @@ export type { ApiClientOptions } from "./transport.ts";
 const apiErrorSchema = z.looseObject({
   error: z.optional(z.string()),
   currentRevision: z.optional(z.int().check(z.nonnegative())),
+  code: z.optional(z.string()),
+  reauthMethods: z.optional(z.array(z.string())),
+  purpose: z.optional(z.string()),
 });
+
+// Local request classification only; never sent as a credential.
+export type RecentProofPurpose =
+  "publication" | "permission_change" | "data_delete" | "mcp_authorization";
+export type ApiRequestInit = RequestInit & {
+  recentProofPurpose?: RecentProofPurpose;
+};
 
 export interface ApiClient {
   request<T>(
     path: string,
     responseSchema: z.ZodMiniType<T>,
-    init?: RequestInit,
+    init?: ApiRequestInit,
   ): Promise<T>;
 }
 
@@ -29,7 +44,14 @@ function getApiError(status: number, payload: unknown): ApiError {
     ? parsed.data.currentRevision
     : undefined;
 
-  return new ApiError(status, message, currentRevision);
+  return new ApiError(
+    status,
+    message,
+    currentRevision,
+    parsed.success ? parsed.data.code : undefined,
+    parsed.success ? parsed.data.reauthMethods : undefined,
+    parsed.success ? parsed.data.purpose : undefined,
+  );
 }
 
 export function createApiClient(options: ApiClientOptions = {}): ApiClient {

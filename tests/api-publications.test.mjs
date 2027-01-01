@@ -316,6 +316,101 @@ for (const [name, load] of fixtures)
           (await call("/api/publications/notices", "GET", null, 3)).value.total,
           1,
         );
+        // The signed-in recipient keeps the same existing audience-filtered
+        // list when using the new site session; no other route is exercised.
+        const cookieEnv = { ...env, AUTH_UNIFIED_ENABLED: "true" };
+        const { createInteractiveSession, revokeInteractiveSession } =
+          await import("../functions/_lib/auth/session-store.js");
+        const loginRequest = new Request(
+          "https://synthetic.invalid/api/auth/login",
+          {
+            method: "POST",
+            headers: { Origin: "https://synthetic.invalid" },
+          },
+        );
+        const issue = (userId) =>
+          createInteractiveSession(cookieEnv, loginRequest, {
+            userId,
+            sessionEpoch: 0,
+            methods: ["password"],
+            assurance: "single",
+          });
+        const recipient = await issue(3);
+        const other = await issue(4);
+        const listNotices = (session) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/publications/notices",
+            {
+              headers: session
+                ? {
+                    Cookie: session.cookie.split(";")[0],
+                    "X-Expected-Session": session.session.id,
+                  }
+                : {},
+            },
+          );
+          return name === "Worker"
+            ? mod.default.fetch(request, cookieEnv, {})
+            : mod.onRequest({
+                request,
+                env: cookieEnv,
+                params: { path: ["publications", "notices"] },
+              });
+        };
+        assert.equal((await listNotices()).status, 401);
+        const listed = await listNotices(recipient);
+        assert.equal(listed.status, 200);
+        assert.deepEqual(
+          await listed.json(),
+          (await call("/api/publications/notices", "GET", null, 3)).value,
+        );
+        const ownOther = await listNotices(other);
+        assert.equal(ownOther.status, 200);
+        assert.equal((await ownOther.json()).total, 0);
+        const markOwnNotice = (session) => {
+          const request = new Request(
+            "https://synthetic.invalid/api/publications/notices/" +
+              id +
+              "/read",
+            {
+              method: "PUT",
+              headers: {
+                Origin: "https://synthetic.invalid",
+                Cookie: session.cookie.split(";")[0],
+                "X-Expected-Session": session.session.id,
+              },
+            },
+          );
+          return name === "Worker"
+            ? mod.default.fetch(request, cookieEnv, {})
+            : mod.onRequest({
+                request,
+                env: cookieEnv,
+                params: { path: ["publications", "notices", id, "read"] },
+              });
+        };
+        const marked = await markOwnNotice(recipient);
+        assert.equal(marked.status, 200);
+        assert.ok((await marked.json()).read_at);
+        assert.ok(
+          (await (await listNotices(recipient)).json()).items[0].read_at,
+        );
+        assert.deepEqual(
+          db.database
+            .prepare(
+              "SELECT user_id FROM publication_notice_reads WHERE publication_id=?",
+            )
+            .all(id)
+            .map((row) => row.user_id),
+          [3],
+        );
+        await revokeInteractiveSession(cookieEnv, {
+          userId: 3,
+          sessionId: recipient.session.id,
+        });
+        assert.equal((await listNotices(recipient)).status, 401);
+        assert.equal((await markOwnNotice(recipient)).status, 401);
+
         assert.equal(
           (
             await call(

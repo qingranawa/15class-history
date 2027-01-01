@@ -1,5 +1,6 @@
 import { SearchToolbar } from "@/components/ui/search-toolbar";
-import { useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useRef, useState, type FormEvent } from "react";
+import { LoadingState } from "@/components/ui/loading-state";
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
@@ -33,6 +34,7 @@ import "./system-workspace.css";
 
 import { Button } from "@/components/ui/button";
 
+const RoleReauth = lazy(() => import("@/features/editorial/PublicationReauth"));
 const roles = [
   "user",
   "MaterialCollector",
@@ -113,6 +115,7 @@ function useAction() {
     action: () => Promise<unknown>,
     success: string,
     registration = false,
+    handleDenied?: (error: unknown) => boolean,
   ) {
     if (lock.current || stale) return;
     lock.current = true;
@@ -122,6 +125,7 @@ function useAction() {
       await runPending(action);
       setFeedback({ message: success, error: false });
     } catch (error) {
+      if (handleDenied?.(error)) return;
       if (
         !(error instanceof ApiError) ||
         error.status >= 500 ||
@@ -195,6 +199,25 @@ function UserWorkspace() {
   const [boundFilter, setBoundFilter] = useState("");
   const [levelFilter, setLevelFilter] = useState("");
   const [roleChoice, setRoleChoice] = useState<(typeof roles)[number]>("user");
+  const [roleReauth, setRoleReauth] = useState<{
+    id: number;
+    revision: number;
+    from: (typeof roles)[number];
+    phase: "confirm" | "cancelled" | "confirmed";
+  } | null>(null);
+  const activeIntent =
+    roleReauth && edit?.id === roleReauth.id && roleChoice === "user"
+      ? roleReauth
+      : null;
+  const target = activeIntent
+    ? rows?.find((row) => row.id === activeIntent.id)
+    : undefined;
+  const staleIntent =
+    !!activeIntent &&
+    (!target ||
+      target.role !== activeIntent.from ||
+      target.revision !== activeIntent.revision ||
+      edit?.revision !== activeIntent.revision);
   const visible = rows?.filter(
     (row) =>
       row.id === edit?.id ||
@@ -474,6 +497,7 @@ function UserWorkspace() {
                             if (!confirmDiscard()) return;
                             setShowAdd(false);
                             setRoleChoice(row.role);
+                            setRoleReauth(null);
                             setEdit({ id: row.id, revision: row.revision });
                           }}
                         >
@@ -518,95 +542,196 @@ function UserWorkspace() {
                       </div>
                     )}
                     {edit?.id === row.id && canManage(row) && (
-                      <form
-                        className="editorial-form admin-directory-table__form"
-                        method="post"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          if (list.isError) return;
-                          const element = event.currentTarget;
-                          const role = userRole.safeParse(
-                            new FormData(element).get("role"),
-                          );
-                          if (
-                            !role.success ||
-                            !editingRoles.includes(role.data)
-                          )
-                            return;
-                          const submitted = beginFormSave(element);
-                          void action.run(async () => {
-                            await write(
-                              "/api/users/" + row.id + "/role",
-                              "PUT",
-                              { role: role.data },
-                              edit.revision,
-                              true,
-                            );
-                            const fresh = await list.refetch();
-                            const actual = fresh.isSuccess
-                              ? fresh.data.find((item) => item.id === row.id)
-                              : undefined;
+                      <>
+                        <form
+                          className="editorial-form admin-directory-table__form"
+                          method="post"
+                          onSubmit={(event) => {
+                            event.preventDefault();
                             if (
-                              !actual ||
-                              actual.role !== role.data ||
-                              actual.revision <= edit.revision
+                              list.isError ||
+                              (activeIntent &&
+                                (staleIntent ||
+                                  activeIntent.phase !== "confirmed"))
                             )
-                              throw new Error("角色更新结果尚未核实");
-                            if (commitFormSave(submitted)) setEdit(null);
-                          }, "角色已更新。");
-                        }}
-                      >
-                        <label>
-                          新角色
-                          <Select
-                            name="role"
-                            value={roleChoice}
-                            onChange={(event) => {
-                              const result = userRole.safeParse(
-                                event.currentTarget.value,
-                              );
-                              if (result.success) setRoleChoice(result.data);
-                            }}
-                            disabled={action.busy}
-                          >
-                            {editingRoles.map((role) => (
-                              <option key={role} value={role}>
-                                {labels[role]}
-                              </option>
-                            ))}
-                          </Select>
-                        </label>
-                        <p>
-                          原职务：{labels[row.role]} → 新职务：
-                          {labels[roleChoice]}
-                          。内容等级与班级身份保持独立。当前修订 {edit.revision}
-                          ；保存时由服务端重新核验权限并登记前后变化。
-                        </p>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          type="submit"
-                          disabled={
-                            action.busy ||
-                            action.stale ||
-                            list.isError ||
-                            roleChoice === row.role
-                          }
-                        >
-                          保存角色
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          type="button"
-                          disabled={action.busy}
-                          onClick={() => {
-                            if (confirmDiscard()) setEdit(null);
+                              return;
+                            const element = event.currentTarget;
+                            const role = userRole.safeParse(
+                              new FormData(element).get("role"),
+                            );
+                            if (
+                              !role.success ||
+                              !editingRoles.includes(role.data)
+                            )
+                              return;
+                            const submitted = beginFormSave(element);
+                            void action.run(
+                              async () => {
+                                await write(
+                                  "/api/users/" + row.id + "/role",
+                                  "PUT",
+                                  { role: role.data },
+                                  edit.revision,
+                                  true,
+                                );
+                                const fresh = await list.refetch();
+                                const actual = fresh.isSuccess
+                                  ? fresh.data.find(
+                                      (item) => item.id === row.id,
+                                    )
+                                  : undefined;
+                                if (
+                                  !actual ||
+                                  actual.role !== role.data ||
+                                  actual.revision <= edit.revision
+                                )
+                                  throw new Error("角色更新结果尚未核实");
+                                if (commitFormSave(submitted)) {
+                                  setRoleReauth(null);
+                                  setEdit(null);
+                                }
+                              },
+                              "角色已更新。",
+                              false,
+                              (error) => {
+                                if (
+                                  role.data !== "user" ||
+                                  row.role === "user" ||
+                                  !(error instanceof ApiError) ||
+                                  error.status !== 401 ||
+                                  error.code !== "REAUTH_REQUIRED" ||
+                                  error.reauthPurpose !== "permission_change"
+                                )
+                                  return false;
+                                setRoleReauth({
+                                  id: row.id,
+                                  revision: edit.revision,
+                                  from: row.role,
+                                  phase: "confirm",
+                                });
+                                return true;
+                              },
+                            );
                           }}
                         >
-                          取消
-                        </Button>
-                      </form>
+                          <label>
+                            新角色
+                            <Select
+                              name="role"
+                              value={roleChoice}
+                              onChange={(event) => {
+                                const result = userRole.safeParse(
+                                  event.currentTarget.value,
+                                );
+                                if (result.success) {
+                                  setRoleChoice(result.data);
+                                  setRoleReauth(null);
+                                }
+                              }}
+                              disabled={action.busy}
+                            >
+                              {editingRoles.map((role) => (
+                                <option key={role} value={role}>
+                                  {labels[role]}
+                                </option>
+                              ))}
+                            </Select>
+                          </label>
+                          <p>
+                            原职务：{labels[row.role]} → 新职务：
+                            {labels[roleChoice]}
+                            。内容等级与班级身份保持独立。当前修订{" "}
+                            {edit.revision}
+                            ；保存时由服务端重新核验权限并登记前后变化。
+                          </p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="submit"
+                            disabled={
+                              action.busy ||
+                              action.stale ||
+                              list.isError ||
+                              roleChoice === row.role ||
+                              (!!activeIntent &&
+                                (staleIntent ||
+                                  activeIntent.phase !== "confirmed"))
+                            }
+                          >
+                            保存角色
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            disabled={action.busy}
+                            onClick={() => {
+                              if (confirmDiscard()) {
+                                setRoleReauth(null);
+                                setEdit(null);
+                              }
+                            }}
+                          >
+                            取消
+                          </Button>
+                        </form>
+                        {activeIntent && staleIntent && (
+                          <p role="alert">
+                            目标账号或修订已变化，原确认不得用于新状态。请保留原选择，取消后重新核对。
+                          </p>
+                        )}
+                        {activeIntent &&
+                          !staleIntent &&
+                          activeIntent.phase === "confirm" && (
+                            <Suspense
+                              fallback={
+                                <LoadingState label="正在加载身份确认" />
+                              }
+                            >
+                              <RoleReauth
+                                purpose="permission_change"
+                                confirmed={() =>
+                                  setRoleReauth({
+                                    ...activeIntent,
+                                    phase: "confirmed",
+                                  })
+                                }
+                                cancel={() =>
+                                  setRoleReauth({
+                                    ...activeIntent,
+                                    phase: "cancelled",
+                                  })
+                                }
+                              />
+                            </Suspense>
+                          )}
+                        {activeIntent &&
+                          !staleIntent &&
+                          activeIntent.phase === "cancelled" && (
+                            <p role="status">
+                              未完成身份确认，原角色选择保留。{" "}
+                              <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() =>
+                                  setRoleReauth({
+                                    ...activeIntent,
+                                    phase: "confirm",
+                                  })
+                                }
+                              >
+                                重新确认身份
+                              </Button>
+                            </p>
+                          )}
+                        {activeIntent &&
+                          !staleIntent &&
+                          activeIntent.phase === "confirmed" && (
+                            <p role="status">
+                              身份确认已完成，尚未修改角色。请核对目标账号和原修订并主动保存角色。
+                            </p>
+                          )}
+                      </>
                     )}
                     {!canManage(row) && (
                       <span className="admin-directory-table__muted">—</span>

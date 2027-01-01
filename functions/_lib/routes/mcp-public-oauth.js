@@ -1,4 +1,6 @@
 import { withAuth } from "../middleware.js";
+import { authPolicyEnforced } from "../auth/session-store.js";
+import { requireRecentAuthentication } from "../auth/session-policy.js";
 
 const base = "/api/mcp/public";
 const metadataPath = "/.well-known/oauth-protected-resource" + base;
@@ -502,21 +504,28 @@ const cookie = (value, age) =>
   "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=" +
   age;
 
-async function session(request, env) {
+async function session(request, env, allowVerifiedCookie = false) {
   const authorization = request.headers.get("Authorization") || "";
+  const cookieSession = allowVerifiedCookie && !authorization;
   if (
-    !authorization.startsWith("Bearer ") ||
-    authorization.startsWith("Bearer hpc_")
+    !cookieSession &&
+    (!authorization.startsWith("Bearer ") ||
+      authorization.startsWith("Bearer hpc_"))
   )
     return null;
   const auth = await withAuth(request, env);
-  if (auth.error || auth.credentialType === "plugin") return null;
+  if (
+    auth.error ||
+    auth.credentialType === "plugin" ||
+    (cookieSession && auth.credentialType !== "interactive")
+  )
+    return null;
   const active = await env.DB.prepare(
     "SELECT id FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL",
   )
     .bind(auth.user.id)
     .first();
-  return active ? auth.user : null;
+  return active ? auth : null;
 }
 
 async function authorize(request, env, c) {
@@ -588,7 +597,16 @@ async function authorize(request, env, c) {
 async function consent(request, env, c, id) {
   if (!["GET", "POST"].includes(request.method))
     return err("invalid_request", 405);
-  const user = await session(request, env);
+  // The existing verified browser-session path is limited to this consent
+  // transaction; unified decisions additionally need a purpose-bound recent proof.
+  const unifiedDecision =
+    request.method === "POST" && (await authPolicyEnforced(env));
+  const auth = await session(
+    request,
+    env,
+    request.method === "GET" || unifiedDecision,
+  );
+  const user = auth?.user;
   if (!user) return err("login_required", 401);
   if (!(await admitted(env, "consent", "user:" + user.id, 300, 60)))
     return throttled();
@@ -628,6 +646,9 @@ async function consent(request, env, c, id) {
       scope,
       expires_at: row.expires_at,
       redirect_origin: c.callbackOrigin,
+      ...((await authPolicyEnforced(env))
+        ? { recent_confirmation_required: true }
+        : {}),
       ...(c.dynamic ? { self_registered: true, redirect_uri: c.redirect } : {}),
     });
   }
@@ -648,12 +669,49 @@ async function consent(request, env, c, id) {
     typeof body.approve !== "boolean"
   )
     return err("invalid_request");
+  let recentGate = "";
+  let recentArgs = [];
+  if (unifiedDecision) {
+    const recent = await requireRecentAuthentication(
+      request,
+      env,
+      "mcp_authorization",
+    );
+    if (
+      recent.error ||
+      !auth.session ||
+      recent.session.id !== auth.session.id ||
+      recent.user.id !== user.id
+    ) {
+      return json(
+        {
+          error: "授权决定需要近期身份确认",
+          code: "REAUTH_REQUIRED",
+          purpose: "mcp_authorization",
+        },
+        401,
+      );
+    }
+    // Bind the same proof and account state to the existing atomic decision,
+    // using the same assurance conditions as formal publication.
+    recentGate = ` AND EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND s.recent_auth_purpose='mcp_authorization' AND s.recent_auth_at=? AND s.recent_auth_at>=CAST(strftime('%s','now') AS INTEGER)-300 AND s.recent_auth_assurance=? AND (?=0 OR u.role='user' OR (s.assurance='phishing_resistant' AND s.recent_auth_assurance='phishing_resistant')) AND ((s.assurance<>'single' AND s.recent_auth_assurance<>'single') OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))`;
+    recentArgs = [
+      recent.session.id,
+      recent.user.id,
+      recent.user.session_epoch,
+      recent.user.role,
+      recent.session.assurance,
+      recent.session.recentAuthAt,
+      recent.session.recentAuthAssurance,
+      Number(env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true"),
+    ];
+  }
   const code = random();
   const codeHash = body.approve ? await hash(code) : null;
   const resolved = await env.DB.prepare(
     `UPDATE mcp_oauth_requests SET resolved_at=?,code_hash=?,code_expires_at=?
       WHERE request_hash=? AND browser_hash=? AND user_id=? AND expires_at>? AND resolved_at IS NULL
-      AND EXISTS(SELECT 1 FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL)`,
+      AND EXISTS(SELECT 1 FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL)${recentGate}`,
   )
     .bind(
       now,
@@ -664,6 +722,7 @@ async function consent(request, env, c, id) {
       user.id,
       now,
       user.id,
+      ...recentArgs,
     )
     .run();
   if (resolved.meta.changes !== 1) return err("expired_request", 410);
@@ -906,7 +965,14 @@ async function revoke(request, env, c) {
   return json({});
 }
 async function management(request, env, c, id) {
-  const user = await session(request, env);
+  // Allow the owner to list or withdraw existing grants using a verified website session.
+  const auth = await session(
+    request,
+    env,
+    (!id && request.method === "GET") ||
+      (Boolean(id) && request.method === "DELETE"),
+  );
+  const user = auth?.user;
   if (!user) return err("login_required", 401);
   if (!(await admitted(env, "management", "user:" + user.id, 600, 120)))
     return throttled();
@@ -954,10 +1020,22 @@ async function management(request, env, c, id) {
   if (!id || request.method !== "DELETE") return err("invalid_request", 405);
   if (request.headers.get("Origin") !== c.issuer)
     return err("invalid_origin", 403);
+  // Recheck a verified website session in the same transaction as owner revocation.
+  // Preserve the existing bearer path and all grant ownership and resource predicates.
+  const interactive = auth.credentialType === "interactive";
+  const checkedAt = time();
   const revoked = await revokeGrant(
     env,
-    "id=? AND user_id=? AND resource=?",
-    [id, user.id, c.resource],
+    "id=? AND user_id=? AND resource=?" +
+      (interactive
+        ? " AND EXISTS (SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.user_id=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.idle_expires_at>? AND s.session_epoch=u.session_epoch AND u.is_active=1 AND u.deleted_at IS NULL)"
+        : ""),
+    [
+      id,
+      user.id,
+      c.resource,
+      ...(interactive ? [auth.session.id, user.id, checkedAt, checkedAt] : []),
+    ],
     "账户所有者撤销授权",
   );
   if (!revoked) return err("grant_not_found", 404);

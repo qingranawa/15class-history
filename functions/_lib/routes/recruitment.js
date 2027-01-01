@@ -1,5 +1,6 @@
 import { jsonResponse, errorResponse } from "../utils.js";
 import { withAuth } from "../middleware.js";
+import { SESSION_COOKIE } from "../auth/session-store.js";
 import {
   guardianPolicy,
   guardianGrantGuard,
@@ -607,9 +608,32 @@ async function submit(request, env, sendMail) {
   if (!safeSecret(env) || env.RECRUITMENT_ENABLED !== "true")
     return error("在线申请尚未开放", 503, "closed");
   const db = env.DB;
-  const owner = await siteUser(request, env);
+  // A presented website credential is checked centrally for this ordinary
+  // intake; a failed or expired session is not a guest application.
+  const presentedSession =
+    request.headers.has("X-Expected-Session") ||
+    (request.headers.get("Cookie") || "")
+      .split(";")
+      .some((part) => part.trim().split("=", 1)[0] === SESSION_COOKIE);
+  const owner = await siteUser(request, env, false, presentedSession);
   if (owner.error) return owner.error;
-  const ownerGuard = siteGuard(owner);
+  // Only the existing ordinary applicant intake uses the verified browser
+  // credential in its atomic statement. Keep all other legacy guards intact.
+  const ownerGuard = owner.verifiedSession
+    ? {
+        sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))",
+        args: [
+          owner.verifiedSession.id,
+          owner.user.id,
+          owner.user.session_epoch,
+          owner.user.role,
+          owner.user.access_level,
+          owner.user.roster_exam_no ?? null,
+          owner.verifiedSession.assurance,
+          env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+        ],
+      }
+    : siteGuard(owner);
   if (!validKey(request))
     return error("需要有效的 Idempotency-Key", 428, "idempotency_required");
   const key = request.headers.get("Idempotency-Key").toLowerCase();

@@ -330,6 +330,25 @@ export function EditorProvider({
           if (
             error instanceof ApiError &&
             error.status < 500 &&
+            !(
+              error.status === 401 &&
+              error.code === "REAUTH_REQUIRED" &&
+              ((error.reauthPurpose === "publication" &&
+                method === "POST" &&
+                /^\/api\/records\/\d+\/publish$/.test(path)) ||
+                (error.reauthPurpose === "permission_change" &&
+                  method === "PUT" &&
+                  /^\/api\/users\/\d+\/role$/.test(path) &&
+                  payload &&
+                  "role" in payload &&
+                  payload.role === "user") ||
+                (error.reauthPurpose === "data_delete" &&
+                  method === "DELETE" &&
+                  /^\/api\/records\/\d+$/.test(path) &&
+                  payload &&
+                  "governance_request_id" in payload &&
+                  typeof payload.governance_request_id === "string"))
+            ) &&
             (error.status !== 409 || error.currentRevision !== undefined)
           )
             writes.current.delete(digest);

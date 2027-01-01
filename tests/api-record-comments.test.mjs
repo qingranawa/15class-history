@@ -251,6 +251,63 @@ for (const [name, load] of roots)
         (await (await call("GET", api + "/mine?record_id=10", 4)).json()).total,
         0,
       );
+      const cookieEnv = { ...env, AUTH_UNIFIED_ENABLED: "true" };
+      const { createInteractiveSession, revokeInteractiveSession } =
+        await import("../functions/_lib/auth/session-store.js");
+      const loginRequest = new Request(
+        "https://synthetic.example/api/auth/login",
+        {
+          method: "POST",
+          headers: { Origin: "https://synthetic.example" },
+        },
+      );
+      const issue = (userId) =>
+        createInteractiveSession(cookieEnv, loginRequest, {
+          userId,
+          sessionEpoch: 0,
+          methods: ["password"],
+          assurance: "single",
+        });
+      const owner = await issue(2);
+      const other = await issue(4);
+      const listOwn = (session, recordId = 10) => {
+        const request = new Request(
+          "https://synthetic.example" + api + "/mine?record_id=" + recordId,
+          {
+            headers: session
+              ? {
+                  Cookie: session.cookie.split(";")[0],
+                  "X-Expected-Session": session.session.id,
+                }
+              : {},
+          },
+        );
+        return name === "Worker"
+          ? app.fetch(request, cookieEnv, {})
+          : app.onRequest({
+              request,
+              env: cookieEnv,
+              params: { path: ["record-comments", "mine"] },
+            });
+      };
+      assert.equal((await listOwn()).status, 401);
+      const cookieHistory = await listOwn(owner);
+      assert.equal(cookieHistory.status, 200);
+      assert.deepEqual(await cookieHistory.json(), mine);
+      const otherList = await listOwn(other);
+      assert.equal(otherList.status, 200);
+      assert.deepEqual(
+        await otherList.json(),
+        await (await call("GET", api + "/mine?record_id=10", 4)).json(),
+      );
+      assert.equal((await listOwn(owner, 11)).status, 404);
+      assert.equal((await listOwn(owner, 12)).status, 404);
+      await revokeInteractiveSession(cookieEnv, {
+        userId: 2,
+        sessionId: owner.session.id,
+      });
+      assert.equal((await listOwn(owner)).status, 401);
+
       assert.equal((await call("GET", api + "/admin", 2)).status, 403);
       const q = await (
         await call("GET", api + "/admin?status=pending", 3)
@@ -470,8 +527,358 @@ for (const [name, load] of roots)
       assert.equal((await post(b("synthetic rollback"), 3)).status, 503);
       assert.equal(count(), n);
       d.database.exec("DROP TRIGGER fail_comment_event");
+      // Normal verified owner submits a synthetic comment using the website
+      // session. Publication still requires the existing moderator workflow.
+      const currentAuthor = await issue(2);
+      const cookiePost = (
+        session,
+        form,
+        idempotency = randomUUID(),
+        runtime = cookieEnv,
+      ) => {
+        const request = new Request("https://synthetic.example" + api, {
+          method: "POST",
+          headers: {
+            Origin: "https://synthetic.example",
+            "Content-Type": "application/json",
+            "Idempotency-Key": idempotency,
+            ...(session
+              ? {
+                  Cookie: session.cookie.split(";")[0],
+                  "X-Expected-Session": session.session.id,
+                }
+              : {}),
+          },
+          body: JSON.stringify(form),
+        });
+        return name === "Worker"
+          ? app.fetch(request, runtime, {})
+          : app.onRequest({
+              request,
+              env: runtime,
+              params: { path: ["record-comments"] },
+            });
+      };
+      const ownForm = b("synthetic website session comment");
+      const cookieKey = randomUUID();
+      const cookieSubmitted = await cookiePost(
+        currentAuthor,
+        ownForm,
+        cookieKey,
+      );
+      assert.equal(cookieSubmitted.status, 201);
+      const cookieComment = await cookieSubmitted.json();
+      assert.equal(cookieComment.status, "pending");
+      assert.equal(
+        d.database
+          .prepare("SELECT author_user_id FROM record_comments WHERE id=?")
+          .get(cookieComment.id).author_user_id,
+        2,
+      );
+      assert.equal((await (await pub()).json()).total, 0);
+      const cookieOwnList = await listOwn(currentAuthor);
+      assert.ok(
+        (await cookieOwnList.json()).items.some(
+          (item) => item.id === cookieComment.id && item.text === ownForm.text,
+        ),
+      );
+      assert.ok(
+        !(await (await listOwn(other)).json()).items.some(
+          (item) => item.id === cookieComment.id,
+        ),
+      );
+      const countAccepted = count();
+      assert.equal(
+        (await cookiePost(currentAuthor, ownForm, cookieKey)).status,
+        200,
+      );
+      assert.equal(
+        (await cookiePost(null, b("synthetic unauthenticated cookie request")))
+          .status,
+        401,
+      );
+      assert.equal(
+        (
+          await cookiePost(currentAuthor, {
+            ...b("synthetic consent"),
+            consent: false,
+          })
+        ).status,
+        400,
+      );
+      assert.equal(
+        (
+          await cookiePost(currentAuthor, {
+            ...b("synthetic age"),
+            age_confirmed_14_plus: false,
+          })
+        ).status,
+        403,
+      );
+      assert.equal(
+        (await cookiePost(currentAuthor, b("synthetic hidden", 11))).status,
+        404,
+      );
+      assert.equal(
+        (
+          await cookiePost(currentAuthor, b("synthetic closed"), randomUUID(), {
+            ...cookieEnv,
+            RECORD_COMMENTS_ENABLED: "false",
+          })
+        ).status,
+        503,
+      );
+      // Verify the existing author withdrawal even after intake is closed.
+      const withdrawCookie = (
+        session,
+        key = randomUUID(),
+        expected = cookieComment.revision,
+        runtime = { ...cookieEnv, RECORD_COMMENTS_ENABLED: "false" },
+      ) => {
+        const path = ["record-comments", cookieComment.id, "withdraw"];
+        const request = new Request(
+          "https://synthetic.example/api/" + path.join("/"),
+          {
+            method: "POST",
+            headers: {
+              Origin: "https://synthetic.example",
+              "Content-Type": "application/json",
+              "Idempotency-Key": key,
+              "If-Match": '"' + expected + '"',
+              ...(session
+                ? {
+                    Cookie: session.cookie.split(";")[0],
+                    "X-Expected-Session": session.session.id,
+                  }
+                : {}),
+            },
+            body: "{}",
+          },
+        );
+        return name === "Worker"
+          ? app.fetch(request, runtime, {})
+          : app.onRequest({ request, env: runtime, params: { path } });
+      };
+      const withdrawalSnapshot = () => ({
+        row: {
+          ...d.database
+            .prepare(
+              "SELECT status,revision,text_payload,reason_payload,expires_at FROM record_comments WHERE id=?",
+            )
+            .get(cookieComment.id),
+        },
+        events: d.database
+          .prepare(
+            "SELECT count(*) n FROM record_comment_events WHERE comment_id=?",
+          )
+          .get(cookieComment.id).n,
+        actions: d.database
+          .prepare(
+            "SELECT count(*) n FROM record_comment_actions WHERE comment_id=?",
+          )
+          .get(cookieComment.id).n,
+      });
+      const originalWithdrawal = withdrawalSnapshot();
+      assert.equal((await withdrawCookie(null)).status, 401);
+      assert.equal((await withdrawCookie(other)).status, 404);
+      const revokedWithdrawal = await issue(2);
+      await revokeInteractiveSession(cookieEnv, {
+        userId: 2,
+        sessionId: revokedWithdrawal.session.id,
+      });
+      assert.equal((await withdrawCookie(revokedWithdrawal)).status, 401);
+      const expiredWithdrawal = await issue(2);
+      d.database
+        .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+        .run(expiredWithdrawal.session.id);
+      assert.equal((await withdrawCookie(expiredWithdrawal)).status, 401);
+      const missingWithdrawal = await issue(2);
+      d.database
+        .prepare("DELETE FROM auth_sessions WHERE id=?")
+        .run(missingWithdrawal.session.id);
+      assert.equal((await withdrawCookie(missingWithdrawal)).status, 401);
+      const inactiveWithdrawal = await issue(2);
+      d.database.prepare("UPDATE users SET is_active=0 WHERE id=2").run();
+      assert.equal((await withdrawCookie(inactiveWithdrawal)).status, 401);
+      d.database.prepare("UPDATE users SET is_active=1 WHERE id=2").run();
+      d.database.prepare("UPDATE users SET role='Reviewer' WHERE id=2").run();
+      assert.equal(
+        (
+          await withdrawCookie(
+            currentAuthor,
+            randomUUID(),
+            cookieComment.revision,
+            {
+              ...cookieEnv,
+              RECORD_COMMENTS_ENABLED: "false",
+              AUTH_REQUIRE_STAFF_STRONG_AUTH: "true",
+            },
+          )
+        ).status,
+        401,
+      );
+      d.database.prepare("UPDATE users SET role='user' WHERE id=2").run();
+      assert.deepEqual(withdrawalSnapshot(), originalWithdrawal);
+      // Exercise the post-fix local persistence boundary with the isolated
+      // D1 test double and verify there is no partial privacy/audit change.
+      const atomicWithdrawal = await issue(2);
+      const originalWithdrawalBatch = d.batch.bind(d);
+      d.batch = async (statements) => {
+        d.batch = originalWithdrawalBatch;
+        d.database
+          .prepare("UPDATE auth_sessions SET revoked_at=1 WHERE id=?")
+          .run(atomicWithdrawal.session.id);
+        return originalWithdrawalBatch(statements);
+      };
+      try {
+        assert.equal((await withdrawCookie(atomicWithdrawal)).status, 409);
+      } finally {
+        d.batch = originalWithdrawalBatch;
+      }
+      assert.deepEqual(withdrawalSnapshot(), originalWithdrawal);
+      d.batch = async (statements) => {
+        d.batch = originalWithdrawalBatch;
+        d.database
+          .prepare("UPDATE record_comments SET revision=revision+1 WHERE id=?")
+          .run(cookieComment.id);
+        return originalWithdrawalBatch(statements);
+      };
+      try {
+        assert.equal((await withdrawCookie(currentAuthor)).status, 409);
+      } finally {
+        d.batch = originalWithdrawalBatch;
+      }
+      assert.deepEqual(withdrawalSnapshot(), {
+        ...originalWithdrawal,
+        row: {
+          ...originalWithdrawal.row,
+          revision: originalWithdrawal.row.revision + 1,
+        },
+      });
+      const latestRevision = cookieComment.revision + 1;
+      const withdrawalKey = randomUUID();
+      d.database.exec("UPDATE records SET access_level=6 WHERE id=10");
+      const cookieWithdrawal = await withdrawCookie(
+        currentAuthor,
+        withdrawalKey,
+        latestRevision,
+        {
+          ...cookieEnv,
+          RECORD_COMMENTS_ENABLED: "false",
+          RECORD_COMMENTS_DATA_KEY: "",
+        },
+      );
+      d.database.exec("UPDATE records SET access_level=0 WHERE id=10");
+      assert.equal(cookieWithdrawal.status, 200);
+      assert.equal((await cookieWithdrawal.json()).status, "withdrawn");
+      assert.equal(
+        d.database
+          .prepare("SELECT text_payload FROM record_comments WHERE id=?")
+          .get(cookieComment.id).text_payload,
+        "",
+      );
+      assert.equal(
+        (await withdrawCookie(currentAuthor, withdrawalKey, latestRevision))
+          .status,
+        200,
+      );
+      assert.equal(
+        (await withdrawCookie(currentAuthor, randomUUID(), latestRevision + 1))
+          .status,
+        409,
+      );
+      assert.equal(withdrawalSnapshot().row.reason_payload, "");
+      assert.equal(
+        withdrawalSnapshot().row.expires_at,
+        originalWithdrawal.row.expires_at,
+      );
+      assert.equal(withdrawalSnapshot().events, originalWithdrawal.events + 1);
+      assert.equal(
+        withdrawalSnapshot().actions,
+        originalWithdrawal.actions + 1,
+      );
+      await revokeInteractiveSession(cookieEnv, {
+        userId: 2,
+        sessionId: currentAuthor.session.id,
+      });
+      assert.equal((await withdrawCookie(currentAuthor)).status, 401);
+      assert.equal(
+        (await cookiePost(currentAuthor, b("synthetic expired session")))
+          .status,
+        401,
+      );
+      const expired = await issue(2);
+      d.database
+        .prepare("UPDATE auth_sessions SET expires_at=0 WHERE id=?")
+        .run(expired.session.id);
+      assert.equal(
+        (await cookiePost(expired, b("synthetic expired"))).status,
+        401,
+      );
+      const missing = await issue(2);
+      d.database
+        .prepare("DELETE FROM auth_sessions WHERE id=?")
+        .run(missing.session.id);
+      assert.equal(
+        (await cookiePost(missing, b("synthetic missing session"))).status,
+        401,
+      );
+      const inactive = await issue(2);
+      d.database.prepare("UPDATE users SET is_active=0 WHERE id=2").run();
+      assert.equal(
+        (await cookiePost(inactive, b("synthetic inactive"))).status,
+        401,
+      );
+      d.database.prepare("UPDATE users SET is_active=1 WHERE id=2").run();
+      const staff = await issue(3);
+      assert.equal(
+        (
+          await cookiePost(
+            staff,
+            b("synthetic stronger policy"),
+            randomUUID(),
+            { ...cookieEnv, AUTH_REQUIRE_STAFF_STRONG_AUTH: "true" },
+          )
+        ).status,
+        401,
+      );
+      assert.equal(
+        (await cookiePost(other, b("synthetic unverified"))).status,
+        403,
+      );
+      assert.equal(count(), countAccepted);
+      // Isolated persistence boundary acceptance: the repository's existing
+      // D1 test double models a session becoming invalid during local save.
+      // Only the guarded post-fix transaction is exercised here.
+      const localAuthor = await issue(3);
+      const eventCount = () =>
+        d.database.prepare("SELECT count(*) n FROM record_comment_events").get()
+          .n;
+      const initialEvents = eventCount();
+      const originalWriteBatch = d.batch.bind(d);
+      let localBatches = 0;
+      d.batch = async (statements) => {
+        if (++localBatches === 2) {
+          d.database
+            .prepare("UPDATE auth_sessions SET revoked_at=1 WHERE id=?")
+            .run(localAuthor.session.id);
+        }
+        return originalWriteBatch(statements);
+      };
+      try {
+        assert.equal(
+          (await cookiePost(localAuthor, b("synthetic unavailable session")))
+            .status,
+          409,
+        );
+      } finally {
+        d.batch = originalWriteBatch;
+      }
+      assert.equal(count(), countAccepted);
+      assert.equal(eventCount(), initialEvents);
       // Rate limit must not consume the global quota on repeated user rejection.
-      for (let i = 0; i < 4; i++)
+      // One allowed entry above used the same owner's current quota.
+      for (let i = 0; i < 3; i++)
         assert.equal((await post(b("synthetic rate " + i), 2)).status, 201);
       const globalHash = createHmac("sha256", Buffer.from(key, "hex"))
         .update("comment-rate-global\0" + Math.floor(Date.now() / 1000 / 600))

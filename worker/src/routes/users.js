@@ -67,7 +67,38 @@ export async function handleListUsers(request, env) {
 /** PUT /api/users/:id/role —— 修改用户角色 */
 export async function handleUpdateUserRole(request, env, userId) {
   const auth = await withAuth(request, env);
-  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.error) {
+    if (
+      auth.recentRequired &&
+      auth.recentUser &&
+      !requireRole(auth.recentUser, "SupervisorGeneral")
+    ) {
+      const body = await parseBody(request.clone());
+      const target = await env.DB.prepare(
+        "SELECT id,role FROM users WHERE id=?",
+      )
+        .bind(userId)
+        .first();
+      if (
+        body?.role === "user" &&
+        Object.keys(body).length === 1 &&
+        target &&
+        target.role !== "user" &&
+        canManageUser(auth.recentUser, target) &&
+        canManageUser(auth.recentUser, { id: target.id, role: "user" })
+      ) {
+        return jsonResponse(
+          {
+            error: auth.error,
+            code: "REAUTH_REQUIRED",
+            purpose: "permission_change",
+          },
+          401,
+        );
+      }
+    }
+    return errorResponse(auth.error, auth.status);
+  }
 
   const roleErr = requireRole(auth.user, "SupervisorGeneral");
   if (roleErr) return errorResponse(roleErr.error, roleErr.status);
@@ -126,11 +157,35 @@ export async function handleUpdateUserRole(request, env, userId) {
       );
     }
     const key = request.headers.get("Idempotency-Key");
+    const restorationGuard = { sql: "", args: [] };
+    if (body.role === "user" && auth.session) {
+      const { user, session } = auth;
+      restorationGuard.sql = ` AND EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND s.recent_auth_purpose='permission_change' AND s.recent_auth_at=? AND s.recent_auth_at>=CAST(strftime('%s','now') AS INTEGER)-300 AND s.recent_auth_assurance=? AND (?=0 OR u.role='user' OR (s.assurance='phishing_resistant' AND s.recent_auth_assurance='phishing_resistant')) AND ((s.assurance<>'single' AND s.recent_auth_assurance<>'single') OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))`;
+      restorationGuard.args = [
+        session.id,
+        user.id,
+        user.session_epoch,
+        user.role,
+        user.access_level,
+        user.roster_exam_no ?? null,
+        session.assurance,
+        session.recentAuthAt,
+        session.recentAuthAssurance,
+        Number(env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true"),
+      ];
+    }
     const results = await env.DB.batch([
       env.DB.prepare(
         `UPDATE users SET role=?, revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
-        WHERE id=? AND role=? AND revision=?`,
-      ).bind(body.role, key, userId, target.role, expected.value),
+        WHERE id=? AND role=? AND revision=?${restorationGuard.sql}`,
+      ).bind(
+        body.role,
+        key,
+        userId,
+        target.role,
+        expected.value,
+        ...restorationGuard.args,
+      ),
       env.DB.prepare(
         `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
         SELECT ?, 'change_role', 'user', ?, ?

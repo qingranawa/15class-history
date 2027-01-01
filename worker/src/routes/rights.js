@@ -1,5 +1,6 @@
 import { jsonResponse, errorResponse } from "../utils.js";
 import { withAuth, requireRole, getAccessLevel } from "../middleware.js";
+import { SESSION_COOKIE } from "../auth/session-store.js";
 
 const TYPES = [
   ["record_access", "查阅涉及本人的史事", "rights"],
@@ -710,7 +711,13 @@ async function findCase(env, id) {
     .bind(id, now())
     .first();
 }
-async function owner(request, env, row, receipt) {
+async function owner(
+  request,
+  env,
+  row,
+  receipt,
+  allowOwnerDetailSession = false,
+) {
   if (!row || request.headers.get("Authorization")?.startsWith("Bearer hpc_"))
     return null;
   if (
@@ -718,9 +725,12 @@ async function owner(request, env, row, receipt) {
     row.receipt_hash === (await hash(env, "receipt", receipt))
   )
     return { receipt_hash: row.receipt_hash };
-  const a = await auth(request, env, true);
+  const detailSession =
+    allowOwnerDetailSession && !request.headers.has("Authorization");
+  const a = await auth(request, env, !detailSession);
   return !a.response &&
     a.credentialType !== "plugin" &&
+    (!detailSession || a.credentialType === "interactive") &&
     a.user &&
     a.user.id === row.applicant_user_id
     ? a
@@ -1288,7 +1298,15 @@ async function guardianSelfRevoke(env, b) {
     .run();
   return jsonResponse({ revoked: true });
 }
-async function submit(request, env, c, b, a, dedicated = false) {
+async function submit(
+  request,
+  env,
+  c,
+  b,
+  a,
+  dedicated = false,
+  ordinaryOwnerSession = false,
+) {
   b = { ...b, type: canonicalType(b.type) };
   const supervision = dedicated || b.type === "record_report";
   const conflicts = b.reported_user_ids ?? [];
@@ -1663,7 +1681,25 @@ async function submit(request, env, c, b, a, dedicated = false) {
     ]),
   ].sort((x, y) => x - y);
   const payload = await sealJSON(env, caseId + ":case", content);
-  const actorGuard = await sessionGuard(request, a);
+  // Keep the same verified interactive session and current account/assurance
+  // in the ordinary applicant's atomic intake statement. Other paths retain
+  // their existing guard, including the independent guest receipt flow.
+  const actorGuard =
+    ordinaryOwnerSession && a.credentialType === "interactive"
+      ? {
+          sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))",
+          args: [
+            a.session.id,
+            a.user.id,
+            a.user.session_epoch,
+            a.user.role,
+            a.user.access_level,
+            a.user.roster_exam_no ?? null,
+            a.session.assurance,
+            env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+          ],
+        }
+      : await sessionGuard(request, a);
   const stmts = [
     env.DB.prepare(
       `INSERT INTO rights_cases(case_id,type,record_id,applicant_user_id,reported_user_hint,subject_user_id,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,guardian_consent_id,retention_days)
@@ -2031,7 +2067,16 @@ async function fileResponse(env, row, id, format) {
     },
   });
 }
-async function ownerMutation(env, request, row, b, action, ownership, c) {
+async function ownerMutation(
+  env,
+  request,
+  row,
+  b,
+  action,
+  ownership,
+  c,
+  ordinaryOwnerWithdrawal = false,
+) {
   const key = request.headers.get("Idempotency-Key");
   if (key && !UUID.test(key)) return err("幂等标识无效");
   const requestHash = await hash(
@@ -2117,7 +2162,24 @@ async function ownerMutation(env, request, row, b, action, ownership, c) {
   const gate = "mutation_token=?";
   const ownerGuard = ownership.receipt_hash
     ? { sql: "receipt_hash=?", args: [ownership.receipt_hash] }
-    : await sessionGuard(request, ownership);
+    : ordinaryOwnerWithdrawal && ownership.credentialType === "interactive"
+      ? {
+          // Only ordinary owner withdrawal: verify the actual server session
+          // and current identity in the existing privacy-clearing transaction.
+          sql: "EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND u.access_level=? AND u.roster_exam_no IS ? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND (?=0 OR u.role='user' OR s.assurance='phishing_resistant') AND (s.assurance<>'single' OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL))) AND rights_cases.type=? AND rights_cases.guardian_consent_id IS NULL AND rights_cases.status NOT IN ('closed','withdrawn') AND NOT EXISTS(SELECT 1 FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id AND (f.person_id IS NOT NULL OR f.related_case_id IS NOT NULL OR f.form_kind='review')) AND NOT EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id AND m.supervision=1)",
+          args: [
+            ownership.session.id,
+            ownership.user.id,
+            ownership.user.session_epoch,
+            ownership.user.role,
+            ownership.user.access_level,
+            ownership.user.roster_exam_no ?? null,
+            ownership.session.assurance,
+            env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true" ? 1 : 0,
+            row.type,
+          ],
+        }
+      : await sessionGuard(request, ownership);
   const principal = ownership.receipt_hash ? "" : " AND applicant_user_id=?";
   const policyGuard =
     action === "supplements"
@@ -3302,16 +3364,63 @@ export async function handleRights(request, env, path) {
       request.method === "POST"
     ) {
       if (!c.open) return err("线上受理尚未开放", 503, "not_open");
-      const a = await auth(request, env, true);
+      const siteCredential =
+        path === "/api/rights/cases" &&
+        (request.headers.has("X-Expected-Session") ||
+          (request.headers.get("Cookie") || "")
+            .split(";")
+            .some((part) => part.trim().split("=", 1)[0] === SESSION_COOKIE));
+      if (!siteCredential) {
+        const a = await auth(request, env, true);
+        return (
+          a.response ||
+          (await submit(
+            request,
+            env,
+            c,
+            await bodyJSON(request),
+            a,
+            path === "/api/rights/reports",
+          ))
+        );
+      }
+      const b = await bodyJSON(request);
+      const ordinaryOwnerSession =
+        [
+          "record_access",
+          "record_objection",
+          "record_correction",
+          "privacy",
+          "record_deletion",
+        ].includes(canonicalType(b.type)) &&
+        b.person_id == null &&
+        b.reported_user_id == null &&
+        b.form_kind !== "review";
+      // For ordinary owner intake, a presented website credential is never
+      // interpreted as a guest. Other intake flows retain existing behavior.
+      const a = await auth(
+        request,
+        env,
+        !(ordinaryOwnerSession && siteCredential),
+      );
+      if (
+        ordinaryOwnerSession &&
+        siteCredential &&
+        !a.response &&
+        a.credentialType !== "interactive" &&
+        !request.headers.has("Authorization")
+      )
+        return err("请通过站内安全办理渠道", 401);
       return (
         a.response ||
         (await submit(
           request,
           env,
           c,
-          await bodyJSON(request),
+          b,
           a,
           path === "/api/rights/reports",
+          ordinaryOwnerSession,
         ))
       );
     }
@@ -3339,7 +3448,32 @@ export async function handleRights(request, env, path) {
       return err("方法不允许", 405);
     const b = request.method === "POST" ? await bodyJSON(request) : {};
     const row = await findCase(env, match[1]);
-    const ownership = await owner(request, env, row, b.receipt_token);
+    // Limit website-session withdrawal compatibility to persisted ordinary
+    // applicant cases. Other existing authorizations remain unchanged.
+    const ordinaryOwnerWithdrawal =
+      request.method === "POST" &&
+      match[2] === "withdraw" &&
+      row &&
+      [
+        "record_access",
+        "record_objection",
+        "record_correction",
+        "privacy",
+        "record_deletion",
+      ].includes(row.type) &&
+      row.applicant_user_id != null &&
+      row.guardian_consent_id == null &&
+      !row.supervision &&
+      row.person_id == null &&
+      row.related_case_id == null &&
+      row.form_kind !== "review";
+    const ownership = await owner(
+      request,
+      env,
+      row,
+      b.receipt_token,
+      (request.method === "GET" && !match[2]) || ordinaryOwnerWithdrawal,
+    );
     if (!ownership) return notFound();
     if (
       (!match[2] && request.method === "GET") ||
@@ -3360,7 +3494,16 @@ export async function handleRights(request, env, path) {
       ["supplements", "withdraw"].includes(match[2]) &&
       request.method === "POST"
     )
-      return await ownerMutation(env, request, row, b, match[2], ownership, c);
+      return await ownerMutation(
+        env,
+        request,
+        row,
+        b,
+        match[2],
+        ownership,
+        c,
+        ordinaryOwnerWithdrawal,
+      );
     return err("路由不存在", 404);
   } catch (error) {
     if (error instanceof InputError)

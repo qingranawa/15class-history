@@ -5,6 +5,8 @@ import {
   parseBody,
   getQueryParams,
 } from "../utils.js";
+import { authPolicyEnforced } from "../auth/session-store.js";
+import { requireRecentAuthentication } from "../auth/session-policy.js";
 import {
   withAuth,
   requireRole,
@@ -16,6 +18,7 @@ import {
   handleGovernance,
   handleGovernanceInbox,
   governanceMutation,
+  approvedRecordDeletionReauthResponse,
   actorGate,
 } from "./governance.js";
 import {
@@ -135,9 +138,10 @@ async function authorizeRecordMutation(request, env, path) {
     return { user };
   }
   if (action === "publish") {
-    return publicationAllowed(env, auth)
-      ? { user }
-      : recordMutationResponse("未获得正式收录发布授权", 403);
+    if (!publicationAllowed(env, auth))
+      return recordMutationResponse("未获得正式收录发布授权", 403);
+    const recent = await publicationAuthentication(request, env, auth);
+    return recent.response ? { response: recent.response } : { user };
   }
   if (action === "review") {
     const roleError = requireRole(user, "Reviewer");
@@ -351,6 +355,32 @@ async function validateRelatedCharacters(db, value) {
 }
 
 /** GET /api/records —— 查询史事列表 */
+// Reader-facing archive DTO: authorization has already selected a readable
+// version. Editorial metadata remains available only to its owner or reviewers.
+const PUBLIC_RECORD_FIELDS = [
+  "id",
+  "title",
+  "date",
+  "grade",
+  "type",
+  "status",
+  "access_level",
+  "related_character_ids",
+  "content",
+  "honorific",
+  "notes",
+];
+function recordReadResponse(record, auth) {
+  if (
+    !auth.error &&
+    (!requireRole(auth.user, "Reviewer") || record.author_id === auth.user.id)
+  )
+    return record;
+  return Object.fromEntries(
+    PUBLIC_RECORD_FIELDS.map((field) => [field, record[field]]),
+  );
+}
+
 export async function handleListRecords(request, env) {
   const params = getQueryParams(new URL(request.url));
   let sql =
@@ -470,7 +500,9 @@ export async function handleListRecords(request, env) {
     request,
   );
   await attachPublicationReview(env, page.results, auth);
-  return page.respond();
+  return page.respond(
+    page.results.map((record) => recordReadResponse(record, auth)),
+  );
 }
 
 /** GET /api/records/:id —— 详情必须先由服务端验证等级与发布状态。 */
@@ -492,7 +524,7 @@ export async function handleGetRecord(request, env, recordId) {
   }
   const result = await attachReadableVersion(env.DB, record, user, request);
   await attachPublicationReview(env, [result], auth);
-  return jsonResponse(result);
+  return jsonResponse(recordReadResponse(result, auth));
 }
 
 /** POST /api/records —— 创建史事 */
@@ -1248,12 +1280,40 @@ export async function handleReview(request, env, recordId) {
   });
 }
 
+// Separate recent-authentication purpose for formal publication only. The
+// preflight runs before the normal idempotency reservation; the handler checks
+// again and binds the proven session to the original atomic business gate.
+async function publicationAuthentication(request, env, auth) {
+  if (!(await authPolicyEnforced(env))) return { auth: null };
+  const recent = await requireRecentAuthentication(request, env, "publication");
+  if (
+    recent.error ||
+    !auth.session ||
+    recent.session.id !== auth.session.id ||
+    recent.user.id !== auth.user.id
+  ) {
+    return {
+      response: jsonResponse(
+        {
+          error: "正式发布需要近期身份确认",
+          code: "REAUTH_REQUIRED",
+          purpose: "publication",
+        },
+        401,
+      ),
+    };
+  }
+  return { auth: recent };
+}
+
 /** Separate formal inclusion; never invent a policy or publish through a plugin. */
 async function handlePublish(request, env, recordId) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
   if (!publicationAllowed(env, auth))
     return errorResponse("未获得正式收录发布授权", 403);
+  const recent = await publicationAuthentication(request, env, auth);
+  if (recent.response) return recent.response;
   const row = await env.DB.prepare("SELECT * FROM records WHERE id=?")
     .bind(recordId)
     .first();
@@ -1291,6 +1351,20 @@ async function handlePublish(request, env, recordId) {
   if (review.major_dispute && !body.collective_confirmed)
     return errorResponse("重大争议必须实际集体审议", 409);
   const g = await actorGate(request, auth.user, publicationRoles(env));
+  if (recent.auth) {
+    const { session, user } = recent.auth;
+    g.sql += ` AND EXISTS(SELECT 1 FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND u.id=? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch AND u.session_epoch=? AND u.role=? AND s.revoked_at IS NULL AND s.expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.idle_expires_at>CAST(strftime('%s','now') AS INTEGER) AND s.assurance=? AND s.recent_auth_purpose='publication' AND s.recent_auth_at=? AND s.recent_auth_at>=CAST(strftime('%s','now') AS INTEGER)-300 AND s.recent_auth_assurance=? AND (?=0 OR u.role='user' OR (s.assurance='phishing_resistant' AND s.recent_auth_assurance='phishing_resistant')) AND ((s.assurance<>'single' AND s.recent_auth_assurance<>'single') OR NOT EXISTS(SELECT 1 FROM auth_totp WHERE user_id=u.id AND revoked_at IS NULL)))`;
+    g.args.push(
+      session.id,
+      user.id,
+      user.session_epoch,
+      user.role,
+      session.assurance,
+      session.recentAuthAt,
+      session.recentAuthAssurance,
+      Number(env.AUTH_REQUIRE_STAFF_STRONG_AUTH === "true"),
+    );
+  }
   const token = crypto.randomUUID();
   const results = await env.DB.batch([
     env.DB.prepare(
@@ -1493,7 +1567,20 @@ export async function handleRecordsRoute(request, env, path) {
   if (!isRecordMutation(request.method, path))
     return dispatchRecordsRoute(request, env, path);
   const auth = await withAuth(request, env);
-  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.error) {
+    const deletion =
+      request.method === "DELETE" && path.match(/^\/api\/records\/(\d+)$/);
+    if (deletion && auth.recentRequired) {
+      const response = await approvedRecordDeletionReauthResponse(
+        request,
+        env,
+        auth,
+        Number(deletion[1]),
+      );
+      if (response) return response;
+    }
+    return errorResponse(auth.error, auth.status);
+  }
   if (
     !request.headers.get("Idempotency-Key") ||
     !request.headers.get("If-Match")
