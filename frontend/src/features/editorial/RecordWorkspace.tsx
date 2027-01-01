@@ -1,4 +1,3 @@
-import { Link } from "react-router";
 import { SearchToolbar } from "@/components/ui/search-toolbar";
 import {
   lazy,
@@ -33,6 +32,7 @@ import {
   type RecordRow,
   type Version,
 } from "./record-workspace-common";
+const GovernanceInbox = lazy(() => import("./GovernanceInbox"));
 const RecordDetails = lazy(() =>
   import("./RecordDetails").then((m) => ({ default: m.RecordDetails })),
 );
@@ -543,15 +543,9 @@ export function RecordWorkspace({
       </header>
       {governanceNotice && <p role="status">{governanceNotice}</p>}
       {mode === "review" && (
-        <Link
-          to="/admin?tab=published"
-          onClick={(event) => {
-            if (!confirmDiscard()) event.preventDefault();
-          }}
-          className="text-link"
-        >
-          审定已发布史事的修订申请 →
-        </Link>
+        <Suspense fallback={<LoadingState label="正在读取治理审议队列" />}>
+          <GovernanceInbox />
+        </Suspense>
       )}
       {!editingOriginal && (
         <SearchToolbar

@@ -7,7 +7,7 @@ import { Pencil, RefreshCw } from "lucide-react";
 import { LEGACY_GRADES } from "@/app/legacy-routing";
 import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/controls";
+import { Checkbox, Textarea } from "@/components/ui/controls";
 import { Dialog } from "@/components/ui/dialog";
 import { FieldSelect } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -77,7 +77,19 @@ type User = z.infer<typeof userSchema>[number];
 type RecordRow = z.infer<typeof recordSchema>[number];
 type Target =
   { kind: "user"; row: User } | { kind: "records"; rows: RecordRow[] };
-type Result = { id: number; title: string; error?: string };
+type Result = {
+  id: number;
+  title: string;
+  error?: string;
+  requested?: boolean;
+};
+const governanceReceipt = z.object({
+  id: z.string().uuid(),
+  operation: z.literal("revise"),
+  status: z.literal("pending"),
+  base_revision: revision,
+  revision,
+});
 
 const levelOptions = (levels: number[]) =>
   levels.map((n) => [String(n), "Lv." + n] as const);
@@ -100,7 +112,8 @@ function isAccessDenied(error: unknown) {
 }
 
 export function AccessWorkspace() {
-  const { identity, write, refreshQueries, runPending } = useEditor();
+  const { identity, write, writeResult, refreshQueries, runPending } =
+    useEditor();
   const guard = useEditor();
   const [tab, setTab] = useState("users");
   const usersQuery = useEditorQuery(["access-users"], "/api/users", userSchema);
@@ -125,6 +138,8 @@ export function AccessWorkspace() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [governanceReason, setGovernanceReason] = useState("");
+  const [majorDispute, setMajorDispute] = useState(false);
   const busyRef = useRef(false);
   const users = queryData(usersQuery) ?? [];
   const records = queryData(recordsQuery) ?? [];
@@ -190,6 +205,8 @@ export function AccessWorkspace() {
   }
   function openRecords(rows: RecordRow[], next: string) {
     if (recordsQuery.isError) return;
+    setGovernanceReason("");
+    setMajorDispute(false);
     guard.clearManualDirty();
     setBlocked(false);
     setLevel(next);
@@ -224,6 +241,78 @@ export function AccessWorkspace() {
     target.rows.some(
       (row) => row.status === "approved" && Number(level) < row.access_level,
     );
+  const mixedWidening =
+    wideningPublished &&
+    target?.kind === "records" &&
+    target.rows.some(
+      (row) =>
+        Number(level) !== row.access_level &&
+        !(row.status === "approved" && Number(level) < row.access_level),
+    );
+  async function submitGovernance() {
+    if (
+      !target ||
+      target.kind !== "records" ||
+      !wideningPublished ||
+      mixedWidening ||
+      blocked ||
+      busyRef.current ||
+      recordsQuery.isError ||
+      !governanceReason.trim()
+    )
+      return;
+    const rows = target.rows.filter(
+      (row) => row.status === "approved" && Number(level) < row.access_level,
+    );
+    if (!rows.length || !recordLevels.includes(Number(level))) return;
+    busyRef.current = true;
+    setBusy(true);
+    const outcome: Result[] = [];
+    try {
+      await runPending(async () => {
+        for (const row of rows) {
+          try {
+            const receipt = await writeResult(
+              `/api/records/${row.id}/governance`,
+              "POST",
+              {
+                operation: "revise",
+                changes: { accessLevel: Number(level) },
+                reason: governanceReason.trim(),
+                major_dispute: majorDispute,
+              },
+              row.revision,
+              true,
+              governanceReceipt,
+            );
+            if (receipt.base_revision !== row.revision)
+              throw new Error("申请基准未核对");
+            outcome.push({ id: row.id, title: row.title, requested: true });
+          } catch (error) {
+            outcome.push({
+              id: row.id,
+              title: row.title,
+              error: reason(error),
+              requested: true,
+            });
+          }
+        }
+        const completed = outcome.filter((item) => !item.error).length;
+        setResults(outcome);
+        setNotice(
+          `已提交 ${completed} 项审议申请；尚未调整访问等级。${completed < outcome.length ? "未确认项请先核对审议队列，不要重复提交。" : "请前往待审核页查看进度。"}`,
+        );
+        setTarget(null);
+        setSelected([]);
+        setBulkLevel("");
+        guard.clearManualDirty();
+        refreshQueries();
+      });
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
   async function submit() {
     if (
       !target ||
@@ -448,6 +537,17 @@ export function AccessWorkspace() {
         </Button>
       </header>
       {notice && <p role="status">{notice}</p>}
+      {results?.some((item) => item.requested) && (
+        <Link
+          className="text-link"
+          to="/admin?tab=review"
+          onClick={(event) => {
+            if (!guard.confirmDiscard()) event.preventDefault();
+          }}
+        >
+          前往待审核页办理审议 →
+        </Link>
+      )}
       {results && !target && !recordsDenied && !usersDenied && (
         <div className="access-workspace__result" role="status">
           <p>
@@ -812,25 +912,49 @@ export function AccessWorkspace() {
                 </p>
               )}
             {wideningPublished && (
-              <p role="alert">
-                扩大正式史事的公开范围必须逐项提交独立审定；本次调整不会执行。
-                {target.kind === "records" &&
-                  target.rows.length === 1 &&
-                  target.rows[0] && (
-                    <Link
-                      className="text-link"
-                      to={`/admin?tab=records&editRecord=${target.rows[0].id}`}
-                      onClick={(event) => {
-                        if (!guard.confirmDiscard()) event.preventDefault();
-                      }}
-                    >
-                      前往史事修订申请 →
-                    </Link>
-                  )}
-              </p>
+              <div
+                className="access-workspace__governance"
+                role="group"
+                aria-label="正式审议申请"
+              >
+                <p role="alert">
+                  扩大正式史事的公开范围必须逐项提交独立审定；本次调整不会执行。
+                </p>
+                {mixedWidening ? (
+                  <p role="alert">
+                    本批含不同办理方式，请分别选择扩大公开范围和直接调整的史事，避免部分执行。
+                  </p>
+                ) : (
+                  <>
+                    <label>
+                      申请理由及依据
+                      <Textarea
+                        value={governanceReason}
+                        maxLength={500}
+                        disabled={busy || blocked}
+                        onChange={(event) => {
+                          setGovernanceReason(event.currentTarget.value);
+                          guard.markManualDirty();
+                        }}
+                      />
+                    </label>
+                    <label className="editorial-check">
+                      <Checkbox
+                        checked={majorDispute}
+                        disabled={busy || blocked}
+                        onChange={(event) => {
+                          setMajorDispute(event.currentTarget.checked);
+                          guard.markManualDirty();
+                        }}
+                      />{" "}
+                      重大争议或较大影响需集体审议
+                    </label>
+                  </>
+                )}
+              </div>
             )}
             <p>
-              确认将
+              {wideningPublished ? "申请将" : "确认将"}
               {target.kind === "user" ? "此账号" : targetCount + " 篇史事"}
               调整为 Lv.{level}？
             </p>
@@ -947,7 +1071,8 @@ export function AccessWorkspace() {
                 disabled={
                   busy ||
                   blocked ||
-                  wideningPublished ||
+                  (wideningPublished &&
+                    (mixedWidening || !governanceReason.trim())) ||
                   level === "" ||
                   (target.kind === "user"
                     ? usersQuery.isError
@@ -959,10 +1084,14 @@ export function AccessWorkspace() {
                         Number(level) > target.row.access_level)))
                 }
                 onClick={() => {
-                  void submit();
+                  void (wideningPublished ? submitGovernance() : submit());
                 }}
               >
-                {busy ? "正在提交" : "确认调整"}
+                {busy
+                  ? "正在提交"
+                  : wideningPublished
+                    ? "提交审议申请"
+                    : "确认调整"}
               </Button>
             </div>
           </div>
