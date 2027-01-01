@@ -14,7 +14,7 @@ const pins = {
   "performance-business-budget.candidate.json":
     "5071c87815d3ae730325627588f3f5c8ba343b6447f6c79a0c1d52fca475c2ae",
   "scripts/check-business-performance-candidate.mjs":
-    "21c329dd711af0dc89dbeae50a8239c62625e484cff2c79305dde7e3257dc2db",
+    "96a9ad4353a0c65c7cf82c9fd8ad1b5ea4774e366b9e5a4c95ab805d756d84fd",
 };
 
 export function reviewedBusinessPolicy(directory) {

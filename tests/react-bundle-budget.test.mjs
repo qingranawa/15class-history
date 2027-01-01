@@ -10,6 +10,7 @@ import {
 import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
 import {
   reviewedRouteLimit,
+  beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
 
@@ -390,13 +391,18 @@ test("publication route headroom applies only to seven full paths and fifteen re
             JSON.stringify(candidate.path) === JSON.stringify(route),
         ).limits[metric] = restoredLimit + 1;
         assert.throws(
-          () => reviewedRouteLimit(changed, route, metric),
+          () => beforeMcpAuthorizationRouteLimit(changed, route, metric),
           /unreviewed role restoration route or metric/,
         );
       }
-      assert.equal(reviewedRouteLimit(policy, route, metric), current);
+      assert.equal(
+        beforeMcpAuthorizationRouteLimit(policy, route, metric),
+        current,
+      );
       assert.ok(observed[metric] <= value);
-      assert.ok(current + 1 > reviewedRouteLimit(policy, route, metric));
+      assert.ok(
+        current + 1 > beforeMcpAuthorizationRouteLimit(policy, route, metric),
+      );
       for (const other of [
         ["unknown", ...route],
         [...route, "unknown"],
@@ -404,12 +410,12 @@ test("publication route headroom applies only to seven full paths and fifteen re
         ["unknown", ...route.slice(1)],
       ]) {
         assert.equal(
-          reviewedRouteLimit(policy, other, metric),
+          beforeMcpAuthorizationRouteLimit(policy, other, metric),
           policy.nonReaderLimits[metric],
         );
         assert.ok(
           policy.nonReaderLimits[metric] + 1 >
-            reviewedRouteLimit(policy, other, metric),
+            beforeMcpAuthorizationRouteLimit(policy, other, metric),
         );
       }
     }
@@ -420,7 +426,7 @@ test("publication route headroom applies only to seven full paths and fifteen re
       );
       if (deletion && Object.hasOwn(deletion.limits, metric)) {
         assert.equal(
-          reviewedRouteLimit(policy, route, metric),
+          beforeMcpAuthorizationRouteLimit(policy, route, metric),
           deletion.limits[metric],
         );
         continue;
@@ -432,8 +438,15 @@ test("publication route headroom applies only to seven full paths and fifteen re
           ) &&
         metric === "largestDynamicRouteBrotliBytes"
       ) {
-        assert.equal(reviewedRouteLimit(policy, route, metric), 118250);
-      } else assert.equal(reviewedRouteLimit(policy, route, metric), original);
+        assert.equal(
+          beforeMcpAuthorizationRouteLimit(policy, route, metric),
+          118250,
+        );
+      } else
+        assert.equal(
+          beforeMcpAuthorizationRouteLimit(policy, route, metric),
+          original,
+        );
     }
     const unknown = structuredClone(policy);
     unknown.reviewedPublicationRouteHeadroom.routes.push({
@@ -442,7 +455,12 @@ test("publication route headroom applies only to seven full paths and fifteen re
       limits: {},
     });
     assert.throws(
-      () => reviewedRouteLimit(unknown, route, "largestDynamicRouteGzipBytes"),
+      () =>
+        beforeMcpAuthorizationRouteLimit(
+          unknown,
+          route,
+          "largestDynamicRouteGzipBytes",
+        ),
       /unreviewed publication route or metric/,
     );
     for (const [metric, value] of Object.entries(limits)) {
@@ -451,7 +469,7 @@ test("publication route headroom applies only to seven full paths and fifteen re
         (candidate) => JSON.stringify(candidate.path) === JSON.stringify(route),
       ).limits[metric] = value + 1;
       assert.throws(
-        () => reviewedRouteLimit(raised, route, metric),
+        () => beforeMcpAuthorizationRouteLimit(raised, route, metric),
         /unreviewed publication route or metric/,
       );
     }
@@ -462,7 +480,7 @@ test("publication route headroom applies only to seven full paths and fifteen re
   ];
   assert.throws(
     () =>
-      reviewedRouteLimit(
+      beforeMcpAuthorizationRouteLimit(
         unknownRestoration,
         ["unknown"],
         "largestDynamicRouteGzipBytes",
@@ -473,7 +491,7 @@ test("publication route headroom applies only to seven full paths and fifteen re
   unknownRestorationMetric.reviewedRoleRestorationHeadroom.routes[0].limits.unreviewed = 200000;
   assert.throws(
     () =>
-      reviewedRouteLimit(
+      beforeMcpAuthorizationRouteLimit(
         unknownRestorationMetric,
         routes[0].path,
         "largestDynamicRouteGzipBytes",
@@ -484,7 +502,7 @@ test("publication route headroom applies only to seven full paths and fifteen re
   unknownMetric.reviewedPublicationRouteHeadroom.routes[0].limits.unreviewed = 200000;
   assert.throws(
     () =>
-      reviewedRouteLimit(
+      beforeMcpAuthorizationRouteLimit(
         unknownMetric,
         routes[0].path,
         "largestDynamicRouteGzipBytes",
@@ -565,13 +583,18 @@ test("formal deletion revision calibrates only thirteen measured paths and twent
           value >= observed[metric] &&
           value - observed[metric] <= 250,
       );
-      assert.equal(reviewedRouteLimit(policy, route, metric), value);
-      assert.ok(value + 1 > reviewedRouteLimit(policy, route, metric));
+      assert.equal(
+        beforeMcpAuthorizationRouteLimit(policy, route, metric),
+        value,
+      );
+      assert.ok(
+        value + 1 > beforeMcpAuthorizationRouteLimit(policy, route, metric),
+      );
       const raised = structuredClone(policy);
       find(raised.reviewedFormalDeletionHeadroom.routes, route).limits[metric] =
         value + 1;
       assert.throws(
-        () => reviewedRouteLimit(raised, route, metric),
+        () => beforeMcpAuthorizationRouteLimit(raised, route, metric),
         /unreviewed formal deletion route or metric/,
       );
       for (const unrelated of [
@@ -580,19 +603,19 @@ test("formal deletion revision calibrates only thirteen measured paths and twent
         [...route.slice(0, -1), "unknown"],
       ]) {
         assert.equal(
-          reviewedRouteLimit(policy, unrelated, metric),
+          beforeMcpAuthorizationRouteLimit(policy, unrelated, metric),
           policy.nonReaderLimits[metric],
         );
         assert.ok(
           policy.nonReaderLimits[metric] + 1 >
-            reviewedRouteLimit(policy, unrelated, metric),
+            beforeMcpAuthorizationRouteLimit(policy, unrelated, metric),
         );
       }
     }
     for (const [metric, original] of Object.entries(policy.nonReaderLimits)) {
       if (Object.hasOwn(limits, metric)) continue;
       assert.equal(
-        reviewedRouteLimit(policy, route, metric),
+        beforeMcpAuthorizationRouteLimit(policy, route, metric),
         restoration?.limits[metric] ?? publication?.limits[metric] ?? original,
       );
     }
@@ -601,7 +624,7 @@ test("formal deletion revision calibrates only thirteen measured paths and twent
   unknownPath.reviewedFormalDeletionHeadroom.routes[0].path = ["unknown"];
   assert.throws(
     () =>
-      reviewedRouteLimit(
+      beforeMcpAuthorizationRouteLimit(
         unknownPath,
         ["unknown"],
         "largestDynamicRouteGzipBytes",
@@ -612,11 +635,95 @@ test("formal deletion revision calibrates only thirteen measured paths and twent
   unknownMetric.reviewedFormalDeletionHeadroom.routes[0].limits.unknown = 123;
   assert.throws(
     () =>
-      reviewedRouteLimit(
+      beforeMcpAuthorizationRouteLimit(
         unknownMetric,
         entries[0].path,
         "largestDynamicRouteGzipBytes",
       ),
     /unreviewed formal deletion route or metric/,
+  );
+});
+
+test("MCP authorization revision calibrates only ten measured paths and twenty-two exact metrics", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedMcpAuthorizationHeadroom;
+  const entries = revision.routes;
+  assert.equal(revision.baseCommit, "36c5ee403b1a24344b8abd134f123041276e4b48");
+  assert.equal(
+    revision.measuredPatchSha256,
+    "85e56978de1935b690db3d50ab53f7e6dcf50da2e2aa999de5049393e57b2817",
+  );
+  assert.equal(entries.length, 10);
+  assert.equal(
+    entries.reduce((n, route) => n + Object.keys(route.limits).length, 0),
+    22,
+  );
+  for (const { path: route, previousLimits, observed, limits } of entries) {
+    for (const [metric, value] of Object.entries(limits)) {
+      const historical = beforeMcpAuthorizationRouteLimit(
+        policy,
+        route,
+        metric,
+      );
+      assert.equal(previousLimits[metric], historical);
+      assert.ok(
+        observed[metric] > historical && observed[metric] - historical <= 277,
+      );
+      assert.ok(
+        value >= observed[metric] &&
+          value - observed[metric] <= 49 &&
+          (value - historical) / historical < 0.01,
+      );
+      assert.equal(reviewedRouteLimit(policy, route, metric), value);
+      assert.ok(value + 1 > reviewedRouteLimit(policy, route, metric));
+      const raised = structuredClone(policy);
+      raised.reviewedMcpAuthorizationHeadroom.routes.find(
+        (entry) => JSON.stringify(entry.path) === JSON.stringify(route),
+      ).limits[metric] = value + 1;
+      assert.throws(
+        () => reviewedRouteLimit(raised, route, metric),
+        /unreviewed MCP authorization route or metric/,
+      );
+      for (const unrelated of [
+        ["unknown", ...route],
+        [...route, "unknown"],
+        [...route.slice(0, -1), "unknown"],
+      ]) {
+        assert.equal(
+          reviewedRouteLimit(policy, unrelated, metric),
+          beforeMcpAuthorizationRouteLimit(policy, unrelated, metric),
+        );
+      }
+    }
+    for (const metric of Object.keys(policy.nonReaderLimits)) {
+      if (!Object.hasOwn(limits, metric)) {
+        assert.equal(
+          reviewedRouteLimit(policy, route, metric),
+          beforeMcpAuthorizationRouteLimit(policy, route, metric),
+        );
+      }
+    }
+  }
+  const unknownPath = structuredClone(policy);
+  unknownPath.reviewedMcpAuthorizationHeadroom.routes[0].path = ["unknown"];
+  assert.throws(
+    () =>
+      reviewedRouteLimit(
+        unknownPath,
+        ["unknown"],
+        "largestDynamicRouteGzipBytes",
+      ),
+    /unreviewed MCP authorization route or metric/,
+  );
+  const unknownMetric = structuredClone(policy);
+  unknownMetric.reviewedMcpAuthorizationHeadroom.routes[0].limits.unreviewed = 123;
+  assert.throws(
+    () =>
+      reviewedRouteLimit(
+        unknownMetric,
+        entries[0].path,
+        "largestDynamicRouteGzipBytes",
+      ),
+    /unreviewed MCP authorization route or metric/,
   );
 });

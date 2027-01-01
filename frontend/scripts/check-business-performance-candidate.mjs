@@ -722,7 +722,7 @@ function validateFormalDeletionRevision(config) {
   );
   return revision.routes;
 }
-function beforeMcpAuthorizationRouteLimit(config, path, metric) {
+export function beforeMcpAuthorizationRouteLimit(config, path, metric) {
   const previous = priorReviewedRouteLimit(config, path, metric);
   const deletion = validateFormalDeletionRevision(config).find((route) =>
     samePath(path, route.path),
