@@ -269,6 +269,57 @@ function checkedLevel(value, fallback = 0, max = 5) {
     : { error: `访问等级须为 0–${max}` };
 }
 
+// Audience expansion uses the same management role in every editorial section.
+// Formal publication and archival governance remain separate and unchanged.
+function levelChangeError(
+  user,
+  oldLevel,
+  newLevel,
+  request = null,
+  recordVersion = false,
+) {
+  if (Number(oldLevel) === Number(newLevel)) return null;
+  if (
+    Number(newLevel) < Number(oldLevel) &&
+    requireRole(user, "SupervisorGeneral")
+  )
+    return errorResponse("仅总监制及以上可降低访问等级", 403);
+  if (
+    recordVersion
+      ? requireRecordAccessLevel(user, newLevel, request)
+      : requireAccessLevel(user, newLevel)
+  )
+    return errorResponse("不得设置超出本人授权的访问等级", 403);
+  return null;
+}
+function levelChangeGuard(
+  user,
+  oldLevel,
+  newLevel,
+  request = null,
+  recordVersion = false,
+) {
+  if (Number(oldLevel) === Number(newLevel)) return { sql: "", args: [] };
+  const requiredLevel = Math.max(Number(oldLevel), Number(newLevel));
+  const special = recordVersion && getRecordAccessLevel(user, request) === 6;
+  return {
+    sql: ` AND EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.is_active=1 AND actor.session_epoch=? AND actor.role=? AND actor.access_level=? AND actor.roster_exam_no IS ?
+    AND (?=0 OR actor.role IN ('SupervisorGeneral','DeputySupervisor','Chairperson','ExecutiveDeputyChair'))
+    AND (?=0 OR ?=1 OR actor.role IN ('Chairperson','ExecutiveDeputyChair') OR (actor.access_level>=? AND EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=actor.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))))`,
+    args: [
+      user.id,
+      user.session_epoch ?? 0,
+      user.role,
+      Number(user.access_level || 0),
+      user.roster_exam_no ?? null,
+      Number(newLevel) < Number(oldLevel) ? 1 : 0,
+      requiredLevel,
+      special ? 1 : 0,
+      requiredLevel,
+    ],
+  };
+}
+
 function validDate(value) {
   if (value === undefined || value === null || value === "") return true;
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
@@ -343,6 +394,14 @@ async function authorizeEditorialMutation(request, env, path) {
       return mutationError("班级身份未激活", 403);
     if (requireAccessLevel(user, Number(row.access_level || 0)))
       return mutationError("列传当前不可访问", 403);
+    if (body?.accessLevel !== undefined) {
+      const access = checkedLevel(body.accessLevel, row.access_level);
+      if (access.error) return mutationError(access.error, 400);
+      if (owner && access.value !== Number(row.access_level))
+        return mutationError("仅委员会可调整列传访问等级", 403);
+      const error = levelChangeError(user, row.access_level, access.value);
+      if (error) return { response: error };
+    }
     return { user };
   }
   if (
@@ -429,6 +488,18 @@ async function authorizeEditorialMutation(request, env, path) {
       return mutationError("阅读版本当前不可访问", 404);
     if (!canEditRecordContent(user, parent))
       return mutationError("无权修改此史事", 403);
+    if (method === "PUT" && body?.accessLevel !== undefined) {
+      const access = checkedLevel(body.accessLevel, version.access_level, 6);
+      if (access.error) return mutationError(access.error, 400);
+      const error = levelChangeError(
+        user,
+        version.access_level,
+        access.value,
+        request,
+        true,
+      );
+      if (error) return { response: error };
+    }
     return { user };
   }
   if (
@@ -527,6 +598,17 @@ async function authorizeEditorialMutation(request, env, path) {
         .first();
       if (!row || requireAccessLevel(user, Number(row.access_level || 0)))
         return mutationError("内容当前不可访问", 404);
+      if (body?.accessLevel !== undefined) {
+        const access = checkedLevel(body.accessLevel, row.access_level);
+        if (access.error) return mutationError(access.error, 400);
+        const error = levelChangeError(user, row.access_level, access.value);
+        if (error) return { response: error };
+      }
+    } else if (body?.accessLevel !== undefined) {
+      const access = checkedLevel(body.accessLevel, 0);
+      if (access.error) return mutationError(access.error, 400);
+      const error = levelChangeError(user, 0, access.value);
+      if (error) return { response: error };
     }
     return { user };
   }
@@ -951,6 +1033,17 @@ async function committeeHistoryRoute(request, env, path) {
     if (!body) return errorResponse("请求体无效", 400);
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error) return errorResponse(access.error, 400);
+    const visibilityError = levelChangeError(
+      auth.user,
+      old.access_level,
+      access.value,
+    );
+    if (visibilityError) return visibilityError;
+    const visibilityGuard = levelChangeGuard(
+      auth.user,
+      old.access_level,
+      access.value,
+    );
     const related = await mergeRecordIds(
       env.DB,
       body.relatedRecordIds,
@@ -1004,7 +1097,7 @@ async function committeeHistoryRoute(request, env, path) {
     const update = env.DB.prepare(
       `UPDATE committee_history SET title=?, body=?, event_date=?, notes=?, commentary=?,
       related_character_ids=?, related_record_ids=?, access_level=?, status=?, revision=revision+1,
-      updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL${governance ? " AND " + governance.sql : ""}`,
+      updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL${governance ? " AND " + governance.sql : ""}${visibilityGuard.sql}`,
     ).bind(
       body.title ?? old.title,
       body.body ?? old.body,
@@ -1018,6 +1111,7 @@ async function committeeHistoryRoute(request, env, path) {
       id,
       expected.value,
       ...(governance?.args || []),
+      ...visibilityGuard.args,
     );
     const statements = governance
       ? [
@@ -1543,6 +1637,21 @@ async function recordRelatedRoute(request, env, path) {
       return errorResponse("子版本不得比母史事更公开", 400);
     if (requireRecordAccessLevel(auth.user, access.value, request))
       return errorResponse("无权设置访问等级", 403);
+    const visibilityError = levelChangeError(
+      auth.user,
+      version.access_level,
+      access.value,
+      request,
+      true,
+    );
+    if (visibilityError) return visibilityError;
+    const visibilityGuard = levelChangeGuard(
+      auth.user,
+      version.access_level,
+      access.value,
+      request,
+      true,
+    );
     const status = body.status === undefined ? version.status : body.status;
     if (!["draft", "published", "withdrawn"].includes(status))
       return errorResponse("发布状态无效", 400);
@@ -1578,7 +1687,7 @@ async function recordRelatedRoute(request, env, path) {
     if (governance?.response) return governance.response;
     const update = env.DB.prepare(
       `UPDATE record_versions SET name=?, body=?, notes=?, commentary=?, sort_order=?,
-      access_level=?, status=?, revision=revision+1, updated_at=datetime('now') WHERE id=? AND revision=?${governance ? " AND " + governance.sql : ""}`,
+      access_level=?, status=?, revision=revision+1, updated_at=datetime('now') WHERE id=? AND revision=?${governance ? " AND " + governance.sql : ""}${visibilityGuard.sql}`,
     ).bind(
       body.name ?? version.name,
       body.body ?? version.body,
@@ -1590,6 +1699,7 @@ async function recordRelatedRoute(request, env, path) {
       id,
       expected.value,
       ...(governance?.args || []),
+      ...visibilityGuard.args,
     );
     const updates = governance
       ? [
@@ -2033,6 +2143,17 @@ async function biographiesRoute(request, env, path) {
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error || (owner && access.value !== old.access_level))
       return errorResponse("仅委员会可调整列传访问等级", 403);
+    const visibilityError = levelChangeError(
+      user,
+      old.access_level,
+      access.value,
+    );
+    if (visibilityError) return visibilityError;
+    const visibilityGuard = levelChangeGuard(
+      user,
+      old.access_level,
+      access.value,
+    );
     const committeeEdit = manager && !owner;
     const status = committeeEdit ? (body.status ?? old.status) : old.status;
     if (!["published", "hidden", "withdrawn"].includes(status))
@@ -2058,7 +2179,7 @@ async function biographiesRoute(request, env, path) {
           WHERE u.id=biographies.owner_user_id AND u.is_active=1 AND u.access_level>=1
             AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))
         AND (?=0 OR NOT EXISTS (SELECT 1 FROM users u JOIN class_roster r ON r.exam_no=u.roster_exam_no
-          WHERE u.id=biographies.owner_user_id AND u.is_active=1 AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))`,
+          WHERE u.id=biographies.owner_user_id AND u.is_active=1 AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))${visibilityGuard.sql}`,
       ).bind(
         next.characterId,
         next.title,
@@ -2071,6 +2192,7 @@ async function biographiesRoute(request, env, path) {
         expected.value,
         owner ? 1 : 0,
         characterId !== old.character_id ? 1 : 0,
+        ...visibilityGuard.args,
       ),
       env.DB.prepare(
         `INSERT INTO biography_revisions (biography_id, editor_user_id, editor_kind, snapshot)
@@ -2250,6 +2372,17 @@ async function topicsRoute(request, env, path) {
     if (!body) return errorResponse("请求体无效", 400);
     const access = checkedLevel(body.accessLevel, old.access_level);
     if (access.error) return errorResponse(access.error, 400);
+    const visibilityError = levelChangeError(
+      user,
+      old.access_level,
+      access.value,
+    );
+    if (visibilityError) return visibilityError;
+    const visibilityGuard = levelChangeGuard(
+      user,
+      old.access_level,
+      access.value,
+    );
     const status = body.status === undefined ? old.status : body.status;
     if (!["draft", "published", "withdrawn"].includes(status))
       return errorResponse("专题状态无效", 400);
@@ -2266,7 +2399,7 @@ async function topicsRoute(request, env, path) {
       env.DB.prepare(
         `UPDATE topics SET title=?, summary=?, cover_image=?, access_level=?,
       status=?, sort_mode=?, display_order=?, revision=revision+1, last_mutation_token=?,
-      updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL`,
+      updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL${visibilityGuard.sql}`,
       ).bind(
         body.title ?? old.title,
         body.summary ?? old.summary,
@@ -2280,6 +2413,7 @@ async function topicsRoute(request, env, path) {
         mutationToken,
         id,
         expected.value,
+        ...visibilityGuard.args,
       ),
     ];
     if (body.recordIds !== undefined) {
@@ -2700,6 +2834,19 @@ async function commemorationsRoute(request, env, path) {
         requireAccessLevel(user, Number(existing.access_level || 0)))
     )
       return errorResponse("纪念日不存在", 404);
+    if (existing && body.accessLevel === undefined)
+      access.value = Number(existing.access_level || 0);
+    const visibilityError = levelChangeError(
+      user,
+      existing?.access_level ?? 0,
+      access.value,
+    );
+    if (visibilityError) return visibilityError;
+    const visibilityGuard = levelChangeGuard(
+      user,
+      existing?.access_level ?? 0,
+      access.value,
+    );
     const related = existing
       ? await mergeRecordIds(
           env.DB,
@@ -2776,9 +2923,15 @@ async function commemorationsRoute(request, env, path) {
       const updated = await env.DB.prepare(
         `UPDATE commemorations SET title=?, month=?, day=?, event_year=?, description=?,
         related_record_ids=?, related_topic_ids=?, access_level=?, display_from=?, display_until=?, enabled=?,
-        revision=revision+1, updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM json_each(?) j JOIN topics t ON t.id=j.value WHERE t.deleted_at IS NOT NULL)`,
+        revision=revision+1, updated_at=datetime('now') WHERE id=? AND revision=? AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM json_each(?) j JOIN topics t ON t.id=j.value WHERE t.deleted_at IS NOT NULL)${visibilityGuard.sql}`,
       )
-        .bind(...fields, id, expected.value, JSON.stringify(topics.value || []))
+        .bind(
+          ...fields,
+          id,
+          expected.value,
+          JSON.stringify(topics.value || []),
+          ...visibilityGuard.args,
+        )
         .run();
       if (Number(updated.meta?.changes || 0) !== 1)
         return databaseRevisionConflict(env.DB, "commemorations", id);

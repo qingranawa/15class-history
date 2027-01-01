@@ -123,7 +123,10 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
     for (let viewer = 0; viewer <= 5; viewer++) {
       for (let required = 0; required <= 5; required++) {
         assert.equal(
-          canReadLevel({ access_level: viewer, role: "user" }, required),
+          canReadLevel(
+            { access_level: viewer, role: "user", roster_verified: true },
+            required,
+          ),
           viewer >= required,
           `viewer Lv.${viewer}, content Lv.${required}`,
         );
@@ -147,7 +150,7 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
       "non-supreme committee roles retain their member content level",
     );
     assert.equal(
-      canReadLevel({ access_level: 5, role: "user" }, 5),
+      canReadLevel({ access_level: 5, role: "user", roster_verified: true }, 5),
       true,
       "content access does not grant management authority",
     );
@@ -185,6 +188,7 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
                       username: "test",
                       role,
                       access_level: accessLevel,
+                      roster_verified: accessLevel > 0 ? 1 : 0,
                     };
                   },
                   async all() {

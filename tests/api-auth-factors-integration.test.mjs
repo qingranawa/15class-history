@@ -1704,7 +1704,7 @@ for (const [target, root] of [
   ["Worker", "../worker/src/"],
   ["Pages", "../functions/_lib/"],
 ])
-  test(`${target} ordinary roster account creation and existing identity binding remain available with both factors enabled`, async () => {
+  test(`${target} ordinary roster account creation remains available and online identity binding fails closed without a verifier`, async () => {
     const DB = db();
     try {
       await user(DB, 1, "user");
@@ -1785,7 +1785,7 @@ for (const [target, root] of [
         req("/api/auth/roster/activate", existingIdentity, session),
         env,
       );
-      assert.equal(bound.status, 200);
+      assert.equal(bound.status, 503);
       assert.deepEqual(
         {
           ...DB.database
@@ -1797,8 +1797,8 @@ for (const [target, root] of [
         {
           id: 1,
           role: "user",
-          access_level: 1,
-          roster_exam_no: existingIdentity.examNo,
+          access_level: 0,
+          roster_exam_no: null,
         },
       );
       assert.equal(
@@ -1807,7 +1807,7 @@ for (const [target, root] of [
             "SELECT COUNT(*) AS n FROM users WHERE roster_exam_no IN (?,?)",
           )
           .get(newIdentity.examNo, existingIdentity.examNo).n,
-        2,
+        1,
       );
     } finally {
       DB.close();

@@ -19,6 +19,7 @@ import {
   handleMe,
   handleActivate,
   handleActivateRosterIdentity,
+  handleUnbindRosterIdentity,
   handleGetRosterIdentity,
 } from "../_lib/routes/auth.js";
 import { handleRecruitmentRoute } from "../_lib/routes/recruitment.js";
@@ -118,6 +119,8 @@ export async function onRequest(context) {
       response = await handleActivate(request, env);
     } else if (path === "/api/auth/roster/activate" && method === "POST") {
       response = await handleActivateRosterIdentity(request, env);
+    } else if (path === "/api/auth/roster/unbind" && method === "POST") {
+      response = await handleUnbindRosterIdentity(request, env);
     } else if (path === "/api/auth/roster/identity" && method === "GET") {
       response = await handleGetRosterIdentity(request, env);
     } else if (

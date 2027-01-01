@@ -81,7 +81,7 @@ export async function handleLogin(request, env) {
   }
 
   const user = await env.DB.prepare(
-    "SELECT id, username, password_hash, role, access_level, is_active, session_epoch FROM users WHERE username = ?",
+    "SELECT id, username, password_hash, role, access_level, is_active, session_epoch, EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified FROM users WHERE username = ?",
   )
     .bind(body.username)
     .first();
@@ -143,7 +143,7 @@ export async function handleLogin(request, env) {
       id: user.id,
       username: user.username,
       role: user.role,
-      accessLevel: user.access_level || 0,
+      accessLevel: user.roster_verified ? user.access_level || 0 : 0,
     },
   });
 }
@@ -396,12 +396,48 @@ export async function handleMe(request, env) {
     id: auth.user.id,
     username: auth.user.username,
     role: auth.user.role,
-    accessLevel: auth.user.access_level || 0,
-    rosterVerified: Boolean(auth.user.roster_exam_no),
+    accessLevel: auth.user.roster_verified ? auth.user.access_level || 0 : 0,
+    rosterVerified: Boolean(auth.user.roster_verified),
   });
 }
 
 /** GET /api/auth/roster/identity —— 只返回当前登录者本人的已验证名册信息。 */
+const identityWindowSeconds = 24 * 60 * 60;
+const identityCooldownSeconds = 7 * identityWindowSeconds;
+const identityErrorLimit = 5;
+
+async function rosterIdentityStatus(
+  env,
+  userId,
+  now = Math.floor(Date.now() / 1000),
+) {
+  const row = await env.DB.prepare(
+    `SELECT (SELECT count(*) FROM roster_identity_failures WHERE user_id=? AND occurred_at>?) AS failures,
+      (SELECT min(occurred_at) FROM roster_identity_failures WHERE user_id=? AND occurred_at>?) AS oldest,
+      (SELECT cooldown_until FROM roster_identity_account_cooldowns WHERE user_id=?) AS cooldown_until`,
+  )
+    .bind(
+      userId,
+      now - identityWindowSeconds,
+      userId,
+      now - identityWindowSeconds,
+      userId,
+    )
+    .first();
+  const failures = Number(row?.failures || 0);
+  return {
+    attemptsRemaining: Math.max(0, identityErrorLimit - failures),
+    retryAt:
+      failures >= identityErrorLimit
+        ? Number(row.oldest) + identityWindowSeconds
+        : null,
+    cooldownUntil:
+      Number(row?.cooldown_until || 0) > now
+        ? Number(row.cooldown_until)
+        : null,
+  };
+}
+
 export async function handleGetRosterIdentity(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
@@ -419,98 +455,117 @@ export async function handleGetRosterIdentity(request, env) {
       rosterIdentity: row
         ? { examNo: row.exam_no, legalName: row.legal_name }
         : null,
+      ...(await rosterIdentityStatus(env, auth.user.id)),
     },
     200,
     { "Cache-Control": "private, no-store" },
   );
 }
 
-/** POST /api/auth/roster/activate —— 以准确姓名和完整考号绑定本人名册身份。 */
+/** Existing-account verification awaits the approved independent identity method.
+ * The proposed per-person activation-code method was withdrawn; no unverified
+ * identity gains membership clearance from public biographical fields alone.
+ */
 export async function handleActivateRosterIdentity(request, env) {
   const auth = await withAuth(request, env);
   if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.credentialType === "plugin")
+    return errorResponse("请通过网站账户办理班级身份验证", 403);
+  const status = await rosterIdentityStatus(env, auth.user.id);
+  if (auth.user.roster_exam_no) return errorResponse("账户已有班级身份", 409);
+  if (status.cooldownUntil)
+    return jsonResponse({ error: "身份解绑冷却期尚未结束", ...status }, 409);
+  if (!status.attemptsRemaining)
+    return jsonResponse(
+      { error: "本账户身份验证错误次数已达上限，请稍后重试", ...status },
+      429,
+    );
+  return errorResponse("班级身份核验方式尚未配置", 503);
+}
 
+/** Self-unbinding clears member authority, not the archive or a committee role. */
+export async function handleUnbindRosterIdentity(request, env) {
+  const auth = await withAuth(request, env);
+  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.credentialType === "plugin")
+    return errorResponse("请通过网站账户办理身份解绑", 403);
   const body = await parseBody(request);
-  const genericError = () =>
-    errorResponse("无法完成身份激活，请核对资料或联系管理员", 400);
   if (
     !body ||
-    Object.keys(body).some((key) => !["examNo", "legalName"].includes(key)) ||
-    typeof body.examNo !== "string" ||
-    typeof body.legalName !== "string"
+    body.confirm !== true ||
+    Object.keys(body).some(
+      (key) => !["confirm", "currentPassword"].includes(key),
+    )
   )
-    return genericError();
-
-  const examNo = body.examNo.trim();
-  const legalName = body.legalName.trim();
-  if (
-    !/^04242515(?:0[1-9]|[1-5][0-9]|60)$/.test(examNo) ||
-    legalName.length < 1 ||
-    legalName.length > 80
-  )
-    return genericError();
-
-  const operationId = crypto.randomUUID();
+    return errorResponse("请确认解除班级身份绑定", 400);
+  const userId = auth.user.id,
+    examNo = auth.user.roster_exam_no;
+  if (!examNo) return errorResponse("账户尚未绑定班级身份", 409);
+  const enforced = await authPolicyEnforced(env);
+  if (!enforced) {
+    if (typeof body.currentPassword !== "string" || !body.currentPassword)
+      return errorResponse("请确认当前账户密码", 400);
+    if (!(await takeAuthRate(env, "roster-unbind-user", String(userId), 5)))
+      return errorResponse("操作过于频繁，请稍后重试", 429);
+    const row = await env.DB.prepare(
+      "SELECT password_hash FROM users WHERE id=? AND is_active=1",
+    )
+      .bind(userId)
+      .first();
+    const valid = row
+      ? await verifyAccountPassword(
+          env,
+          body.currentPassword,
+          row.password_hash,
+        )
+      : false;
+    if (valid === null) return errorResponse("密码验证暂不可用", 503);
+    if (!valid) return errorResponse("身份确认失败", 401);
+  }
+  const now = Math.floor(Date.now() / 1000),
+    until = now + identityCooldownSeconds,
+    token = crypto.randomUUID();
   try {
-    const results = await env.DB.batch([
+    const result = await env.DB.batch([
       env.DB.prepare(
-        `UPDATE roster_state SET revision=revision+1, last_mutation_token=?
-        WHERE id=1 AND EXISTS (SELECT 1 FROM class_roster WHERE exam_no=? AND activation_attempts<5
-          AND bound_at IS NULL AND revoked_at IS NULL)`,
-      ).bind(operationId, examNo),
+        `UPDATE roster_state SET revision=revision+1,last_mutation_token=? WHERE id=1 AND EXISTS (SELECT 1 FROM users u JOIN class_roster r ON r.exam_no=u.roster_exam_no WHERE u.id=? AND u.roster_exam_no=? AND u.is_active=1 AND u.session_epoch=? AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL)`,
+      ).bind(token, userId, examNo, Number(auth.user.session_epoch || 0)),
       env.DB.prepare(
-        `UPDATE users SET roster_exam_no=?,
-          access_level=CASE WHEN COALESCE(access_level,0)<1 THEN 1 ELSE access_level END,
-          revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
-        WHERE id=? AND is_active=1 AND roster_exam_no IS NULL AND EXISTS (
-          SELECT 1 FROM class_roster r JOIN roster_state s ON s.id=1
-          WHERE r.exam_no=? AND r.legal_name=? AND r.activation_attempts<5
-            AND r.bound_at IS NULL AND r.revoked_at IS NULL
-            AND s.last_mutation_token=?)`,
-      ).bind(examNo, operationId, auth.user.id, examNo, legalName, operationId),
-      env.DB.prepare(
-        `UPDATE class_roster SET activation_token_hash=NULL, activation_expires_at=NULL,
-          bound_at=datetime('now'), revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
-        WHERE exam_no=? AND activation_attempts<5
-          AND bound_at IS NULL AND revoked_at IS NULL
-          AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no=? AND last_mutation_token=?)
-          AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`,
+        `UPDATE users SET roster_exam_no=NULL,access_level=0,revision=revision+1,last_mutation_token=?,updated_at=datetime('now') WHERE id=? AND roster_exam_no=? AND is_active=1 AND session_epoch=? AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`,
       ).bind(
-        operationId,
+        token,
+        userId,
         examNo,
-        auth.user.id,
-        examNo,
-        operationId,
-        operationId,
+        Number(auth.user.session_epoch || 0),
+        token,
       ),
       env.DB.prepare(
-        `UPDATE class_roster SET activation_attempts=MIN(activation_attempts+1,5),
-          revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
-        WHERE exam_no=? AND bound_at IS NULL AND revoked_at IS NULL AND activation_attempts<5
-          AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`,
-      ).bind(operationId, examNo, operationId),
+        `UPDATE class_roster SET bound_at=NULL,activation_token_hash=NULL,activation_expires_at=NULL,activation_attempts=0,revision=revision+1,last_mutation_token=?,updated_at=datetime('now') WHERE exam_no=? AND bound_at IS NOT NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no IS NULL AND last_mutation_token=?)`,
+      ).bind(token, examNo, userId, token),
       env.DB.prepare(
-        `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
-        SELECT ?, 'roster_activation', 'roster', NULL, '班级身份激活'
-        WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no=? AND last_mutation_token=?)`,
-      ).bind(auth.user.id, auth.user.id, examNo, operationId),
+        `INSERT INTO roster_identity_account_cooldowns(user_id,cooldown_until) SELECT ?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND last_mutation_token=?) ON CONFLICT(user_id) DO UPDATE SET cooldown_until=excluded.cooldown_until`,
+      ).bind(userId, until, userId, token),
+      env.DB.prepare(
+        `INSERT INTO audit_logs(user_id,action,target_type,target_id,details) SELECT ?,'roster_unbind','roster',NULL,'本人解除班级身份绑定' WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND last_mutation_token=?)`,
+      ).bind(userId, userId, token),
     ]);
-    const bound =
-      Number(results?.[1]?.meta?.changes || 0) === 1 &&
-      Number(results?.[2]?.meta?.changes || 0) === 1;
-    if (!bound) return genericError();
-
+    if (
+      Number(result?.[1]?.meta?.changes || 0) !== 1 ||
+      Number(result?.[2]?.meta?.changes || 0) !== 1
+    )
+      return errorResponse("身份状态已变化，请刷新后重试", 409);
     return jsonResponse(
       {
-        message: "身份激活成功",
-        rosterVerified: true,
-        rosterIdentity: { examNo, legalName },
+        message: "已解绑，7天后可重新验证",
+        rosterVerified: false,
+        rosterIdentity: null,
+        ...(await rosterIdentityStatus(env, userId, now)),
       },
       200,
       { "Cache-Control": "private, no-store" },
     );
   } catch {
-    return genericError();
+    return errorResponse("身份解绑暂不可用，请稍后重试", 503);
   }
 }
 

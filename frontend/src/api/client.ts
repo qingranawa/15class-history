@@ -22,7 +22,11 @@ const apiErrorSchema = z.looseObject({
 
 // Local request classification only; never sent as a credential.
 export type RecentProofPurpose =
-  "publication" | "permission_change" | "data_delete" | "mcp_authorization";
+  | "publication"
+  | "permission_change"
+  | "data_delete"
+  | "mcp_authorization"
+  | "credential_change";
 export type ApiRequestInit = RequestInit & {
   recentProofPurpose?: RecentProofPurpose;
 };

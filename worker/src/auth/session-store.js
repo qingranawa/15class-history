@@ -112,7 +112,7 @@ export async function readInteractiveSession(request, env) {
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const time = seconds();
   const row = await env.DB.prepare(
-    `SELECT s.*, u.username,u.role,u.access_level,u.roster_exam_no,u.is_active FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.idle_expires_at>? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch`,
+    `SELECT s.*, u.username,u.role,u.access_level,u.roster_exam_no,u.is_active,EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=u.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL) AS roster_verified FROM auth_sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND s.idle_expires_at>? AND u.is_active=1 AND u.deleted_at IS NULL AND s.session_epoch=u.session_epoch`,
   )
     .bind(await hashSecret(token), time, time)
     .first();
@@ -132,6 +132,7 @@ export async function readInteractiveSession(request, env) {
       role: row.role,
       access_level: row.access_level,
       roster_exam_no: row.roster_exam_no,
+      roster_verified: row.roster_verified,
       is_active: row.is_active,
       session_epoch: row.session_epoch,
     },

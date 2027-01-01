@@ -185,7 +185,16 @@ function initializeDatabase() {
   insertUser.run(3, "synthetic-lv2", "user", 2, "0424251559");
   insertUser.run(4, "synthetic-lv1", "user", 1, "0424251558");
   insertUser.run(5, "synthetic-supervisor", "SupervisorGeneral", 0, null);
-  insertUser.run(6, "synthetic-lv2-supervisor", "SupervisorGeneral", 2, null);
+  insertUser.run(
+    6,
+    "synthetic-lv2-supervisor",
+    "SupervisorGeneral",
+    2,
+    "0424251554",
+  );
+  adapter.database.exec(
+    `INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251559','Synthetic person',datetime('now')),('0424251558','Synthetic person',datetime('now')),('0424251554','Synthetic supervisor',datetime('now'));`,
+  );
 
   const insertRecord = adapter.database.prepare(`INSERT INTO records
     (id, title, grade, content, honorific, notes, date, type, status, access_level, author_id)
@@ -2061,48 +2070,24 @@ for (const root of roots) {
           SET activation_expires_at=datetime('now','-1 day') WHERE exam_no=?`,
         )
         .run("0424251556");
-      const obsoleteCredentialPayload = await call(
-        "POST",
-        "/auth/roster/activate",
-        2,
-        {
-          examNo: "0424251556",
-          legalName: "Synthetic Executive",
-          activationCredential:
-            "synthetic-credential-that-is-no-longer-accepted",
-        },
-      );
-      assert.equal(
-        obsoleteCredentialPayload.status,
-        400,
-        "class identity activation accepts only exam number and exact legal name",
-      );
-      const wrongName = await call("POST", "/auth/roster/activate", 2, {
-        examNo: "0424251556",
-        legalName: "Synthetic Mismatch",
-      });
-      assert.equal(wrongName.status, 400);
+      const unavailable = await call("POST", "/auth/roster/activate", 2, {});
+      assert.equal(unavailable.status, 503, "online verifier is unavailable");
       assert.equal(
         adapter.database
           .prepare("SELECT roster_exam_no FROM users WHERE id=2")
           .get().roster_exam_no,
         null,
-        "a mismatched identity leaves the account unbound",
       );
-      const activate = await call("POST", "/auth/roster/activate", 2, {
-        examNo: "0424251556",
-        legalName: "Synthetic Executive",
-      });
-      assert.equal(
-        activate.status,
-        200,
-        "exact roster identity remains activatable after the obsolete credential expiry",
-      );
-      assert.equal(activate.headers.get("Cache-Control"), "private, no-store");
-      assert.deepEqual((await activate.json()).rosterIdentity, {
-        examNo: "0424251556",
-        legalName: "Synthetic Executive",
-      });
+      // Construct a previously formally verified synthetic member for the
+      // existing independent leadership continuity assertions below.
+      adapter.database
+        .prepare(
+          "UPDATE class_roster SET bound_at=datetime('now'),activation_token_hash=NULL,activation_expires_at=NULL WHERE exam_no=?",
+        )
+        .run("0424251556");
+      adapter.database
+        .prepare("UPDATE users SET roster_exam_no=?,access_level=1 WHERE id=2")
+        .run("0424251556");
       const bound = adapter.database
         .prepare(
           "SELECT role,access_level,roster_exam_no FROM users WHERE id=2",
@@ -2135,6 +2120,9 @@ for (const root of roots) {
       const rosterIdentity = await rosterIdentityResponse.json();
       assert.deepEqual(rosterIdentity, {
         rosterVerified: true,
+        attemptsRemaining: 5,
+        retryAt: null,
+        cooldownUntil: null,
         rosterIdentity: {
           examNo: "0424251556",
           legalName: "Synthetic Executive",
@@ -2157,7 +2145,7 @@ for (const root of roots) {
             legalName: "Synthetic Executive",
           })
         ).status,
-        400,
+        409,
         "bound identity cannot be activated again",
       );
     } finally {
@@ -2297,7 +2285,7 @@ for (const root of roots) {
       const accessUpdate = await call(
         "PUT",
         `/users/${activatedUserId}/access-level`,
-        5,
+        1,
         { accessLevel: 2 },
         accessMutation,
       );
@@ -2306,7 +2294,7 @@ for (const root of roots) {
       const accessReplay = await call(
         "PUT",
         `/users/${activatedUserId}/access-level`,
-        5,
+        1,
         { accessLevel: 2 },
         accessMutation,
       );
@@ -2709,7 +2697,7 @@ for (const root of roots) {
     try {
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
         )
         .run();
       adapter.database
@@ -3005,7 +2993,7 @@ for (const root of roots) {
       const levelTarget = await call(
         "POST",
         "/committee-history",
-        5,
+        6,
         { title: "SYNTHETIC-LEVEL-RETRY", body: "public", accessLevel: 0 },
         { idempotencyKey: "synthetic-level-create-key" },
       );
@@ -3013,16 +3001,19 @@ for (const root of roots) {
       const levelChange = { accessLevel: 2, title: "SYNTHETIC-LEVEL-CHANGED" };
       assert.equal(
         (
-          await call("PUT", `/committee-history/${levelId}`, 5, levelChange, {
+          await call("PUT", `/committee-history/${levelId}`, 6, levelChange, {
             idempotencyKey: "synthetic-level-change-key",
             ifMatch: 1,
           })
         ).status,
         200,
       );
+      adapter.database
+        .prepare("UPDATE users SET access_level=0 WHERE id=6")
+        .run();
       assert.equal(
         (
-          await call("PUT", `/committee-history/${levelId}`, 5, levelChange, {
+          await call("PUT", `/committee-history/${levelId}`, 6, levelChange, {
             idempotencyKey: "synthetic-level-change-key",
             ifMatch: 1,
           })
@@ -3258,7 +3249,7 @@ for (const root of roots) {
     try {
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
         )
         .run();
       adapter.database
@@ -3281,6 +3272,9 @@ for (const root of roots) {
       adapter.database
         .prepare("UPDATE users SET access_level=5 WHERE id IN (2,4,5)")
         .run();
+      adapter.database.exec(
+        `INSERT OR IGNORE INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251525','Synthetic authorized manager',datetime('now')),('0424251526','Synthetic authorized member',datetime('now')); UPDATE users SET roster_exam_no='0424251525' WHERE id=5 AND roster_exam_no IS NULL; UPDATE users SET roster_exam_no='0424251526' WHERE id=2 AND roster_exam_no IS NULL;`,
+      );
       for (const role of [
         "user",
         "MaterialCollector",
@@ -3458,6 +3452,9 @@ for (const root of roots) {
       adapter.database
         .prepare("UPDATE users SET access_level=5 WHERE id=5")
         .run();
+      adapter.database.exec(
+        `INSERT OR IGNORE INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251525','Synthetic authorized manager',datetime('now')); UPDATE users SET roster_exam_no='0424251525' WHERE id=5 AND roster_exam_no IS NULL;`,
+      );
       assert.equal(
         (
           await call(
@@ -3472,7 +3469,7 @@ for (const root of roots) {
       );
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251559','Synthetic person',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251559','Synthetic person',datetime('now'))",
         )
         .run();
       assert.equal(
@@ -3548,7 +3545,7 @@ for (const root of roots) {
     try {
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
         )
         .run();
       adapter.database
@@ -3623,7 +3620,7 @@ for (const root of roots) {
     try {
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
         )
         .run();
       let release, reached;
@@ -3681,9 +3678,12 @@ for (const root of roots) {
       adapter.database
         .prepare("UPDATE users SET access_level=5 WHERE id=5")
         .run();
+      adapter.database.exec(
+        `INSERT OR IGNORE INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251525','Synthetic authorized manager',datetime('now')); UPDATE users SET roster_exam_no='0424251525' WHERE id=5 AND roster_exam_no IS NULL;`,
+      );
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
         )
         .run();
       adapter.database
@@ -3773,9 +3773,12 @@ for (const root of roots) {
       adapter.database
         .prepare("UPDATE users SET access_level=5 WHERE id=5")
         .run();
+      adapter.database.exec(
+        `INSERT OR IGNORE INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251525','Synthetic authorized manager',datetime('now')); UPDATE users SET roster_exam_no='0424251525' WHERE id=5 AND roster_exam_no IS NULL;`,
+      );
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic person',datetime('now'))",
         )
         .run();
       adapter.database
@@ -3855,7 +3858,7 @@ for (const root of roots) {
     try {
       adapter.database
         .prepare(
-          "INSERT INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic character',datetime('now'))",
+          "INSERT OR IGNORE INTO class_roster (exam_no,legal_name,bound_at) VALUES ('0424251558','Synthetic character',datetime('now'))",
         )
         .run();
       adapter.database
@@ -4482,7 +4485,7 @@ for (const root of roots) {
       // A published authenticated website review can display roster-derived
       // names; a plugin list must omit that raw identity field entirely.
       adapter.database
-        .exec(`INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251558','SYNTHETIC-PRIVATE-NAME','2026-01-01');
+        .exec(`UPDATE class_roster SET legal_name='SYNTHETIC-PRIVATE-NAME' WHERE exam_no='0424251558';
         UPDATE biographies SET status='published' WHERE id=80`);
       const plugin = "hpc_" + "b".repeat(64);
       const pluginHash = await crypto.subtle.digest(
@@ -5269,6 +5272,332 @@ for (const root of roots) {
         (await call("GET", `/record-versions/${alternateId}`, 9)).status,
         200,
       );
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} self-unbinding cools down only the original account and keeps the identity available for formal verification`, async () => {
+    const module = await root.load(),
+      adapter = initializeDatabase();
+    const env = {
+      DB: adapter,
+      JWT_SECRET,
+      ROSTER_CREDENTIAL_SECRET:
+        "synthetic-only-roster-credential-secret-32-bytes-minimum",
+    };
+    const { signJWT, hashPassword } = await import("../worker/src/utils.js");
+    const password = "isolated synthetic account password";
+    const encoded = await hashPassword(password);
+    adapter.database
+      .prepare(
+        "INSERT INTO users(id,username,password_hash,role,access_level,roster_exam_no) VALUES (7,'synthetic-unbound-seven',?,'user',0,NULL),(8,'synthetic-bound-eight',?,'SupervisorGeneral',1,'0424251514')",
+      )
+      .run(encoded, encoded);
+    adapter.database
+      .prepare(
+        "INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251514','Synthetic Identity Policy',datetime('now'))",
+      )
+      .run();
+    adapter.database.exec(
+      "INSERT INTO characters(id,name) VALUES(99,'Synthetic historical association'); INSERT INTO roster_character_bindings(exam_no,character_id,verified_by) VALUES('0424251514',99,1)",
+    );
+    const tokens = {};
+    for (const id of [1, 7, 8])
+      tokens[id] = await signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (method, path, id, body, options) =>
+      appCall(implementation, env, method, path, id, body, options);
+    try {
+      const now = Math.floor(Date.now() / 1000),
+        insert = adapter.database.prepare(
+          "INSERT INTO roster_identity_failures(operation_id,user_id,occurred_at) VALUES(?,7,?)",
+        );
+      for (let i = 0; i < 5; i++) insert.run(`synthetic-error-${i}`, now - i);
+      assert.equal(
+        (await (await call("GET", "/auth/roster/identity", 7)).json())
+          .attemptsRemaining,
+        0,
+      );
+      assert.equal(
+        (await (await call("GET", "/auth/roster/identity", 8)).json())
+          .attemptsRemaining,
+        5,
+      );
+      assert.equal(
+        (await call("POST", "/auth/roster/activate", 8, {})).status,
+        409,
+      );
+      const capped = await call("POST", "/auth/roster/activate", 7, {
+        examNo: "0424251514",
+        legalName: "Synthetic Identity Policy",
+      });
+      assert.equal(capped.status, 429);
+      const unbound = await call("POST", "/auth/roster/unbind", 8, {
+        confirm: true,
+        currentPassword: password,
+      });
+      assert.equal(unbound.status, 200);
+      const state = await (
+        await call("GET", "/auth/roster/identity", 8)
+      ).json();
+      assert.equal(state.rosterVerified, false);
+      assert.equal(state.rosterIdentity, null);
+      assert.ok(state.cooldownUntil - now >= 7 * 86400 - 10);
+      assert.equal(
+        adapter.database
+          .prepare("SELECT access_level FROM users WHERE id=8")
+          .get().access_level,
+        0,
+      );
+      assert.equal(
+        (
+          await call("POST", "/auth/roster/activate", 8, {
+            examNo: "0424251514",
+            legalName: "Synthetic Identity Policy",
+          })
+        ).status,
+        409,
+      );
+      assert.equal(
+        adapter.database
+          .prepare(
+            "SELECT bound_at FROM class_roster WHERE exam_no='0424251514'",
+          )
+          .get().bound_at,
+        null,
+      );
+      // The released identity is not itself restricted during the former account cooldown.
+      assert.equal(
+        adapter.database.prepare("SELECT role FROM users WHERE id=8").get()
+          .role,
+        "SupervisorGeneral",
+      );
+      assert.equal(
+        adapter.database
+          .prepare(
+            "SELECT character_id FROM roster_character_bindings WHERE exam_no=?",
+          )
+          .get("0424251514").character_id,
+        99,
+      );
+      assert.equal(
+        adapter.database
+          .prepare(
+            "SELECT COUNT(*) AS count FROM roster_identity_failures WHERE user_id=8",
+          )
+          .get().count,
+        0,
+      );
+      const reissued = await call("POST", "/roster", 1, {
+        entries: [
+          { examNo: "0424251514", legalName: "Synthetic Identity Policy" },
+        ],
+      });
+      assert.equal(reissued.status, 200);
+      assert.equal((await reissued.json()).issued.length, 1);
+      adapter.database
+        .prepare(
+          "UPDATE roster_identity_failures SET occurred_at=? WHERE user_id=7",
+        )
+        .run(now - 86401);
+      assert.equal(
+        (await (await call("GET", "/auth/roster/identity", 7)).json())
+          .attemptsRemaining,
+        5,
+      );
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} member level grants and section visibility changes use verified authority`, async () => {
+    const module = await root.load(),
+      adapter = initializeDatabase(),
+      env = { DB: adapter, JWT_SECRET };
+    const { signJWT } = await import("../worker/src/utils.js");
+    adapter.database.exec(
+      `INSERT INTO users(id,username,password_hash,role,access_level,roster_exam_no) VALUES (7,'synthetic-unverified','fixture','user',2,NULL),(8,'synthetic-editor','fixture','DraftWriter',2,'0424251518'); INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251518','Synthetic Editor',datetime('now')); INSERT INTO committee_history(id,title,body,access_level,status,author_id) VALUES(90,'Synthetic Committee Draft','fixture',2,'draft',8); INSERT INTO topics(id,title,summary,access_level,status,created_by) VALUES(90,'Synthetic Topic Draft','fixture',2,'draft',8); INSERT INTO commemorations(id,title,month,day,access_level,enabled,created_by) VALUES(90,'Synthetic Commemoration',4,2,2,0,8);`,
+    );
+    const tokens = {};
+    for (const id of [1, 3, 4, 6, 7, 8])
+      tokens[id] = await signJWT({ userId: id }, JWT_SECRET);
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens,
+    };
+    const call = (method, path, id, body, options) =>
+      appCall(implementation, env, method, path, id, body, options);
+    try {
+      assert.equal(
+        (await call("PUT", "/users/7/access-level", 1, { accessLevel: 2 }))
+          .status,
+        409,
+      );
+      assert.equal((await call("GET", "/records/11", 7)).status, 404);
+      assert.equal(
+        (await call("PUT", "/users/4/access-level", 6, { accessLevel: 3 }))
+          .status,
+        403,
+      );
+      assert.equal(
+        (await call("PUT", "/users/4/access-level", 6, { accessLevel: 2 }))
+          .status,
+        200,
+      );
+      assert.equal(
+        adapter.database
+          .prepare("SELECT access_level FROM users WHERE id=4")
+          .get().access_level,
+        2,
+      );
+      const requests = [
+        ["PUT", "/committee-history/90", { accessLevel: 0 }],
+        ["PUT", "/topics/90", { accessLevel: 0 }],
+        [
+          "POST",
+          "/commemorations/90",
+          {
+            title: "Synthetic Commemoration",
+            month: 4,
+            day: 2,
+            accessLevel: 0,
+            enabled: false,
+          },
+        ],
+      ];
+      for (const [method, path, body] of requests) {
+        assert.equal(
+          (await call(method, path, 8, body, { ifMatch: 1 })).status,
+          403,
+        );
+        assert.equal(
+          (await call(method, path, 6, body, { ifMatch: 1 })).status,
+          200,
+        );
+      }
+      assert.equal(
+        adapter.database
+          .prepare("SELECT access_level FROM committee_history WHERE id=90")
+          .get().access_level,
+        0,
+      );
+      assert.equal(
+        adapter.database
+          .prepare("SELECT access_level FROM topics WHERE id=90")
+          .get().access_level,
+        0,
+      );
+      assert.equal(
+        adapter.database
+          .prepare("SELECT access_level FROM commemorations WHERE id=90")
+          .get().access_level,
+        0,
+      );
+    } finally {
+      adapter.close();
+    }
+  });
+}
+
+for (const root of roots) {
+  test(`${root.name} unified self-unbinding requires recent permitted account confirmation`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET, AUTH_UNIFIED_ENABLED: "true" };
+    const origin = "https://test.invalid";
+    try {
+      const { createInteractiveSession } = await import(
+        root.name === "Worker"
+          ? "../worker/src/auth/session-store.js"
+          : "../functions/_lib/auth/session-store.js"
+      );
+      const { completeVerifiedAuthentication } = await import(
+        root.name === "Worker"
+          ? "../worker/src/auth/session-policy.js"
+          : "../functions/_lib/auth/session-policy.js"
+      );
+      const session = await createInteractiveSession(
+        env,
+        new Request(origin + "/api/auth/login", {
+          method: "POST",
+          headers: { Origin: origin },
+        }),
+        {
+          userId: 4,
+          sessionEpoch: 0,
+          methods: ["passkey"],
+          assurance: "phishing_resistant",
+        },
+      );
+      const cookies = { Cookie: session.cookie.split(";")[0], Origin: origin };
+      const call = (path, method, body) => {
+        const request = new Request(origin + path, {
+          method,
+          headers: { ...cookies, "Content-Type": "application/json" },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+        return root.name === "Worker"
+          ? module.default.fetch(request, env, {})
+          : module.onRequest({
+              request,
+              env,
+              params: { path: path.slice(5).split("/") },
+              waitUntil() {},
+            });
+      };
+      const before = adapter.database
+        .prepare("SELECT roster_exam_no FROM users WHERE id=4")
+        .get().roster_exam_no;
+      const unbind = () =>
+        call("/api/auth/roster/unbind", "POST", { confirm: true });
+      assert.equal((await unbind()).status, 401);
+      assert.equal(
+        adapter.database
+          .prepare("SELECT roster_exam_no FROM users WHERE id=4")
+          .get().roster_exam_no,
+        before,
+      );
+      adapter.database
+        .prepare(
+          "INSERT INTO auth_passkeys(id,user_id,credential_id,public_key,device_type,name,created_at) VALUES('synthetic-unbind-proof',4,'synthetic-unbind-proof','synthetic','singleDevice','synthetic',?)",
+        )
+        .run(Math.floor(Date.now() / 1000));
+      // Isolated verified server-result fixture, not a real external factor enrollment.
+      assert.equal(
+        (
+          await completeVerifiedAuthentication(
+            env,
+            new Request(origin + "/api/auth/passkeys/reauth/verify", {
+              method: "POST",
+              headers: cookies,
+            }),
+            {
+              userId: 4,
+              method: "passkey",
+              userVerified: true,
+              verifiedAt: Math.floor(Date.now() / 1000),
+              credentialId: "synthetic-unbind-proof",
+              purpose: "reauth",
+              reauthPurpose: "credential_change",
+            },
+          )
+        ).status,
+        200,
+      );
+      assert.equal((await unbind()).status, 200);
+      const after = await (await call("/api/auth/me", "GET")).json();
+      assert.equal(after.rosterVerified, false);
+      assert.equal(after.accessLevel, 0);
     } finally {
       adapter.close();
     }

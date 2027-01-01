@@ -54,10 +54,13 @@ export default function RecentAuthenticationForm({
     event.preventDefault();
     if (
       operation.current ||
-      (purpose !== "publication" &&
-        purpose !== "permission_change" &&
-        purpose !== "data_delete" &&
-        purpose !== "mcp_authorization")
+      ![
+        "publication",
+        "permission_change",
+        "data_delete",
+        "mcp_authorization",
+        "credential_change",
+      ].includes(purpose)
     )
       return;
     const form = event.currentTarget;

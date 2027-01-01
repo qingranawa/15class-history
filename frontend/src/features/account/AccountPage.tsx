@@ -49,7 +49,7 @@ import { accountError } from "./account-errors";
 import { useLocalRequest } from "./use-local-request";
 import "./account.css";
 
-import { Input, Select } from "@/components/ui/controls";
+import { Select } from "@/components/ui/controls";
 import "./account-center.css";
 import { PasswordInput } from "@/components/ui/password-input";
 
@@ -76,13 +76,20 @@ const decisionLabels = new Map([
   ["accepted", "已采纳"],
   ["rejected", "未采纳"],
 ]);
-const activationResponse = z.object({
-  rosterVerified: z.literal(true),
-});
+const IdentityReauth = lazy(
+  () => import("./security/RecentAuthenticationForm"),
+);
 const rosterIdentityResponse = z.object({
   rosterIdentity: z
     .object({ examNo: z.string(), legalName: z.string() })
     .nullable(),
+  attemptsRemaining: z.number().int().min(0).max(5).optional(),
+  retryAt: z.number().nullable().optional(),
+  cooldownUntil: z.number().nullable().optional(),
+});
+const rosterUnbindResponse = z.object({
+  rosterVerified: z.literal(false),
+  cooldownUntil: z.number(),
 });
 
 function excerpt(value: string | null | undefined) {
@@ -413,15 +420,18 @@ function ClassIdentityPanel({
   const { snapshot, request, retryRestore } = useSession();
   const operation = useLocalRequest();
   const [pending, setPending] = useState(false);
-  const [valid, setValid] = useState(false);
   const [notice, setNotice] = useState<{
     text: string;
     error?: boolean;
   } | null>(null);
   const identity = snapshot.identity;
+  const capabilities = useAuthCapabilities();
+  const unified = capabilities?.unifiedAuth === true;
+  const [confirmUnbind, setConfirmUnbind] = useState(false);
+  const [recentReady, setRecentReady] = useState(false);
   const rosterQuery = useQuery({
     queryKey: ["account", "roster-identity", identity?.id, snapshot.epoch],
-    enabled: !!identity?.rosterVerified,
+    enabled: !!identity && !!request,
     queryFn: ({ signal }) => {
       return request!("/api/auth/roster/identity", rosterIdentityResponse, {
         signal,
@@ -429,34 +439,58 @@ function ClassIdentityPanel({
     },
   });
 
-  async function activate(event: FormEvent<HTMLFormElement>) {
+  const rosterState = rosterQuery.data;
+  const dateText = (value: number) =>
+    new Date(value * 1000).toLocaleString("zh-CN", {
+      timeZone: "Asia/Shanghai",
+      hour12: false,
+    });
+  async function unbind(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!request || snapshot.identity?.rosterVerified) return;
+    if (!request || !identity?.rosterVerified || (unified && !recentReady))
+      return;
     const form = event.currentTarget;
+    const input = new FormData(form);
+    const currentPassword = String(input.get("currentPassword") ?? "");
+    input.delete("currentPassword");
     const controller = operation.begin();
     if (!controller) return;
-    const data = new FormData(form);
-    const examNo = String(data.get("examNo") ?? "").trim();
-    const legalName = String(data.get("legalName") ?? "").trim();
-    data.delete("examNo");
-    data.delete("legalName");
     setPending(true);
     setNotice(null);
     try {
-      await request("/api/auth/roster/activate", activationResponse, {
-        method: "POST",
-        signal: controller.signal,
-        body: JSON.stringify({ examNo, legalName }),
-      });
+      const result = await request(
+        "/api/auth/roster/unbind",
+        rosterUnbindResponse,
+        {
+          method: "POST",
+          signal: controller.signal,
+          body: JSON.stringify({
+            confirm: true,
+            ...(unified ? {} : { currentPassword }),
+          }),
+        },
+      );
       if (!controller.signal.aborted) {
         form.reset();
-        setValid(false);
+        setConfirmUnbind(false);
+        setRecentReady(false);
         onDirty(false);
+        setNotice({
+          text: `身份已解绑，${dateText(result.cooldownUntil)} 后可重新验证。`,
+        });
         retryRestore();
       }
     } catch (error) {
-      if (!controller.signal.aborted)
-        setNotice({ text: accountError(error, "activation"), error: true });
+      if (!controller.signal.aborted) {
+        setNotice({
+          text:
+            error instanceof ApiError && error.status === 401
+              ? "身份确认失败，请重新确认。"
+              : "暂时无法解绑，请稍后重试。",
+          error: true,
+        });
+        if (unified) setRecentReady(false);
+      }
     } finally {
       operation.end(controller);
       if (!controller.signal.aborted) setPending(false);
@@ -466,7 +500,7 @@ function ClassIdentityPanel({
   return (
     <Panel
       heading="认证状态"
-      description="绑定本人名册资料；状态由服务器核验并保存。"
+      description="班级身份由服务端核验；解绑后原账户等待7天方可重新验证。"
     >
       {identity?.rosterVerified ? (
         <div aria-label="本人班级身份">
@@ -500,68 +534,106 @@ function ClassIdentityPanel({
               身份信息暂时无法读取，请重新登录后查看。
             </p>
           )}
+          {!confirmUnbind ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setConfirmUnbind(true);
+                setNotice(null);
+              }}
+              disabled={pending}
+            >
+              解除班级身份绑定
+            </Button>
+          ) : (
+            <div className="account-form">
+              <p className="account-secondary">
+                解除后将失去班级身份所派生的访问权限，原账户进入7天冷却；既有档案与委员会职务不会被删除。
+              </p>
+              {unified && !recentReady && request && (
+                <Suspense fallback={<LoadingState label="正在加载身份确认" />}>
+                  <IdentityReauth
+                    purpose="credential_change"
+                    read={request}
+                    label="解绑身份确认"
+                    description="身份确认后仍须明确点击确认解绑。"
+                    failureNotice="身份确认未完成，尚未解绑。"
+                    confirmed={() => setRecentReady(true)}
+                    cancel={() => {
+                      setConfirmUnbind(false);
+                      setRecentReady(false);
+                    }}
+                  />
+                </Suspense>
+              )}
+              {(!unified || recentReady) && (
+                <form onSubmit={(event) => void unbind(event)}>
+                  {!unified && (
+                    <label>
+                      当前密码
+                      <PasswordInput
+                        name="currentPassword"
+                        autoComplete="current-password"
+                        required
+                      />
+                    </label>
+                  )}
+                  <Button type="submit" disabled={pending}>
+                    {pending ? "正在解绑…" : "确认解绑"}
+                  </Button>{" "}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setConfirmUnbind(false);
+                      setRecentReady(false);
+                    }}
+                    disabled={pending}
+                  >
+                    取消
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         <>
           <p className="account-secondary">班级身份：未激活</p>
-          <form
-            className="account-form"
-            method="post"
-            onInput={(event) => {
-              const data = new FormData(event.currentTarget);
-              const name = String(data.get("legalName") ?? ""),
-                exam = String(data.get("examNo") ?? "");
-              onDirty(!!(name || exam));
-              setValid(
-                !!name.trim() && /^04242515(0[1-9]|[1-5][0-9]|60)$/.test(exam),
-              );
-            }}
-            onSubmit={(event) => {
-              void activate(event);
-            }}
-          >
-            <fieldset disabled={pending || !request}>
-              <label>
-                姓名
-                <Input
-                  name="legalName"
-                  autoComplete="off"
-                  maxLength={80}
-                  required
-                />
-              </label>
-              <label>
-                考号
-                <Input
-                  name="examNo"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  pattern="04242515(0[1-9]|[1-5][0-9]|60)"
-                  maxLength={10}
-                  required
-                />
-              </label>
-              <p className="account-secondary">
-                姓名和完整考号须与班级名册完全一致。
+          {rosterQuery.isLoading ? (
+            <AccountPageSkeleton />
+          ) : rosterQuery.isError ? (
+            <ErrorState
+              title="验证状态暂时无法读取"
+              onRetry={() => void rosterQuery.refetch()}
+            />
+          ) : (
+            <>
+              {rosterState?.cooldownUntil != null && (
+                <p className="account-secondary" role="status">
+                  冷却期至 {dateText(rosterState.cooldownUntil)}
+                  ，到期后可重新验证。
+                </p>
+              )}
+              {rosterState?.attemptsRemaining === 0 && (
+                <p className="account-secondary" role="status">
+                  本账户24小时错误验证次数已达上限
+                  {rosterState.retryAt != null
+                    ? `，${dateText(rosterState.retryAt)} 后可重试。`
+                    : "。"}
+                </p>
+              )}
+              <p className="account-secondary" role="status">
+                班级身份在线核验暂不可用。当前不接受姓名或考号作为单独的身份凭据。
               </p>
-              <Button
-                type="submit"
-                size="lg"
-                disabled={!valid || pending || !request}
-              >
-                {pending ? "正在核验…" : "激活班级身份"}
-              </Button>
-            </fieldset>
-            {notice && (
-              <p
-                className="account-notice"
-                role={notice.error ? "alert" : "status"}
-              >
-                {notice.text}
-              </p>
-            )}
-          </form>
+            </>
+          )}
         </>
+      )}
+      {notice && (
+        <p className="account-notice" role={notice.error ? "alert" : "status"}>
+          {notice.text}
+        </p>
       )}
     </Panel>
   );

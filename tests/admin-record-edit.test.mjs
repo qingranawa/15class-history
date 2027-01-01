@@ -27,6 +27,17 @@ for (const [name, load] of [
       insert.run(3, "synthetic-supervisor", "SupervisorGeneral", 1);
       insert.run(4, "synthetic-reviewer", "Reviewer", 5);
       insert.run(5, "synthetic-writer", "DraftWriter", 5);
+      for (const id of [2, 3, 4, 5]) {
+        const examNo = `04242515${String(id).padStart(2, "0")}`;
+        db.database
+          .prepare(
+            "INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES(?,?,datetime('now'))",
+          )
+          .run(examNo, `Synthetic member ${id}`);
+        db.database
+          .prepare("UPDATE users SET roster_exam_no=? WHERE id=?")
+          .run(examNo, id);
+      }
       db.database
         .exec(`INSERT INTO records (id,title,grade,content,honorific,notes,date,type,status,access_level,author_id)
         VALUES (10,'合成史事','八上','原正文','原评语','原注释','2026-04-02','zhengshi','approved',5,3);
@@ -212,10 +223,17 @@ for (const [name, load] of [
           .status,
         403,
       );
-      assert.equal(
-        (await call(1, "PUT", "/users/2/access-level", { accessLevel: 1 }, 1))
-          .status,
-        409,
+      db.database.exec(
+        "UPDATE users SET roster_exam_no=NULL WHERE id=2; UPDATE class_roster SET bound_at=NULL WHERE exam_no='0424251502';",
+      );
+      for (const accessLevel of [1, 2])
+        assert.equal(
+          (await call(1, "PUT", "/users/2/access-level", { accessLevel }, 1))
+            .status,
+          409,
+        );
+      db.database.exec(
+        "UPDATE class_roster SET bound_at=datetime('now') WHERE exam_no='0424251502'; UPDATE users SET roster_exam_no='0424251502' WHERE id=2;",
       );
       assert.equal(
         (await call(1, "PUT", "/users/2/access-level", { accessLevel: 2 }, 1))
