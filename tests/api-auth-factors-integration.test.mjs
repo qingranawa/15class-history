@@ -1677,3 +1677,117 @@ for (const [target, root, factor] of [
       DB.close();
     }
   });
+
+for (const [target, root] of [
+  ["Worker", "../worker/src/"],
+  ["Pages", "../functions/_lib/"],
+])
+  test(`${target} ordinary roster account creation and existing identity binding remain available with both factors enabled`, async () => {
+    const DB = db();
+    try {
+      await user(DB, 1, "user");
+      const env = {
+        ...config(DB),
+        AUTH_PASSKEY_ENABLED: "true",
+        AUTH_EMAIL_OTP_ENABLED: "false",
+        AUTH_EMAIL_DELIVERY_APPROVED: "false",
+        JWT_SECRET: "synthetic-test-only-signing-key",
+      };
+      const { handleActivate, handleActivateRosterIdentity, handleLogin } =
+        await import(root + "routes/auth.js");
+      const { passwordHashNeedsUpgrade } = await import(root + "utils.js");
+      // The isolated roster fixtures deliberately contain no real class identities.
+      const newIdentity = {
+        examNo: "0424251511",
+        legalName: "Synthetic New Roster Member",
+        activationCredential: "synthetic-only-activation-fixture-value",
+        username: "synthetic-new-roster-member",
+        password: "ordinary synthetic roster password phrase",
+      };
+      const existingIdentity = {
+        examNo: "0424251512",
+        legalName: "Synthetic Existing Roster Member",
+      };
+      DB.database
+        .prepare(
+          "INSERT INTO class_roster(exam_no,legal_name,activation_token_hash,activation_expires_at) VALUES(?,?,?,datetime('now','+1 hour'))",
+        )
+        .run(
+          newIdentity.examNo,
+          newIdentity.legalName,
+          createHash("sha256")
+            .update(newIdentity.activationCredential)
+            .digest("hex"),
+        );
+      DB.database
+        .prepare("INSERT INTO class_roster(exam_no,legal_name) VALUES(?,?)")
+        .run(existingIdentity.examNo, existingIdentity.legalName);
+      const registered = await handleActivate(
+        req("/api/auth/activate", newIdentity),
+        env,
+      );
+      assert.equal(registered.status, 201);
+      const { user: created } = await registered.json();
+      const account = DB.database
+        .prepare(
+          "SELECT id,role,access_level,roster_exam_no,password_hash FROM users WHERE id=?",
+        )
+        .get(created.id);
+      assert.equal(account.role, "user");
+      assert.equal(account.access_level, 1);
+      assert.equal(account.roster_exam_no, newIdentity.examNo);
+      assert.equal(passwordHashNeedsUpgrade(account.password_hash), false);
+      assert.equal(
+        (
+          await handleLogin(
+            req("/api/auth/login", {
+              username: newIdentity.username,
+              password: newIdentity.password,
+            }),
+            env,
+          )
+        ).status,
+        200,
+      );
+      const existing = await handleLogin(
+        req("/api/auth/login", {
+          username: "fixture1",
+          password: "old fixture password phrase",
+        }),
+        env,
+      );
+      assert.equal(existing.status, 200);
+      const session = extract(existing, "__Host-history-session");
+      assert.ok(session);
+      const bound = await handleActivateRosterIdentity(
+        req("/api/auth/roster/activate", existingIdentity, session),
+        env,
+      );
+      assert.equal(bound.status, 200);
+      assert.deepEqual(
+        {
+          ...DB.database
+            .prepare(
+              "SELECT id,role,access_level,roster_exam_no FROM users WHERE id=1",
+            )
+            .get(),
+        },
+        {
+          id: 1,
+          role: "user",
+          access_level: 1,
+          roster_exam_no: existingIdentity.examNo,
+        },
+      );
+      assert.equal(
+        DB.database
+          .prepare(
+            "SELECT COUNT(*) AS n FROM users WHERE roster_exam_no IN (?,?)",
+          )
+          .get(newIdentity.examNo, existingIdentity.examNo).n,
+        2,
+      );
+    } finally {
+      DB.close();
+    }
+  });
