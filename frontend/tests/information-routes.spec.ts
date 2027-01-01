@@ -699,6 +699,9 @@ test("recruitment distinguishes detail, age gate, receipt, retry and withdrawal"
   await page.getByRole("button", { name: "提交申请", exact: true }).click();
   await expect(page.getByRole("heading", { name: "申请已受理" })).toBeVisible();
   await expect(page.getByText(/邮件通知暂未投递，申请已登记/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "查询申请进度" }),
+  ).toHaveAttribute("href", "/joinus/apply?view=mine");
   expect(keys).toHaveLength(2);
   expect(keys[0]).toMatch(/^[\da-f-]{36}$/i);
   expect(keys[0]).toBe(keys[1]);
@@ -714,6 +717,8 @@ test("recruitment distinguishes detail, age gate, receipt, retry and withdrawal"
   await page.getByLabel("撤回凭据", { exact: true }).fill(token);
   await page.getByRole("button", { name: "确认撤回申请" }).click();
   await expect(page.getByText("撤回申请已受理。")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "申请已撤回" })).toBeVisible();
+  await expect(page.getByText(token, { exact: true })).toHaveCount(0);
   expect(withdrawn).toBe(true);
   expect(
     await page.evaluate(

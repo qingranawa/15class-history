@@ -186,6 +186,7 @@ export function RecruitmentApplicationForm({
   roles,
   selectedRole,
   guardianRevocation,
+  withdrawnApplicationId,
   onRoleChange,
   onRefresh,
 }: {
@@ -193,6 +194,7 @@ export function RecruitmentApplicationForm({
   roles: RecruitmentRole[];
   selectedRole: ApplicationRole;
   guardianRevocation: RevokedRecruitmentGuardian | null;
+  withdrawnApplicationId: string | null;
   onRoleChange: (role: ApplicationRole) => void;
   onRefresh: () => void;
 }) {
@@ -220,6 +222,19 @@ export function RecruitmentApplicationForm({
   useEffect(() => {
     if (receipt) receiptRef.current?.focus();
   }, [receipt]);
+  useEffect(() => {
+    if (!withdrawnApplicationId) return;
+    setReceipt((current) =>
+      current?.application_id === withdrawnApplicationId
+        ? {
+            ...current,
+            status: "withdrawn",
+            workflow_status: "withdrawn",
+            withdrawal_token: "",
+          }
+        : current,
+    );
+  }, [withdrawnApplicationId]);
 
   // Only a successful server-side withdrawal of the exact same grant can
   // invalidate this tab's draft or supersede an earlier receipt.
@@ -482,18 +497,6 @@ export function RecruitmentApplicationForm({
               }
               。{mailLabels[receipt.mail_status]}。
             </p>
-            {snapshot.status === "authenticated" && (
-              <Button asChild variant="outline">
-                <Link
-                  to={
-                    "/joinus/apply/" +
-                    encodeURIComponent(receipt.application_id)
-                  }
-                >
-                  查看申请详情
-                </Link>
-              </Button>
-            )}
             <p>
               受理不代表正式任命，也不会自动授予成员权限。请自行保存申请编号及撤回凭据，切勿转发给他人。
             </p>
@@ -505,6 +508,20 @@ export function RecruitmentApplicationForm({
                 label="复制编号及凭据"
               />
             </div>
+            <Button asChild variant="outline">
+              <Link
+                to={
+                  snapshot.status === "authenticated"
+                    ? "/joinus/apply/" +
+                      encodeURIComponent(receipt.application_id)
+                    : "/joinus/apply?view=mine"
+                }
+              >
+                {snapshot.status === "authenticated"
+                  ? "查看申请详情"
+                  : "查询申请进度"}
+              </Link>
+            </Button>
             <Button
               asChild
               variant="outline"
@@ -735,7 +752,11 @@ export function RecruitmentApplicationForm({
   );
 }
 
-export function RecruitmentWithdrawal() {
+export function RecruitmentWithdrawal({
+  onWithdrawn,
+}: {
+  onWithdrawn: (applicationId: string) => void;
+}) {
   const [applicationId, setApplicationId] = useState("");
   const [token, setToken] = useState("");
   const [pending, setPending] = useState(false);
@@ -756,12 +777,15 @@ export function RecruitmentWithdrawal() {
     setPending(true);
     setFeedback("");
     try {
-      await withdrawRecruitment(
+      const result = await withdrawRecruitment(
         applicationId.trim(),
         token.trim(),
         controller.signal,
       );
       if (!controller.signal.aborted) {
+        if (result.application_id !== applicationId.trim())
+          throw new Error("Withdrawal receipt mismatch");
+        onWithdrawn(result.application_id);
         setApplicationId("");
         setToken("");
         setDone(true);

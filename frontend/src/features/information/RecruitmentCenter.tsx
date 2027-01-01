@@ -167,6 +167,9 @@ function Apply({
 }) {
   const [revocation, setRevocation] =
     useState<RevokedRecruitmentGuardian | null>(null);
+  const [withdrawnApplicationId, setWithdrawnApplicationId] = useState<
+    string | null
+  >(null);
   const query = useQuery({
     queryKey: ["public-recruitment"],
     queryFn: ({ signal }) => loadRecruitment(signal),
@@ -193,11 +196,12 @@ function Apply({
           roles={roles}
           selectedRole={selected}
           guardianRevocation={revocation}
+          withdrawnApplicationId={withdrawnApplicationId}
           onRoleChange={choose}
           onRefresh={() => void query.refetch()}
         />
       )}
-      <RecruitmentWithdrawal />
+      <RecruitmentWithdrawal onWithdrawn={setWithdrawnApplicationId} />
       <RecruitmentGuardianWithdrawal onRevoked={setRevocation} />
     </section>
   );
