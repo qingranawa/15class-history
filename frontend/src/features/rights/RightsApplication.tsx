@@ -10,7 +10,7 @@ import {
   displayTime,
   encodeFiles,
   guestRequest,
-  anonymousReportRequest,
+  credentiallessRightsRequest,
   guardianVerificationSchema,
   isReceiptToken,
   issueName,
@@ -198,8 +198,11 @@ export function RightsApplication({
   const selected = issueTypes.find((item) => item.id === type);
   const isReport = type === "record_report" || type === "staff_report";
   const anonymousReport = isReport && anonymous;
-  const anonymousUnavailable =
-    anonymousReport && notice?.anonymous_submission_enabled !== true;
+  const anonymousAllowed =
+    notice?.anonymous_submission_enabled === true &&
+    (age !== "guardian" ||
+      notice.anonymous_guardian_submission_enabled !== false);
+  const anonymousUnavailable = anonymousReport && !anonymousAllowed;
   const needsContact = isReport && !anonymous && !snapshot.identity;
   const allowed = Boolean(
     notice?.open &&
@@ -464,7 +467,7 @@ export function RightsApplication({
       };
       const received = await (
         anonymousReport
-          ? anonymousReportRequest
+          ? credentiallessRightsRequest
           : snapshot.identity && request
             ? request
             : guestRequest
@@ -719,12 +722,12 @@ export function RightsApplication({
             disabled={busy}
             onChange={setFiles}
           />
-          {isReport && (notice.anonymous_submission_enabled || anonymous) && (
+          {isReport && (anonymousAllowed || anonymous) && (
             <div className="rights-fields">
               <p>
                 举报身份方式：
-                {notice.anonymous_submission_enabled
-                  ? "匿名举报不绑定账户，不收集联系方式；仍须完成适用的年龄及监护同意核验。"
+                {anonymousAllowed
+                  ? "匿名举报不绑定登录会话，不收集联系方式。请仅提供必要事项和材料，妥善保存安全查询凭证；办理遵守现行保密、回避和留存规则。您主动提供的内容可能包含可识别身份的信息，并非绝对匿名；仍须完成适用的年龄及监护同意核验。"
                   : "原匿名方式已关闭，不会自动转为实名；如需继续，请重新选择实名并确认告知。"}
               </p>
               <div
@@ -743,7 +746,7 @@ export function RightsApplication({
                 >
                   实名举报
                 </Button>
-                {notice.anonymous_submission_enabled && (
+                {anonymousAllowed && (
                   <Button
                     type="button"
                     variant="outline"

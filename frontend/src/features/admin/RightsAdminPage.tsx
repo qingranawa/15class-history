@@ -35,6 +35,7 @@ import {
   fieldLabels,
   labels,
   listSchema,
+  ownListSchema,
   recordSchema,
   versionSchema,
   type RightsAction,
@@ -48,7 +49,7 @@ import "./access-workspace.css";
 import "./rights-admin.css";
 
 const categories = [
-  ["non_report", "全部工单"],
+  ["non_report", "全部权利工单"],
   ["rights", "权利申请"],
   ["complaint", "投诉"],
   ["appeal", "申诉"],
@@ -88,6 +89,117 @@ function Status({
     <span className={`rights-status rights-status--${data.status}`}>
       {caseStatusLabel(data)}
     </span>
+  );
+}
+
+function OwnSubmittedCases({ mode }: { mode: "tickets" | "reports" }) {
+  const { identity, epoch, read } = useEditor();
+  const [page, setPage] = useState(1);
+  const params = new URLSearchParams({
+    category: mode === "reports" ? "report" : "non_report",
+    page: String(page),
+    page_size: "10",
+    sort: "newest",
+  });
+  const path = "/api/rights/mine?" + params;
+  const query = useQuery({
+    queryKey: ["rights-own-admin-summary", identity.id, epoch, path],
+    queryFn: ({ signal }) => read(path, ownListSchema, { signal }),
+    networkMode: "always",
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+  const data = query.isSuccess && !query.isError ? query.data : undefined;
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
+  useEffect(() => {
+    if (data && page > pages) setPage(pages);
+  }, [data, page, pages]);
+  return (
+    <section
+      className="rights-own-submissions"
+      aria-label="本人提交的事项（只读）"
+    >
+      <h2>本人提交 · 只读</h2>
+      <p className="rights-muted">
+        本人提交的事项须回避办理。此处只显示本人申请进度，不展示内部办理资料。{" "}
+        <Link to="/account?tab=tickets">我的工单</Link>
+      </p>
+      <div className="rights-actions">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void query.refetch()}
+          disabled={query.isFetching}
+        >
+          刷新本人进度
+        </Button>
+      </div>
+      {!data ? (
+        <EditorQueryState query={query} label="本人事项" />
+      ) : (
+        <>
+          {data.items.length === 0 ? (
+            <p className="rights-muted">本账户暂无此类已提交事项。</p>
+          ) : (
+            <ul className="rights-own-submissions__list">
+              {data.items
+                .filter(
+                  (item) => reportTypes.has(item.type) === (mode === "reports"),
+                )
+                .map((item) => (
+                  <li key={item.case_id}>
+                    <div>
+                      <strong>{caseTypeLabel(item)}</strong>
+                      <p className="rights-id">{item.case_id}</p>
+                      <p className="rights-muted">
+                        {displayTime(item.created_at)}
+                      </p>
+                    </div>
+                    <div className="rights-actions">
+                      <Status data={item} />
+                      <Link
+                        to={`/account?tab=tickets&ticket=${encodeURIComponent(item.case_id)}`}
+                      >
+                        查看本人进度
+                      </Link>
+                    </div>
+                  </li>
+                ))}
+            </ul>
+          )}
+          {pages > 1 && (
+            <div className="rights-pagination">
+              <p>
+                本人事项：共 {data.total} 项 · 第 {data.page} / {pages} 页
+              </p>
+              <div className="rights-actions">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1 || query.isFetching}
+                  onClick={() => setPage((n) => n - 1)}
+                >
+                  本人事项上一页
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= pages || query.isFetching}
+                  onClick={() => setPage((n) => n + 1)}
+                >
+                  本人事项下一页
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
@@ -1210,7 +1322,7 @@ export function RightsAdminPage({
           <p>
             {mode === "reports"
               ? "独立举报受理与回避办理"
-              : "统一权利保障工单受理"}
+              : "权利申请、投诉及申诉统一受理；史事和职员举报请进入监督举报。"}
           </p>
         </div>
         <div className="rights-actions">
@@ -1238,6 +1350,26 @@ export function RightsAdminPage({
           </Button>
         </div>
       </header>
+      {!selected && !guardianOpen && (
+        <nav className="rights-categories" aria-label="事项办理分流">
+          <Button asChild variant={mode === "tickets" ? "default" : "outline"}>
+            <Link
+              to="/admin?tab=tickets"
+              aria-current={mode === "tickets" ? "page" : undefined}
+            >
+              工单管理
+            </Link>
+          </Button>
+          <Button asChild variant={mode === "reports" ? "default" : "outline"}>
+            <Link
+              to="/admin?tab=reports"
+              aria-current={mode === "reports" ? "page" : undefined}
+            >
+              监督举报
+            </Link>
+          </Button>
+        </nav>
+      )}
       {mode === "tickets" && (
         <div style={selected ? { display: "none" } : undefined}>
           <RightsGuardianAdmin onPanelChange={setGuardianOpen} />
@@ -1247,6 +1379,9 @@ export function RightsAdminPage({
         className="rights-list-workspace"
         style={selected || guardianOpen ? { display: "none" } : undefined}
       >
+        <p className="rights-muted">
+          以下办理列表及统计仅包含当前账号已获授权且不需回避的事项。
+        </p>
         {stats && (
           <div className="rights-metrics">
             {stats.map(([name, count]) => (
@@ -1428,7 +1563,9 @@ export function RightsAdminPage({
               {!data.items.some(
                 (item) => reportTypes.has(item.type) === (mode === "reports"),
               ) && (
-                <p className="access-workspace__empty">当前条件下无事项。</p>
+                <p className="access-workspace__empty">
+                  当前条件下无可办理事项。本人提交的事项请见下方只读进度；该列表不代表未收到其他事项。
+                </p>
               )}
             </div>
             <div className="rights-pagination">
@@ -1457,6 +1594,7 @@ export function RightsAdminPage({
           </>
         )}
       </div>
+      {!selected && !guardianOpen && <OwnSubmittedCases mode={mode} />}
       {selected && (
         <CaseDetail
           key={selected}

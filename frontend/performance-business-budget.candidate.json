@@ -101,7 +101,7 @@
   },
   "browserAnonymousJavaScriptRawBytes": 474600,
   "nonReaderLimits": {
-    "largestDynamicRouteRawBytes": 394000,
+    "largestDynamicRouteRawBytes": 398000,
     "largestDynamicRouteGzipBytes": 134500,
     "largestDynamicRouteBrotliBytes": 118000,
     "largestAsyncChunkRawBytes": 88064,
@@ -141,5 +141,18 @@
       "largestDynamicRouteBrotliBytes": 117100
     },
     "scope": "User-directed narrowly rounded non-reader dynamic route budgets after shared breadcrumb bundle graph measurement; all other limits, frozen startup and total artifact, security and validation checks unchanged"
+  },
+  "reviewedRightsOwnerRouteHeadroomRevision": {
+    "recordedAt": "2027-01-01T21:49:58+08:00",
+    "approvalSource": "User-authorized narrowly scoped headroom adjustment coordinated by project lead on 2027-01-01",
+    "reviewedMain": "d03532d8f8681a2bf212dee66aca633dec69c9b4",
+    "measuredCandidate": "Uncommitted local rights-owner read-only candidate on reviewedMain",
+    "observedRouteRawBytes": 397595,
+    "observedRouteGzipBytes": 132660,
+    "observedRouteBrotliBytes": 116327,
+    "previousLimits": {
+      "largestDynamicRouteRawBytes": 394000
+    },
+    "scope": "Only non-reader dynamic route raw bytes ceiling increased from 394000 to 398000; gzip, Brotli, all other limits, protected input and security checks unchanged; final joint release must independently pass complete policy."
   }
 }

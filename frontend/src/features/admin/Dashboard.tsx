@@ -522,6 +522,10 @@ export function Dashboard() {
                     : undefined
                 }
               />
+              <p>
+                工单及举报待办仅统计本人获授权且不需回避的事项。本人提交的事项可在{" "}
+                <Link to="/account?tab=tickets">我的工单</Link> 查询进度。
+              </p>
               <IntakeStatus
                 label="权利保障受理"
                 query={rightsIntake}
