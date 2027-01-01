@@ -487,7 +487,7 @@ function ReviewForm({
         {row.publication_separated === true ? (
           <>
             <p>
-              审核通过只是审定意见，原文尚不会载入班史；由获正式授权者另行办理收录及发布手续。
+              审核通过仅为审定意见，原文尚未载入班史；由获授权者另办正式收录及发布。
             </p>
             <label className="editorial-check">
               <Checkbox name="majorDispute" />
@@ -495,9 +495,7 @@ function ReviewForm({
             </label>
           </>
         ) : row.publication_separated === false ? (
-          <p>
-            独立收录流程当前尚未启用，现行审核通过将直接发布。请核实后操作。
-          </p>
+          <p>独立收录流程尚未启用，当前审核通过即直接发布。请核实后操作。</p>
         ) : null}
         <div className="editorial-actions">
           <Button type="submit" value="approve">

@@ -250,13 +250,22 @@ test("NULL and empty role config seed the canonical four roles, malformed config
     runtime.close();
   }
 });
-for (const [name, load] of [
+for (const [name, load, position, decision] of [
   ["Worker", () => import("../worker/src/index.js")],
   ["Pages", () => import("../functions/api/[[path]].js")],
-])
+].flatMap(([name, load]) =>
+  [
+    ["collector", "approve"],
+    ["writer", "approve"],
+    ["reviewer", "reject"],
+    ["publicity", "reject"],
+  ].map(([position, decision]) => [name, load, position, decision]),
+))
   test(
     name +
-      " real submission encryption, owner and guest proof, feedback, CAS, and withdrawal",
+      " " +
+      position +
+      " real submission, pending queue, decision, applicant feedback, and withdrawal",
     async () => {
       const db = new IsolatedD1(),
         app = await load(),
@@ -374,7 +383,7 @@ for (const [name, load] of [
           name: "合成申请人",
           email: "owner@example.invalid",
           wechat: "synthetic-contact",
-          role_id: "writer",
+          role_id: position,
           reason: "合成申请理由",
           experience: "合成经历",
           notes: "合成备注",
@@ -407,6 +416,24 @@ for (const [name, load] of [
           proof = submit.data.withdrawal_token,
           my = "/my/applications/" + id,
           admin = "/admin/applications/" + id;
+        const pending = await call(
+          "/admin/applications?status=pending&role_id=" + position,
+          "GET",
+          null,
+          1,
+        );
+        assert.equal(pending.status, 200);
+        assert.equal(pending.data.total, 1);
+        assert.equal(pending.data.items[0].application_id, id);
+        assert.equal(pending.data.items[0].role_id, position);
+        assert.equal(
+          (await call("/admin/statistics", "GET", null, 1)).data.counts.pending,
+          1,
+        );
+        assert.equal(
+          (await call(admin, "GET", null, 1)).data.application_id,
+          id,
+        );
         const stored = db.database
           .prepare(
             "SELECT name,email,reason FROM recruitment_applications WHERE application_id=?",
@@ -642,15 +669,28 @@ for (const [name, load] of [
               .all(),
           ).includes("合成补充材料"),
         );
-        const accepted = await call(
+        const outcome = decision === "approve" ? "accepted" : "rejected";
+        const message =
+          decision === "approve" ? "合成通过决定" : "合成驳回决定";
+        const result = await call(
           admin + "/workflow",
           "PUT",
-          { action: "approve", message: "合成通过决定" },
+          { action: decision, message },
           2,
           5,
         );
-        assert.equal(accepted.status, 200);
-        assert.equal(accepted.data.workflow_status, "accepted");
+        assert.equal(result.status, 200);
+        assert.equal(result.data.workflow_status, outcome);
+        const applicantResult = await call(my, "GET", null, 3);
+        assert.equal(applicantResult.status, 200);
+        assert.equal(applicantResult.data.workflow_status, outcome);
+        assert.ok(JSON.stringify(applicantResult.data).includes(message));
+        assert.equal(
+          (await call("/admin/statistics", "GET", null, 1)).data.counts[
+            outcome
+          ],
+          1,
+        );
         assert.equal(
           db.database.prepare("SELECT role FROM users WHERE id=3").get().role,
           "user",
@@ -830,7 +870,7 @@ for (const [name, load] of [
           .run(
             JSON.stringify(
               roles.map((role) =>
-                role.id === "writer" ? { ...role, status: "paused" } : role,
+                role.id === position ? { ...role, status: "paused" } : role,
               ),
             ),
           );

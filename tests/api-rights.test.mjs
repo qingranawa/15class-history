@@ -1490,7 +1490,7 @@ for (const [name, load] of roots) {
         allowed_handler_ids: [1, 3, 4],
         conflict_screener_ids: [3],
         approved_policy_reference: "synthetic approved policy",
-        anonymous_submission_enabled: true,
+        anonymous_submission_enabled: false,
         guardian_consent_enabled: true,
         guardian_verifier_ids: [1, 3],
       };
@@ -1703,11 +1703,60 @@ for (const [name, load] of roots) {
         });
         assert.equal(r.status, 200, await r.clone().text());
         assert.deepEqual(await r.json(), { valid: true });
+        const originalGuardian = d.database
+          .prepare("SELECT * FROM rights_guardian_consents WHERE consent_id=?")
+          .get(issued.consent_id);
+        env.RIGHTS_ANONYMOUS_REPORT_POLICY_REFERENCE =
+          "synthetic separate anonymous approval";
+        env.RIGHTS_ANONYMOUS_REPORT_POLICY_SHA256 = digest(
+          JSON.stringify({
+            kind: "rights-anonymous-report-policy-v1",
+            base_policy_sha256: env.RIGHTS_POLICY_SHA256,
+            anonymous_candidate_sha256: digest(
+              JSON.stringify({
+                ...approved,
+                anonymous_submission_enabled: true,
+              }),
+            ),
+            approved_policy_reference:
+              env.RIGHTS_ANONYMOUS_REPORT_POLICY_REFERENCE,
+          }),
+        );
+        env.RIGHTS_ANONYMOUS_REPORT_INTAKE_ENABLED = "true";
+        const anonymousNotice = await (await call("GET", "/api/rights")).json();
+        assert.equal(anonymousNotice.anonymous_submission_enabled, true);
+        assert.equal(
+          anonymousNotice.anonymous_guardian_submission_enabled,
+          false,
+        );
+        assert.equal(anonymousNotice.guardian_consent_enabled, true);
+        assert.deepEqual(
+          d.database
+            .prepare(
+              "SELECT * FROM rights_guardian_consents WHERE consent_id=?",
+            )
+            .get(issued.consent_id),
+          originalGuardian,
+        );
         const k = randomUUID();
         const submit = { ...body, guardian_consent_token: token };
         r = await call("POST", "/api/rights/cases", null, submit, null, k);
         assert.equal(r.status, 201, await r.clone().text());
         const actual = await r.json();
+        assert.equal(
+          d.database
+            .prepare("SELECT policy_sha256 FROM rights_cases WHERE case_id=?")
+            .get(actual.case_id).policy_sha256,
+          env.RIGHTS_POLICY_SHA256,
+        );
+        assert.equal(
+          d.database
+            .prepare(
+              "SELECT count(*) AS n FROM rights_case_anonymous_policies WHERE case_id=?",
+            )
+            .get(actual.case_id).n,
+          0,
+        );
         assert.equal(
           d.database
             .prepare(
@@ -3396,3 +3445,426 @@ for (const [name, load] of roots)
       }
     },
   );
+
+for (const [name, load] of roots) {
+  test(`${name} independent anonymous policy preserves existing cases and guardian policy`, async () => {
+    const db = setup();
+    try {
+      const app = await load();
+      const env = {
+        DB: db,
+        JWT_SECRET: SECRET,
+        RIGHTS_DATA_KEY: key,
+        RIGHTS_ACCEPTANCE_ENABLED: "true",
+        RIGHTS_PRIVACY_APPROVED: "true",
+        RIGHTS_RECUSAL_POLICY_APPROVED: "true",
+        RIGHTS_NOTIFICATION_CHANNEL_APPROVED: "true",
+      };
+      const tokens = {};
+      for (let i = 1; i <= 5; i++)
+        tokens[i] = await signJWT({ userId: i }, SECRET);
+      async function call(
+        method,
+        path,
+        user = null,
+        body = undefined,
+        revision = null,
+        idem = null,
+      ) {
+        const headers = { "CF-Connecting-IP": "192.0.2.4" };
+        if (user) headers.Authorization = "Bearer " + tokens[user];
+        if (body !== undefined) headers["Content-Type"] = "application/json";
+        if (revision !== null) headers["If-Match"] = `"${revision}"`;
+        if (idem !== null) headers["Idempotency-Key"] = idem;
+        const request = new Request("https://synthetic.example" + path, {
+          method,
+          headers,
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        return name === "Worker"
+          ? app.fetch(request, env, {})
+          : app.onRequest({
+              request,
+              env,
+              params: {
+                path: new URL(request.url).pathname.slice(5).split("/"),
+              },
+              waitUntil() {},
+            });
+      }
+      const conf = {
+        requested_open: true,
+        notice_version: "synthetic-continuity-v1",
+        privacy_notice: "synthetic approved privacy and recusal",
+        retention_days: 30,
+        allowed_handler_ids: [1, 3, 4, 5],
+        conflict_screener_ids: [3],
+        approved_policy_reference: "synthetic base decision",
+        anonymous_submission_enabled: false,
+        confirmed_contact: null,
+      };
+      const { requested_open, confirmed_contact, ...policy } = conf;
+      const hash = (v) =>
+        createHash("sha256").update(JSON.stringify(v)).digest("hex");
+      const base = {
+        ...policy,
+        guardian_consent_enabled: false,
+        guardian_verifier_ids: [],
+      };
+      env.RIGHTS_POLICY_SHA256 = hash(base);
+      env.RIGHTS_TICKET_LIFECYCLE_APPROVED_SHA256 = env.RIGHTS_POLICY_SHA256;
+      assert.equal(
+        (await call("PUT", "/api/rights/admin/config", 1, conf, 1)).status,
+        200,
+      );
+      const request = (type, extra = {}) => ({
+        type,
+        description: "synthetic matter",
+        consent: true,
+        age_confirmed_14_plus: true,
+        notice_version: conf.notice_version,
+        receipt_token: receipt(),
+        ...extra,
+      });
+      const oldBody = request("other_rights");
+      const old = await call(
+        "POST",
+        "/api/rights/cases",
+        2,
+        oldBody,
+        null,
+        randomUUID(),
+      );
+      assert.equal(old.status, 201);
+      const oldId = (await old.json()).case_id;
+      const prior = db.database
+        .prepare("SELECT * FROM rights_cases WHERE case_id=?")
+        .get(oldId);
+      const priorReport = await call(
+        "POST",
+        "/api/rights/reports",
+        2,
+        request("staff_report", {
+          anonymous: false,
+          reported_user_id: 4,
+          fields: {
+            report_category: "other",
+            reported_object: "synthetic prior named report",
+          },
+        }),
+        null,
+        randomUUID(),
+      );
+      assert.equal(priorReport.status, 201, await priorReport.clone().text());
+      const priorReportId = (await priorReport.json()).case_id;
+      const priorReportRow = db.database
+        .prepare("SELECT * FROM rights_cases WHERE case_id=?")
+        .get(priorReportId);
+      const report = request("staff_report", {
+        anonymous: true,
+        reported_user_id: 4,
+        fields: {
+          report_category: "other",
+          reported_object: "synthetic staff",
+          alleged_behavior: "synthetic matter",
+        },
+      });
+      const submit = (body) =>
+        call("POST", "/api/rights/reports", null, body, null, randomUUID());
+      assert.equal((await submit(report)).status, 409);
+      env.RIGHTS_ANONYMOUS_REPORT_POLICY_REFERENCE =
+        "synthetic independent anonymous approval";
+      env.RIGHTS_ANONYMOUS_REPORT_INTAKE_ENABLED = "true";
+      env.RIGHTS_ANONYMOUS_REPORT_POLICY_SHA256 = "a".repeat(64);
+      assert.equal(
+        (await (await call("GET", "/api/rights")).json())
+          .anonymous_submission_enabled,
+        false,
+      );
+      const amendmentHash = hash({
+        kind: "rights-anonymous-report-policy-v1",
+        base_policy_sha256: env.RIGHTS_POLICY_SHA256,
+        anonymous_candidate_sha256: hash({
+          ...base,
+          anonymous_submission_enabled: true,
+        }),
+        approved_policy_reference: env.RIGHTS_ANONYMOUS_REPORT_POLICY_REFERENCE,
+      });
+      env.RIGHTS_ANONYMOUS_REPORT_POLICY_SHA256 = amendmentHash;
+      const current = await (await call("GET", "/api/rights")).json();
+      assert.equal(current.open, true);
+      assert.equal(current.anonymous_submission_enabled, true);
+      assert.equal(current.notice_version, conf.notice_version);
+      assert.deepEqual(
+        db.database
+          .prepare("SELECT * FROM rights_cases WHERE case_id=?")
+          .get(oldId),
+        prior,
+      );
+      assert.deepEqual(
+        db.database
+          .prepare("SELECT * FROM rights_cases WHERE case_id=?")
+          .get(priorReportId),
+        priorReportRow,
+      );
+      assert.equal(
+        db.database
+          .prepare(
+            "SELECT count(*) AS n FROM rights_case_anonymous_policies WHERE case_id=?",
+          )
+          .get(priorReportId).n,
+        0,
+      );
+      const blockedMinor = await submit({
+        ...report,
+        receipt_token: receipt(),
+        age_confirmed_14_plus: false,
+      });
+      assert.notEqual(blockedMinor.status, 201);
+      const created = await submit(report);
+      assert.equal(created.status, 201, await created.clone().text());
+      const id = (await created.json()).case_id;
+      const actual = db.database
+        .prepare(
+          "SELECT policy_sha256,applicant_user_id FROM rights_cases WHERE case_id=?",
+        )
+        .get(id);
+      assert.deepEqual(
+        { ...actual },
+        {
+          policy_sha256: env.RIGHTS_POLICY_SHA256,
+          applicant_user_id: null,
+        },
+      );
+      const bound = db.database
+        .prepare(
+          "SELECT base_policy_sha256,approval_sha256,notice_version FROM rights_case_anonymous_policies WHERE case_id=?",
+        )
+        .get(id);
+      assert.deepEqual(
+        { ...bound },
+        {
+          base_policy_sha256: env.RIGHTS_POLICY_SHA256,
+          approval_sha256: amendmentHash,
+          notice_version: conf.notice_version,
+        },
+      );
+      const det = (id, user) =>
+        call("GET", `/api/rights/admin/cases/${id}`, user);
+      assert.equal((await det(id, 4)).status, 404);
+      assert.equal((await det(oldId, 1)).status, 200);
+      const action = async (id, user, body) => {
+        const r = await det(id, user);
+        assert.equal(r.status, 200);
+        const row = await r.json();
+        return call(
+          "PUT",
+          `/api/rights/admin/cases/${id}/action`,
+          user,
+          body,
+          row.revision,
+          randomUUID(),
+        );
+      };
+      const pendingReport = { ...report, receipt_token: receipt() };
+      const pending = await submit(pendingReport);
+      assert.equal(pending.status, 201);
+      const pendingId = (await pending.json()).case_id;
+      env.RIGHTS_ANONYMOUS_REPORT_INTAKE_ENABLED = "false";
+      assert.equal(
+        (await (await call("GET", "/api/rights")).json())
+          .anonymous_submission_enabled,
+        false,
+      );
+      assert.equal(
+        (await submit({ ...report, receipt_token: receipt() })).status,
+        409,
+      );
+      const resolved = await action(id, 3, {
+        action: "resolve_subject",
+        subject_user_ids: [4],
+        decision_reference: "synthetic independent recusal",
+      });
+      assert.equal(resolved.status, 200, await resolved.clone().text());
+      const accepted = await action(id, 5, {
+        action: "accept",
+        public_message: "synthetic acknowledgement",
+      });
+      assert.equal(accepted.status, 200, await accepted.clone().text());
+      assert.equal(
+        (
+          await action(oldId, 1, {
+            action: "accept",
+            public_message: "synthetic old case continued",
+          })
+        ).status,
+        200,
+      );
+      const priorResolved = await action(priorReportId, 3, {
+        action: "resolve_subject",
+        subject_user_ids: [4],
+        decision_reference: "synthetic prior case recusal",
+      });
+      assert.equal(
+        priorResolved.status,
+        200,
+        await priorResolved.clone().text(),
+      );
+      assert.equal(
+        (
+          await action(priorReportId, 5, {
+            action: "accept",
+            public_message: "synthetic prior report accepted",
+          })
+        ).status,
+        200,
+      );
+      const track = () =>
+        call("POST", `/api/rights/cases/${id}/track`, null, {
+          receipt_token: report.receipt_token,
+        });
+      const tracked = await track();
+      assert.equal(tracked.status, 200);
+      assert.equal((await tracked.json()).status, "accepted");
+      for (const operation of [
+        { action: "process" },
+        {
+          action: "decision",
+          decision_action: "none",
+          decision_reference: "synthetic review outcome",
+        },
+        { action: "feedback", public_message: "synthetic outcome" },
+        { action: "close" },
+      ]) {
+        const response = await action(id, 5, operation);
+        assert.equal(response.status, 200, await response.clone().text());
+      }
+      const finalTrack = await track();
+      assert.equal(finalTrack.status, 200);
+      const final = await finalTrack.json();
+      assert.equal(final.status, "closed");
+      assert.ok(
+        final.timeline.some((event) => event.message === "synthetic outcome"),
+      );
+      delete env.RIGHTS_ANONYMOUS_REPORT_POLICY_SHA256;
+      assert.equal((await det(id, 5)).status, 404);
+      assert.equal((await det(pendingId, 5)).status, 404);
+      const list = await (
+        await call("GET", "/api/rights/admin/cases?category=report", 5)
+      ).json();
+      assert.ok(!list.items.some((x) => [id, pendingId].includes(x.case_id)));
+      const notifications = await (
+        await call("GET", "/api/rights/admin/notifications", 5)
+      ).json();
+      assert.ok(
+        !notifications.items.some((x) => [id, pendingId].includes(x.case_id)),
+      );
+      assert.equal((await det(oldId, 1)).status, 200);
+      assert.equal(
+        (await action(priorReportId, 5, { action: "process" })).status,
+        200,
+      );
+      const revokedTrack = await call(
+        "POST",
+        `/api/rights/cases/${pendingId}/track`,
+        null,
+        { receipt_token: pendingReport.receipt_token },
+      );
+      assert.equal(revokedTrack.status, 200);
+      const result = await revokedTrack.json();
+      assert.equal(result.supplements_allowed, false);
+      assert.equal(result.withdraw_allowed, true);
+      assert.equal(
+        (
+          await call(
+            "POST",
+            `/api/rights/cases/${pendingId}/withdraw`,
+            null,
+            { receipt_token: pendingReport.receipt_token },
+            null,
+            randomUUID(),
+          )
+        ).status,
+        200,
+      );
+    } finally {
+      db.close();
+    }
+  });
+}
+
+test("anonymous policy migration is additive, repeatable and bound to case lifetime", () => {
+  const db = new IsolatedD1();
+  try {
+    const migration = fs.readFileSync(
+      new URL(
+        "../worker/migration-rights-anonymous-policy.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    assert.ok(schema.includes(migration));
+    db.database.exec(schema.replace(migration, ""));
+    const old = "QR-" + "1".repeat(32),
+      fresh = "QR-" + "2".repeat(32),
+      base = "a".repeat(64),
+      approval = "b".repeat(64);
+    const insert = db.database.prepare(
+      "INSERT INTO rights_cases(case_id,type,receipt_hash,submission_key,submission_hash,payload,notice_version,policy_sha256,retention_days) VALUES(?,?,?,?,?,'synthetic','synthetic-v1',?,30)",
+    );
+    insert.run(old, "other_rights", "a", "b", "c", base);
+    const before = db.database.prepare("SELECT * FROM rights_cases").all();
+    db.database.exec(migration);
+    db.database.exec(migration);
+    assert.deepEqual(
+      db.database.prepare("SELECT * FROM rights_cases").all(),
+      before,
+    );
+    assert.equal(
+      db.database
+        .prepare("SELECT count(*) AS n FROM rights_case_anonymous_policies")
+        .get().n,
+      0,
+    );
+    const bind = db.database.prepare(
+      "INSERT INTO rights_case_anonymous_policies(case_id,base_policy_sha256,approval_sha256,notice_version) VALUES(?,?,?,'synthetic-v1')",
+    );
+    assert.throws(() => bind.run(old, base, approval));
+    insert.run(fresh, "staff_report", "d", "e", "f", base);
+    db.database
+      .prepare(
+        "INSERT INTO rights_ticket_meta(case_id,supervision) VALUES(?,1)",
+      )
+      .run(fresh);
+    bind.run(fresh, base, approval);
+    assert.throws(() =>
+      db.database
+        .prepare(
+          "UPDATE rights_case_anonymous_policies SET approval_sha256=? WHERE case_id=?",
+        )
+        .run("c".repeat(64), fresh),
+    );
+    assert.throws(() =>
+      db.database
+        .prepare("DELETE FROM rights_case_anonymous_policies WHERE case_id=?")
+        .run(fresh),
+    );
+    db.database.prepare("DELETE FROM rights_cases WHERE case_id=?").run(fresh);
+    assert.equal(
+      db.database
+        .prepare("SELECT count(*) AS n FROM rights_case_anonymous_policies")
+        .get().n,
+      0,
+    );
+    assert.deepEqual(
+      db.database.prepare("SELECT * FROM rights_cases").all(),
+      before,
+    );
+    assert.equal(
+      db.database.prepare("PRAGMA foreign_key_check").all().length,
+      0,
+    );
+  } finally {
+    db.close();
+  }
+});

@@ -16,6 +16,7 @@ import {
 import {
   governancePath,
   handleGovernance,
+  handleGovernanceInbox,
   governanceMutation,
   approvedRecordDeletionReauthResponse,
   actorGate,
@@ -1515,6 +1516,8 @@ export async function handleBulkAccessLevel(request, env) {
 /** 路由分发 */
 async function dispatchRecordsRoute(request, env, path) {
   const method = request.method;
+  if (path === "/api/records/governance-inbox" && method === "GET")
+    return handleGovernanceInbox(request, env);
 
   if (method === "PUT" && path === "/api/records/access-level")
     return handleBulkAccessLevel(request, env);

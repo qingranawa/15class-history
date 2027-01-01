@@ -244,6 +244,15 @@ export function RightsPolicyConfig({ close }: { close: () => void }) {
                   正式政策与环境哈希门禁：
                   {saved.policy_approved ? "已核准" : "未满足"}
                 </li>
+                {saved.anonymous_amendment_effective && (
+                  <li>
+                    独立匿名举报追加批准：
+                    {saved.anonymous_submission_effective
+                      ? "正在接收"
+                      : "已暂停新申请，保留已受理事项办理"}
+                    。不改写现有主政策。
+                  </li>
+                )}
                 <li>
                   联系信息公开门禁：
                   {saved.contact_approved ? "已核准" : "未满足"}

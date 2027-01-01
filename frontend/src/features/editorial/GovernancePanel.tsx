@@ -17,7 +17,7 @@ import { useSave } from "./record-workspace-common";
 
 import { isGovernanceLeader } from "./GovernanceRevisionFields";
 
-const requestSchema = z.object({
+export const governanceRequestSchema = z.object({
   id: z.string(),
   operation: z.enum(["revise", "delete", "publish"]),
   status: z.enum([
@@ -43,8 +43,8 @@ const requestSchema = z.object({
     .enum(["confirmed", "requires_revision", "not_confirmed"])
     .nullish(),
 });
-const schema = z.object({ items: z.array(requestSchema) });
-type Request = z.infer<typeof requestSchema>;
+const schema = z.object({ items: z.array(governanceRequestSchema) });
+type Request = z.infer<typeof governanceRequestSchema>;
 type DeletionIntent = {
   base: string;
   id: string;
@@ -54,7 +54,7 @@ type DeletionIntent = {
   phase: "confirm" | "cancelled" | "confirmed";
 };
 
-const states = {
+export const governanceStates = {
   pending: "待独立审定",
   approved: "审定通过 · 待执行",
   rejected: "未通过",
@@ -63,6 +63,7 @@ const states = {
   follow_up_reviewed: "后续审议已登记",
   stale: "基准改变 · 已失效",
 };
+
 const followUpLabels = {
   confirmed: "确认本次先行修订",
   requires_revision: "要求进一步修订",
@@ -87,7 +88,7 @@ const fields: Record<string, string> = {
   relatedCharacterIds: "关联人物",
   relatedRecordIds: "关联史事",
 };
-function Candidate({
+export function GovernanceCandidate({
   item,
   current,
 }: {
@@ -120,6 +121,113 @@ function Candidate({
     </details>
   );
 }
+export function GovernanceDecisionForm({
+  base,
+  item,
+  reload,
+}: {
+  base: string;
+  item: Request;
+  reload: () => Promise<unknown>;
+}) {
+  const { write, markDirty } = useEditor();
+  const followUp = item.status === "follow_up_pending";
+  const collective = !!item.major_dispute || followUp;
+  const bound =
+    typeof item.execution_revision === "number" &&
+    typeof item.execution_sha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(item.execution_sha256);
+  return (
+    <SafeForm
+      dirty={markDirty}
+      label={
+        item.status === "follow_up_pending"
+          ? "登记正式后续审议"
+          : "登记审定结果"
+      }
+      save={async (data) => {
+        const reference = formValue(data, "decisionReference").trim();
+        if (
+          item.status === "pending" &&
+          !["approve", "reject"].includes(formValue(data, "action"))
+        )
+          throw new EditorialInputError("请选择明确审定结果。");
+        const outcome = formValue(data, "outcome");
+        if (followUp && (!bound || !Object.hasOwn(followUpLabels, outcome)))
+          throw new EditorialInputError(
+            "请选择实际后续审议结果并核实已执行修订。",
+          );
+        if (
+          !reference ||
+          !data.has("reviewConfirmed") ||
+          (collective && !data.has("collectiveConfirmed"))
+        )
+          throw new EditorialInputError("请填写真实审定依据并确认实际程序。");
+        await write(
+          base +
+            "/governance/" +
+            item.id +
+            (item.status === "follow_up_pending" ? "/follow-up" : "/review"),
+          "PUT",
+          {
+            ...(item.status === "pending"
+              ? { action: formValue(data, "action") }
+              : {
+                  outcome,
+                  execution_revision: item.execution_revision,
+                  execution_sha256: item.execution_sha256,
+                }),
+            decision_reference: reference,
+            review_confirmed: true,
+            collective_confirmed: data.has("collectiveConfirmed"),
+          },
+          item.revision,
+        );
+        await reload();
+      }}
+    >
+      {(item.status === "pending" || followUp) && (
+        <label>
+          {followUp ? "后续审议结果" : "审定结果"}
+          <Select
+            name={followUp ? "outcome" : "action"}
+            defaultValue="unselected"
+          >
+            <option value="unselected" disabled>
+              {followUp ? "请选择实际决定" : "请选择审定结果"}
+            </option>
+            {(followUp
+              ? Object.entries(followUpLabels)
+              : [
+                  ["approve", "通过"],
+                  ["reject", "不通过"],
+                ]
+            ).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+      <label>
+        实际决定或会议记录依据
+        <Input name="decisionReference" required maxLength={500} />
+      </label>
+      <label className="editorial-check">
+        <Checkbox name="reviewConfirmed" required />{" "}
+        已实际完成独立审查，并核实上述依据。
+      </label>
+      {collective && (
+        <label className="editorial-check">
+          <Checkbox name="collectiveConfirmed" required />{" "}
+          已实际完成委员会集体审议。
+        </label>
+      )}
+    </SafeForm>
+  );
+}
+
 export function GovernancePanel({
   base,
   revision,
@@ -158,6 +266,9 @@ export function GovernancePanel({
   const [request, setRequest] = useState<
     "delete" | "publish" | "protect" | null
   >(null);
+  const changeRequest = (next: typeof request) => {
+    if (confirmDiscard()) setRequest(next);
+  };
   const items = queryData(query)?.items;
   const leader = isGovernanceLeader(identity.role);
   const reviewer = roleAtLeast(identity.role, "Reviewer");
@@ -203,10 +314,10 @@ export function GovernancePanel({
   return (
     <section className="editorial-form__section editorial-governance">
       <h3>审定及修订程序</h3>
-      <p>正式内容按宪章申请、审定、执行；案件不得自行审定。</p>
+      <p>正式内容须依宪章申请、审定、执行；不得自审。</p>
       {committee && (
         <p>
-          归档不等于依法擦除。归档只移出当前展示及管理列表，保留档案及相关历史记录。涉及个人信息的擦除要求须另行受理并核实准确目标；目前尚无委员会史专用擦除接口。
+          归档不等于依法擦除：仅移出当前展示及管理列表，保留历史档案和记录。个人信息擦除须另案受理、核实目标；目前尚无委员会史专用擦除接口。
         </p>
       )}
       {items === undefined ? (
@@ -224,38 +335,28 @@ export function GovernancePanel({
             >
               刷新审定记录
             </Button>
-            {protection && protection.max > protection.value && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  if (confirmDiscard()) setRequest("protect");
-                }}
-              >
-                收紧公开范围
-              </Button>
-            )}
-            {canRequestDelete && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  if (confirmDiscard()) setRequest("delete");
-                }}
-              >
-                申请{operations.delete}
-              </Button>
-            )}
-            {canRequestPublish && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  if (confirmDiscard()) setRequest("publish");
-                }}
-              >
-                提交发布审定
-              </Button>
+            {(
+              [
+                [
+                  "protect",
+                  protection && protection.max > protection.value,
+                  "收紧公开范围",
+                ],
+                ["delete", canRequestDelete, `申请${operations.delete}`],
+                ["publish", canRequestPublish, "提交发布审定"],
+              ] as const
+            ).map(
+              ([kind, visible, label]) =>
+                visible && (
+                  <Button
+                    key={kind}
+                    type="button"
+                    variant="outline"
+                    onClick={() => changeRequest(kind)}
+                  >
+                    {label}
+                  </Button>
+                ),
             )}
           </div>
           {request && (
@@ -263,9 +364,7 @@ export function GovernancePanel({
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => {
-                  if (confirmDiscard()) setRequest(null);
-                }}
+                onClick={() => changeRequest(null)}
               >
                 取消当前申请
               </Button>
@@ -281,9 +380,7 @@ export function GovernancePanel({
                         : "提交删除申请"
                       : "提交发布申请"
                 }
-                cancel={() => {
-                  if (confirmDiscard()) setRequest(null);
-                }}
+                cancel={() => changeRequest(null)}
                 save={async (data) => {
                   if (request === "protect") {
                     const level = Number(formValue(data, "protectionLevel"));
@@ -323,7 +420,7 @@ export function GovernancePanel({
                 {request === "protect" && protection ? (
                   <>
                     <p>
-                      仅收紧公开范围以保护权益，不改变正文及发布状态；日后扩大公开须按正常程序独立审定。
+                      仅为保护权益收紧公开范围，不改变正文、发布状态；日后扩大须独立审定。
                     </p>
                     <label>
                       更严格的访问等级
@@ -360,7 +457,7 @@ export function GovernancePanel({
                     {request === "delete" && (
                       <p>
                         {committee
-                          ? "归档申请须核验真实制度依据，不会立即移除内容，也不属于依法擦除。"
+                          ? "归档申请须核验真实制度依据，不会立即移除内容，不等于依法擦除。"
                           : "删除申请须核验真实制度依据，不会立即删除内容。"}
                       </p>
                     )}
@@ -419,7 +516,7 @@ export function GovernancePanel({
                 className="editorial-form__section"
               >
                 <h4>
-                  {operations[item.operation]} · {states[item.status]}
+                  {operations[item.operation]} · {governanceStates[item.status]}
                 </h4>
                 {!expired && item.reason && (
                   <p className="editorial-prose">{item.reason}</p>
@@ -450,133 +547,26 @@ export function GovernancePanel({
                     申请基准已过期，不再展示过期拟改内容；请重新申请。
                   </p>
                 ) : (
-                  <Candidate item={item} current={current} />
+                  <GovernanceCandidate item={item} current={current} />
                 )}
                 {followUp && !bound && (
-                  <p role="alert">
-                    缺少已执行修订绑定信息，暂不能登记后续审议。
-                  </p>
+                  <p role="alert">缺少已执行修订绑定，暂不能登记后续审议。</p>
                 )}
                 {(item.status === "pending" || followUp) &&
                   canReview &&
                   !expired &&
                   (!followUp || bound) && (
-                    <SafeForm
-                      dirty={markDirty}
-                      label={
-                        item.status === "follow_up_pending"
-                          ? "登记正式后续审议"
-                          : "登记审定结果"
-                      }
-                      save={async (data) => {
-                        const reference = formValue(
-                          data,
-                          "decisionReference",
-                        ).trim();
-                        if (
-                          item.status === "pending" &&
-                          !["approve", "reject"].includes(
-                            formValue(data, "action"),
-                          )
-                        )
-                          throw new EditorialInputError("请选择明确审定结果。");
-                        const outcome = formValue(data, "outcome");
-                        if (
-                          followUp &&
-                          (!bound || !Object.hasOwn(followUpLabels, outcome))
-                        )
-                          throw new EditorialInputError(
-                            "请选择实际后续审议结果并核实已执行修订。",
-                          );
-                        if (
-                          !reference ||
-                          !data.has("reviewConfirmed") ||
-                          (collective && !data.has("collectiveConfirmed"))
-                        )
-                          throw new EditorialInputError(
-                            "请填写真实审定依据并确认实际程序。",
-                          );
-                        await write(
-                          base +
-                            "/governance/" +
-                            item.id +
-                            (item.status === "follow_up_pending"
-                              ? "/follow-up"
-                              : "/review"),
-                          "PUT",
-                          {
-                            ...(item.status === "pending"
-                              ? { action: formValue(data, "action") }
-                              : {
-                                  outcome,
-                                  execution_revision: item.execution_revision,
-                                  execution_sha256: item.execution_sha256,
-                                }),
-                            decision_reference: reference,
-                            review_confirmed: true,
-                            collective_confirmed: data.has(
-                              "collectiveConfirmed",
-                            ),
-                          },
-                          item.revision,
-                        );
-                        await reload();
-                      }}
-                    >
-                      {item.status === "pending" && (
-                        <label>
-                          审定结果
-                          <Select name="action" defaultValue="unselected">
-                            <option value="unselected" disabled>
-                              请选择审定结果
-                            </option>
-                            <option value="approve">通过</option>
-                            <option value="reject">不通过</option>
-                          </Select>
-                        </label>
-                      )}
-                      {followUp && (
-                        <label>
-                          后续审议结果
-                          <Select name="outcome" defaultValue="unselected">
-                            <option value="unselected" disabled>
-                              请选择实际决定
-                            </option>
-                            {Object.entries(followUpLabels).map(
-                              ([key, label]) => (
-                                <option key={key} value={key}>
-                                  {label}
-                                </option>
-                              ),
-                            )}
-                          </Select>
-                        </label>
-                      )}
-                      <label>
-                        实际决定或会议记录依据
-                        <Input
-                          name="decisionReference"
-                          required
-                          maxLength={500}
-                        />
-                      </label>
-                      <label className="editorial-check">
-                        <Checkbox name="reviewConfirmed" required />{" "}
-                        已实际完成独立审查，并核实上述依据。
-                      </label>
-                      {collective && (
-                        <label className="editorial-check">
-                          <Checkbox name="collectiveConfirmed" required />{" "}
-                          已实际完成委员会集体审议。
-                        </label>
-                      )}
-                    </SafeForm>
+                    <GovernanceDecisionForm
+                      base={base}
+                      item={item}
+                      reload={reload}
+                    />
                   )}
                 {item.status === "approved" &&
                   canExecute &&
                   (stale ? (
                     <p role="alert">
-                      目标当前修订已变更，不能执行此申请；请重新申请。
+                      目标修订已变更，不能执行此申请；请重新申请。
                     </p>
                   ) : (
                     <>
@@ -595,7 +585,7 @@ export function GovernancePanel({
                               : confirmDiscard()) ||
                             !window.confirm(
                               committee && item.operation === "delete"
-                                ? "确认依审定决定归档委员会史？此操作将移出当前列表并保留历史档案，不等于个人信息擦除。"
+                                ? "确认依审定决定归档委员会史？移出当前列表，保留历史档案，不等于个人信息擦除。"
                                 : "确认执行已审定的" +
                                     operations[item.operation] +
                                     "？",

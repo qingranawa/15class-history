@@ -208,7 +208,10 @@ test("rights admin uses actual stats, scoped detail, allowed actions and read-ba
   await expect(
     page.getByRole("button", { name: `办理 ${caseId}` }),
   ).toBeFocused();
-  await page.getByRole("link", { name: "监督举报" }).click();
+  await page
+    .getByRole("navigation", { name: "管理栏目" })
+    .getByRole("link", { name: "监督举报" })
+    .click();
   await expect(page).toHaveURL(/tab=reports/);
   expect(spurious).toBe(0);
   page.off("dialog", rejectUnexpected);

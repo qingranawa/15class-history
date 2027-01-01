@@ -10,6 +10,8 @@ export const configSchema = z.object({
   allowed_handler_ids: z.array(id),
   approved_policy_reference: z.string(),
   anonymous_submission_enabled: z.boolean(),
+  anonymous_submission_effective: z.optional(z.boolean()),
+  anonymous_amendment_effective: z.optional(z.boolean()),
   revision,
   open: z.boolean(),
   policy_approved: z.boolean(),

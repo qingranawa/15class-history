@@ -57,8 +57,8 @@ export default function PublicationForm({
     >
       <h4>审核通过 · 待正式收录</h4>
       <p>
-        目前仍未正式发布。依据宪章第三十条，正式收录及发布须由具有相应职权的人员办理。
-        {review.major_dispute && "本次稿件涉及重大争议，须经委员会集体审议。"}
+        尚未正式发布。依宪章第三十条，须由具备职权者办理正式收录及发布。
+        {review.major_dispute && "稿件涉及重大争议，须经委员会集体审议。"}
       </p>
       {review.can_publish ? (
         <>
@@ -133,7 +133,7 @@ export default function PublicationForm({
           </form>
           {stale && (
             <p role="alert">
-              稿件修订已变化，原确认不得用于新修订。请保留原依据并依既有流程重新核对。
+              稿件修订已变化，原确认不得用于新修订。请保留原依据并按程序重新核对。
             </p>
           )}
           {!stale && reauth === "confirm" && (
@@ -164,7 +164,7 @@ export default function PublicationForm({
           )}
         </>
       ) : (
-        <p role="status">当前账户未获正式收录职权，待具备相应授权者办理。</p>
+        <p role="status">当前账户无正式收录职权，待获授权者办理。</p>
       )}
     </section>
   );

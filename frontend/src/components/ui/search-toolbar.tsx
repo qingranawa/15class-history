@@ -53,7 +53,14 @@ export function SearchToolbar<F extends SearchFields>({
   const first = useRef<HTMLInputElement>(null);
   const opened = draft !== null;
   useEffect(() => {
-    if (opened) first.current?.focus({ preventScroll: true });
+    if (!opened) return;
+    // Native showModal may reset focus during the dialog's first mount.
+    // Wait until it is open and committed before focusing the search field.
+    const frame = requestAnimationFrame(() => {
+      const input = first.current;
+      if (input?.closest("dialog")?.open) input.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [opened]);
   const close = () => {
     setDraft(null);

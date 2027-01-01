@@ -9,7 +9,8 @@ import {
 } from "../frontend/scripts/check-complete-business-budget.mjs";
 import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
 import {
-  reviewedRouteLimit,
+  beforeJointSyncRouteLimit as reviewedRouteLimit,
+  reviewedRouteLimit as finalReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -226,7 +227,32 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
       policy.nonReaderLimits.largestDynamicRouteGzipBytes,
       policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
     ],
-    [394000, 134500, 118000],
+    [398000, 134500, 118000],
+  );
+  const rightsOwner = policy.reviewedRightsOwnerRouteHeadroomRevision;
+  assert.deepEqual(rightsOwner.previousLimits, {
+    largestDynamicRouteRawBytes: 394000,
+  });
+  assert.ok(
+    rightsOwner.observedRouteRawBytes >
+      rightsOwner.previousLimits.largestDynamicRouteRawBytes,
+  );
+  assert.ok(
+    policy.nonReaderLimits.largestDynamicRouteRawBytes >=
+      rightsOwner.observedRouteRawBytes,
+  );
+  assert.ok(
+    policy.nonReaderLimits.largestDynamicRouteRawBytes -
+      rightsOwner.observedRouteRawBytes <
+      500,
+  );
+  assert.ok(
+    rightsOwner.observedRouteGzipBytes <
+      policy.nonReaderLimits.largestDynamicRouteGzipBytes,
+  );
+  assert.ok(
+    rightsOwner.observedRouteBrotliBytes <
+      policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
   );
   const breadcrumb = policy.reviewedBreadcrumbRouteHeadroomRevision;
   assert.deepEqual(
@@ -239,7 +265,8 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
     [breadcrumb.observedRouteBrotliBytes, "largestDynamicRouteBrotliBytes"],
   ]) {
     const previous = breadcrumb.previousLimits[key];
-    const current = policy.nonReaderLimits[key];
+    const current =
+      rightsOwner.previousLimits[key] ?? policy.nonReaderLimits[key];
     assert.ok(observed > previous);
     assert.ok(current >= observed && current - observed < 500);
     assert.ok(current < previous * 1.01);
@@ -576,7 +603,9 @@ test("formal deletion revision calibrates only thirteen measured paths and twent
             policy.reviewedAuthEditorialCompressionRevision.path,
           ) && metric === "largestDynamicRouteBrotliBytes"
           ? 118250
-          : policy.nonReaderLimits[metric]);
+          : (policy.reviewedRightsOwnerRouteHeadroomRevision.previousLimits[
+              metric
+            ] ?? policy.nonReaderLimits[metric]));
       assert.equal(previousLimits[metric], earlier);
       assert.ok(
         observed[metric] > earlier &&
@@ -726,4 +755,59 @@ test("MCP authorization revision calibrates only ten measured paths and twenty-t
       ),
     /unreviewed MCP authorization route or metric/,
   );
+});
+
+test("joint review preserves approved rights raw limit and prior authentication route caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const metric = "largestDynamicRouteRawBytes";
+  assert.equal(reviewedRouteLimit(policy, ["unrelated"], metric), 398000);
+  const unauthorized = structuredClone(policy);
+  unauthorized.nonReaderLimits[metric]++;
+  assert.throws(() => reviewedRouteLimit(unauthorized, ["unrelated"], metric));
+  const alteredHistory = structuredClone(policy);
+  alteredHistory.reviewedRightsOwnerRouteHeadroomRevision.previousLimits[
+    metric
+  ]++;
+  assert.throws(() =>
+    reviewedRouteLimit(alteredHistory, ["unrelated"], metric),
+  );
+});
+
+test("joint sync exact existing compressed paths retain historical and generic caps", () => {
+  const policy = JSON.parse(
+    fs.readFileSync(
+      new URL(
+        "../frontend/performance-business-budget.candidate.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const revision = policy.reviewedJointSyncHeadroom;
+  assert.equal(revision.routes.length, 10);
+  let metrics = 0;
+  for (const route of revision.routes)
+    for (const [metric, limit] of Object.entries(route.limits)) {
+      metrics++;
+      assert.equal(
+        reviewedRouteLimit(policy, route.path, metric),
+        route.previousLimits[metric],
+      );
+      assert.equal(finalReviewedRouteLimit(policy, route.path, metric), limit);
+      assert.ok(route.observed[metric] - route.previousLimits[metric] < 200);
+      assert.equal(limit, Math.ceil(route.observed[metric] / 50) * 50);
+      const tampered = structuredClone(policy);
+      tampered.reviewedJointSyncHeadroom.routes.find(
+        (other) => JSON.stringify(other.path) === JSON.stringify(route.path),
+      ).limits[metric] += 50;
+      assert.throws(() =>
+        finalReviewedRouteLimit(tampered, route.path, metric),
+      );
+    }
+  assert.equal(metrics, 20);
+  for (const metric of Object.keys(revision.routes[0].limits))
+    assert.equal(
+      finalReviewedRouteLimit(policy, ["unrelated"], metric),
+      reviewedRouteLimit(policy, ["unrelated"], metric),
+    );
 });
