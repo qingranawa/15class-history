@@ -13,6 +13,7 @@ const migrations = [
   "migration-auth-social.sql",
   "migration-auth-password-blocklist.sql",
   "migration-roster-identity-policy.sql",
+  "migration-auth-voluntary-passkeys.sql",
 ];
 const known = [
   "users",
@@ -58,7 +59,13 @@ function snapshot(db, names) {
       .all()
       .filter(
         (row) =>
-          name !== "system_config" || row.config_key !== "auth_policy_migrated",
+          name !== "system_config" ||
+          ![
+            "auth_policy_migrated",
+            "auth_voluntary_passkeys_started",
+            "auth_voluntary_passkeys_enrollment",
+            "auth_voluntary_passkeys_decision",
+          ].includes(row.config_key),
       )
       .map((row) => JSON.stringify(row))
       .sort(),

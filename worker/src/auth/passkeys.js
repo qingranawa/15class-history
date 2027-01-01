@@ -1,3 +1,4 @@
+import { passkeyCredentialStage } from "./session-store.js";
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -154,9 +155,9 @@ function recentError(auth) {
   );
 }
 
-async function credentialsFor(env, userId) {
+async function credentialsFor(env, userId, phase) {
   const result = await env.DB.prepare(
-    "SELECT * FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at,id",
+    `SELECT * FROM ${phase.table} WHERE user_id=? AND revoked_at IS NULL ORDER BY created_at,id`,
   )
     .bind(userId)
     .all();
@@ -183,10 +184,10 @@ function validTransactionId(value) {
 
 /** Handler factory binds trusted server-only services, not client-provided functions. */
 export function createPasskeyHandler(services) {
-  async function registrationOptions(request, env, data, actor) {
+  async function registrationOptions(request, env, data, actor, phase) {
     const name = normalizeName(data.name);
     if (!name) return fail(400, "INVALID_NAME", "请输入1至80字的名称");
-    const existing = await credentialsFor(env, actor.user.id);
+    const existing = await credentialsFor(env, actor.user.id, phase);
     if (
       existing.length >= (actor.enrollmentTransactionId ? 1 : MAX_CREDENTIALS)
     )
@@ -211,7 +212,10 @@ export function createPasskeyHandler(services) {
     const transaction = await services.createAuthTransaction(env, {
       userId: actor.user.id,
       sessionId: actor.session?.id ?? null,
-      purpose: "passkey_register",
+      purpose:
+        phase.scope === "voluntary"
+          ? "voluntary_passkey_register"
+          : "passkey_register",
       method: "passkey",
       challenge: options.challenge,
       metadata: {
@@ -222,7 +226,7 @@ export function createPasskeyHandler(services) {
     return json({ ...transaction, options });
   }
 
-  async function registrationVerify(request, env, data, actor) {
+  async function registrationVerify(request, env, data, actor, phase) {
     if (
       !validTransactionId(data.transactionId) ||
       !data.response ||
@@ -233,7 +237,10 @@ export function createPasskeyHandler(services) {
       transactionId: data.transactionId,
       userId: actor.user.id,
       sessionId: actor.session?.id ?? null,
-      purpose: "passkey_register",
+      purpose:
+        phase.scope === "voluntary"
+          ? "voluntary_passkey_register"
+          : "passkey_register",
       method: "passkey",
     };
     const transaction = await services.getAuthTransaction(env, binding);
@@ -276,30 +283,42 @@ export function createPasskeyHandler(services) {
     const { credential, credentialDeviceType, credentialBackedUp } =
       result.registrationInfo;
     const id = crypto.randomUUID();
-    const inserted = await env.DB.prepare(
-      `INSERT INTO auth_passkeys (id,user_id,credential_id,public_key,sign_count,device_type,backed_up,transports,name,created_at)
-       SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL)<?
+    const currentPhase = await passkeyCredentialStage(env);
+    if (currentPhase.scope !== phase.scope || !currentPhase.enrollmentOpen)
+      return fail(403, "PASSKEY_ENROLLMENT_PAUSED");
+    const admission =
+      phase.scope === "voluntary"
+        ? `AND EXISTS(SELECT 1 FROM system_config WHERE config_key='auth_voluntary_passkeys_started' AND config_value='1') AND EXISTS(SELECT 1 FROM system_config WHERE config_key='auth_voluntary_passkeys_enrollment' AND config_value='open') AND EXISTS(SELECT 1 FROM system_config WHERE config_key='auth_voluntary_passkeys_decision' AND length(trim(config_value))>0) AND NOT EXISTS(SELECT 1 FROM system_config WHERE config_key='auth_policy_migrated' AND config_value<>'0')`
+        : "";
+    let inserted;
+    try {
+      inserted = await env.DB.prepare(
+        `INSERT INTO ${phase.table} (id,user_id,credential_id,public_key,sign_count,device_type,backed_up,transports,name,created_at)
+       SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM ${phase.table} WHERE user_id=? AND revoked_at IS NULL)<? ${admission}
        ON CONFLICT(credential_id) DO NOTHING RETURNING id,user_id,credential_id`,
-    )
-      .bind(
-        id,
-        actor.user.id,
-        credential.id,
-        encodeBytes(credential.publicKey),
-        credential.counter,
-        credentialDeviceType,
-        Number(credentialBackedUp),
-        JSON.stringify(
-          safeTransports(
-            credential.transports ?? data.response.response?.transports,
-          ),
-        ),
-        transaction.metadata.name,
-        now(),
-        actor.user.id,
-        actor.enrollmentTransactionId ? 1 : MAX_CREDENTIALS,
       )
-      .all();
+        .bind(
+          id,
+          actor.user.id,
+          credential.id,
+          encodeBytes(credential.publicKey),
+          credential.counter,
+          credentialDeviceType,
+          Number(credentialBackedUp),
+          JSON.stringify(
+            safeTransports(
+              credential.transports ?? data.response.response?.transports,
+            ),
+          ),
+          transaction.metadata.name,
+          now(),
+          actor.user.id,
+          actor.enrollmentTransactionId ? 1 : MAX_CREDENTIALS,
+        )
+        .all();
+    } catch {
+      return fail(409, "PASSKEY_ALREADY_REGISTERED_OR_LIMIT");
+    }
     const rows = inserted?.results;
     if (!Array.isArray(rows))
       return fail(500, "PASSKEY_REGISTRATION_RESULT_INVALID");
@@ -319,7 +338,7 @@ export function createPasskeyHandler(services) {
       method: "passkey",
     });
     const row = await env.DB.prepare(
-      "SELECT * FROM auth_passkeys WHERE id=? AND user_id=?",
+      `SELECT * FROM ${phase.table} WHERE id=? AND user_id=?`,
     )
       .bind(id, actor.user.id)
       .first();
@@ -329,7 +348,7 @@ export function createPasskeyHandler(services) {
     return response;
   }
 
-  async function authOptions(request, env, data, actor, purpose) {
+  async function authOptions(request, env, data, actor, purpose, phase) {
     const username =
       data.username === undefined
         ? null
@@ -350,7 +369,7 @@ export function createPasskeyHandler(services) {
     const transaction = await services.createAuthTransaction(env, {
       userId: actor?.user.id ?? null,
       sessionId: actor?.session.id ?? null,
-      purpose,
+      purpose: phase.scope === "voluntary" ? "voluntary_" + purpose : purpose,
       method: "passkey",
       challenge: options.challenge,
       metadata: purpose === "reauth" ? { purpose: data.purpose } : { username },
@@ -358,7 +377,7 @@ export function createPasskeyHandler(services) {
     return json({ ...transaction, options });
   }
 
-  async function authVerify(request, env, data, actor, purpose) {
+  async function authVerify(request, env, data, actor, purpose, phase) {
     if (
       !validTransactionId(data.transactionId) ||
       !data.response ||
@@ -370,13 +389,13 @@ export function createPasskeyHandler(services) {
       transactionId: data.transactionId,
       userId: actor?.user.id ?? null,
       sessionId: actor?.session.id ?? null,
-      purpose,
+      purpose: phase.scope === "voluntary" ? "voluntary_" + purpose : purpose,
       method: "passkey",
     };
     const transaction = await services.getAuthTransaction(env, binding);
     if (!transaction) return invalid();
     const row = await env.DB.prepare(
-      `SELECT p.*, h.user_handle,u.username FROM auth_passkeys p JOIN users u ON u.id=p.user_id
+      `SELECT p.*, h.user_handle,u.username FROM ${phase.table} p JOIN users u ON u.id=p.user_id
        JOIN auth_passkey_user_handles h ON h.user_id=u.id
        WHERE p.credential_id=? AND p.revoked_at IS NULL AND u.is_active=1 AND u.deleted_at IS NULL`,
     )
@@ -419,7 +438,7 @@ export function createPasskeyHandler(services) {
       return invalid();
     const verified = result.authenticationInfo;
     const updated = await env.DB.prepare(
-      "UPDATE auth_passkeys SET sign_count=?,backed_up=?,last_used_at=? WHERE id=? AND sign_count=? AND revoked_at IS NULL",
+      `UPDATE ${phase.table} SET sign_count=?,backed_up=?,last_used_at=? WHERE id=? AND sign_count=? AND revoked_at IS NULL`,
     )
       .bind(
         verified.newCounter,
@@ -438,13 +457,16 @@ export function createPasskeyHandler(services) {
       transactionId: data.transactionId,
       purpose,
       credentialId: row.id,
+      credentialStage: phase.scope,
       reauthPurpose: transaction.metadata?.purpose,
     });
   }
 
   return async function handle(request, env) {
     const url = new URL(request.url);
-    if (env.AUTH_PASSKEY_ENABLED !== "true" || url.origin !== ORIGIN)
+    const phase =
+      url.origin === ORIGIN ? await passkeyCredentialStage(env) : null;
+    if (!phase?.available || url.origin !== ORIGIN)
       return fail(
         403,
         "PASSKEY_UNAVAILABLE",
@@ -462,9 +484,12 @@ export function createPasskeyHandler(services) {
       /^\/[0-9a-f-]{36}$/u.test(path);
     if (method === "GET" && path === "") {
       const actor = await services.readInteractiveSession(request, env);
-      if (!actor) return fail(401, "AUTH_REQUIRED");
+      if (!actor || !(await services.interactivePolicyPermits(env, actor)))
+        return fail(401, "AUTH_REQUIRED");
       return json({
-        items: (await credentialsFor(env, actor.user.id)).map(publicItem),
+        items: (await credentialsFor(env, actor.user.id, phase)).map(
+          publicItem,
+        ),
       });
     }
     if (!(login || reauth || management)) return fail(404, "NOT_FOUND");
@@ -473,11 +498,14 @@ export function createPasskeyHandler(services) {
       return fail(405, "METHOD_NOT_ALLOWED");
     const data = method === "DELETE" ? {} : await readBody(request);
     if (!data) return fail(400, "INVALID_BODY");
+    if (path.startsWith("/register/") && !phase.enrollmentOpen)
+      return fail(403, "PASSKEY_ENROLLMENT_PAUSED", "当前暂停新增通行密钥");
     const enrollment =
       path.startsWith("/register/") &&
       data.enrollmentTransactionId !== undefined;
     let actor;
     if (enrollment) {
+      if (phase.scope === "voluntary") return invalid();
       if (!validTransactionId(data.enrollmentTransactionId)) return invalid();
       const proof = await services.readEnrollmentAuthentication(
         request,
@@ -501,7 +529,11 @@ export function createPasskeyHandler(services) {
           ? await services.readInteractiveSession(request, env)
           : null;
       if (management && (!actor || actor.error)) return recentError(actor);
-      if (reauth && !actor) return fail(401, "AUTH_REQUIRED");
+      if (
+        reauth &&
+        (!actor || !(await services.interactivePolicyPermits(env, actor)))
+      )
+        return fail(401, "AUTH_REQUIRED");
     }
     if (login || reauth) {
       if (
@@ -514,8 +546,8 @@ export function createPasskeyHandler(services) {
         return fail(429, "AUTH_RATE_LIMIT");
       const purpose = reauth ? "reauth" : "login";
       return path.endsWith("/options")
-        ? authOptions(request, env, data, actor, purpose)
-        : authVerify(request, env, data, actor, purpose);
+        ? authOptions(request, env, data, actor, purpose, phase)
+        : authVerify(request, env, data, actor, purpose, phase);
     }
     if (path.startsWith("/register/")) {
       if (
@@ -527,15 +559,15 @@ export function createPasskeyHandler(services) {
       )
         return fail(429, "AUTH_RATE_LIMIT");
       return path.endsWith("/options")
-        ? registrationOptions(request, env, data, actor)
-        : registrationVerify(request, env, data, actor);
+        ? registrationOptions(request, env, data, actor, phase)
+        : registrationVerify(request, env, data, actor, phase);
     }
     const id = path.slice(1);
     if (method === "PUT") {
       const name = normalizeName(data.name);
       if (!name) return fail(400, "INVALID_NAME");
       const updated = await env.DB.prepare(
-        "UPDATE auth_passkeys SET name=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+        `UPDATE ${phase.table} SET name=? WHERE id=? AND user_id=? AND revoked_at IS NULL`,
       )
         .bind(name, id, actor.user.id)
         .run();
@@ -548,20 +580,41 @@ export function createPasskeyHandler(services) {
         method: "passkey",
       });
     } else {
-      const allowLast = await services.canRevokeAuthenticationMethod(
+      const policyAllowsLast = await services.canRevokeAuthenticationMethod(
         env,
         actor.user.id,
         "passkey",
         0,
       );
-      const result = await env.DB.prepare(
-        `UPDATE auth_passkeys SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL AND
-         (?=1 OR (SELECT COUNT(*) FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL)>1)`,
-      )
-        .bind(now(), id, actor.user.id, Number(allowLast), actor.user.id)
-        .run();
+      const allowLast =
+        policyAllowsLast &&
+        (phase.scope !== "voluntary" ||
+          actor.session.recentAuthAssurance === "single");
+      const revoke = env.DB.prepare(
+        `UPDATE ${phase.table} SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL AND
+         (?=1 OR (SELECT COUNT(*) FROM ${phase.table} WHERE user_id=? AND revoked_at IS NULL)>1)`,
+      ).bind(now(), id, actor.user.id, Number(allowLast), actor.user.id);
+      const result =
+        phase.scope === "voluntary"
+          ? (
+              await env.DB.batch([
+                revoke,
+                env.DB.prepare(
+                  "UPDATE users SET session_epoch=session_epoch+1 WHERE id=? AND changes()=1",
+                ).bind(actor.user.id),
+              ])
+            )[0]
+          : await revoke.run();
       if (Number(result.meta?.changes || 0) !== 1)
-        return fail(409, "PASSKEY_REVOKE_UNAVAILABLE");
+        return fail(
+          409,
+          phase.scope === "voluntary" && !allowLast
+            ? "PASSKEY_PASSWORD_CONFIRMATION_REQUIRED"
+            : "PASSKEY_REVOKE_UNAVAILABLE",
+          phase.scope === "voluntary" && !allowLast
+            ? "撤销最后一把通行密钥前，请使用当前密码确认身份。"
+            : undefined,
+        );
       await services.recordSecurityEvent(env, {
         userId: actor.user.id,
         sessionId: actor.session.id,
@@ -569,14 +622,17 @@ export function createPasskeyHandler(services) {
         method: "passkey",
       });
     }
-    return json({ ok: true });
+    return json({
+      ok: true,
+      ...(method === "DELETE" && phase.scope === "voluntary"
+        ? { sessionRevoked: true }
+        : {}),
+    });
   };
 }
 
 /** Integration dispatcher; central session policy is the only session issuer. */
 export async function handlePasskeyRoute(request, env) {
-  if (env.AUTH_PASSKEY_ENABLED !== "true")
-    return fail(403, "PASSKEY_UNAVAILABLE");
   const [policy, transactions, security, session] = await Promise.all([
     import("./session-policy.js"),
     import("./transactions.js"),

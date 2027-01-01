@@ -149,6 +149,7 @@ export default function SecurityWorkspace({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
     [reauthSecondFactor, setReauthSecondFactor] = useState(false),
+    [preferPassword, setPreferPassword] = useState(false),
     [emailHumanToken, setEmailHumanToken] = useState(""),
     [emailWidgetVersion, setEmailWidgetVersion] = useState(0);
   const [setup, setSetup] = useState<{
@@ -203,7 +204,7 @@ export default function SecurityWorkspace({
     queryKey: [...baseKey, "social"],
     queryFn: ({ signal }) =>
       request!("/api/auth/social/accounts", socialSchema, { signal }),
-    enabled: !!request && !!query.data,
+    enabled: !!request && !!query.data && !enabled?.voluntaryPasskeys,
     retry: false,
     gcTime: 0,
   });
@@ -221,6 +222,7 @@ export default function SecurityWorkspace({
     gcTime: 0,
   });
   function open(next: ActionDialog | null) {
+    setPreferPassword(false);
     setDialog(next);
     setNotice("");
     setSetup(null);
@@ -237,7 +239,7 @@ export default function SecurityWorkspace({
       query.refetch(),
       sessions.refetch(),
       trusted.refetch(),
-      social.refetch(),
+      ...(!enabled?.voluntaryPasskeys ? [social.refetch()] : []),
       events.refetch(),
       ...(enabled?.passkey ? [passkeys.refetch()] : []),
     ]);
@@ -249,7 +251,14 @@ export default function SecurityWorkspace({
     try {
       await task();
     } catch (error) {
-      if ((error as { code?: string }).code === "REAUTH_REQUIRED") {
+      if (
+        (error as { code?: string }).code ===
+        "PASSKEY_PASSWORD_CONFIRMATION_REQUIRED"
+      ) {
+        open({ kind: "reauth", title: "用密码确认身份" });
+        setPreferPassword(true);
+        setNotice("撤销最后一把需先用密码确认，确认后重试。");
+      } else if ((error as { code?: string }).code === "REAUTH_REQUIRED") {
         open({ kind: "reauth", title: "重新确认身份" });
         setNotice("确认身份后，请重新执行原操作。");
       } else setNotice("操作未完成，请检查输入、权限或网络后重试。");
@@ -514,20 +523,21 @@ export default function SecurityWorkspace({
                       : "当前未开放通行密钥"
                   }
                 >
-                  {enabled?.passkey && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() =>
-                        open({ kind: "passkey", title: "新增通行密钥" })
-                      }
-                      disabled={
-                        typeof window.PublicKeyCredential === "undefined"
-                      }
-                    >
-                      新增
-                    </Button>
-                  )}
+                  {enabled?.passkey &&
+                    enabled.passkeyRegistration !== false && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() =>
+                          open({ kind: "passkey", title: "新增通行密钥" })
+                        }
+                        disabled={
+                          typeof window.PublicKeyCredential === "undefined"
+                        }
+                      >
+                        新增
+                      </Button>
+                    )}
                 </Row>
                 <Row
                   title="动态验证码"
@@ -663,42 +673,44 @@ export default function SecurityWorkspace({
               ))}
             </Panel>
           )}
-          <Panel
-            heading="第三方账户"
-            description="仅显示已配置的提供商，不自动关联同邮箱的其他账户。"
-          >
-            {enabled?.socialProviders.map((provider) => (
-              <a
-                className="text-link"
-                key={provider}
-                href={"/api/auth/social/" + provider + "/start?intent=link"}
-              >
-                绑定 {providers[provider]}　
-              </a>
-            ))}
-            {readState(social, (item) => (
-              <Row
-                key={item.id}
-                title={providers[item.provider]}
-                detail={item.displayLabel + " · " + dateTime(item.linkedAt)}
-              >
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    open({
-                      kind: "delete",
-                      title: "解除第三方绑定",
-                      path:
-                        "/api/auth/social/accounts/" +
-                        encodeURIComponent(item.id),
-                    })
-                  }
+          {!enabled?.voluntaryPasskeys && (
+            <Panel
+              heading="第三方账户"
+              description="仅显示已配置的提供商，不自动关联同邮箱的其他账户。"
+            >
+              {enabled?.socialProviders.map((provider) => (
+                <a
+                  className="text-link"
+                  key={provider}
+                  href={"/api/auth/social/" + provider + "/start?intent=link"}
                 >
-                  解绑
-                </Button>
-              </Row>
-            ))}
-          </Panel>
+                  绑定 {providers[provider]}　
+                </a>
+              ))}
+              {readState(social, (item) => (
+                <Row
+                  key={item.id}
+                  title={providers[item.provider]}
+                  detail={item.displayLabel + " · " + dateTime(item.linkedAt)}
+                >
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      open({
+                        kind: "delete",
+                        title: "解除第三方绑定",
+                        path:
+                          "/api/auth/social/accounts/" +
+                          encodeURIComponent(item.id),
+                      })
+                    }
+                  >
+                    解绑
+                  </Button>
+                </Row>
+              ))}
+            </Panel>
+          )}
           <Panel
             heading="登录设备与会话"
             description="查看真实有效的会话；未知设备或不再使用的会话可以注销。"
@@ -915,10 +927,26 @@ export default function SecurityWorkspace({
               )}
             {dialog.kind === "reauth" &&
               verifyTx &&
-              (!reauthSecondFactor && verifyTx.methods.includes("passkey") ? (
+              !reauthSecondFactor &&
+              verifyTx.methods.includes("passkey") &&
+              verifyTx.methods.includes("password") && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setPreferPassword(!preferPassword)}
+                >
+                  {preferPassword ? "用通行密钥" : "改用密码"}
+                </Button>
+              )}
+            {dialog.kind === "reauth" &&
+              verifyTx &&
+              (!reauthSecondFactor &&
+              (!preferPassword || !verifyTx.methods.includes("password")) &&
+              verifyTx.methods.includes("passkey") ? (
                 <>
                   <Input type="hidden" name="method" value="passkey" />
-                  <p>使用已登记的通行密钥确认身份。</p>
+                  <p>用已登记通行密钥确认。</p>
                 </>
               ) : !reauthSecondFactor &&
                 verifyTx.methods.includes("password") ? (
@@ -953,7 +981,12 @@ export default function SecurityWorkspace({
               ))}
             {["delete", "totp-disable", "recovery"].includes(dialog.kind) &&
               !codes && (
-                <p>确认后将变更现有安全凭据或会话。请确保仍可登录账户。</p>
+                <p>
+                  {enabled?.voluntaryPasskeys &&
+                  dialog.path?.startsWith("/api/auth/passkeys/")
+                    ? "撤销后现有会话退出；最后一把须先用密码确认。"
+                    : "确认后将变更现有安全凭据或会话。请确保仍可登录账户。"}
+                </p>
               )}
             {notice && (
               <p role="alert" className="account-notice">

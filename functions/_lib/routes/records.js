@@ -5,7 +5,7 @@ import {
   parseBody,
   getQueryParams,
 } from "../utils.js";
-import { authPolicyEnforced } from "../auth/session-store.js";
+import { centralSessionActive } from "../auth/session-store.js";
 import { requireRecentAuthentication } from "../auth/session-policy.js";
 import {
   withAuth,
@@ -1284,7 +1284,7 @@ export async function handleReview(request, env, recordId) {
 // preflight runs before the normal idempotency reservation; the handler checks
 // again and binds the proven session to the original atomic business gate.
 async function publicationAuthentication(request, env, auth) {
-  if (!(await authPolicyEnforced(env))) return { auth: null };
+  if (!(await centralSessionActive(env))) return { auth: null };
   const recent = await requireRecentAuthentication(request, env, "publication");
   if (
     recent.error ||

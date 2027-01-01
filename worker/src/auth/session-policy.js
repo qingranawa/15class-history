@@ -11,6 +11,9 @@ import {
   hashSecret,
   randomSecret,
   authPolicyEnforced,
+  centralSessionActive,
+  voluntaryPasskeyStage,
+  passkeyCredentialStage,
   sameOriginMutation,
 } from "./session-store.js";
 import {
@@ -99,8 +102,9 @@ async function policyFor(env, user) {
   )
     .bind(user.id)
     .first();
+  const { table } = await passkeyCredentialStage(env);
   const passkeys = await env.DB.prepare(
-    "SELECT COUNT(*) AS count FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL",
+    `SELECT COUNT(*) AS count FROM ${table} WHERE user_id=? AND revoked_at IS NULL`,
   )
     .bind(user.id)
     .first();
@@ -130,7 +134,14 @@ export async function canRevokeAuthenticationMethod(
   );
 }
 export async function getAuthCapabilities(env, request) {
-  const active = await authPolicyEnforced(env);
+  const passwordPolicy = await authPolicyEnforced(env);
+  const voluntary = passwordPolicy
+    ? { active: false, enrollmentOpen: false }
+    : await voluntaryPasskeyStage(env);
+  const active = passwordPolicy || voluntary.active;
+  const phase = await passkeyCredentialStage(env);
+  const passkeyAvailable = phase.available;
+  const passkeyRegistration = phase.enrollmentOpen;
   const origin = request ? new URL(request.url).origin : "";
   const turnstile = Boolean(
     env.AUTH_TURNSTILE_SECRET &&
@@ -140,30 +151,32 @@ export async function getAuthCapabilities(env, request) {
   return {
     unifiedAuth: active,
     passwordKdfApproved: passwordKdfApproved(env),
-    passwordMinLength: active ? 15 : 6,
-    passwordMaxLength: active ? 128 : null,
-    passwordBlocklistReady: active && (await passwordBlocklistReady(env)),
+    passwordMinLength: passwordPolicy ? 15 : 6,
+    passwordMaxLength: passwordPolicy ? 128 : null,
+    passwordBlocklistReady:
+      passwordPolicy && (await passwordBlocklistReady(env)),
     passwordWriteEnabled:
-      !active ||
+      !passwordPolicy ||
       (passwordKdfApproved(env) && (await passwordBlocklistReady(env))),
     passkey:
-      active &&
-      env.AUTH_PASSKEY_ENABLED === "true" &&
-      origin === "https://history.qingran.vip",
-    totp: active && totpAvailable(env),
-    emailOtp: active && emailOtpAvailable(env) && turnstile,
+      active && passkeyAvailable && origin === "https://history.qingran.vip",
+    voluntaryPasskeys: phase.scope === "voluntary",
+    passkeyRegistration:
+      active && passkeyRegistration && origin === "https://history.qingran.vip",
+    totp: passwordPolicy && totpAvailable(env),
+    emailOtp: passwordPolicy && emailOtpAvailable(env) && turnstile,
     turnstile: {
-      enabled: active && turnstile,
+      enabled: passwordPolicy && turnstile,
       loginRequired: env.AUTH_LOGIN_TURNSTILE_REQUIRED === "true",
       registerRequired: env.AUTH_REGISTER_TURNSTILE_REQUIRED === "true",
       ...(turnstile ? { siteKey: env.AUTH_TURNSTILE_SITE_KEY } : {}),
     },
-    socialProviders: active ? availableSocialProviders(env) : [],
-    recovery: active && recoveryAvailable(env),
+    socialProviders: passwordPolicy ? availableSocialProviders(env) : [],
+    recovery: passwordPolicy && recoveryAvailable(env),
   };
 }
 export async function getPendingAuthentication(env, request, transactionId) {
-  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+  if (!(await centralSessionActive(env)) || !sameOriginMutation(request))
     return null;
   const pending = cookieValue(request, pendingCookie);
   if (!pending || !/^[a-f0-9]{64}$/.test(pending)) return null;
@@ -318,7 +331,7 @@ export async function completeVerifiedAuthentication(
   request,
   verifiedResult,
 ) {
-  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+  if (!(await centralSessionActive(env)) || !sameOriginMutation(request))
     return errorResponse("认证方式尚未启用", 403);
   const {
     userId,
@@ -329,6 +342,7 @@ export async function completeVerifiedAuthentication(
     purpose = "login",
     reauthPurpose,
     credentialId,
+    credentialStage = "global",
   } = verifiedResult;
   if (
     !Number.isInteger(userId) ||
@@ -343,18 +357,32 @@ export async function completeVerifiedAuthentication(
     .first();
   if (!user) return errorResponse("身份确认失败", 401);
   const policy = await policyFor(env, user);
-  if (
-    method === "passkey" &&
-    !(await env.DB.prepare(
-      "SELECT id FROM auth_passkeys WHERE id=? AND user_id=? AND revoked_at IS NULL",
+  if (method === "passkey") {
+    // A passkey proof must never result in single-assurance (password) recent confirmation.
+    if (userVerified !== true)
+      return errorResponse("请完成通行密钥本地身份确认", 401);
+    const phase = await passkeyCredentialStage(env);
+    if (
+      phase.scope !== credentialStage ||
+      (credentialStage === "voluntary" &&
+        (!phase.available ||
+          policy.staffStrongRequired ||
+          policy.totpEnabled)) ||
+      !(await env.DB.prepare(
+        `SELECT id FROM ${phase.table} WHERE id=? AND user_id=? AND revoked_at IS NULL`,
+      )
+        .bind(credentialId, userId)
+        .first())
     )
-      .bind(credentialId, userId)
-      .first())
-  )
-    return errorResponse("通行密钥不可用", 401);
+      return errorResponse("通行密钥不可用", 401);
+  }
   let assurance =
     method === "passkey" && userVerified ? "phishing_resistant" : "single";
-  let methods = [method];
+  let methods = [
+    method === "passkey" && credentialStage === "voluntary"
+      ? "voluntary_passkey"
+      : method,
+  ];
   if (
     ![
       "password",
@@ -549,12 +577,19 @@ export async function completeVerifiedAuthentication(
   return response;
 }
 export async function legacyPolicyPermits(env, user, enforcement) {
-  if (!(enforcement ?? (await authPolicyEnforced(env)))) return true;
+  if (!(enforcement ?? (await centralSessionActive(env)))) return true;
   const policy = await policyFor(env, user);
   return !policy.totpEnabled && !policy.staffStrongRequired;
 }
 export async function interactivePolicyPermits(env, auth) {
   const policy = await policyFor(env, auth.user);
+  if (
+    auth.session.methods?.includes("voluntary_passkey") &&
+    ((await authPolicyEnforced(env)) ||
+      policy.staffStrongRequired ||
+      policy.totpEnabled)
+  )
+    return false;
   return (
     (!policy.staffStrongRequired ||
       auth.session.assurance === "phishing_resistant") &&

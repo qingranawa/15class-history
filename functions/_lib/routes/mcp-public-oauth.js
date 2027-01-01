@@ -1,5 +1,5 @@
 import { withAuth } from "../middleware.js";
-import { authPolicyEnforced } from "../auth/session-store.js";
+import { centralSessionActive } from "../auth/session-store.js";
 import { requireRecentAuthentication } from "../auth/session-policy.js";
 
 const base = "/api/mcp/public";
@@ -600,7 +600,7 @@ async function consent(request, env, c, id) {
   // The existing verified browser-session path is limited to this consent
   // transaction; unified decisions additionally need a purpose-bound recent proof.
   const unifiedDecision =
-    request.method === "POST" && (await authPolicyEnforced(env));
+    request.method === "POST" && (await centralSessionActive(env));
   const auth = await session(
     request,
     env,
@@ -646,7 +646,7 @@ async function consent(request, env, c, id) {
       scope,
       expires_at: row.expires_at,
       redirect_origin: c.callbackOrigin,
-      ...((await authPolicyEnforced(env))
+      ...((await centralSessionActive(env))
         ? { recent_confirmation_required: true }
         : {}),
       ...(c.dynamic ? { self_registered: true, redirect_uri: c.redirect } : {}),

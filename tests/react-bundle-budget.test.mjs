@@ -10,7 +10,8 @@ import {
 import { checkReactBundleBudget } from "../scripts/ci/react-bundle-budget.mjs";
 import {
   beforeJointSyncRouteLimit as reviewedRouteLimit,
-  reviewedRouteLimit as finalReviewedRouteLimit,
+  beforeVoluntaryPasskeyRouteLimit as finalReviewedRouteLimit,
+  reviewedRouteLimit as voluntaryReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -809,5 +810,47 @@ test("joint sync exact existing compressed paths retain historical and generic c
     assert.equal(
       finalReviewedRouteLimit(policy, ["unrelated"], metric),
       reviewedRouteLimit(policy, ["unrelated"], metric),
+    );
+});
+
+test("voluntary passkey confirmation only calibrates measured existing paths and retains original thresholds", () => {
+  const policy = JSON.parse(
+    fs.readFileSync(
+      new URL(
+        "../frontend/performance-business-budget.candidate.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  const revision = policy.reviewedVoluntaryPasskeyHeadroom;
+  assert.equal(revision.routes.length, 11);
+  let metrics = 0;
+  for (const route of revision.routes)
+    for (const [metric, limit] of Object.entries(route.limits)) {
+      metrics++;
+      assert.equal(
+        finalReviewedRouteLimit(policy, route.path, metric),
+        route.previousLimits[metric],
+      );
+      assert.equal(
+        voluntaryReviewedRouteLimit(policy, route.path, metric),
+        limit,
+      );
+      assert.equal(limit, Math.ceil(route.observed[metric] / 50) * 50);
+      assert.ok(route.observed[metric] - route.previousLimits[metric] < 200);
+      const tampered = structuredClone(policy);
+      tampered.reviewedVoluntaryPasskeyHeadroom.routes.find(
+        (other) => JSON.stringify(other.path) === JSON.stringify(route.path),
+      ).limits[metric] += 50;
+      assert.throws(() =>
+        voluntaryReviewedRouteLimit(tampered, route.path, metric),
+      );
+    }
+  assert.equal(metrics, 25);
+  for (const metric of Object.keys(revision.routes[0].limits))
+    assert.equal(
+      voluntaryReviewedRouteLimit(policy, ["unrelated"], metric),
+      finalReviewedRouteLimit(policy, ["unrelated"], metric),
     );
 });

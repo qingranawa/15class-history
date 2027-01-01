@@ -116,6 +116,7 @@ for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"]) {
       );
       const { createPasskeyHandler } = await import(root + "passkeys.js");
       const handler = createPasskeyHandler({
+        interactivePolicyPermits: async () => true,
         readInteractiveSession: async () => ({
           user: { id: 31 },
           session: { id: "test-session" },
@@ -175,6 +176,7 @@ for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"]) {
       add.run(other, 32, "c", "p", "other");
       const { createPasskeyHandler } = await import(root + "passkeys.js");
       const handler = createPasskeyHandler({
+        interactivePolicyPermits: async () => true,
         requireRecentAuthentication: async () => ({
           user: { id: 31 },
           session: { id: "synthetic" },

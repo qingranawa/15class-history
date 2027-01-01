@@ -69,6 +69,8 @@ for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
                     return {
                       id: 1,
                       username: "editor",
+                      auth_policy_marker: "0",
+                      voluntary_passkey_marker: "0",
                       role: "Chairperson",
                       access_level: 5,
                     };
@@ -186,6 +188,8 @@ for (const root of ["../worker/src/", "../functions/_lib/"]) {
                     return {
                       id: 1,
                       username: "test",
+                      auth_policy_marker: "0",
+                      voluntary_passkey_marker: "0",
                       role,
                       access_level: accessLevel,
                       roster_verified: accessLevel > 0 ? 1 : 0,
@@ -468,6 +472,8 @@ for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
                     return {
                       id: 1,
                       username: "writer",
+                      auth_policy_marker: "0",
+                      voluntary_passkey_marker: "0",
                       role: "DraftWriter",
                       access_level: 0,
                     };
@@ -506,6 +512,8 @@ for (const root of ["../worker/src/routes/", "../functions/_lib/routes/"]) {
                       return {
                         id: 1,
                         username: "writer",
+                        auth_policy_marker: "0",
+                        voluntary_passkey_marker: "0",
                         role: "DraftWriter",
                         access_level: 0,
                       };

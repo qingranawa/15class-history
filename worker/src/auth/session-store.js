@@ -21,6 +21,58 @@ export async function authPolicyEnforced(env, persistedMarker) {
     migrated.config_value !== "0"
   );
 }
+// The voluntary stage extends session lifecycle only, never the existing new-password policy.
+// A durable started marker cannot be cleared by closing new credential enrollment.
+export async function voluntaryPasskeyStage(env) {
+  if (!env?.DB) return { active: false, enrollmentOpen: false };
+  const row = await env.DB.prepare(
+    `SELECT
+    MAX(CASE WHEN config_key='auth_voluntary_passkeys_started' THEN config_value END) AS started,
+    MAX(CASE WHEN config_key='auth_voluntary_passkeys_enrollment' THEN config_value END) AS enrollment,
+    MAX(CASE WHEN config_key='auth_voluntary_passkeys_decision' THEN config_value END) AS decision
+    FROM system_config WHERE config_key IN ('auth_voluntary_passkeys_started','auth_voluntary_passkeys_enrollment','auth_voluntary_passkeys_decision')`,
+  ).first();
+  const active = row?.started === "1";
+  return {
+    active,
+    enrollmentOpen:
+      active &&
+      row?.enrollment === "open" &&
+      typeof row?.decision === "string" &&
+      row.decision.trim().length > 0,
+  };
+}
+export async function centralSessionActive(
+  env,
+  persistedMarker,
+  voluntaryMarker,
+) {
+  if (await authPolicyEnforced(env, persistedMarker)) return true;
+  return voluntaryMarker === undefined
+    ? (await voluntaryPasskeyStage(env)).active
+    : voluntaryMarker === "1";
+}
+// Full/global policy is authoritative. No voluntary credential is silently promoted to it.
+export async function passkeyCredentialStage(env) {
+  const full = env?.DB ? await authPolicyEnforced(env) : false;
+  const voluntary = full
+    ? { active: false, enrollmentOpen: false }
+    : await voluntaryPasskeyStage(env);
+  if (!full && voluntary.active)
+    return {
+      scope: "voluntary",
+      table: "auth_voluntary_passkeys",
+      available: true,
+      enrollmentOpen: voluntary.enrollmentOpen,
+    };
+  const available = env.AUTH_PASSKEY_ENABLED === "true";
+  return {
+    scope: "global",
+    table: "auth_passkeys",
+    available,
+    enrollmentOpen: available,
+  };
+}
 export function sameOriginMutation(request) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return true;
   return request.headers.get("Origin") === new URL(request.url).origin;
@@ -68,7 +120,7 @@ export async function createInteractiveSession(
   request,
   { userId, sessionEpoch, methods, assurance },
 ) {
-  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+  if (!(await centralSessionActive(env)) || !sameOriginMutation(request))
     throw new Error("Authentication unavailable");
   const id = crypto.randomUUID(),
     token = randomSecret(),
@@ -106,7 +158,7 @@ export async function createInteractiveSession(
   };
 }
 export async function readInteractiveSession(request, env) {
-  if (!(await authPolicyEnforced(env)) || !sameOriginMutation(request))
+  if (!(await centralSessionActive(env)) || !sameOriginMutation(request))
     return null;
   const token = cookieValue(request, SESSION_COOKIE);
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
@@ -117,6 +169,11 @@ export async function readInteractiveSession(request, env) {
     .bind(await hashSecret(token), time, time)
     .first();
   if (!row) return null;
+  if (
+    JSON.parse(row.methods).includes("voluntary_passkey") &&
+    (await authPolicyEnforced(env))
+  )
+    return null;
   const expected = request.headers.get("X-Expected-Session");
   if (expected && expected !== row.id) return null;
   if (row.last_seen_at < time - 60)

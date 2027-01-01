@@ -9,7 +9,7 @@ import {
 } from "./transactions.js";
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 import {
-  authPolicyEnforced,
+  centralSessionActive,
   readInteractiveSession,
   revokeInteractiveSession,
   revokeOtherSessions,
@@ -22,17 +22,19 @@ import {
 import {
   getAuthCapabilities,
   getAuthenticationPolicy,
+  interactivePolicyPermits,
   completeVerifiedAuthentication,
 } from "./session-policy.js";
 export async function handleSessionRoutes(request, env, path) {
   const method = request.method;
   if (path === "/api/auth/capabilities" && method === "GET")
     return jsonResponse(await getAuthCapabilities(env, request));
-  if (!(await authPolicyEnforced(env)))
+  if (!(await centralSessionActive(env)))
     return errorResponse("统一会话尚未启用", 403);
   if (!sameOriginMutation(request)) return errorResponse("请求来源无效", 403);
   const auth = await readInteractiveSession(request, env);
-  if (!auth) return errorResponse("请重新登录后办理", 401);
+  if (!auth || !(await interactivePolicyPermits(env, auth)))
+    return errorResponse("请重新登录后办理", 401);
   const { user, session } = auth;
   if (path === "/api/auth/reauth/start" && method === "POST") {
     if (!(await takeAuthRate(env, "reauth-start", String(user.id), 12)))
