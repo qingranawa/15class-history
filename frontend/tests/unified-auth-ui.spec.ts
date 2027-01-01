@@ -74,6 +74,7 @@ test("security center shows real response metadata without inventing unknown dev
   page,
 }, info) => {
   const seconds = Math.floor(Date.now() / 1000);
+  let sessionDeviceLabel: string | null | number = null;
   await page.addInitScript(() =>
     localStorage.setItem("site_token", "synthetic-security-ui"),
   );
@@ -176,7 +177,7 @@ test("security center shows real response metadata without inventing unknown dev
                   expiresAt: seconds + 1200,
                   methods: ["password", "totp"],
                   assurance: "multi_factor",
-                  deviceLabel: "合成浏览器",
+                  deviceLabel: sessionDeviceLabel,
                 },
               ],
             },
@@ -223,7 +224,7 @@ test("security center shows real response metadata without inventing unknown dev
   await expect(page.getByText(/ · 设备绑定$/)).toHaveCount(1);
   await expect(page.getByText(/存储状态未知$/)).toHaveCount(2);
   await expect(page.getByText(/不代表已在多台设备使用/)).toBeVisible();
-  await expect(page.getByText("合成浏览器 · 当前会话")).toBeVisible();
+  await expect(page.getByText("未命名设备 · 当前会话")).toBeVisible();
   await expect(page.getByText(/关联会话有效 · 登记期限至/)).toBeVisible();
   await expect(page.getByText(/关联会话已失效 · 登记期限至/)).toBeVisible();
   await expect(page.getByRole("button", { name: "注销其他会话" })).toHaveCount(
@@ -260,6 +261,16 @@ test("security center shows real response metadata without inventing unknown dev
   ).toBeVisible();
   await page.getByRole("button", { name: "关闭", exact: true }).last().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  const sessionPanel = page.getByRole("region", { name: "登录设备与会话" });
+  sessionDeviceLabel = "合成浏览器";
+  await page.reload();
+  await expect(sessionPanel.getByText("合成浏览器 · 当前会话")).toBeVisible();
+  sessionDeviceLabel = "";
+  await page.reload();
+  await expect(sessionPanel.getByText("未命名设备 · 当前会话")).toBeVisible();
+  sessionDeviceLabel = 42;
+  await page.reload();
+  await expect(sessionPanel.getByText("读取失败")).toBeVisible();
 });
 test("staff enrollment outcome does not expose account actions or silently sign in", async ({
   page,

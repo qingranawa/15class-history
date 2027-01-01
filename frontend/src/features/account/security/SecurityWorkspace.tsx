@@ -50,7 +50,7 @@ const sessionsSchema = z.object({
       expiresAt: z.number(),
       methods: z.array(z.string()),
       assurance: z.string(),
-      deviceLabel: z.string(),
+      deviceLabel: z.nullable(z.string()),
     }),
   ),
   legacySessionNotice: z.optional(z.string()),
@@ -705,7 +705,10 @@ export default function SecurityWorkspace({
             {readState(sessions, (item) => (
               <Row
                 key={item.id}
-                title={item.deviceLabel + (item.current ? " · 当前会话" : "")}
+                title={
+                  (item.deviceLabel?.trim() ? item.deviceLabel : "未命名设备") +
+                  (item.current ? " · 当前会话" : "")
+                }
                 detail={
                   "最近活动 " +
                   dateTime(item.lastSeenAt) +
