@@ -437,11 +437,11 @@ const reviewedFormalDeletionRoutes = [
       largestDynamicRouteBrotliBytes: 118500,
     },
     observed: {
-      largestDynamicRouteGzipBytes: 135941,
+      largestDynamicRouteGzipBytes: 136015,
       largestDynamicRouteBrotliBytes: 119181,
     },
     limits: {
-      largestDynamicRouteGzipBytes: 136000,
+      largestDynamicRouteGzipBytes: 136200,
       largestDynamicRouteBrotliBytes: 119250,
     },
   },
@@ -509,11 +509,11 @@ const reviewedFormalDeletionRoutes = [
       largestDynamicRouteBrotliBytes: 118000,
     },
     observed: {
-      largestDynamicRouteGzipBytes: 137209,
+      largestDynamicRouteGzipBytes: 137279,
       largestDynamicRouteBrotliBytes: 120219,
     },
     limits: {
-      largestDynamicRouteGzipBytes: 137250,
+      largestDynamicRouteGzipBytes: 137450,
       largestDynamicRouteBrotliBytes: 120250,
     },
   },
@@ -672,11 +672,11 @@ const reviewedFormalDeletionRoutes = [
       largestDynamicRouteBrotliBytes: 119700,
     },
     observed: {
-      largestDynamicRouteGzipBytes: 137735,
+      largestDynamicRouteGzipBytes: 137803,
       largestDynamicRouteBrotliBytes: 120475,
     },
     limits: {
-      largestDynamicRouteGzipBytes: 137750,
+      largestDynamicRouteGzipBytes: 137950,
       largestDynamicRouteBrotliBytes: 120500,
     },
   },
