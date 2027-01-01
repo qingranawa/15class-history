@@ -13,7 +13,7 @@ import {
   casesSchema,
   displayTime,
   encodeFiles,
-  guestRequest,
+  credentiallessRightsRequest,
   isReceiptToken,
   issueName,
   caseFieldLabels,
@@ -226,7 +226,7 @@ export function RightsTracking({
     run(async () => {
       const path = `/api/rights/cases/${encodeURIComponent(caseId)}`;
       const result = receiptToken
-        ? await guestRequest(
+        ? await credentiallessRightsRequest(
             `${path}/track`,
             caseSchema,
             post({ receipt_token: receiptToken }),
@@ -254,7 +254,7 @@ export function RightsTracking({
   }
   function postCase(endpoint: string, schema: typeof caseSchema, body: object) {
     if (!access) throw new Error("missing access");
-    const client = access.token ? guestRequest : request;
+    const client = access.token ? credentiallessRightsRequest : request;
     if (!client) throw new Error("missing session");
     return client(
       `/api/rights/cases/${encodeURIComponent(access.caseId)}/${endpoint}`,
@@ -576,7 +576,7 @@ export function RightsTracking({
                         onClick={() =>
                           run(async () => {
                             const client = access.token
-                              ? guestRequest
+                              ? credentiallessRightsRequest
                               : request;
                             if (!client) throw new Error("missing session");
                             const data = await client(

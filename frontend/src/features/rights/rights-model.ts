@@ -181,6 +181,7 @@ export const noticeSchema = z.looseObject({
     types: z.array(z.string()),
   }),
   anonymous_submission_enabled: z.boolean(),
+  anonymous_guardian_submission_enabled: z.optional(z.boolean()),
   tracking_enabled: z.boolean(),
   guardian_consent_enabled: z.optional(z.boolean()),
   confirmed_contact: z.optional(z.nullable(z.string())),
@@ -293,12 +294,13 @@ export const actionSchema = z.looseObject({
 });
 
 export const guestRequest: ApiClient["request"] = createApiClient().request;
-// The explicit anonymous reporting choice must not link a browser session to
-// the submission, including after migration from bearer tokens to cookies.
-export const anonymousReportRequest: ApiClient["request"] = createApiClient({
-  fetcher: (input, init) =>
-    globalThis.fetch(input, { ...init, credentials: "omit" }),
-}).request;
+// Anonymous submissions and explicitly supplied receipt credentials are
+// separate from account sessions, including same-origin cookies.
+export const credentiallessRightsRequest: ApiClient["request"] =
+  createApiClient({
+    fetcher: (input, init) =>
+      globalThis.fetch(input, { ...init, credentials: "omit" }),
+  }).request;
 
 export function post(body: unknown, idempotencyKey?: string): RequestInit {
   return {

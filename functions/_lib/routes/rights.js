@@ -288,6 +288,36 @@ async function config(env) {
     RECEIPT.test(env.RIGHTS_POLICY_SHA256 || "") &&
     env.RIGHTS_POLICY_SHA256 === (await sha256(policy)),
   );
+  // Keep the existing approved policy unchanged. This independently pinned
+  // amendment may only enable anonymous reporting on precisely that policy.
+  let anonymousPolicyApproval = null;
+  const reference = env.RIGHTS_ANONYMOUS_REPORT_POLICY_REFERENCE;
+  if (
+    policy_approved &&
+    !row.anonymous_submission_enabled &&
+    safeText(reference, 1000) &&
+    reference.trim() &&
+    RECEIPT.test(env.RIGHTS_ANONYMOUS_REPORT_POLICY_SHA256 || "")
+  ) {
+    const candidate = await sha256(
+      policyText(
+        { ...row, anonymous_submission_enabled: true },
+        allowed_handler_ids,
+        conflict_screener_ids,
+        guardian_verifier_ids,
+      ),
+    );
+    const approved = await sha256(
+      JSON.stringify({
+        kind: "rights-anonymous-report-policy-v1",
+        base_policy_sha256: env.RIGHTS_POLICY_SHA256,
+        anonymous_candidate_sha256: candidate,
+        approved_policy_reference: reference,
+      }),
+    );
+    if (approved === env.RIGHTS_ANONYMOUS_REPORT_POLICY_SHA256)
+      anonymousPolicyApproval = approved;
+  }
   const contact_approved = Boolean(
     row.confirmed_contact?.trim() &&
     env.RIGHTS_CONTACT_APPROVED === "true" &&
@@ -316,6 +346,17 @@ async function config(env) {
     policy_approved,
     contact_approved,
     guardian_enabled,
+    anonymous_policy_approval: anonymousPolicyApproval,
+    anonymous_policy_intake: Boolean(
+      anonymousPolicyApproval &&
+      env.RIGHTS_ANONYMOUS_REPORT_INTAKE_ENABLED === "true",
+    ),
+    anonymous_policy_guardian_allowed: Boolean(
+      anonymousPolicyApproval &&
+      guardian_enabled &&
+      env.RIGHTS_ANONYMOUS_REPORT_GUARDIAN_APPROVED_SHA256 ===
+        anonymousPolicyApproval,
+    ),
     lookup_enabled:
       policy_approved &&
       env.RIGHTS_OWN_RECORD_LOOKUP_APPROVED_SHA256 === env.RIGHTS_POLICY_SHA256,
@@ -327,6 +368,12 @@ async function config(env) {
     guardian_verifier_ids,
   };
 }
+function anonymousSubmissionAllowed(c) {
+  return Boolean(
+    c.policy_approved &&
+    (c.anonymous_submission_enabled || c.anonymous_policy_intake),
+  );
+}
 function publicConfig(c) {
   return {
     open: c.open,
@@ -336,8 +383,11 @@ function publicConfig(c) {
     report_categories: REPORT_CATEGORIES,
     own_record_lookup_enabled: c.lookup_enabled,
     attachments: { max_count: 3, max_bytes: MAX_FILE, types: MIME },
-    anonymous_submission_enabled: Boolean(
-      c.policy_approved && c.anonymous_submission_enabled,
+    anonymous_submission_enabled: anonymousSubmissionAllowed(c),
+    anonymous_guardian_submission_enabled: Boolean(
+      anonymousSubmissionAllowed(c) &&
+      c.guardian_enabled &&
+      (c.anonymous_submission_enabled || c.anonymous_policy_guardian_allowed),
     ),
     tracking_enabled: true,
     confirmed_contact:
@@ -350,6 +400,8 @@ function adminConfig(c) {
     ...c,
     requested_open: Boolean(c.requested_open),
     anonymous_submission_enabled: Boolean(c.anonymous_submission_enabled),
+    anonymous_submission_effective: anonymousSubmissionAllowed(c),
+    anonymous_amendment_effective: Boolean(c.anonymous_policy_approval),
     guardian_consent_enabled: Boolean(c.guardian_consent_enabled),
   };
 }
@@ -585,12 +637,44 @@ async function eventStatement(
     ...args,
   );
 }
-const metaFields = `(SELECT form_kind FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id) AS form_kind,
+const metaFields = `(SELECT approval_sha256 FROM rights_case_anonymous_policies p WHERE p.case_id=rights_cases.case_id) AS anonymous_policy_sha256,
+  (SELECT base_policy_sha256 FROM rights_case_anonymous_policies p WHERE p.case_id=rights_cases.case_id) AS anonymous_base_policy_sha256,
+  (SELECT notice_version FROM rights_case_anonymous_policies p WHERE p.case_id=rights_cases.case_id) AS anonymous_notice_version,
+  (SELECT form_kind FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id) AS form_kind,
   (SELECT person_id FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id) AS person_id,
   (SELECT related_case_id FROM rights_case_forms f WHERE f.case_id=rights_cases.case_id) AS related_case_id,
   COALESCE((SELECT supervision FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id),0) AS supervision,
   (SELECT disposition FROM rights_ticket_meta m WHERE m.case_id=rights_cases.case_id) AS disposition,
   COALESCE((SELECT json_group_array(id) FROM (SELECT value AS id FROM rights_ticket_meta m JOIN json_each(m.conflict_ids) WHERE m.case_id=rights_cases.case_id UNION SELECT rr.author_id FROM rights_ticket_meta m JOIN records rr ON rr.id=rights_cases.record_id WHERE m.case_id=rights_cases.case_id AND m.supervision=1 UNION SELECT rr.reviewer_id FROM rights_ticket_meta m JOIN records rr ON rr.id=rights_cases.record_id WHERE m.case_id=rights_cases.case_id AND m.supervision=1 AND rr.reviewer_id IS NOT NULL)), '[]') AS conflict_ids`;
+// A paused intake retains handling of admitted cases; withdrawn policy
+// authority instead fails closed for the amendment-bound case only. The
+// ordinary base policy and the applicant's own receipt rights are unchanged.
+function amendmentCaseAllowed(c, row) {
+  return (
+    row.anonymous_policy_sha256 == null ||
+    Boolean(
+      c.anonymous_policy_approval &&
+      row.anonymous_policy_sha256 === c.anonymous_policy_approval &&
+      row.anonymous_base_policy_sha256 === row.policy_sha256 &&
+      row.anonymous_notice_version === c.notice_version &&
+      row.anonymous_notice_version === row.notice_version &&
+      REPORT_TYPES.includes(row.type) &&
+      row.applicant_user_id == null &&
+      (row.guardian_consent_id == null || c.anonymous_policy_guardian_allowed),
+    )
+  );
+}
+function amendmentCaseFilter(c, alias = "rights_cases") {
+  return {
+    sql: `NOT EXISTS(SELECT 1 FROM rights_case_anonymous_policies p WHERE p.case_id=${alias}.case_id AND NOT (? IS NOT NULL AND p.approval_sha256=? AND p.base_policy_sha256=${alias}.policy_sha256 AND p.notice_version=? AND p.notice_version=${alias}.notice_version AND ${alias}.type IN ('record_report','staff_report') AND ${alias}.applicant_user_id IS NULL AND (${alias}.guardian_consent_id IS NULL OR ?=1)))`,
+    args: [
+      c.anonymous_policy_approval,
+      c.anonymous_policy_approval,
+      c.notice_version,
+      Number(c.anonymous_policy_guardian_allowed),
+    ],
+  };
+}
 const conflictSQL = (alias = "rights_cases") =>
   `NOT EXISTS(SELECT 1 FROM rights_ticket_meta m WHERE m.case_id=${alias}.case_id AND (? IN (SELECT value FROM json_each(m.conflict_ids)) OR (m.supervision=1 AND EXISTS(SELECT 1 FROM records rr WHERE rr.id=${alias}.record_id AND (rr.author_id=? OR rr.reviewer_id=?)))))`;
 const unresolvedSQL = (alias = "rights_cases") =>
@@ -647,6 +731,7 @@ async function owner(request, env, row, receipt) {
 function visibility(c, a, row) {
   if (
     !allowedHandler(c, a) ||
+    !amendmentCaseAllowed(c, row) ||
     conflictIds(row).includes(a.user.id) ||
     row.reported_user_hint === a.user.id ||
     row.subject_user_id === a.user.id ||
@@ -764,7 +849,8 @@ async function detail(
     const samePolicy = Boolean(
       c.policy_approved &&
       row.policy_sha256 === env.RIGHTS_POLICY_SHA256 &&
-      row.notice_version === c.notice_version,
+      row.notice_version === c.notice_version &&
+      amendmentCaseAllowed(c, row),
     );
     let guardianValid = true;
     if (row.guardian_consent_id)
@@ -1231,7 +1317,7 @@ async function submit(request, env, c, b, a, dedicated = false) {
   if (
     b.anonymous === true &&
     (!dedicated ||
-      !c.anonymous_submission_enabled ||
+      !anonymousSubmissionAllowed(c) ||
       a.user ||
       b.contact?.trim())
   )
@@ -1239,6 +1325,18 @@ async function submit(request, env, c, b, a, dedicated = false) {
       "当前匿名举报政策或身份选择不允许该操作",
       409,
       "anonymous_policy_pending",
+    );
+  const useAnonymousAmendment =
+    dedicated && b.anonymous === true && !c.anonymous_submission_enabled;
+  if (
+    useAnonymousAmendment &&
+    b.age_confirmed_14_plus !== true &&
+    !c.anonymous_policy_guardian_allowed
+  )
+    return err(
+      "匿名举报的监护同意适用范围尚未获准，请选择现有合法渠道",
+      409,
+      "anonymous_guardian_policy_pending",
     );
   if (dedicated && b.anonymous !== true && !a.user && !b.contact?.trim())
     return err("请选择合法的实名联系或匿名举报渠道", 409);
@@ -1407,6 +1505,7 @@ async function submit(request, env, c, b, a, dedicated = false) {
   if (
     ["staff_report", "record_report"].includes(b.type) &&
     !c.anonymous_submission_enabled &&
+    !useAnonymousAmendment &&
     !a.user &&
     !b.contact?.trim()
   )
@@ -1611,6 +1710,18 @@ async function submit(request, env, c, b, a, dedicated = false) {
           ).bind(JSON.stringify(initialConflicts), caseId),
         ]
       : []),
+    ...(useAnonymousAmendment
+      ? [
+          env.DB.prepare(
+            "INSERT INTO rights_case_anonymous_policies(case_id,base_policy_sha256,approval_sha256,notice_version) SELECT case_id,?,?,? FROM rights_cases WHERE case_id=?",
+          ).bind(
+            env.RIGHTS_POLICY_SHA256,
+            c.anonymous_policy_approval,
+            c.notice_version,
+            caseId,
+          ),
+        ]
+      : []),
     ...(await attachmentStatements(env, caseId, files)),
     await eventStatement(
       env,
@@ -1668,6 +1779,9 @@ async function list(env, request, a, c, admin = false) {
   const predicates = ["(expires_at IS NULL OR expires_at>?)"],
     params = [now()];
   if (admin) {
+    const policy = amendmentCaseFilter(c);
+    predicates.push(policy.sql);
+    params.push(...policy.args);
     predicates.push("(subject_user_id IS NULL OR subject_user_id<>?)");
     params.push(a.user.id);
     predicates.push(conflictSQL());
@@ -1798,6 +1912,9 @@ function notificationScope(c, a, admin) {
   const predicates = ["(r.expires_at IS NULL OR r.expires_at>?)"],
     params = [now()];
   if (admin) {
+    const policy = amendmentCaseFilter(c, "r");
+    predicates.push(policy.sql);
+    params.push(...policy.args);
     predicates.push(
       "(r.subject_user_id IS NULL OR r.subject_user_id<>?)",
       "(r.reported_user_hint IS NULL OR r.reported_user_hint<>?)",
@@ -1941,7 +2058,8 @@ async function ownerMutation(env, request, row, b, action, ownership, c) {
     if (
       !c.policy_approved ||
       row.policy_sha256 !== env.RIGHTS_POLICY_SHA256 ||
-      row.notice_version !== c.notice_version
+      row.notice_version !== c.notice_version ||
+      !amendmentCaseAllowed(c, row)
     )
       return err(
         "办理告知已变化，补充个人信息前需重新核定同意；仍可查询或撤回",
@@ -2005,13 +2123,21 @@ async function ownerMutation(env, request, row, b, action, ownership, c) {
     action === "supplements"
       ? " AND EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=?)"
       : "";
+  const amendmentGuard =
+    action === "supplements" ? amendmentCaseFilter(c) : null;
   const consentGuard =
     action === "supplements" && row.guardian_consent_id
       ? " AND EXISTS(SELECT 1 FROM rights_guardian_consents g WHERE g.consent_id=? AND g.case_id=? AND g.revoked_at IS NULL AND g.consumed_at IS NOT NULL AND g.policy_sha256=?)"
       : "";
   const stmts = [
     env.DB.prepare(
-      sql + " AND " + ownerGuard.sql + principal + policyGuard + consentGuard,
+      sql +
+        " AND " +
+        ownerGuard.sql +
+        principal +
+        policyGuard +
+        consentGuard +
+        (amendmentGuard ? " AND " + amendmentGuard.sql : ""),
     ).bind(
       ...vals,
       ...ownerGuard.args,
@@ -2020,6 +2146,7 @@ async function ownerMutation(env, request, row, b, action, ownership, c) {
       ...(consentGuard
         ? [row.guardian_consent_id, row.case_id, row.policy_sha256]
         : []),
+      ...(amendmentGuard?.args ?? []),
     ),
   ];
   if (action === "withdraw") {
@@ -2610,10 +2737,11 @@ async function administrativeAction(env, request, c, a, row, b, access) {
     (b.action === "decision" && payload.execution?.required)
       ? " AND EXISTS(SELECT 1 FROM users u WHERE u.id=? AND u.role IN ('Chairperson','ExecutiveDeputyChair'))"
       : "";
+  const amendmentGuard = amendmentCaseFilter(c);
   const results = await env.DB.batch([
     env.DB.prepare(
       `UPDATE rights_cases SET status=?,assigned_to=?,subject_user_id=?,subject_verified=?,payload=?,expires_at=?,revision=revision+1,mutation_token=?,updated_at=datetime('now') WHERE case_id=? AND revision=?
-      AND (subject_user_id IS NULL OR subject_user_id<>?) AND (reported_user_hint IS NULL OR reported_user_hint<>?) AND (applicant_user_id IS NULL OR applicant_user_id<>?) AND ${conflictSQL()} AND ${actorGuard.sql} AND ${configGuard}${screenGuard}${targetGuard}${roleGuard} AND (${actualExecutionGuard.sql})`,
+      AND (subject_user_id IS NULL OR subject_user_id<>?) AND (reported_user_hint IS NULL OR reported_user_hint<>?) AND (applicant_user_id IS NULL OR applicant_user_id<>?) AND ${conflictSQL()} AND ${actorGuard.sql} AND ${configGuard}${screenGuard}${targetGuard}${roleGuard} AND (${actualExecutionGuard.sql}) AND ${amendmentGuard.sql}`,
     ).bind(
       next,
       assigned,
@@ -2637,6 +2765,7 @@ async function administrativeAction(env, request, c, a, row, b, access) {
       ...(targetGuard ? [assigned, assigned, assigned, assigned] : []),
       ...(roleGuard ? [a.user.id] : []),
       ...actualExecutionGuard.args,
+      ...amendmentGuard.args,
     ),
     env.DB.prepare(
       `INSERT INTO rights_ticket_meta(case_id,supervision,disposition,conflict_ids) SELECT case_id,?,?,? FROM rights_cases WHERE case_id=? AND mutation_token=? ON CONFLICT(case_id) DO UPDATE SET disposition=excluded.disposition,conflict_ids=excluded.conflict_ids`,
@@ -2716,7 +2845,8 @@ async function subjectOptions(request, env, c, a) {
     ),
   ];
   const actor = await sessionGuard(request, a, "handler");
-  const gate = `SELECT 1 AS allowed FROM rights_cases rc WHERE rc.case_id=? AND rc.revision=? AND (rc.expires_at IS NULL OR rc.expires_at>?) AND rc.status NOT IN ('closed','withdrawn') AND NOT (${unresolvedSQL("rc")}) AND (rc.subject_user_id IS NULL OR rc.subject_user_id<>?) AND (rc.reported_user_hint IS NULL OR rc.reported_user_hint<>?) AND (rc.applicant_user_id IS NULL OR rc.applicant_user_id<>?) AND ${conflictSQL("rc")} AND ${actor.sql} AND EXISTS(SELECT 1 FROM rights_config cfg WHERE cfg.id=1 AND cfg.revision=? AND EXISTS(SELECT 1 FROM json_each(cfg.allowed_handler_ids) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(cfg.conflict_screener_ids) WHERE value=?))`;
+  const amendmentGuard = amendmentCaseFilter(c, "rc");
+  const gate = `SELECT 1 AS allowed FROM rights_cases rc WHERE rc.case_id=? AND rc.revision=? AND (rc.expires_at IS NULL OR rc.expires_at>?) AND rc.status NOT IN ('closed','withdrawn') AND NOT (${unresolvedSQL("rc")}) AND (rc.subject_user_id IS NULL OR rc.subject_user_id<>?) AND (rc.reported_user_hint IS NULL OR rc.reported_user_hint<>?) AND (rc.applicant_user_id IS NULL OR rc.applicant_user_id<>?) AND ${conflictSQL("rc")} AND ${actor.sql} AND EXISTS(SELECT 1 FROM rights_config cfg WHERE cfg.id=1 AND cfg.revision=? AND EXISTS(SELECT 1 FROM json_each(cfg.allowed_handler_ids) WHERE value=?) AND EXISTS(SELECT 1 FROM json_each(cfg.conflict_screener_ids) WHERE value=?)) AND ${amendmentGuard.sql}`;
   const args = [
     row.case_id,
     row.revision,
@@ -2731,6 +2861,7 @@ async function subjectOptions(request, env, c, a) {
     c.revision,
     a.user.id,
     a.user.id,
+    ...amendmentGuard.args,
   ];
   const results = await env.DB.batch([
     env.DB.prepare(gate).bind(...args),
@@ -2905,13 +3036,14 @@ export async function maintenance(env) {
   const c = await config(env);
   if (!c.policy_approved) return false;
   const cutoff = now();
+  const amendmentGuard = amendmentCaseFilter(c);
   const gate = "EXISTS(SELECT 1 FROM rights_config WHERE id=1 AND revision=?)";
   const results = await env.DB.batch([
     env.DB.prepare(
       "SELECT revision FROM rights_config WHERE id=1 AND revision=?",
     ).bind(c.revision),
     env.DB.prepare(
-      `DELETE FROM rights_cases WHERE status IN ('closed','withdrawn') AND expires_at IS NOT NULL AND expires_at<=? AND CAST(strftime('%s',updated_at) AS INTEGER)+retention_days*86400<=? AND policy_sha256=? AND notice_version=? AND retention_days=? AND ${gate}`,
+      `DELETE FROM rights_cases WHERE status IN ('closed','withdrawn') AND expires_at IS NOT NULL AND expires_at<=? AND CAST(strftime('%s',updated_at) AS INTEGER)+retention_days*86400<=? AND policy_sha256=? AND notice_version=? AND retention_days=? AND ${gate} AND ${amendmentGuard.sql}`,
     ).bind(
       cutoff,
       cutoff,
@@ -2919,6 +3051,7 @@ export async function maintenance(env) {
       c.notice_version,
       c.retention_days,
       c.revision,
+      ...amendmentGuard.args,
     ),
     env.DB.prepare(
       `DELETE FROM rights_rate_limits WHERE expires_at<=? AND ${gate}`,

@@ -105,6 +105,7 @@ test("rights notice and independent routes preserve the selected record", async 
 
 test("real client contract retries without changing idempotency or receipt then tracks, supplements and withdraws", async ({
   page,
+  context,
 }) => {
   let submittedKey = "";
   let submittedToken = "";
@@ -171,12 +172,14 @@ test("real client contract retries without changing idempotency or receipt then 
       });
     }
     if (path.endsWith("/track")) {
+      expect((await route.request().allHeaders()).cookie).toBeUndefined();
       if (route.request().postDataJSON().receipt_token !== submittedToken)
         return route.fulfill({ status: 404, json: {} });
       tracked++;
       return route.fulfill({ json: detail });
     }
     if (path.endsWith("/supplements")) {
+      expect((await route.request().allHeaders()).cookie).toBeUndefined();
       supplemented++;
       expect(route.request().postDataJSON()).toMatchObject({
         receipt_token: submittedToken,
@@ -198,6 +201,7 @@ test("real client contract retries without changing idempotency or receipt then 
       });
     }
     if (path.endsWith("/withdraw")) {
+      expect((await route.request().allHeaders()).cookie).toBeUndefined();
       withdrawn++;
       expect(route.request().postDataJSON().receipt_token).toBe(submittedToken);
       return route.fulfill({
@@ -230,6 +234,13 @@ test("real client contract retries without changing idempotency or receipt then 
       submittedToken,
     ),
   ).toBe(false);
+  await context.addCookies([
+    {
+      name: "synthetic_session",
+      value: "not-a-real-session",
+      url: new URL("/", page.url()).href,
+    },
+  ]);
   await form.getByRole("button", { name: "查询本工单" }).click();
   const tracking = page.getByRole("main");
   await tracking.getByLabel("工单编号", { exact: true }).fill(caseId);
@@ -794,7 +805,11 @@ test("supervision uses independent categorized reporting; anonymous policy and c
   });
   await page.goto("/rights/report");
   await context.addCookies([
-    { name: "synthetic_session", value: "not-a-real-session", url: page.url() },
+    {
+      name: "synthetic_session",
+      value: "not-a-real-session",
+      url: new URL("/", page.url()).href,
+    },
   ]);
   await page.getByRole("button", { name: "本人已满14周岁" }).click();
   await expect(
@@ -808,12 +823,55 @@ test("supervision uses independent categorized reporting; anonymous policy and c
     "charter_violation",
   );
   await page.getByLabel("涉嫌违规的具体事实（选填）").fill("合成举报事实");
+  await expect(
+    page.getByText(/匿名举报不绑定登录会话，不收集联系方式/),
+  ).toBeVisible();
+  await expect(page.getByText(/并非绝对匿名/)).toBeVisible();
   await page.getByRole("button", { name: "匿名举报", exact: true }).click();
   await expect(page.getByLabel(/联系方式/)).toHaveCount(0);
   await page.getByLabel("已阅读个人信息处理说明").check();
   await page.getByRole("button", { name: "提交监督工单" }).click();
   await expect(page.getByRole("heading", { name: "工单已登记" })).toBeVisible();
   expect(writes).toBe(1);
+});
+
+test("anonymous reporting respects the separately approved guardian scope", async ({
+  page,
+}) => {
+  let guardianAnonymousAllowed = false;
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/rights")
+      return route.fulfill({
+        json: {
+          ...configuration,
+          anonymous_submission_enabled: true,
+          guardian_consent_enabled: true,
+          confirmed_contact: "合成核验渠道",
+          anonymous_guardian_submission_enabled: guardianAnonymousAllowed,
+        },
+      });
+    if (path === "/api/rights/guardian/verify")
+      return route.fulfill({ json: { valid: true } });
+    if (path === "/api/rights/reports")
+      throw new Error("unexpected report submission");
+    return route.fulfill({ status: 401, json: {} });
+  });
+  for (const approved of [false, true]) {
+    guardianAnonymousAllowed = approved;
+    await page.goto("/rights/report");
+    await page.getByRole("button", { name: /未满14周岁/ }).click();
+    await page.getByRole("button", { name: "生成核验承诺码" }).click();
+    await page.getByLabel("监护同意一次性票据").fill("b".repeat(64));
+    await page.getByRole("button", { name: "核验监护同意票据" }).click();
+    await expect(page.getByText(/监护同意票据已通过实际核验/)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "匿名举报", exact: true }),
+    ).toHaveCount(approved ? 1 : 0);
+    await expect(
+      page.getByRole("button", { name: "提交监督工单" }),
+    ).toBeDisabled();
+  }
 });
 
 test("personal records query is bound, explicitly consented, body-only and falls back to manual review", async ({
