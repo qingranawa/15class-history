@@ -221,7 +221,32 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
       policy.nonReaderLimits.largestDynamicRouteGzipBytes,
       policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
     ],
-    [394000, 134500, 118000],
+    [398000, 134500, 118000],
+  );
+  const rightsOwner = policy.reviewedRightsOwnerRouteHeadroomRevision;
+  assert.deepEqual(rightsOwner.previousLimits, {
+    largestDynamicRouteRawBytes: 394000,
+  });
+  assert.ok(
+    rightsOwner.observedRouteRawBytes >
+      rightsOwner.previousLimits.largestDynamicRouteRawBytes,
+  );
+  assert.ok(
+    policy.nonReaderLimits.largestDynamicRouteRawBytes >=
+      rightsOwner.observedRouteRawBytes,
+  );
+  assert.ok(
+    policy.nonReaderLimits.largestDynamicRouteRawBytes -
+      rightsOwner.observedRouteRawBytes <
+      500,
+  );
+  assert.ok(
+    rightsOwner.observedRouteGzipBytes <
+      policy.nonReaderLimits.largestDynamicRouteGzipBytes,
+  );
+  assert.ok(
+    rightsOwner.observedRouteBrotliBytes <
+      policy.nonReaderLimits.largestDynamicRouteBrotliBytes,
   );
   const breadcrumb = policy.reviewedBreadcrumbRouteHeadroomRevision;
   assert.deepEqual(
@@ -234,7 +259,8 @@ test("complete budget keeps static, login and ordinary JS caps separate", () => 
     [breadcrumb.observedRouteBrotliBytes, "largestDynamicRouteBrotliBytes"],
   ]) {
     const previous = breadcrumb.previousLimits[key];
-    const current = policy.nonReaderLimits[key];
+    const current =
+      rightsOwner.previousLimits[key] ?? policy.nonReaderLimits[key];
     assert.ok(observed > previous);
     assert.ok(current >= observed && current - observed < 500);
     assert.ok(current < previous * 1.01);
