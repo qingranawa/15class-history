@@ -18,7 +18,7 @@ const migration = new URL(
 
 for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"]) {
   test(`${root} real Chromium virtual resident key register, authenticate and revoke`, async () => {
-    const db = new IsolatedD1();
+    const db = new IsolatedD1({ aggregateChanges: true });
     const browser = await chromium.launch({
       executablePath: process.env.PASSKEY_TEST_CHROMIUM || undefined,
       headless: true,
@@ -185,6 +185,54 @@ for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"]) {
         "passkey_renamed",
         "passkey_revoked",
       ]);
+      // Emulate an anomalous storage response in the otherwise normal, synthetic
+      // registration path; a malformed result must not be reported as success.
+      const prepare = db.prepare.bind(db);
+      db.prepare = (sql) => {
+        const statement = prepare(sql);
+        if (!sql.includes("INSERT INTO auth_passkeys (id,user_id"))
+          return statement;
+        const bind = statement.bind;
+        statement.bind = (...values) => {
+          const bound = bind(...values);
+          const all = bound.all;
+          bound.all = async () => {
+            const actual = await all();
+            assert.equal(actual.results.length, 1);
+            return { ...actual, results: null };
+          };
+          return bound;
+        };
+        return statement;
+      };
+      await cdp.send("WebAuthn.removeVirtualAuthenticator", {
+        authenticatorId: current.authenticatorId,
+      });
+      current = await addAuthenticator();
+      const anomalousOptions = await api("/register/options", "POST", {
+        name: "Synthetic storage response",
+      });
+      assert.equal(anomalousOptions.status, 200);
+      const anomalousCredential = await page.evaluate(
+        async (options) =>
+          (
+            await navigator.credentials.create({
+              publicKey:
+                PublicKeyCredential.parseCreationOptionsFromJSON(options),
+            })
+          ).toJSON(),
+        anomalousOptions.body.options,
+      );
+      const anomalous = await api("/register/verify", "POST", {
+        transactionId: anomalousOptions.body.transactionId,
+        response: anomalousCredential,
+      });
+      assert.equal(anomalous.status, 500);
+      assert.equal(anomalous.body.code, "PASSKEY_REGISTRATION_RESULT_INVALID");
+      assert.equal(
+        events.filter((event) => event === "passkey_registered").length,
+        2,
+      );
     } finally {
       await browser.close();
       db.close();

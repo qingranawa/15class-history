@@ -279,7 +279,7 @@ export function createPasskeyHandler(services) {
     const inserted = await env.DB.prepare(
       `INSERT INTO auth_passkeys (id,user_id,credential_id,public_key,sign_count,device_type,backed_up,transports,name,created_at)
        SELECT ?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM auth_passkeys WHERE user_id=? AND revoked_at IS NULL)<?
-       ON CONFLICT(credential_id) DO NOTHING`,
+       ON CONFLICT(credential_id) DO NOTHING RETURNING id,user_id,credential_id`,
     )
       .bind(
         id,
@@ -299,9 +299,19 @@ export function createPasskeyHandler(services) {
         actor.user.id,
         actor.enrollmentTransactionId ? 1 : MAX_CREDENTIALS,
       )
-      .run();
-    if (Number(inserted.meta?.changes || 0) !== 1)
+      .all();
+    const rows = inserted?.results;
+    if (!Array.isArray(rows))
+      return fail(500, "PASSKEY_REGISTRATION_RESULT_INVALID");
+    if (rows.length === 0)
       return fail(409, "PASSKEY_ALREADY_REGISTERED_OR_LIMIT");
+    if (
+      rows.length !== 1 ||
+      rows[0]?.id !== id ||
+      rows[0]?.user_id !== actor.user.id ||
+      rows[0]?.credential_id !== credential.id
+    )
+      return fail(500, "PASSKEY_REGISTRATION_RESULT_INVALID");
     await services.recordSecurityEvent(env, {
       userId: actor.user.id,
       sessionId: actor.session?.id ?? null,

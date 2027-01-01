@@ -2,28 +2,39 @@ import { DatabaseSync } from "node:sqlite";
 
 /** Minimal in-process D1 adapter backed by a temporary SQLite database. */
 export class IsolatedD1 {
-  constructor() {
+  constructor({ aggregateChanges = false } = {}) {
     this.database = new DatabaseSync(":memory:");
     this.database.exec("PRAGMA foreign_keys=ON;");
     this.batchTail = Promise.resolve();
+    this.aggregateChanges = aggregateChanges;
   }
 
   prepare(sql) {
     const database = this.database;
+    const aggregateChanges = this.aggregateChanges;
+    const totalChanges = () =>
+      Number(database.prepare("SELECT total_changes() AS count").get().count);
     const bind = (values) => ({
       returnsRows: /^\s*SELECT\b/i.test(sql),
       async first() {
         return database.prepare(sql).get(...values) ?? null;
       },
       async all() {
-        return { results: database.prepare(sql).all(...values) };
+        const before = aggregateChanges ? totalChanges() : 0;
+        const results = database.prepare(sql).all(...values);
+        return aggregateChanges
+          ? { results, meta: { changes: totalChanges() - before } }
+          : { results };
       },
       async run() {
+        const before = aggregateChanges ? totalChanges() : 0;
         const result = database.prepare(sql).run(...values);
         return {
           meta: {
             last_row_id: Number(result.lastInsertRowid),
-            changes: Number(result.changes),
+            changes: aggregateChanges
+              ? totalChanges() - before
+              : Number(result.changes),
           },
         };
       },

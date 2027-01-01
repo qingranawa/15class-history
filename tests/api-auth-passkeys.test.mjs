@@ -214,3 +214,40 @@ for (const root of ["../worker/src/auth/", "../functions/_lib/auth/"]) {
     }
   });
 }
+
+test("isolated D1 preserves RETURNING rows with trigger-inclusive change counts", async () => {
+  const db = new IsolatedD1({ aggregateChanges: true });
+  try {
+    db.database.exec(`
+      CREATE TABLE item (id TEXT PRIMARY KEY, owner INTEGER NOT NULL);
+      CREATE TABLE tally (count INTEGER NOT NULL);
+      INSERT INTO tally VALUES(0);
+      CREATE TRIGGER item_insert AFTER INSERT ON item
+      BEGIN UPDATE tally SET count=count+1; END;
+    `);
+    const insert = (id, owner, allowed) =>
+      db
+        .prepare(
+          "INSERT INTO item SELECT ?,? WHERE ?=1 ON CONFLICT(id) DO NOTHING RETURNING id,owner",
+        )
+        .bind(id, owner, allowed)
+        .all();
+    const inserted = await insert("synthetic-id", 31, 1);
+    assert.deepEqual(
+      inserted.results.map((row) => ({ ...row })),
+      [{ id: "synthetic-id", owner: 31 }],
+    );
+    assert.equal(inserted.meta.changes, 2);
+    assert.deepEqual(await insert("synthetic-id", 31, 1), {
+      results: [],
+      meta: { changes: 0 },
+    });
+    assert.deepEqual(await insert("not-inserted", 31, 0), {
+      results: [],
+      meta: { changes: 0 },
+    });
+    assert.equal(db.database.prepare("SELECT count FROM tally").get().count, 1);
+  } finally {
+    db.close();
+  }
+});
