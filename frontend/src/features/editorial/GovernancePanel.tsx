@@ -16,7 +16,7 @@ import { useSave } from "./record-workspace-common";
 
 import { isGovernanceLeader } from "./GovernanceRevisionFields";
 
-const requestSchema = z.object({
+export const governanceRequestSchema = z.object({
   id: z.string(),
   operation: z.enum(["revise", "delete", "publish"]),
   status: z.enum([
@@ -42,10 +42,10 @@ const requestSchema = z.object({
     .enum(["confirmed", "requires_revision", "not_confirmed"])
     .nullish(),
 });
-const schema = z.object({ items: z.array(requestSchema) });
-type Request = z.infer<typeof requestSchema>;
+const schema = z.object({ items: z.array(governanceRequestSchema) });
+type Request = z.infer<typeof governanceRequestSchema>;
 
-const states = {
+export const governanceStates = {
   pending: "待独立审定",
   approved: "审定通过 · 待执行",
   rejected: "未通过",
@@ -78,7 +78,7 @@ const fields: Record<string, string> = {
   relatedCharacterIds: "关联人物",
   relatedRecordIds: "关联史事",
 };
-function Candidate({
+export function GovernanceCandidate({
   item,
   current,
 }: {
@@ -111,6 +111,116 @@ function Candidate({
     </details>
   );
 }
+export function GovernanceDecisionForm({
+  base,
+  item,
+  reload,
+}: {
+  base: string;
+  item: Request;
+  reload: () => Promise<unknown>;
+}) {
+  const { write, markDirty } = useEditor();
+  const followUp = item.status === "follow_up_pending";
+  const collective = !!item.major_dispute || followUp;
+  const bound =
+    typeof item.execution_revision === "number" &&
+    typeof item.execution_sha256 === "string" &&
+    /^[a-f0-9]{64}$/i.test(item.execution_sha256);
+  return (
+    <SafeForm
+      dirty={markDirty}
+      label={
+        item.status === "follow_up_pending"
+          ? "登记正式后续审议"
+          : "登记审定结果"
+      }
+      save={async (data) => {
+        const reference = formValue(data, "decisionReference").trim();
+        if (
+          item.status === "pending" &&
+          !["approve", "reject"].includes(formValue(data, "action"))
+        )
+          throw new EditorialInputError("请选择明确审定结果。");
+        const outcome = formValue(data, "outcome");
+        if (followUp && (!bound || !Object.hasOwn(followUpLabels, outcome)))
+          throw new EditorialInputError(
+            "请选择实际后续审议结果并核实已执行修订。",
+          );
+        if (
+          !reference ||
+          !data.has("reviewConfirmed") ||
+          (collective && !data.has("collectiveConfirmed"))
+        )
+          throw new EditorialInputError("请填写真实审定依据并确认实际程序。");
+        await write(
+          base +
+            "/governance/" +
+            item.id +
+            (item.status === "follow_up_pending" ? "/follow-up" : "/review"),
+          "PUT",
+          {
+            ...(item.status === "pending"
+              ? { action: formValue(data, "action") }
+              : {
+                  outcome,
+                  execution_revision: item.execution_revision,
+                  execution_sha256: item.execution_sha256,
+                }),
+            decision_reference: reference,
+            review_confirmed: true,
+            collective_confirmed: data.has("collectiveConfirmed"),
+          },
+          item.revision,
+        );
+        await reload();
+      }}
+    >
+      {item.status === "pending" && (
+        <label>
+          审定结果
+          <Select name="action" defaultValue="unselected">
+            <option value="unselected" disabled>
+              请选择审定结果
+            </option>
+            <option value="approve">通过</option>
+            <option value="reject">不通过</option>
+          </Select>
+        </label>
+      )}
+      {followUp && (
+        <label>
+          后续审议结果
+          <Select name="outcome" defaultValue="unselected">
+            <option value="unselected" disabled>
+              请选择实际决定
+            </option>
+            {Object.entries(followUpLabels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </Select>
+        </label>
+      )}
+      <label>
+        实际决定或会议记录依据
+        <Input name="decisionReference" required maxLength={500} />
+      </label>
+      <label className="editorial-check">
+        <Checkbox name="reviewConfirmed" required />{" "}
+        已实际完成独立审查，并核实上述依据。
+      </label>
+      {collective && (
+        <label className="editorial-check">
+          <Checkbox name="collectiveConfirmed" required />{" "}
+          已实际完成委员会集体审议。
+        </label>
+      )}
+    </SafeForm>
+  );
+}
+
 export function GovernancePanel({
   base,
   revision,
@@ -351,7 +461,7 @@ export function GovernancePanel({
                 className="editorial-form__section"
               >
                 <h4>
-                  {operations[item.operation]} · {states[item.status]}
+                  {operations[item.operation]} · {governanceStates[item.status]}
                 </h4>
                 {!expired && item.reason && (
                   <p className="editorial-prose">{item.reason}</p>
@@ -382,7 +492,7 @@ export function GovernancePanel({
                     申请基准已过期，不再展示过期拟改内容；请重新申请。
                   </p>
                 ) : (
-                  <Candidate item={item} current={current} />
+                  <GovernanceCandidate item={item} current={current} />
                 )}
                 {followUp && !bound && (
                   <p role="alert">
@@ -393,116 +503,11 @@ export function GovernancePanel({
                   canReview &&
                   !expired &&
                   (!followUp || bound) && (
-                    <SafeForm
-                      dirty={markDirty}
-                      label={
-                        item.status === "follow_up_pending"
-                          ? "登记正式后续审议"
-                          : "登记审定结果"
-                      }
-                      save={async (data) => {
-                        const reference = formValue(
-                          data,
-                          "decisionReference",
-                        ).trim();
-                        if (
-                          item.status === "pending" &&
-                          !["approve", "reject"].includes(
-                            formValue(data, "action"),
-                          )
-                        )
-                          throw new EditorialInputError("请选择明确审定结果。");
-                        const outcome = formValue(data, "outcome");
-                        if (
-                          followUp &&
-                          (!bound || !Object.hasOwn(followUpLabels, outcome))
-                        )
-                          throw new EditorialInputError(
-                            "请选择实际后续审议结果并核实已执行修订。",
-                          );
-                        if (
-                          !reference ||
-                          !data.has("reviewConfirmed") ||
-                          (collective && !data.has("collectiveConfirmed"))
-                        )
-                          throw new EditorialInputError(
-                            "请填写真实审定依据并确认实际程序。",
-                          );
-                        await write(
-                          base +
-                            "/governance/" +
-                            item.id +
-                            (item.status === "follow_up_pending"
-                              ? "/follow-up"
-                              : "/review"),
-                          "PUT",
-                          {
-                            ...(item.status === "pending"
-                              ? { action: formValue(data, "action") }
-                              : {
-                                  outcome,
-                                  execution_revision: item.execution_revision,
-                                  execution_sha256: item.execution_sha256,
-                                }),
-                            decision_reference: reference,
-                            review_confirmed: true,
-                            collective_confirmed: data.has(
-                              "collectiveConfirmed",
-                            ),
-                          },
-                          item.revision,
-                        );
-                        await reload();
-                      }}
-                    >
-                      {item.status === "pending" && (
-                        <label>
-                          审定结果
-                          <Select name="action" defaultValue="unselected">
-                            <option value="unselected" disabled>
-                              请选择审定结果
-                            </option>
-                            <option value="approve">通过</option>
-                            <option value="reject">不通过</option>
-                          </Select>
-                        </label>
-                      )}
-                      {followUp && (
-                        <label>
-                          后续审议结果
-                          <Select name="outcome" defaultValue="unselected">
-                            <option value="unselected" disabled>
-                              请选择实际决定
-                            </option>
-                            {Object.entries(followUpLabels).map(
-                              ([key, label]) => (
-                                <option key={key} value={key}>
-                                  {label}
-                                </option>
-                              ),
-                            )}
-                          </Select>
-                        </label>
-                      )}
-                      <label>
-                        实际决定或会议记录依据
-                        <Input
-                          name="decisionReference"
-                          required
-                          maxLength={500}
-                        />
-                      </label>
-                      <label className="editorial-check">
-                        <Checkbox name="reviewConfirmed" required />{" "}
-                        已实际完成独立审查，并核实上述依据。
-                      </label>
-                      {collective && (
-                        <label className="editorial-check">
-                          <Checkbox name="collectiveConfirmed" required />{" "}
-                          已实际完成委员会集体审议。
-                        </label>
-                      )}
-                    </SafeForm>
+                    <GovernanceDecisionForm
+                      base={base}
+                      item={item}
+                      reload={reload}
+                    />
                   )}
                 {item.status === "approved" &&
                   canExecute &&

@@ -138,13 +138,13 @@ for (const [name, load] of [
             rev,
             201,
           );
-        const review = async (base, governance, user) =>
+        const review = async (base, governance, user, action = "approve") =>
           mutation(
             "PUT",
             base + "/governance/" + governance.id + "/review",
             user,
             {
-              action: "approve",
+              action,
               decision_reference: "SYNTHETIC real decision fixture",
               review_confirmed: true,
               collective_confirmed: false,
@@ -158,6 +158,36 @@ for (const [name, load] of [
           { content: "SYNTHETIC reviewed" },
           1,
         );
+        const inbox = await call(
+          "GET",
+          "/api/records/governance-inbox?page=1&pageSize=20",
+          3,
+        );
+        assert.equal(inbox.status, 200);
+        const item = (await inbox.json()).items.find(
+          (entry) => entry.item.id === change.id,
+        );
+        assert.equal(item.targetId, 10);
+        assert.equal(item.canReview, true);
+        assert.equal(item.item.status, "pending");
+        const owner = await call("GET", "/api/records/governance-inbox", 4);
+        assert.equal(owner.status, 200);
+        assert.equal(
+          (await owner.json()).items.find(
+            (entry) => entry.item.id === change.id,
+          ).canReview,
+          false,
+        );
+        assert.equal(
+          (await call("GET", "/api/records/governance-inbox", 2)).status,
+          403,
+        );
+        assert.equal(
+          (await call("GET", "/api/records/governance-inbox?pageSize=1000", 3))
+            .status,
+          400,
+        );
+        assert.equal(revision(), 1);
         assert.equal(
           (
             await call(
@@ -174,6 +204,33 @@ for (const [name, load] of [
             )
           ).status,
           403,
+        );
+        const rejected = await request(
+          "/api/records/10",
+          4,
+          "revise",
+          { content: "SYNTHETIC rejected proposal" },
+          1,
+        );
+        const rejection = await review(
+          "/api/records/10",
+          rejected,
+          3,
+          "reject",
+        );
+        assert.equal(rejection.status, "rejected");
+        assert.equal(approved(), "SYNTHETIC old");
+        assert.equal(revision(), 1);
+        const afterRejection = await call(
+          "GET",
+          "/api/records/governance-inbox",
+          3,
+        );
+        assert.equal(afterRejection.status, 200);
+        assert.ok(
+          !(await afterRejection.json()).items.some(
+            (entry) => entry.item.id === rejected.id,
+          ),
         );
         await review("/api/records/10", change, 3);
         assert.equal(

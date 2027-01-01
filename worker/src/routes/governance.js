@@ -3,6 +3,8 @@ import {
   withAuth,
   requireRecordAccessLevel,
   requireAccessLevel,
+  getRecordAccessLevel,
+  getAccessLevel,
 } from "../middleware.js";
 import { verifiedEditorialRightsDecision } from "./rights.js";
 
@@ -240,6 +242,80 @@ async function listing(env, target, id, u, live) {
       .all()
   ).results.map((row) => projection(row, live, liveHash));
 }
+// Central governance inbox uses the exact existing reviewer and target-read
+// authority. It never executes a requested change or upgrades the caller.
+export async function handleGovernanceInbox(request, env) {
+  const a = await withAuth(request, env);
+  if (a.error) return errorResponse(a.error, a.status);
+  const u = a.user;
+  if (a.credentialType === "plugin" || !exactRole(u, reviewedRoles))
+    return errorResponse("正式审议须获准的本人网站会话", 403);
+  const params = new URL(request.url).searchParams;
+  const page = Number(params.get("page") ?? "1"),
+    pageSize = Number(params.get("pageSize") ?? "20");
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    page > 1000 ||
+    !Number.isSafeInteger(pageSize) ||
+    pageSize < 1 ||
+    pageSize > 50
+  )
+    return errorResponse("待审议分页参数无效", 400);
+  const recordLevel = getRecordAccessLevel(u, request),
+    memberLevel = getAccessLevel(u);
+  const sql = `SELECT * FROM (
+    SELECT g.* FROM editorial_governance g JOIN records r ON r.id=g.target_id AND g.target_type='record'
+      WHERE r.access_level<=?
+    UNION ALL SELECT g.* FROM editorial_governance g JOIN record_versions v ON v.id=g.target_id AND g.target_type='record_version' JOIN records r ON r.id=v.record_id
+      WHERE v.is_original=0 AND v.access_level<=? AND r.access_level<=?
+    UNION ALL SELECT g.* FROM editorial_governance g JOIN committee_history c ON c.id=g.target_id AND g.target_type='committee_history'
+      WHERE c.deleted_at IS NULL AND c.access_level<=?
+  ) AS authorized WHERE status IN ('pending','approved','follow_up_pending')`;
+  const binds = [recordLevel, recordLevel, recordLevel, memberLevel];
+  const result = await env.DB.batch([
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM (${sql})`).bind(...binds),
+    env.DB.prepare(
+      sql + " ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+    ).bind(...binds, pageSize, (page - 1) * pageSize),
+  ]);
+  const total = Number(result[0].results[0].n),
+    items = [];
+  for (const row of result[1].results) {
+    const target = Object.values(targets).find(
+      (t) => t.kind === row.target_type,
+    );
+    if (!target) continue;
+    const live = await current(env.DB, target, row.target_id);
+    if (!live || !allowedRead(target, u, live, request)) continue;
+    const item = projection(row, live, await digest(live));
+    const independent = row.requester_id !== u.id;
+    const canReview =
+      independent &&
+      (item.status === "pending"
+        ? (row.operation !== "publish" || live.author_id !== u.id) &&
+          (!(row.operation === "delete" || row.major_dispute) ||
+            exactRole(u, leaders))
+        : item.status === "follow_up_pending" && row.reviewer_id !== u.id);
+    items.push({
+      targetType: target.kind,
+      targetId: Number(row.target_id),
+      title: String(live.title ?? live.name ?? "审议事项"),
+      parentRecordId:
+        target.kind === "record_version" ? Number(live.record_id) : null,
+      currentRevision: Number(live.revision),
+      currentAccessLevel: Number(live.access_level || 0),
+      canReview,
+      item,
+    });
+  }
+  return jsonResponse(
+    { items, page, pageSize, total, hasMore: page * pageSize < total },
+    200,
+    { "Cache-Control": "private, no-store" },
+  );
+}
+
 async function governanceOperation(request, env, route, a) {
   const { target, id, requestId, action } = route,
     u = a.user,
