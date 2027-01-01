@@ -16,6 +16,36 @@
 .rights-pagination p {
   color: var(--muted-foreground);
 }
+.rights-own-submissions {
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-block-start: 1rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.rights-own-submissions__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+.rights-own-submissions__list li > div {
+  min-width: 0;
+}
+.rights-own-submissions h2 {
+  font-weight: 650;
+}
+.rights-own-submissions__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rights-own-submissions__list li {
+  padding-block: 0.65rem;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
 .rights-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
