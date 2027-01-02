@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type SyntheticEvent,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { createPortal } from "react-dom";
+import { Dialog } from "@/components/ui/dialog";
 import { Feather } from "lucide-react";
 import { createApiClient, ApiError } from "@/api/client";
 import { useSession } from "@/session/session-context";
@@ -77,6 +85,9 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
   const [age, setAge] = useState<"unknown" | "adult" | "minor">("unknown");
   const [consent, setConsent] = useState(false);
   const [acceptedNotice, setAcceptedNotice] = useState("");
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const focusRequested = useRef(false);
   const [draft, setDraft] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -124,7 +135,37 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
     !mine.isError &&
     mine.data?.can_post === true;
   const notice = publicList?.notice_version ?? "";
-  const consentCurrent = consent && acceptedNotice === notice && !!notice;
+  const consentCurrent =
+    !confirmationOpen && consent && acceptedNotice === notice && !!notice;
+
+  function closeConfirmation() {
+    setConfirmationOpen(false);
+    setAge("unknown");
+    setConsent(false);
+    setAcceptedNotice("");
+  }
+
+  function confirmEligibility() {
+    if (
+      !permitted ||
+      age !== "adult" ||
+      !consent ||
+      acceptedNotice !== notice ||
+      !notice ||
+      !publicList?.privacy_notice
+    )
+      return;
+    focusRequested.current = true;
+    setAcceptedNotice(notice);
+    setConfirmationOpen(false);
+  }
+
+  useEffect(() => {
+    if (confirmationOpen || !consentCurrent || !focusRequested.current) return;
+    focusRequested.current = false;
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [confirmationOpen, consentCurrent]);
 
   useEffect(() => {
     const operation = () => {
@@ -143,6 +184,8 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
       (notice && acceptedNotice && acceptedNotice !== notice)
     ) {
       setConsent(false);
+      setAge("unknown");
+      setConfirmationOpen(false);
       setDraft("");
       retry.current = null;
     }
@@ -251,8 +294,12 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!permitted || age !== "adult" || !consentCurrent || !draft.trim())
+    if (!permitted || busy) return;
+    if (age !== "adult" || !consentCurrent) {
+      setConfirmationOpen(true);
       return;
+    }
+    if (!draft.trim()) return;
     const result = await mutate(endpoint, {
       record_id: record,
       text: draft.trim(),
@@ -338,6 +385,7 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
                   <label>
                     评论内容
                     <Textarea
+                      ref={inputRef}
                       name="comment"
                       value={draft}
                       onChange={(event) => setDraft(event.currentTarget.value)}
@@ -353,14 +401,9 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
                     type="submit"
                     variant="outline"
                     className="archive-comment-submit"
-                    disabled={
-                      busy ||
-                      age !== "adult" ||
-                      !consentCurrent ||
-                      !draft.trim()
-                    }
+                    disabled={busy || (consentCurrent && !draft.trim())}
                   >
-                    {busy ? "提交中…" : "提交评论"}
+                    {busy ? "提交中…" : "发布评论"}
                   </Button>
                 </form>
                 <p
@@ -368,42 +411,8 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
                   className="archive-local-comments__storage-note"
                 >
                   署名由服务端生成，不公开账户真实姓名。请勿填写他人个人信息。
-                  {!consentCurrent && " 请先完成下方确认，再输入评论。"}
+                  {!consentCurrent && " 首次点击发布评论时完成必要确认。"}
                 </p>
-                <fieldset
-                  className="archive-comment-eligibility"
-                  disabled={busy}
-                >
-                  <legend>提交前确认</legend>
-                  <label>
-                    <Input
-                      type="radio"
-                      name="comment-age"
-                      checked={age === "adult"}
-                      onChange={() => setAge("adult")}
-                    />{" "}
-                    已满十四周岁
-                  </label>
-                  <label>
-                    <Input
-                      type="radio"
-                      name="comment-age"
-                      checked={age === "minor"}
-                      onChange={() => {
-                        setAge("minor");
-                        setConsent(false);
-                        setDraft("");
-                      }}
-                    />{" "}
-                    未满十四周岁或暂不确认
-                  </label>
-                </fieldset>
-                {age === "minor" && (
-                  <p>
-                    未获得经批准的监护同意流程前，不收集评论正文。仍可通过
-                    <Link to="/rights">权利保障</Link>联系依法处理相关事项。
-                  </p>
-                )}
                 {publicList.privacy_notice && (
                   <details className="archive-comment-notice">
                     <summary>评论信息处理说明</summary>
@@ -412,20 +421,106 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
                     </p>
                   </details>
                 )}
-                {age === "adult" && (
-                  <label className="archive-comment-consent">
-                    <Checkbox
-                      checked={consentCurrent}
-                      disabled={busy || !notice || !publicList.privacy_notice}
-                      onChange={(event) => {
-                        setConsent(event.currentTarget.checked);
-                        setAcceptedNotice(notice);
-                        if (!event.currentTarget.checked) setDraft("");
+                {confirmationOpen &&
+                  createPortal(
+                    <div
+                      {...{
+                        onCancel: (event: SyntheticEvent) =>
+                          event.stopPropagation(),
                       }}
-                    />{" "}
-                    已阅读并同意本次评论信息处理说明
-                  </label>
-                )}
+                    >
+                      <Dialog
+                        open
+                        onOpenChange={(open) => {
+                          if (!open) closeConfirmation();
+                        }}
+                        title="评论提交资格"
+                        description="确认后即可继续填写评论。"
+                      >
+                        <fieldset
+                          className="archive-comment-eligibility"
+                          disabled={busy}
+                        >
+                          <legend>提交前确认</legend>
+                          <label>
+                            <Input
+                              type="radio"
+                              name="comment-age"
+                              checked={age === "adult"}
+                              onChange={() => setAge("adult")}
+                            />{" "}
+                            已满十四周岁
+                          </label>
+                          <label>
+                            <Input
+                              type="radio"
+                              name="comment-age"
+                              checked={age === "minor"}
+                              onChange={() => {
+                                setAge("minor");
+                                setConsent(false);
+                                setDraft("");
+                              }}
+                            />{" "}
+                            未满十四周岁或暂不确认
+                          </label>
+                        </fieldset>
+                        {age === "minor" && (
+                          <p>
+                            未获得经批准的监护同意流程前，不收集评论正文。仍可通过
+                            <Link to="/rights">权利保障</Link>
+                            联系依法处理相关事项。
+                          </p>
+                        )}
+                        {publicList.privacy_notice && (
+                          <p className="archive-comment-notice-text">
+                            {publicList.privacy_notice}
+                          </p>
+                        )}
+                        {age === "adult" && (
+                          <label className="archive-comment-consent">
+                            <Checkbox
+                              checked={consent && acceptedNotice === notice}
+                              disabled={
+                                busy || !notice || !publicList.privacy_notice
+                              }
+                              onChange={(event) => {
+                                setConsent(event.currentTarget.checked);
+                                setAcceptedNotice(
+                                  event.currentTarget.checked ? notice : "",
+                                );
+                              }}
+                            />{" "}
+                            已阅读并同意本次评论信息处理说明
+                          </label>
+                        )}
+                        <div className="archive-comment-confirm-actions">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={closeConfirmation}
+                          >
+                            取消
+                          </Button>
+                          <Button
+                            type="button"
+                            disabled={
+                              !permitted ||
+                              age !== "adult" ||
+                              !consent ||
+                              acceptedNotice !== notice ||
+                              !notice ||
+                              !publicList.privacy_notice
+                            }
+                            onClick={confirmEligibility}
+                          >
+                            继续填写
+                          </Button>
+                        </div>
+                      </Dialog>
+                    </div>,
+                    document.body,
+                  )}
               </>
             )}
             {error && <p role="alert">{error}</p>}

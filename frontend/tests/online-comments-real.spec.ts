@@ -102,16 +102,19 @@ test("real browser/Worker/D1: author registers, independent reviewer approves, p
     const readerPath = "/?view=zhengshi&readingRecord=10";
     await author.goto(readerPath);
     const note = author.getByRole("region", { name: "雁过留声" });
-    await expect(note.getByLabel("已满十四周岁")).toBeVisible({
+    await expect(note.getByRole("button", { name: "发布评论" })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(note.getByLabel("评论内容")).toBeDisabled();
-    await note.getByLabel("未满十四周岁或暂不确认").check();
-    await expect(note.getByLabel("评论内容")).toBeDisabled();
-    await note.getByLabel("已满十四周岁").check();
-    await note.getByLabel("已阅读并同意本次评论信息处理说明").check();
+    await expect(author.locator("textarea[name=comment]")).toBeDisabled();
+    await note.getByRole("button", { name: "发布评论" }).click();
+    const confirmation = author.getByRole("dialog", { name: "评论提交资格" });
+    await confirmation.getByLabel("未满十四周岁或暂不确认").check();
+    await expect(author.locator("textarea[name=comment]")).toBeDisabled();
+    await confirmation.getByLabel("已满十四周岁").check();
+    await confirmation.getByLabel("已阅读并同意本次评论信息处理说明").check();
+    await confirmation.getByRole("button", { name: "继续填写" }).click();
     await note.getByLabel("评论内容").fill(text);
-    await note.getByRole("button", { name: "提交评论" }).click();
+    await note.getByRole("button", { name: "发布评论" }).click();
     await expect(
       note.getByText("评论已提交，等待审核；尚未公开。"),
     ).toBeVisible({ timeout: 15_000 });

@@ -183,6 +183,7 @@ dialog.archive-reader {
 }
 .archive-reader-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted-foreground); font-size: .82rem; }
 .archive-reader-meta span + span::before { content: "·"; margin-inline-end: 10px; color: var(--border); }
+.archive-reader-supplements { min-inline-size: 0; inline-size: 100%; }
 .archive-reader :is(.archive-notes, .archive-relations, .archive-record-people) {
   margin-top: 26px;
   padding-top: 18px;
