@@ -171,7 +171,14 @@ export async function handleMcpDevice(request, env, path) {
   if (!code || !["GET", "POST"].includes(request.method))
     return privateError("路由不存在", 404);
   const auth = await withAuth(request, env);
-  if (auth.error) return privateError(auth.error, auth.status);
+  if (auth.error)
+    return auth.code === "REAUTH_REQUIRED" &&
+      auth.purpose === "mcp_authorization"
+      ? privateJson(
+          { error: auth.error, code: auth.code, purpose: auth.purpose },
+          auth.status,
+        )
+      : privateError(auth.error, auth.status);
   if (auth.credentialType === "plugin")
     return privateError("必须登录网站账户", 403);
   const row = await env.DB.prepare(

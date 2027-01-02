@@ -11,6 +11,7 @@ import {
 import { jsonResponse, errorResponse, parseBody } from "../utils.js";
 import {
   centralSessionActive,
+  passkeyCredentialStage,
   readInteractiveSession,
   revokeInteractiveSession,
   revokeOtherSessions,
@@ -26,6 +27,30 @@ import {
   interactivePolicyPermits,
   completeVerifiedAuthentication,
 } from "./session-policy.js";
+// Only already-completed events have a successful result. A request to
+// enroll is pending, and unknown event types are recorded without a verdict.
+const completedSecurityEvents = new Set([
+  "session_created",
+  "session_revoked",
+  "other_sessions_revoked",
+  "reauthenticated",
+  "enrollment_consumed",
+  "password_changed",
+  "password_reset",
+  "passkey_registered",
+  "passkey_renamed",
+  "passkey_revoked",
+  "totp_enabled",
+  "totp_disabled",
+  "totp_recovered",
+  "recovery_code_used",
+  "recovery_codes_regenerated",
+  "email_changed",
+  "email_verified",
+  "social_linked",
+  "social_unlinked",
+]);
+
 export async function handleSessionRoutes(request, env, path) {
   const method = request.method;
   if (path === "/api/auth/capabilities" && method === "GET")
@@ -52,9 +77,17 @@ export async function handleSessionRoutes(request, env, path) {
     )
       return errorResponse("认证用途无效", 400);
     const policy = await getAuthenticationPolicy(env, user);
+    // A passkey ceremony is available only on its approved relying-party origin.
+    // Do not present a method the existing server verification route cannot use.
+    const passkeyAvailable =
+      policy.passkeyCount > 0 &&
+      new URL(request.url).origin === "https://history.qingran.vip" &&
+      (await passkeyCredentialStage(env)).available;
     const methods = policy.staffStrongRequired
-      ? ["passkey"]
-      : ["password", ...(policy.passkeyCount ? ["passkey"] : [])];
+      ? passkeyAvailable
+        ? ["passkey"]
+        : []
+      : ["password", ...(passkeyAvailable ? ["passkey"] : [])];
     const transaction = await createAuthTransaction(env, {
       userId: user.id,
       sessionId: session.id,
@@ -176,13 +209,25 @@ export async function handleSessionRoutes(request, env, path) {
       env,
       "credential_change",
     );
-    if (recent.error || session.assurance === "single")
+    // A single-factor sign-in session cannot become a trusted-device
+    // registration by repeating recent confirmation. Ask for a fresh strong
+    // login instead of presenting an impossible reauthentication loop.
+    if (session.assurance === "single")
       return jsonResponse(
         {
-          error: "可信设备登记需要近期多因素身份确认",
-          code: "REAUTH_REQUIRED",
+          error: "请使用已登记的强认证方式重新登录后登记可信设备",
+          code: "STRONG_SESSION_REQUIRED",
         },
-        401,
+        403,
+      );
+    if (recent.error)
+      return jsonResponse(
+        {
+          error: recent.error,
+          code: recent.code,
+          purpose: "credential_change",
+        },
+        recent.status || 401,
       );
     const body = await parseBody(request);
     if (
@@ -221,7 +266,11 @@ export async function handleSessionRoutes(request, env, path) {
     );
     if (recent.error)
       return jsonResponse(
-        { error: recent.error, code: recent.code },
+        {
+          error: recent.error,
+          code: recent.code,
+          purpose: "credential_change",
+        },
         recent.status,
       );
     const result = await env.DB.prepare(
@@ -294,11 +343,33 @@ export async function handleSessionRoutes(request, env, path) {
     );
   }
   if (path === "/api/auth/security-events" && method === "GET") {
-    const result = await env.DB.prepare(
-      "SELECT id,type,created_at FROM auth_security_events WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 100",
+    const params = new URL(request.url).searchParams;
+    const limit = params.has("limit") ? Number(params.get("limit")) : 20;
+    const cursor = params.get("cursor");
+    const bound = cursor?.match(/^(\d{1,12}):([a-f0-9-]{36})$/i);
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      (cursor !== null && (!bound || !Number.isSafeInteger(Number(bound[1]))))
     )
-      .bind(user.id)
+      return errorResponse("安全活动分页参数无效", 400);
+    const values = [user.id];
+    if (bound) values.push(Number(bound[1]), Number(bound[1]), bound[2]);
+    values.push(limit + 1);
+    // Only the owner's events and their own associated session metadata.
+    // An absent or historical session label remains unknown, never inferred.
+    const result = await env.DB.prepare(
+      `SELECT e.id,e.type,e.method,e.created_at,s.device_label,s.methods
+       FROM auth_security_events e
+       LEFT JOIN auth_sessions s ON s.id=e.session_id AND s.user_id=e.user_id
+       WHERE e.user_id=? ${bound ? "AND (e.created_at<? OR (e.created_at=? AND e.id<?))" : ""}
+       ORDER BY e.created_at DESC,e.id DESC LIMIT ?`,
+    )
+      .bind(...values)
       .all();
+    const rows = result.results.slice(0, limit);
+    const last = rows.at(-1);
     let notices = new Map();
     try {
       notices = new Map(
@@ -311,15 +382,37 @@ export async function handleSessionRoutes(request, env, path) {
       // Read compatibility before additive migration.
     }
     return jsonResponse({
-      items: result.results.map((row) => ({
-        id: row.id,
-        kind: row.type,
-        ...(notices.has(row.id) ? { noticeStatus: notices.get(row.id) } : {}),
-        createdAt: row.created_at,
-        deviceLabel: null,
-        result: "success",
-      })),
-      nextCursor: null,
+      items: rows.map((row) => {
+        let methods = [];
+        if (row.type === "session_created" && row.methods) {
+          try {
+            const saved = JSON.parse(row.methods);
+            if (Array.isArray(saved))
+              methods = saved.filter((value) => typeof value === "string");
+          } catch {
+            // Historical or malformed metadata is not reliable.
+          }
+        }
+        return {
+          id: row.id,
+          kind: row.type,
+          method: typeof row.method === "string" ? row.method : null,
+          methods,
+          ...(notices.has(row.id) ? { noticeStatus: notices.get(row.id) } : {}),
+          createdAt: row.created_at,
+          deviceLabel: row.device_label ?? null,
+          result:
+            row.type === "enrollment_started"
+              ? "pending"
+              : completedSecurityEvents.has(row.type)
+                ? "success"
+                : "recorded",
+        };
+      }),
+      nextCursor:
+        result.results.length > limit && last
+          ? last.created_at + ":" + last.id
+          : null,
     });
   }
   return errorResponse("功能尚未配置", 403);

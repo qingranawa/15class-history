@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/controls";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
-import { KeyRound, Mail } from "lucide-react";
+import { ArrowLeft, KeyRound, Mail } from "lucide-react";
 import { z } from "zod/mini";
 import {
   transactionSchema,
@@ -19,6 +19,7 @@ const guest = createApiClient();
 type Mode = "email" | "recovery";
 export default function SignInMethods({
   capabilities,
+  headingId,
   onOutcome,
   onMode,
   active,
@@ -27,6 +28,7 @@ export default function SignInMethods({
   username,
 }: {
   capabilities: Capabilities | null;
+  headingId: string;
   onOutcome: (outcome: AuthOutcome) => Promise<void>;
   onMode: (mode: Mode | null) => void;
   active: boolean;
@@ -46,8 +48,20 @@ export default function SignInMethods({
     [seconds, setSeconds] = useState(0);
   const operation = useRef<AbortController | null>(null),
     onOutcomeRef = useRef(onOutcome);
+  const stageHeading = useRef<HTMLHeadingElement>(null);
+  const nativeCancel = useRef<(() => void) | null>(null);
+  const [nativePending, setNativePending] = useState(false);
+  useEffect(() => {
+    if (mode) stageHeading.current?.focus();
+  }, [mode, transaction, resetProof]);
   onOutcomeRef.current = onOutcome;
-  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(
+    () => () => {
+      operation.current?.abort();
+      nativeCancel.current?.();
+    },
+    [],
+  );
   useEffect(() => {
     if (!active) operation.current?.abort();
   }, [active]);
@@ -113,6 +127,9 @@ export default function SignInMethods({
   }, [seconds]);
   function reset(next: Mode | null) {
     operation.current?.abort();
+    nativeCancel.current?.();
+    nativeCancel.current = null;
+    setNativePending(false);
     operation.current = null;
     setTransaction(null);
     setResetProof(null);
@@ -131,12 +148,27 @@ export default function SignInMethods({
     setNotice("");
     try {
       await action(controller.signal);
-    } catch {
-      if (!controller.signal.aborted)
-        setNotice("暂时无法完成验证，请检查输入或稍后重试。");
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const failure = error as {
+          name?: string;
+          status?: number;
+          code?: string;
+        };
+        setNotice(
+          failure.name === "NotAllowedError" ||
+            failure.code === "ERROR_CEREMONY_ABORTED"
+            ? "已取消设备确认，可重新尝试或继续使用密码。"
+            : failure.status === 429
+              ? "尝试过多，请稍后重试。"
+              : "暂时无法完成验证，请检查输入或稍后重试。",
+        );
+      }
     } finally {
       if (operation.current === controller) {
         operation.current = null;
+        nativeCancel.current = null;
+        setNativePending(false);
         setPending(false);
       }
     }
@@ -153,13 +185,17 @@ export default function SignInMethods({
         z.extend(transactionSchema, { options: z.unknown() }),
         json(username() ? { username: username() } : {}, signal),
       );
-      const { startAuthentication } = await import("@simplewebauthn/browser");
+      const sdk = await import("@simplewebauthn/browser");
       if (signal.aborted) return;
-      const response = await startAuthentication({
+      nativeCancel.current = () => sdk.WebAuthnAbortService.cancelCeremony();
+      setNativePending(true);
+      const response = await sdk.startAuthentication({
         optionsJSON: challenge.options as Parameters<
-          typeof startAuthentication
+          typeof sdk.startAuthentication
         >[0]["optionsJSON"],
       });
+      nativeCancel.current = null;
+      setNativePending(false);
       if (signal.aborted) return;
       await onOutcome(
         await guest.request(
@@ -247,7 +283,31 @@ export default function SignInMethods({
   if (mode)
     return (
       <div className="auth-method-panel">
-        <h2>{mode === "email" ? "邮箱验证码登录" : "账户恢复"}</h2>
+        <div className="auth-stage-heading">
+          <h2 id={headingId} ref={stageHeading} tabIndex={-1}>
+            {mode === "email" ? (
+              <Mail size={23} aria-hidden="true" />
+            ) : (
+              <KeyRound size={23} aria-hidden="true" />
+            )}
+            {resetProof
+              ? "设置新密码"
+              : transaction
+                ? "输入邮箱验证码"
+                : mode === "email"
+                  ? "邮箱验证码登录"
+                  : "恢复账户"}
+          </h2>
+          <p className="account-secondary">
+            {resetProof
+              ? "请选择新的安全密码，修改后需重新登录。"
+              : transaction
+                ? "请输入发送到邮箱的验证码，以完成身份确认。"
+                : mode === "email"
+                  ? "使用已绑定且验证过的邮箱进行登录。"
+                  : "通过已验证邮箱确认身份，按账户安全策略继续恢复。"}
+          </p>
+        </div>
         {resetProof ? (
           <form
             className="account-form"
@@ -343,8 +403,14 @@ export default function SignInMethods({
             </Button>
           </form>
         )}
-        <Button type="button" variant="ghost" onClick={() => reset(null)}>
-          返回密码登录
+        <Button
+          type="button"
+          variant="ghost"
+          className="auth-stage-back"
+          disabled={pending}
+          onClick={() => reset(null)}
+        >
+          <ArrowLeft size={16} aria-hidden="true" /> 返回密码登录
         </Button>
         {pending && <LoadingState label="正在处理" />}
         {notice && (
@@ -365,7 +431,16 @@ export default function SignInMethods({
           onClick={() => void passkey()}
         >
           <KeyRound size={17} aria-hidden="true" />
-          使用通行密钥登录
+          {nativePending ? "等待设备确认…" : "使用通行密钥登录"}
+        </Button>
+      )}
+      {nativePending && (
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => nativeCancel.current?.()}
+        >
+          取消设备确认
         </Button>
       )}
       {capabilities.emailOtp && !admin && (

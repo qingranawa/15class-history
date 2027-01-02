@@ -15,7 +15,7 @@
     "preview": "vite preview --host 127.0.0.1 --strictPort",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "check:ui-components": "node scripts/check-ui-components.mjs",
-    "test:unit": "node --test --test-reporter=spec scripts/scan-artifact.test.mjs scripts/minify-vite-manifest.test.mjs scripts/component-smoke.test.mjs scripts/performance-graph.test.mjs scripts/performance-route-scope.test.mjs scripts/api-client.test.mjs scripts/session-manager.test.mjs scripts/public-home-contract.test.mjs scripts/session-restore-faults.test.mjs scripts/react-router-migration.test.mjs scripts/account-return-url.test.mjs",
+    "test:unit": "node --test --test-reporter=spec scripts/scan-artifact.test.mjs scripts/minify-vite-manifest.test.mjs scripts/component-smoke.test.mjs scripts/performance-graph.test.mjs scripts/performance-route-scope.test.mjs scripts/api-client.test.mjs scripts/session-manager.test.mjs scripts/public-home-contract.test.mjs scripts/session-restore-faults.test.mjs scripts/react-router-migration.test.mjs scripts/account-return-url.test.mjs scripts/sensitive-operation.test.mjs",
     "test:e2e": "playwright test",
     "test:preview": "node scripts/preview-smoke.mjs",
     "check:artifact": "node scripts/scan-artifact.mjs --verify && node scripts/check-react-only-artifact.mjs",

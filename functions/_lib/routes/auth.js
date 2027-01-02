@@ -272,7 +272,14 @@ export async function handleRegister(request, env) {
 /** PUT /api/auth/password —— 修改当前用户密码 */
 export async function handleChangePassword(request, env) {
   const auth = await withAuth(request, env);
-  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.error)
+    return auth.code === "REAUTH_REQUIRED" &&
+      auth.purpose === "credential_change"
+      ? jsonResponse(
+          { error: auth.error, code: auth.code, purpose: auth.purpose },
+          auth.status,
+        )
+      : errorResponse(auth.error, auth.status);
 
   const body = await parseBody(request);
   if (
@@ -339,6 +346,8 @@ export async function handleChangePassword(request, env) {
       await recordSecurityEvent(env, {
         userId: refreshed.id,
         type: "password_changed",
+        sessionId: auth.session?.id ?? null,
+        method: "password",
       });
     } catch {
       // Password mutation is already committed; do not report a false failure.
@@ -488,7 +497,14 @@ export async function handleActivateRosterIdentity(request, env) {
 /** Self-unbinding clears member authority, not the archive or a committee role. */
 export async function handleUnbindRosterIdentity(request, env) {
   const auth = await withAuth(request, env);
-  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.error)
+    return auth.code === "REAUTH_REQUIRED" &&
+      auth.purpose === "credential_change"
+      ? jsonResponse(
+          { error: auth.error, code: auth.code, purpose: auth.purpose },
+          auth.status,
+        )
+      : errorResponse(auth.error, auth.status);
   if (auth.credentialType === "plugin")
     return errorResponse("请通过网站账户办理身份解绑", 403);
   const body = await parseBody(request);

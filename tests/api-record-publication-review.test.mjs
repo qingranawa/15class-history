@@ -337,7 +337,8 @@ for (const [name, load] of [
           EDITORIAL_PUBLICATION_ROLES: '["Chairperson"]',
         };
         const app = await load();
-        const origin = "https://synthetic.example";
+        // Requests are dispatched directly to isolated handlers, never the network.
+        const origin = "https://history.qingran.vip";
         const call = async (method, path, headers, body, revision = 2) => {
           const request = new Request(origin + path, {
             method,
@@ -392,6 +393,7 @@ for (const [name, load] of [
           200,
         );
         env.AUTH_UNIFIED_ENABLED = "true";
+        env.AUTH_PASSKEY_ENABLED = "true";
         env.AUTH_REQUIRE_STAFF_STRONG_AUTH = "true";
         const issue = (userId, strong) =>
           createInteractiveSession(
@@ -474,7 +476,7 @@ for (const [name, load] of [
           { purpose: "publication" },
         );
         assert.equal(start.status, 200);
-        assert.deepEqual((await start.json()).methods, ["passkey"]);
+        assert.deepEqual((await start.json()).methods, []);
         await checkRequired();
         // The WebAuthn verifier's server-side outcome is represented by an
         // isolated credential fixture; physical authenticator verification is
@@ -484,6 +486,15 @@ for (const [name, load] of [
             "INSERT INTO auth_passkeys(id,user_id,credential_id,public_key,device_type,name,created_at) VALUES('synthetic-credential',1,'synthetic','synthetic','singleDevice','synthetic',?)",
           )
           .run(Math.floor(Date.now() / 1000));
+        const enrolledStart = await call(
+          "POST",
+          "/api/auth/reauth/start",
+          cookie(chair),
+          { purpose: "publication" },
+        );
+        assert.equal(enrolledStart.status, 200);
+        assert.deepEqual((await enrolledStart.json()).methods, ["passkey"]);
+        await checkRequired();
         const { completeVerifiedAuthentication } = await import(
           name === "Worker"
             ? "../worker/src/auth/session-policy.js"

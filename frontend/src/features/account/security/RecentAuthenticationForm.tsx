@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ComponentType,
+} from "react";
 import { z } from "zod/mini";
 import type { ApiClient, RecentProofPurpose } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/controls";
+import type { ConfirmationMethod } from "./sensitive-operation";
+
 import { PasswordInput } from "@/components/ui/password-input";
 import {
   json,
@@ -11,8 +19,8 @@ import {
   transactionSchema,
 } from "@/features/account/security/auth-ui-contract";
 
-// Only an actual server response can complete this confirmation. The form which
-// owns the publication is separate and must be submitted again by the user.
+// Only an actual server response can complete this confirmation. Callers that
+// own publication decisions keep their separate explicit submit step.
 const methodsSchema = z.extend(transactionSchema, {
   methods: z.array(z.string()),
 });
@@ -29,31 +37,68 @@ export default function RecentAuthenticationForm({
   label,
   description,
   failureNotice,
+  requiredMethod = "preferred",
+  MethodChoices,
 }: ReauthProps & {
   read: ApiClient["request"];
   label: string;
   description: string;
   failureNotice: string;
+  requiredMethod?: ConfirmationMethod;
+  MethodChoices?: ComponentType<{
+    methods: readonly string[];
+    selected: "passkey" | "password" | null;
+    disabled: boolean;
+    onSelect: (method: "passkey" | "password") => void;
+  }>;
 }) {
   const [transaction, setTransaction] = useState<z.infer<
     typeof methodsSchema
   > | null>(null);
   const [second, setSecond] = useState(false);
   const [preferPassword, setPreferPassword] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const autoStart = Boolean(MethodChoices);
+  const [busy, setBusy] = useState(autoStart);
   const [notice, setNotice] = useState("");
   const operation = useRef<AbortController | null>(null);
-  useEffect(() => () => operation.current?.abort(), []);
+  const startedPurpose = useRef<RecentProofPurpose | null>(null);
+  const beginAutomatically = useRef<() => void>(() => {});
+  beginAutomatically.current = () => void perform("", true);
+  useEffect(() => {
+    let disposed = false;
+    if (autoStart) {
+      // Defer only the challenge request. StrictMode's effect replay cancels the
+      // first queued callback; no authenticator or business action runs here.
+      queueMicrotask(() => {
+        if (!disposed && startedPurpose.current !== purpose)
+          beginAutomatically.current();
+      });
+    }
+    return () => {
+      disposed = true;
+      operation.current?.abort();
+      operation.current = null;
+    };
+  }, [autoStart, purpose]);
+  const methods = transaction?.methods || [];
+  const passkey = methods.includes("passkey") && requiredMethod !== "password";
+  const password = methods.includes("password") && requiredMethod !== "passkey";
   const method = second
     ? "totp"
-    : transaction?.methods.includes("passkey") &&
-        (!preferPassword || !transaction.methods.includes("password"))
+    : passkey && (!preferPassword || !password)
       ? "passkey"
-      : transaction?.methods.includes("password")
+      : password
         ? "password"
         : null;
-  async function run(event: FormEvent<HTMLFormElement>) {
+  function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (operation.current) return;
+    const form = event.currentTarget;
+    const proof = String(new FormData(form).get("proof") ?? "");
+    form.reset();
+    void perform(proof);
+  }
+  async function perform(proof: string, startOnly = false) {
     if (
       operation.current ||
       ![
@@ -65,10 +110,6 @@ export default function RecentAuthenticationForm({
       ].includes(purpose)
     )
       return;
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    const proof = String(data.get("proof") ?? "");
-    form.reset();
     const controller = new AbortController();
     operation.current = controller;
     setBusy(true);
@@ -79,7 +120,12 @@ export default function RecentAuthenticationForm({
       recentProofPurpose: purpose,
     });
     try {
-      if (!transaction) {
+      if (startOnly || !transaction) {
+        startedPurpose.current = purpose;
+        if (startOnly) {
+          setTransaction(null);
+          setSecond(false);
+        }
         const next = await read(
           "/api/auth/reauth/start",
           methodsSchema,
@@ -155,27 +201,80 @@ export default function RecentAuthenticationForm({
       if (!signal.aborted) setBusy(false);
     }
   }
+  const submitButton = (
+    <Button
+      className={MethodChoices ? "security-confirmation-submit" : undefined}
+      type="submit"
+      disabled={busy || (!!transaction && !method)}
+    >
+      {busy
+        ? autoStart && !transaction
+          ? "正在获取验证方式…"
+          : "正在确认…"
+        : !transaction
+          ? autoStart
+            ? "重试获取验证方式"
+            : "发起身份确认"
+          : MethodChoices
+            ? "继续验证"
+            : "确认身份"}
+      {MethodChoices && transaction && !busy && (
+        <span className="security-confirmation-arrow" aria-hidden="true" />
+      )}
+    </Button>
+  );
+  const cancelButton = (
+    <Button
+      type="button"
+      variant={MethodChoices ? "ghost" : "outline"}
+      aria-label={MethodChoices ? "取消身份确认" : undefined}
+      onClick={() => {
+        operation.current?.abort();
+        cancel();
+      }}
+    >
+      {MethodChoices ? "取消" : "取消身份确认"}
+    </Button>
+  );
   return (
     <form
-      className="editorial-form__section"
+      className={
+        MethodChoices
+          ? "editorial-form__section security-confirmation-form"
+          : "editorial-form__section"
+      }
       data-dirty-ignore
       onSubmit={run}
       aria-label={label}
     >
       <p>{description}</p>
-      {transaction &&
-        !second &&
-        transaction.methods.includes("passkey") &&
-        transaction.methods.includes("password") && (
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setPreferPassword(!preferPassword)}
-          >
-            {preferPassword ? "用通行密钥" : "改用密码"}
-          </Button>
-        )}
+      {!second &&
+        (MethodChoices
+          ? (passkey || password) && (
+              <MethodChoices
+                methods={methods.filter(
+                  (value) =>
+                    (value === "passkey" && passkey) ||
+                    (value === "password" && password),
+                )}
+                selected={
+                  method === "passkey" || method === "password" ? method : null
+                }
+                disabled={busy}
+                onSelect={(value) => setPreferPassword(value === "password")}
+              />
+            )
+          : passkey &&
+            password && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setPreferPassword(!preferPassword)}
+              >
+                {preferPassword ? "用通行密钥" : "改用密码"}
+              </Button>
+            ))}
 
       {transaction && method === "password" && (
         <label>
@@ -198,22 +297,27 @@ export default function RecentAuthenticationForm({
           />
         </label>
       )}
-      {transaction && method === "passkey" && <p>用已登记通行密钥确认。</p>}
+      {transaction && method === "passkey" && !MethodChoices && (
+        <p>用已登记通行密钥确认。</p>
+      )}
       {transaction && !method && <p role="alert">当前没有可用的认证方式。</p>}
       {notice && <p role="alert">{notice}</p>}
-      <Button type="submit" disabled={busy || (!!transaction && !method)}>
-        {busy ? "正在确认…" : !transaction ? "发起身份确认" : "确认身份"}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          operation.current?.abort();
-          cancel();
-        }}
-      >
-        取消身份确认
-      </Button>
+      {MethodChoices && (
+        <p className="security-confirmation-note">
+          身份验证本身不会更改您的安全设置。
+        </p>
+      )}
+      {MethodChoices ? (
+        <div className="security-confirmation-actions">
+          {cancelButton}
+          {submitButton}
+        </div>
+      ) : (
+        <>
+          {submitButton}
+          {cancelButton}
+        </>
+      )}
     </form>
   );
 }

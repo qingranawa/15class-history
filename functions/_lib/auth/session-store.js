@@ -128,6 +128,40 @@ export async function hashSecret(token) {
     .map((x) => x.toString(16).padStart(2, "0"))
     .join("");
 }
+// Browser-supplied information is informational, never a security factor.
+// Do not retain a raw user agent, version, IP address or inferred geography.
+export function sessionDeviceLabel(request) {
+  const ua = request?.headers?.get("User-Agent") || "";
+  if (!ua || ua.length > 512) return null;
+  const os = /(?:iPhone|iPad|iPod)/i.test(ua)
+    ? "iOS"
+    : /Android/i.test(ua)
+      ? "Android"
+      : /CrOS/i.test(ua)
+        ? "ChromeOS"
+        : /Windows NT/i.test(ua)
+          ? "Windows"
+          : /Macintosh|Mac OS X/i.test(ua)
+            ? "macOS"
+            : /Linux/i.test(ua)
+              ? "Linux"
+              : null;
+  const browser = /(?:Edg|EdgA|EdgiOS|Edge)\//i.test(ua)
+    ? "Edge"
+    : /(?:OPR|Opera|OPiOS)\//i.test(ua)
+      ? "Opera"
+      : /(?:Firefox|FxiOS)\//i.test(ua)
+        ? "Firefox"
+        : /(?:Chrome|CriOS)\//i.test(ua)
+          ? "Chrome"
+          : /Chromium\//i.test(ua)
+            ? "Chromium"
+            : /Version\/[^ ]+.*Safari\//i.test(ua)
+              ? "Safari"
+              : null;
+  return [os, browser].filter(Boolean).join(" · ") || null;
+}
+
 const sessionModel = (row) => ({
   id: row.id,
   authenticatedAt: row.authenticated_at,
@@ -156,7 +190,7 @@ export async function createInteractiveSession(
     expiresAt = createdAt + maxAge,
     idleExpiresAt = createdAt + 60 * 60;
   const row = await env.DB.prepare(
-    `INSERT INTO auth_sessions(id,user_id,token_hash,session_epoch,methods,assurance,authenticated_at,last_seen_at,expires_at,idle_expires_at,created_at) SELECT ?,id,?,session_epoch,?,?,?,?,?,?,? FROM users WHERE id=? AND session_epoch=? AND is_active=1 AND deleted_at IS NULL RETURNING *`,
+    `INSERT INTO auth_sessions(id,user_id,token_hash,session_epoch,methods,assurance,authenticated_at,last_seen_at,expires_at,idle_expires_at,created_at,device_label) SELECT ?,id,?,session_epoch,?,?,?,?,?,?,?,? FROM users WHERE id=? AND session_epoch=? AND is_active=1 AND deleted_at IS NULL RETURNING *`,
   )
     .bind(
       id,
@@ -168,6 +202,7 @@ export async function createInteractiveSession(
       expiresAt,
       idleExpiresAt,
       createdAt,
+      sessionDeviceLabel(request),
       userId,
       sessionEpoch,
     )

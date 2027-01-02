@@ -52,40 +52,56 @@ const validUsername = (value: string) =>
 function AuthLayout({
   children,
   navigation,
+  verification,
 }: {
   children: React.ReactNode;
   navigation?: React.ReactNode;
+  verification?: boolean;
 }) {
   const brandTitle = useId();
   return (
-    <main className="auth-layout editorial-auth" aria-labelledby={brandTitle}>
+    <main
+      className={`auth-layout editorial-auth${verification ? " editorial-auth--verification" : ""}`}
+      aria-labelledby={brandTitle}
+    >
       <header className="editorial-auth__mast">
-        {navigation ?? (
-          <Link className="auth-layout__back" to="/">
-            <ArrowLeft size={18} aria-hidden="true" /> 返回首页
-          </Link>
+        {verification ? (
+          <>
+            <h1 id={brandTitle}>{volumeIdentity.title}</h1>
+            <span>账户服务</span>
+          </>
+        ) : (
+          <>
+            {navigation ?? (
+              <Link className="auth-layout__back" to="/">
+                <ArrowLeft size={18} aria-hidden="true" /> 返回首页
+              </Link>
+            )}
+            <span>{volumeIdentity.verticalTitle} · 账户服务</span>
+          </>
         )}
-        <span>{volumeIdentity.verticalTitle} · 账户服务</span>
       </header>
       <div className="editorial-auth__spread">
-        <section className="editorial-auth__brand" aria-label="班史编纂理念">
-          <span className="editorial-auth__mark" aria-hidden="true" />
-          <p className="editorial-auth__eyebrow" lang="en">
-            THE EDITORIAL OFFICE
-          </p>
-          <p className="editorial-auth__title">
-            执笔记史，
-            <br />
-            以文存真<span>。</span>
-          </p>
-          <h1
-            className="editorial-auth__identity"
-            id={brandTitle}
-            aria-label={volumeIdentity.title}
-          >
-            {volumeIdentity.verticalTitle} · 账户服务
-          </h1>
-        </section>
+        {!verification && (
+          <section className="editorial-auth__brand" aria-label="班史编纂理念">
+            <span className="editorial-auth__mark" aria-hidden="true" />
+            <p className="editorial-auth__eyebrow" lang="en">
+              THE EDITORIAL OFFICE
+            </p>
+            <p className="editorial-auth__title">
+              执笔记史，
+              <br />
+              以文存真<span>。</span>
+            </p>
+            <h1
+              className="editorial-auth__identity"
+              id={brandTitle}
+              aria-label={volumeIdentity.title}
+            >
+              {volumeIdentity.verticalTitle} · 账户服务
+            </h1>
+          </section>
+        )}
         <div className="auth-layout__body">{children}</div>
       </div>
       <footer className="editorial-auth__colophon">
@@ -122,6 +138,7 @@ export function LoginPage({
   const [pending, setPending] = useState(false);
   const [prefill, setPrefill] = useState("");
   const [notice, setNotice] = useState<Notice | null>(null);
+  const staged = !!challenge || methodMode !== null;
 
   useEffect(() => {
     document.title =
@@ -169,6 +186,7 @@ export function LoginPage({
     const data = new FormData(form);
     const username = read(data, "username").trim();
     const password = read(data, "password");
+    if (tab === "login") setPrefill(username);
     data.delete("password");
     form.reset();
     setPending(true);
@@ -283,7 +301,10 @@ export function LoginPage({
   }
 
   return (
-    <AuthLayout navigation={renderNavigation?.(tab === "register")}>
+    <AuthLayout
+      verification={!!challenge}
+      navigation={renderNavigation?.(tab === "register")}
+    >
       <section
         className="login-page"
         aria-labelledby={
@@ -298,13 +319,17 @@ export function LoginPage({
         }
       >
         <div className="login-card">
-          <header className="login-brand">
-            <p className="editorial-auth__number">
-              <span lang="en">01 / ACCOUNT ACCESS</span>
-              <span>卷外事务</span>
-            </p>
-          </header>
-          {(mode === "admin" || snapshot.fault === "module") && (
+          {!challenge && (
+            <header className="login-brand">
+              <p className="editorial-auth__number">
+                <span lang="en">
+                  {staged ? "02 / SECURITY CHECK" : "01 / ACCOUNT ACCESS"}
+                </span>
+                <span>卷外事务</span>
+              </p>
+            </header>
+          )}
+          {((mode === "admin" && !staged) || snapshot.fault === "module") && (
             <SessionNotice />
           )}
           {snapshot.status === "restoring" && !snapshot.fault ? (
@@ -317,204 +342,217 @@ export function LoginPage({
                   <Link to={target}>继续访问</Link>
                 </p>
               )}
-              <Tabs
-                value={tab}
-                onValueChange={(next) => choose(next as Tab)}
-                ariaLabel="账户操作"
-              >
-                <TabsList className="login-tabs">
-                  {tabs.map(([name, label]) => (
-                    <TabsTrigger key={name} value={name} disabled={pending}>
-                      <span id={name === tab ? `${id}-title` : undefined}>
-                        {mode === "admin" ? "管理登录" : `${label}账户`}
-                      </span>
-                      {name !== tab && (
-                        <ArrowUpRight size={14} aria-hidden="true" />
-                      )}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                <p className="account-secondary">
-                  {mode === "admin"
-                    ? "登录管理工作台，继续班史编纂。"
-                    : tab === "register"
-                      ? "注册账户，开启你的班史之旅。"
-                      : "欢迎回到十五班史记。"}
-                </p>
-                {tabs.map(([name]) => (
-                  <TabsContent
-                    key={name}
-                    value={name}
-                    className="login-tab-panel"
-                    ref={tab === name ? panel : undefined}
-                  >
-                    {tab === name && (
-                      <>
-                        {!challenge && !methodMode && (
-                          <form
-                            className="account-form"
-                            method="post"
-                            onSubmit={(event) => {
-                              void submit(event);
-                            }}
-                          >
-                            <fieldset disabled={pending}>
-                              <label>
-                                <span className="editorial-auth__field-title">
-                                  用户名{" "}
-                                  <span lang="en" aria-hidden="true">
-                                    USERNAME
+              {!staged && (
+                <Tabs
+                  value={tab}
+                  onValueChange={(next) => choose(next as Tab)}
+                  ariaLabel="账户操作"
+                >
+                  <TabsList className="login-tabs">
+                    {tabs.map(([name, label]) => (
+                      <TabsTrigger key={name} value={name} disabled={pending}>
+                        <span id={name === tab ? `${id}-title` : undefined}>
+                          {mode === "admin" ? "管理登录" : `${label}账户`}
+                        </span>
+                        {name !== tab && (
+                          <ArrowUpRight size={14} aria-hidden="true" />
+                        )}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                  <p className="account-secondary">
+                    {mode === "admin"
+                      ? "登录管理工作台，继续班史编纂。"
+                      : tab === "register"
+                        ? "注册账户，开启你的班史之旅。"
+                        : "欢迎回到十五班史记。"}
+                  </p>
+                  {tabs.map(([name]) => (
+                    <TabsContent
+                      key={name}
+                      value={name}
+                      className="login-tab-panel"
+                      ref={tab === name ? panel : undefined}
+                    >
+                      {tab === name && (
+                        <>
+                          {
+                            <form
+                              className="account-form"
+                              method="post"
+                              onSubmit={(event) => {
+                                void submit(event);
+                              }}
+                            >
+                              <fieldset disabled={pending}>
+                                <label>
+                                  <span className="editorial-auth__field-title">
+                                    用户名{" "}
+                                    <span lang="en" aria-hidden="true">
+                                      USERNAME
+                                    </span>
                                   </span>
-                                </span>
-                                <Input
-                                  aria-label="用户名"
-                                  name="username"
-                                  type="text"
-                                  placeholder="请输入用户名"
-                                  autoComplete={
-                                    tab === "login" && capabilities?.passkey
-                                      ? "username webauthn"
-                                      : "username"
-                                  }
-                                  autoCapitalize="none"
-                                  spellCheck={false}
-                                  minLength={tab === "login" ? undefined : 2}
-                                  maxLength={50}
-                                  defaultValue={tab === "login" ? prefill : ""}
-                                  ref={tab === "login" ? loginUser : undefined}
-                                  required
-                                  aria-describedby={
-                                    tab === "register"
-                                      ? `${id}-username-guide`
-                                      : undefined
-                                  }
-                                />
-                                {tab === "register" && (
-                                  <small id={`${id}-username-guide`}>
-                                    2–50 个字符，不能包含中文。
-                                  </small>
-                                )}
-                              </label>
-                              <label>
-                                <span className="editorial-auth__field-title">
-                                  密码{" "}
-                                  <span lang="en" aria-hidden="true">
-                                    PASSWORD
+                                  <Input
+                                    aria-label="用户名"
+                                    name="username"
+                                    type="text"
+                                    placeholder="请输入用户名"
+                                    autoComplete={
+                                      tab === "login" && capabilities?.passkey
+                                        ? "username webauthn"
+                                        : "username"
+                                    }
+                                    autoCapitalize="none"
+                                    spellCheck={false}
+                                    minLength={tab === "login" ? undefined : 2}
+                                    maxLength={50}
+                                    defaultValue={
+                                      tab === "login" ? prefill : ""
+                                    }
+                                    ref={
+                                      tab === "login" ? loginUser : undefined
+                                    }
+                                    required
+                                    aria-describedby={
+                                      tab === "register"
+                                        ? `${id}-username-guide`
+                                        : undefined
+                                    }
+                                  />
+                                  {tab === "register" && (
+                                    <small id={`${id}-username-guide`}>
+                                      2–50 个字符，不能包含中文。
+                                    </small>
+                                  )}
+                                </label>
+                                <label>
+                                  <span className="editorial-auth__field-title">
+                                    密码{" "}
+                                    <span lang="en" aria-hidden="true">
+                                      PASSWORD
+                                    </span>
                                   </span>
-                                </span>
-                                <PasswordInput
-                                  name="password"
-                                  aria-label="密码"
-                                  placeholder="请输入密码"
-                                  autoComplete={
-                                    tab === "login"
-                                      ? "current-password"
-                                      : "new-password"
+                                  <PasswordInput
+                                    name="password"
+                                    aria-label="密码"
+                                    placeholder="请输入密码"
+                                    autoComplete={
+                                      tab === "login"
+                                        ? "current-password"
+                                        : "new-password"
+                                    }
+                                    minLength={
+                                      tab === "register"
+                                        ? minPassword
+                                        : undefined
+                                    }
+                                    aria-describedby={
+                                      tab === "register"
+                                        ? `${id}-password-guide`
+                                        : undefined
+                                    }
+                                    required
+                                  />
+                                  {tab === "register" && (
+                                    <small id={`${id}-password-guide`}>
+                                      {"至少 " +
+                                        minPassword +
+                                        " 位。可使用密码管理器生成。"}
+                                    </small>
+                                  )}
+                                </label>
+                                {tab === "register" &&
+                                  passwordWriteDisabled && (
+                                    <p
+                                      role="status"
+                                      className="account-secondary"
+                                    >
+                                      当前暂不接受新密码注册，现有账户仍可正常登录。
+                                    </p>
+                                  )}
+                                {turnstileRequired &&
+                                  !(
+                                    tab === "register" && passwordWriteDisabled
+                                  ) && (
+                                    <Turnstile
+                                      key={widgetVersion}
+                                      siteKey={capabilities?.turnstile.siteKey}
+                                      action={
+                                        tab === "login"
+                                          ? "auth_login"
+                                          : "auth_register"
+                                      }
+                                      onToken={setTurnstileToken}
+                                    />
+                                  )}
+                                <Button
+                                  type="submit"
+                                  className="login-submit"
+                                  disabled={
+                                    (turnstileRequired && !turnstileToken) ||
+                                    (tab === "register" &&
+                                      passwordWriteDisabled)
                                   }
-                                  minLength={
-                                    tab === "register" ? minPassword : undefined
-                                  }
-                                  aria-describedby={
-                                    tab === "register"
-                                      ? `${id}-password-guide`
-                                      : undefined
-                                  }
-                                  required
-                                />
-                                {tab === "register" && (
-                                  <small id={`${id}-password-guide`}>
-                                    {"至少 " +
-                                      minPassword +
-                                      " 位。可使用密码管理器生成。"}
-                                  </small>
-                                )}
-                              </label>
-                              {tab === "register" && passwordWriteDisabled && (
-                                <p role="status" className="account-secondary">
-                                  当前暂不接受新密码注册，现有账户仍可正常登录。
+                                >
+                                  {pending
+                                    ? "处理中…"
+                                    : tab === "login"
+                                      ? mode === "admin"
+                                        ? "登录"
+                                        : "登录账户"
+                                      : "注册账户"}
+                                  <ArrowRight size={18} aria-hidden="true" />
+                                </Button>
+                              </fieldset>
+                              {tab === "register" && (
+                                <p className="account-secondary">
+                                  注册后可在账户页激活班级身份。
                                 </p>
                               )}
-                              {turnstileRequired &&
-                                !(
-                                  tab === "register" && passwordWriteDisabled
-                                ) && (
-                                  <Turnstile
-                                    key={widgetVersion}
-                                    siteKey={capabilities?.turnstile.siteKey}
-                                    action={
-                                      tab === "login"
-                                        ? "auth_login"
-                                        : "auth_register"
-                                    }
-                                    onToken={setTurnstileToken}
-                                  />
-                                )}
-                              <Button
-                                type="submit"
-                                className="login-submit"
-                                disabled={
-                                  (turnstileRequired && !turnstileToken) ||
-                                  (tab === "register" && passwordWriteDisabled)
-                                }
-                              >
-                                {pending
-                                  ? "处理中…"
-                                  : tab === "login"
-                                    ? mode === "admin"
-                                      ? "登录"
-                                      : "登录账户"
-                                    : "注册账户"}
-                                <ArrowRight size={18} aria-hidden="true" />
-                              </Button>
-                            </fieldset>
-                            {tab === "register" && (
-                              <p className="account-secondary">
-                                注册后可在账户页激活班级身份。
-                              </p>
-                            )}
-                            {notice && (
-                              <p
-                                className="account-notice"
-                                role={notice.error ? "alert" : "status"}
-                              >
-                                {notice.text}
-                              </p>
-                            )}
-                          </form>
-                        )}
-                        {tab === "login" && challenge && (
-                          <Suspense
-                            fallback={<LoadingState label="正在加载身份验证" />}
-                          >
-                            <PendingFactor
-                              key={challenge.transactionId}
-                              challenge={challenge}
-                              onComplete={handleOutcome}
-                              onCancel={() => {
-                                setChallenge(null);
-                                setMethodMode(null);
-                              }}
-                            />
-                          </Suspense>
-                        )}
-                        {tab === "login" && !challenge && (
-                          <SignInMethods
-                            capabilities={capabilities}
-                            mode={methodMode}
-                            active={!pending}
-                            onMode={setMethodMode}
-                            admin={mode === "admin"}
-                            username={() =>
-                              loginUser.current?.value.trim() ?? ""
-                            }
-                            onOutcome={handleOutcome}
-                          />
-                        )}
-                      </>
-                    )}
-                  </TabsContent>
-                ))}
-              </Tabs>
+                              {notice && (
+                                <p
+                                  className="account-notice"
+                                  role={notice.error ? "alert" : "status"}
+                                >
+                                  {notice.text}
+                                </p>
+                              )}
+                            </form>
+                          }
+                        </>
+                      )}
+                    </TabsContent>
+                  ))}
+                </Tabs>
+              )}
+              {challenge ? (
+                <Suspense fallback={<LoadingState label="正在加载身份验证" />}>
+                  <PendingFactor
+                    key={challenge.transactionId}
+                    headingId={`${id}-title`}
+                    challenge={challenge}
+                    onComplete={handleOutcome}
+                    onCancel={() => setChallenge(null)}
+                  />
+                </Suspense>
+              ) : (
+                tab === "login" && (
+                  <SignInMethods
+                    headingId={`${id}-title`}
+                    capabilities={capabilities}
+                    mode={methodMode}
+                    active={!pending}
+                    onMode={(next) => {
+                      if (next)
+                        setPrefill(loginUser.current?.value.trim() ?? prefill);
+                      setMethodMode(next);
+                    }}
+                    admin={mode === "admin"}
+                    username={() => loginUser.current?.value.trim() ?? prefill}
+                    onOutcome={handleOutcome}
+                  />
+                )
+              )}
             </>
           )}
         </div>
