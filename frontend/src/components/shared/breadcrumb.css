@@ -36,6 +36,7 @@
   border-width: 1px 1px 0 0;
   transform: rotate(45deg);
   flex: 0 0 5px;
+  width: 5px;
   height: 5px;
 }
 .site-breadcrumb a:hover,
@@ -49,9 +50,6 @@
   .site-breadcrumb ol,
   .site-breadcrumb li {
     gap: 0.25rem;
-  }
-  .site-breadcrumb li:not(:first-child):not(:last-child) {
-    max-width: 25%;
   }
 }
 
