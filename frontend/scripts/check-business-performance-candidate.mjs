@@ -2413,7 +2413,7 @@ export function beforeJointVisualRouteLimit(config, path, metric) {
 
 const reviewedJointVisual = {
   baseCommit: "75f12906ae72020d1cd7dd777c031a02ced5ced8",
-  authParentCommit: "7f7b7a448e5d16029973d51e2002bd71dfb2444f",
+  priorAccountUiCommit: "7f7b7a448e5d16029973d51e2002bd71dfb2444f",
   measuredSourceTree: "602643bcfcbf24b642f83145feb75b8ea5c40b70",
   productManifestSha256:
     "6414987ba7c1a280b56a07e4a5bcc602d1e4ef6f8091219f5cbc1c3b50401670",
