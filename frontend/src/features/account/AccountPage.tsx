@@ -1,3 +1,4 @@
+import { SecurityMethodChoices } from "./security/SecurityMethodChoices";
 import {
   lazy,
   Suspense,
@@ -36,11 +37,13 @@ import {
   accountTabs,
 } from "./AccountShell";
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import {
-  AccountPageSkeleton,
-  TablePageSkeleton,
-} from "@/components/ui/page-skeletons";
+  securityViewFromSearch,
+  securityViewLabel,
+  securityViewLink,
+} from "./security/security-navigation";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { TablePageSkeleton } from "@/components/ui/page-skeletons";
 import { isStaffRole, permissionLabel } from "@/session/staff-roles";
 import { useSession } from "@/session/session-context";
 import { savedPassword, useMySubmissions } from "./account-data";
@@ -57,6 +60,7 @@ import { Panel, dateLabel } from "./account-panel";
 const SecurityWorkspace = lazy(() => import("./security/SecurityWorkspace"));
 import "./security/security-ui.css";
 import { useAuthCapabilities } from "./security/use-auth-capabilities";
+const ClassIdentityPanel = lazy(() => import("./ClassIdentityPanel"));
 const OwnApplications = lazy(() => import("./OwnApplications"));
 const PublicOAuthManagement = lazy(() =>
   import("./PublicOAuthPage").then(({ PublicOAuthManagement }) => ({
@@ -79,19 +83,6 @@ const decisionLabels = new Map([
 const IdentityReauth = lazy(
   () => import("./security/RecentAuthenticationForm"),
 );
-const rosterIdentityResponse = z.object({
-  rosterIdentity: z
-    .object({ examNo: z.string(), legalName: z.string() })
-    .nullable(),
-  attemptsRemaining: z.number().int().min(0).max(5).optional(),
-  retryAt: z.number().nullable().optional(),
-  cooldownUntil: z.number().nullable().optional(),
-});
-const rosterUnbindResponse = z.object({
-  rosterVerified: z.literal(false),
-  cooldownUntil: z.number(),
-});
-
 function excerpt(value: string | null | undefined) {
   const text = value?.replace(/\s+/g, " ").trim() ?? "";
   return text.length > 120 ? text.slice(0, 120) + "…" : text || "未填写正文";
@@ -274,6 +265,17 @@ function PasswordForm({
   const passwordWriteDisabled = capabilities?.passwordWriteEnabled === false;
   const unified = capabilities?.unifiedAuth === true;
   const [recentReady, setRecentReady] = useState(false);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  function confirmed() {
+    setRecentReady(true);
+    setReauthOpen(false);
+    window.requestAnimationFrame(() =>
+      formRef.current
+        ?.querySelector<HTMLInputElement>('[name="currentPassword"]')
+        ?.focus(),
+    );
+  }
   const validPassword = (value: string) =>
     Array.from(value).length >= minPassword &&
     (maxPassword == null || Array.from(value).length <= maxPassword);
@@ -330,8 +332,26 @@ function PasswordForm({
         onSaved();
       }
     } catch (error) {
-      if (!controller.signal.aborted)
-        setNotice({ text: accountError(error, "password"), error: true });
+      if (!controller.signal.aborted) {
+        if (
+          unified &&
+          error instanceof ApiError &&
+          error.code === "REAUTH_REQUIRED"
+        ) {
+          // Never keep a password in the operation continuation. Re-enter secrets
+          // after renewing identity confirmation; the server has not changed it.
+          form.reset();
+          setValid(false);
+          onDirty(false);
+          setRecentReady(false);
+          setReauthOpen(true);
+          setNotice({
+            text: "身份确认已过期。请重新确认后填写密码，尚未保存任何变更。",
+            error: true,
+          });
+        } else
+          setNotice({ text: accountError(error, "password"), error: true });
+      }
     } finally {
       operation.end(controller);
       if (!controller.signal.aborted) setPending(false);
@@ -340,19 +360,42 @@ function PasswordForm({
   return (
     <>
       {unified && !recentReady && request && !passwordWriteDisabled && (
-        <Suspense fallback={<p role="status">正在加载…</p>}>
-          <IdentityReauth
-            purpose="credential_change"
-            read={request}
-            label="修改密码前身份确认"
-            description="确认身份后再保存。"
-            failureNotice="尚未确认，密码未修改。"
-            confirmed={() => setRecentReady(true)}
-            cancel={() => setRecentReady(false)}
-          />
-        </Suspense>
+        <>
+          <p className="account-secondary">
+            为保护账户，修改密码前需要确认您的身份。
+          </p>
+          <Button
+            type="button"
+            onClick={() => setReauthOpen(true)}
+            disabled={pending}
+          >
+            确认身份后修改密码
+          </Button>
+          <Dialog
+            open={reauthOpen}
+            onOpenChange={(open) => setReauthOpen(open)}
+            title="确认您的身份"
+            description="确认成功后继续填写新的密码。"
+          >
+            {reauthOpen && (
+              <Suspense fallback={<LoadingState label="正在加载身份确认" />}>
+                <IdentityReauth
+                  MethodChoices={SecurityMethodChoices}
+                  purpose="credential_change"
+                  read={request}
+                  label="修改密码前身份确认"
+                  description="密码是账户的敏感信息，请先确认身份。"
+                  failureNotice="尚未确认，密码未修改。"
+                  confirmed={confirmed}
+                  cancel={() => setReauthOpen(false)}
+                />
+              </Suspense>
+            )}
+          </Dialog>
+        </>
       )}
       <form
+        ref={formRef}
         className="account-form"
         method="post"
         onInput={(event) => {
@@ -438,233 +481,6 @@ function PasswordForm({
         )}
       </form>
     </>
-  );
-}
-
-function ClassIdentityPanel({
-  onDirty,
-}: {
-  onDirty: (dirty: boolean) => void;
-}) {
-  const { snapshot, request, retryRestore } = useSession();
-  const operation = useLocalRequest();
-  const [pending, setPending] = useState(false);
-  const [notice, setNotice] = useState<{
-    text: string;
-    error?: boolean;
-  } | null>(null);
-  const identity = snapshot.identity;
-  const capabilities = useAuthCapabilities();
-  const unified = capabilities?.unifiedAuth === true;
-  const [confirmUnbind, setConfirmUnbind] = useState(false);
-  const [recentReady, setRecentReady] = useState(false);
-  const rosterQuery = useQuery({
-    queryKey: ["account", "roster-identity", identity?.id, snapshot.epoch],
-    enabled: !!identity && !!request,
-    queryFn: ({ signal }) => {
-      return request!("/api/auth/roster/identity", rosterIdentityResponse, {
-        signal,
-      });
-    },
-  });
-
-  const rosterState = rosterQuery.data;
-  const dateText = (value: number) =>
-    new Date(value * 1000).toLocaleString("zh-CN", {
-      timeZone: "Asia/Shanghai",
-      hour12: false,
-    });
-  async function unbind(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!request || !identity?.rosterVerified || (unified && !recentReady))
-      return;
-    const form = event.currentTarget;
-    const input = new FormData(form);
-    const currentPassword = String(input.get("currentPassword") ?? "");
-    input.delete("currentPassword");
-    const controller = operation.begin();
-    if (!controller) return;
-    setPending(true);
-    setNotice(null);
-    try {
-      const result = await request(
-        "/api/auth/roster/unbind",
-        rosterUnbindResponse,
-        {
-          method: "POST",
-          signal: controller.signal,
-          body: JSON.stringify({
-            confirm: true,
-            ...(unified ? {} : { currentPassword }),
-          }),
-        },
-      );
-      if (!controller.signal.aborted) {
-        form.reset();
-        setConfirmUnbind(false);
-        setRecentReady(false);
-        onDirty(false);
-        setNotice({
-          text: `身份已解绑，${dateText(result.cooldownUntil)} 后可重新验证。`,
-        });
-        retryRestore();
-      }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        setNotice({
-          text:
-            error instanceof ApiError && error.status === 401
-              ? "身份确认失败，请重新确认。"
-              : "暂时无法解绑，请稍后重试。",
-          error: true,
-        });
-        if (unified) setRecentReady(false);
-      }
-    } finally {
-      operation.end(controller);
-      if (!controller.signal.aborted) setPending(false);
-    }
-  }
-
-  return (
-    <Panel
-      heading="认证状态"
-      description="班级身份由服务端核验；解绑后原账户等待7天方可重新验证。"
-    >
-      {identity?.rosterVerified ? (
-        <div aria-label="本人班级身份">
-          <p className="account-status">
-            <BadgeCheck size={18} aria-hidden="true" /> 已认证
-          </p>
-          {rosterQuery.isLoading ? (
-            <AccountPageSkeleton />
-          ) : rosterQuery.data?.rosterIdentity ? (
-            <dl>
-              <div>
-                <dt>姓名</dt>
-                <dd>{rosterQuery.data.rosterIdentity.legalName}</dd>
-              </div>
-              <div>
-                <dt>考号</dt>
-                <dd>
-                  •••••••{rosterQuery.data.rosterIdentity.examNo.slice(-3)}
-                </dd>
-              </div>
-            </dl>
-          ) : rosterQuery.isError ? (
-            <ErrorState
-              title="身份信息暂时无法读取"
-              onRetry={() => {
-                void rosterQuery.refetch();
-              }}
-            />
-          ) : (
-            <p className="account-secondary">
-              身份信息暂时无法读取，请重新登录后查看。
-            </p>
-          )}
-          {!confirmUnbind ? (
-            <Button
-              variant="outline"
-              onClick={() => {
-                setConfirmUnbind(true);
-                setNotice(null);
-              }}
-              disabled={pending}
-            >
-              解除班级身份绑定
-            </Button>
-          ) : (
-            <div className="account-form">
-              <p className="account-secondary">
-                解除后将失去班级身份所派生的访问权限，原账户进入7天冷却；既有档案与委员会职务不会被删除。
-              </p>
-              {unified && !recentReady && request && (
-                <Suspense fallback={<LoadingState label="正在加载身份确认" />}>
-                  <IdentityReauth
-                    purpose="credential_change"
-                    read={request}
-                    label="解绑身份确认"
-                    description="身份确认后仍须明确点击确认解绑。"
-                    failureNotice="身份确认未完成，尚未解绑。"
-                    confirmed={() => setRecentReady(true)}
-                    cancel={() => {
-                      setConfirmUnbind(false);
-                      setRecentReady(false);
-                    }}
-                  />
-                </Suspense>
-              )}
-              {(!unified || recentReady) && (
-                <form onSubmit={(event) => void unbind(event)}>
-                  {!unified && (
-                    <label>
-                      当前密码
-                      <PasswordInput
-                        name="currentPassword"
-                        autoComplete="current-password"
-                        required
-                      />
-                    </label>
-                  )}
-                  <Button type="submit" disabled={pending}>
-                    {pending ? "正在解绑…" : "确认解绑"}
-                  </Button>{" "}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setConfirmUnbind(false);
-                      setRecentReady(false);
-                    }}
-                    disabled={pending}
-                  >
-                    取消
-                  </Button>
-                </form>
-              )}
-            </div>
-          )}
-        </div>
-      ) : (
-        <>
-          <p className="account-secondary">班级身份：未激活</p>
-          {rosterQuery.isLoading ? (
-            <AccountPageSkeleton />
-          ) : rosterQuery.isError ? (
-            <ErrorState
-              title="验证状态暂时无法读取"
-              onRetry={() => void rosterQuery.refetch()}
-            />
-          ) : (
-            <>
-              {rosterState?.cooldownUntil != null && (
-                <p className="account-secondary" role="status">
-                  冷却期至 {dateText(rosterState.cooldownUntil)}
-                  ，到期后可重新验证。
-                </p>
-              )}
-              {rosterState?.attemptsRemaining === 0 && (
-                <p className="account-secondary" role="status">
-                  本账户24小时错误验证次数已达上限
-                  {rosterState.retryAt != null
-                    ? `，${dateText(rosterState.retryAt)} 后可重试。`
-                    : "。"}
-                </p>
-              )}
-              <p className="account-secondary" role="status">
-                班级身份在线核验暂不可用。当前不接受姓名或考号作为单独的身份凭据。
-              </p>
-            </>
-          )}
-        </>
-      )}
-      {notice && (
-        <p className="account-notice" role={notice.error ? "alert" : "status"}>
-          {notice.text}
-        </p>
-      )}
-    </Panel>
   );
 }
 
@@ -864,6 +680,10 @@ function McpConnectionPanel({
   detailId?: string | undefined;
 }) {
   const { snapshot, request } = useSession();
+  const capabilities = useAuthCapabilities();
+  const [mcpRecentReady, setMcpRecentReady] = useState(false);
+  const [mcpProofOpen, setMcpProofOpen] = useState(false);
+  const approvalOperation = useLocalRequest();
   const [approvalNotice, setApprovalNotice] = useState<McpNotice | null>(null);
   const [revokeNotice, setRevokeNotice] = useState<McpNotice | null>(null);
   const [selected, setSelected] = useState<McpCredential | null>(null);
@@ -872,6 +692,10 @@ function McpConnectionPanel({
   const [now, setNow] = useState(() => Date.now() / 1000);
   const validCode = code && /^[0-9a-f]{32}$/.test(code) ? code : null;
   const manage = code === "manage";
+  useEffect(() => {
+    setMcpRecentReady(false);
+    setMcpProofOpen(false);
+  }, [validCode, snapshot.identity?.id, snapshot.epoch]);
   const query = useQuery({
     queryKey: [
       "account",
@@ -951,6 +775,10 @@ function McpConnectionPanel({
 
   async function approve() {
     if (!request || !validCode || !query.data || pending) return;
+    if (capabilities?.unifiedAuth === true && !mcpRecentReady) {
+      setMcpProofOpen(true);
+      return;
+    }
     if (query.data.expires_at <= Date.now() / 1000) {
       setApprovalNotice({
         text: "连接申请已过期，请重新发起连接。",
@@ -958,6 +786,8 @@ function McpConnectionPanel({
       });
       return;
     }
+    const controller = approvalOperation.begin();
+    if (!controller) return;
     setPending(true);
     try {
       await request(
@@ -967,16 +797,27 @@ function McpConnectionPanel({
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ approve: true }),
+          signal: controller.signal,
         },
       );
-      setApprovalNotice({ text: "已确认。请返回 ChatGPT 完成连接。" });
-    } catch {
-      setApprovalNotice({
-        text: "连接确认失败，请重新发起连接。",
-        error: true,
-      });
+      if (!controller.signal.aborted) {
+        setMcpRecentReady(false);
+        setApprovalNotice({ text: "已确认。请返回 ChatGPT 完成连接。" });
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && error.code === "REAUTH_REQUIRED") {
+          setMcpRecentReady(false);
+          setMcpProofOpen(true);
+        } else
+          setApprovalNotice({
+            text: "连接确认未完成，请检查申请状态后重试。",
+            error: true,
+          });
+      }
     } finally {
-      setPending(false);
+      approvalOperation.end(controller);
+      if (!controller.signal.aborted) setPending(false);
     }
   }
 
@@ -1087,8 +928,38 @@ function McpConnectionPanel({
                   onClick={() => void approve()}
                 >
                   <BadgeCheck size={17} aria-hidden="true" />
-                  {pending ? "正在授权…" : "确认授权当前账户"}
+                  {pending
+                    ? "正在授权…"
+                    : capabilities?.unifiedAuth === true && !mcpRecentReady
+                      ? "确认身份后继续授权"
+                      : "确认授权当前账户"}
                 </Button>
+                <Dialog
+                  open={mcpProofOpen}
+                  onOpenChange={setMcpProofOpen}
+                  title="确认您的身份"
+                  description="身份确认后仍由您明确决定是否批准本次申请。"
+                >
+                  {mcpProofOpen && request && (
+                    <Suspense
+                      fallback={<LoadingState label="正在加载身份确认" />}
+                    >
+                      <IdentityReauth
+                        MethodChoices={SecurityMethodChoices}
+                        purpose="mcp_authorization"
+                        read={request}
+                        label="MCP连接身份确认"
+                        description="身份确认本身不会向应用授予权限。"
+                        failureNotice="尚未确认身份，未批准本次连接。"
+                        confirmed={() => {
+                          setMcpRecentReady(true);
+                          setMcpProofOpen(false);
+                        }}
+                        cancel={() => setMcpProofOpen(false)}
+                      />
+                    </Suspense>
+                  )}
+                </Dialog>
               </>
             ) : (
               <LoadingState label="正在读取申请…" />
@@ -1387,17 +1258,22 @@ export function AccountPage() {
       ? params.get("grant")
       : null;
   const appDetail = !!(credentialId || grantId);
+  const securityDetail =
+    selectedTab === "security" ? securityViewFromSearch(params) : null;
   const activeLabel = ticketDetail
     ? "工单详情"
     : appDetail
       ? "授权详情"
-      : accountLabel(selectedTab);
+      : securityDetail
+        ? securityViewLabel(securityDetail)
+        : accountLabel(selectedTab);
   const parentParams = new URLSearchParams(search);
   parentParams.delete("tab");
   parentParams.delete("ticket");
   parentParams.delete("mcp_link");
   parentParams.delete("credential");
   parentParams.delete("grant");
+  parentParams.delete("security");
   const directoryHref =
     "/account" + (parentParams.size ? "?" + parentParams : "");
   function logout() {
@@ -1422,7 +1298,9 @@ export function AccountPage() {
                   ? [{ label: "我的工单", to: taskLink("tickets") }]
                   : appDetail
                     ? [{ label: "应用授权", to: taskLink("apps") }]
-                    : []),
+                    : securityDetail
+                      ? [{ label: "账户安全", to: securityViewLink() }]
+                      : []),
               ]
         }
         current={showMobileList ? "个人事务中心" : activeLabel}
@@ -1492,7 +1370,9 @@ export function AccountPage() {
           </>
         ) : selectedTab === "identity" ? (
           <>
-            <ClassIdentityPanel onDirty={setDirty} />
+            <Suspense fallback={<LoadingState label="正在加载班级身份" />}>
+              <ClassIdentityPanel onDirty={setDirty} />
+            </Suspense>
             <OwnBiography />
           </>
         ) : selectedTab === "security" ? (

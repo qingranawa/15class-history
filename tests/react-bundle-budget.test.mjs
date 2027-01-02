@@ -12,7 +12,8 @@ import {
   beforeJointSyncRouteLimit as reviewedRouteLimit,
   beforeVoluntaryPasskeyRouteLimit as finalReviewedRouteLimit,
   beforeVoluntaryTotpRouteLimit as voluntaryReviewedRouteLimit,
-  reviewedRouteLimit as totpReviewedRouteLimit,
+  beforeAccountSecurityUxRouteLimit as totpReviewedRouteLimit,
+  reviewedRouteLimit as accountSecurityUxReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -898,4 +899,78 @@ test("voluntary TOTP applies only four measured raw caps and preserves all compr
     totpReviewedRouteLimit(policy, ["unrelated"], metric),
     voluntaryReviewedRouteLimit(policy, ["unrelated"], metric),
   );
+});
+
+test("account security UX admits only the twelve measured paths and twenty-six measured caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedAccountSecurityUxHeadroom;
+  assert.equal(revision.routes.length, 12);
+  let metrics = 0;
+  const raw = "largestDynamicRouteRawBytes",
+    gzip = "largestDynamicRouteGzipBytes",
+    brotli = "largestDynamicRouteBrotliBytes";
+  for (const route of revision.routes) {
+    for (const metric of [raw, gzip, brotli]) {
+      const previous = totpReviewedRouteLimit(policy, route.path, metric);
+      if (!Object.hasOwn(route.limits, metric)) {
+        assert.equal(
+          accountSecurityUxReviewedRouteLimit(policy, route.path, metric),
+          previous,
+        );
+        continue;
+      }
+      metrics++;
+      assert.equal(previous, route.previousLimits[metric]);
+      const observed = route.observed[metric];
+      const expected = Math.ceil(observed / 50) * 50;
+      assert.ok(observed > previous && observed - previous <= 500);
+      assert.ok(
+        expected - observed < 50 && (expected - previous) / previous < 0.003,
+      );
+      assert.equal(
+        accountSecurityUxReviewedRouteLimit(policy, route.path, metric),
+        expected,
+      );
+      assert.ok(
+        expected + 1 >
+          accountSecurityUxReviewedRouteLimit(policy, route.path, metric),
+      );
+      for (const field of ["limits", "observed", "previousLimits"]) {
+        const tampered = structuredClone(policy);
+        const record = tampered.reviewedAccountSecurityUxHeadroom.routes.find(
+          (other) => JSON.stringify(other.path) === JSON.stringify(route.path),
+        );
+        record[field][metric]++;
+        assert.throws(
+          () =>
+            accountSecurityUxReviewedRouteLimit(tampered, route.path, metric),
+          /unreviewed/,
+        );
+      }
+    }
+  }
+  assert.equal(metrics, 26);
+  for (const metric of [raw, gzip, brotli]) {
+    assert.equal(
+      accountSecurityUxReviewedRouteLimit(policy, ["unrelated"], metric),
+      totpReviewedRouteLimit(policy, ["unrelated"], metric),
+    );
+  }
+  for (const mutate of [
+    (r) => r.routes.push({ ...r.routes[0], path: ["unrelated"] }),
+    (r) => r.routes.pop(),
+    (r) => {
+      r.routes[0].limits[raw] = 999999;
+    },
+    (r) => {
+      r.productManifestSha256 = "unreviewed";
+    },
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedAccountSecurityUxHeadroom);
+    assert.throws(
+      () => accountSecurityUxReviewedRouteLimit(tampered, ["unrelated"], raw),
+      /unreviewed/,
+    );
+  }
 });

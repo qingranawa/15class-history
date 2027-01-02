@@ -19,7 +19,14 @@ const hex = bytes => [...bytes].map(byte => byte.toString(16).padStart(2, "0")).
 
 export async function handlePluginCredentials(request, env, path) {
   const auth = await withAuth(request, env);
-  if (auth.error) return errorResponse(auth.error, auth.status);
+  if (auth.error)
+    return auth.code === "REAUTH_REQUIRED" &&
+      auth.purpose === "mcp_authorization"
+      ? jsonResponse(
+          { error: auth.error, code: auth.code, purpose: auth.purpose },
+          auth.status,
+        )
+      : errorResponse(auth.error, auth.status);
   if (auth.credentialType === "plugin") return errorResponse("插件凭证不能管理凭证", 403);
 
   if (request.method === "POST" && path === "/api/plugin-credentials") {

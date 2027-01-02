@@ -166,8 +166,15 @@ export async function withAuth(request, env) {
           status: 401,
           recentRequired: true,
           recentUser: auth.user,
+          code: "REAUTH_REQUIRED",
+          purpose,
         };
-      return { error: "此操作需要近期身份确认", status: 401 };
+      return {
+        error: "此操作需要近期身份确认",
+        status: 401,
+        code: "REAUTH_REQUIRED",
+        purpose,
+      };
     }
     return auth;
   }
@@ -273,7 +280,7 @@ export async function withAuth(request, env) {
     voluntaryTotp,
   );
   if (enforcement && sensitivePurpose(request))
-    return { error: "此操作需要近期身份确认", status: 401 };
+    return { error: "请重新登录后确认身份", status: 401 };
   if (!(await legacyPolicyPermits(env, identity, enforcement)))
     return { error: "请使用已启用的认证方式重新登录", status: 401 };
   return { user: identity };

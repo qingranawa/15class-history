@@ -6,7 +6,7 @@ test("personal center supports eight workspaces, history, mobile directory and p
   await page.addInitScript(() =>
     localStorage.setItem("site_token", "synthetic-account-center"),
   );
-  await page.route("**/api/**", async (route) => {
+  await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
     const path = new URL(route.request().url()).pathname;
     switch (path) {
       case "/api/auth/me":
@@ -146,7 +146,7 @@ test("settings directory has real summaries, long identity wrapping, responsive 
   await page.addInitScript(() =>
     localStorage.setItem("site_token", "synthetic-stage-two"),
   );
-  await page.route("**/api/**", async (route) => {
+  await page.route(/^https?:\/\/[^/]+\/api\//, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const response = (json: unknown) => route.fulfill({ json });
     if (path === "/api/auth/me")
@@ -157,6 +157,38 @@ test("settings directory has real summaries, long identity wrapping, responsive 
         accessLevel: 5,
         rosterVerified: true,
       });
+    if (path === "/api/auth/security")
+      return response({
+        password: { configured: true },
+        email: { masked: null, verified: false },
+        mfa: { totpEnabled: false, passkeyCount: 0, recoveryCodesRemaining: 0 },
+        policy: { requiredMethods: [], enrollmentRequired: false },
+        session: {
+          id: "synthetic-session",
+          authenticatedAt: 1800000000,
+          expiresAt: 4102444800,
+          methods: ["password"],
+          assurance: "single",
+        },
+        available: {
+          passkey: false,
+          totp: false,
+          emailOtp: false,
+          recovery: false,
+          turnstile: { enabled: false },
+          socialProviders: [],
+          passwordWriteEnabled: true,
+        },
+      });
+    if (
+      [
+        "/api/auth/sessions",
+        "/api/auth/trusted-devices",
+        "/api/auth/social/accounts",
+        "/api/auth/security-events",
+      ].includes(path)
+    )
+      return response({ items: [] });
     if (path === "/api/auth/revoke-session") {
       signOuts++;
       return response({ revoked: true });
@@ -268,6 +300,12 @@ test("settings directory has real summaries, long identity wrapping, responsive 
     path: testInfo.outputPath("stage2-security-mobile-dark.png"),
     fullPage: true,
   });
+  const passwordEntry = page.locator('[data-security-view="password"]');
+  await expect(passwordEntry).toBeVisible();
+  await passwordEntry.click();
+  await expect(
+    page.getByRole("heading", { name: "密码", level: 1 }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "修改密码" }).click();
   const dialog = page.getByRole("dialog", { name: "修改密码" });
   await expect(
@@ -283,6 +321,10 @@ test("settings directory has real summaries, long identity wrapping, responsive 
   page.once("dialog", (d) => d.accept());
   await dialog.getByRole("button", { name: "取消", exact: true }).click();
   await expect(dialog).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "面包屑" })
+    .getByRole("link", { name: "账户安全", exact: true })
+    .click();
   await page.getByRole("link", { name: "个人事务中心", exact: true }).click();
   page.once("dialog", (d) => d.dismiss());
   await nav.getByRole("button", { name: "退出登录" }).click();
@@ -314,7 +356,7 @@ test("authorization detail uses only owned records and deeper ticket parent is e
   await page.addInitScript(() =>
     localStorage.setItem("site_token", "synthetic-owned-detail"),
   );
-  await page.route("**/api/**", (route) => {
+  await page.route(/^https?:\/\/[^/]+\/api\//, (route) => {
     const path = new URL(route.request().url()).pathname;
     const send = (json: unknown) => route.fulfill({ json });
     if (route.request().method() !== "GET") {

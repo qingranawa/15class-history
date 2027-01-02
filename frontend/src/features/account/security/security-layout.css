@@ -1,0 +1,213 @@
+/* Account security uses the shared account palette, not a separate card theme. */
+.security-layout {
+  --security-icon-width: 1.75rem;
+  --security-row-gap: 0.75rem;
+  display: grid;
+  gap: 1.65rem;
+  min-width: 0;
+}
+.security-directory-intro,
+.security-detail-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  min-width: 0;
+}
+.security-directory-intro p,
+.security-detail-intro p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.security-directory-intro-action {
+  flex-shrink: 0;
+}
+.security-directory-intro-action button {
+  min-height: 44px;
+}
+.security-directory-group {
+  min-width: 0;
+}
+.security-directory-group h2 {
+  margin: 0 0 0.45rem;
+  padding: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground);
+}
+.security-directory-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.security-directory-group li + li {
+  position: relative;
+}
+.security-directory-group li + li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(
+    var(--security-icon-width) + var(--security-row-gap)
+  );
+  inset-inline-end: 0;
+  top: 0;
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+.security-directory-link {
+  display: grid;
+  grid-template-columns: var(--security-icon-width) minmax(0, 1fr) auto auto;
+  gap: var(--security-row-gap);
+  align-items: center;
+  min-height: 56px;
+  padding: 0.65rem 0.45rem 0.65rem 0;
+  text-decoration: none;
+  color: var(--foreground);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.security-directory-link:hover {
+  background: color-mix(in srgb, var(--muted) 52%, transparent);
+}
+.security-directory-link:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+  border-radius: 4px;
+}
+.security-directory-link:active {
+  background: color-mix(in srgb, var(--primary) 9%, var(--background));
+}
+.security-directory-icon,
+.security-detail-row-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: var(--security-icon-width);
+  color: var(--primary);
+  flex: none;
+}
+.security-directory-label {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+.security-directory-title {
+  font-size: 0.98rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.security-directory-secondary,
+.security-directory-status,
+.security-detail-status {
+  color: var(--muted-foreground);
+  font-size: 0.82rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.security-directory-status {
+  text-align: end;
+  max-width: 13rem;
+}
+.security-directory-status-attention {
+  color: var(--primary);
+  font-weight: 600;
+}
+.security-directory-chevron {
+  color: var(--muted-foreground);
+  justify-self: end;
+  grid-column: 4;
+}
+.security-directory-preview {
+  margin: 0 0 0.7rem;
+}
+.security-detail {
+  gap: 1.25rem;
+  outline: none;
+}
+.security-detail-intro {
+  justify-content: flex-start;
+  padding: 0;
+}
+.security-detail .account-panel > header {
+  border-bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: 0.75rem;
+}
+.security-detail .security-detail-row {
+  align-items: center;
+  min-height: 54px;
+  gap: var(--security-row-gap);
+  padding: 0.65rem 0;
+}
+.security-detail .security-detail-row .security-item-main {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.security-detail .security-detail-row .security-item-main strong {
+  font-size: 0.94rem;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.security-detail .security-detail-row .security-actions {
+  gap: 0.4rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+.security-detail .security-detail-row button,
+.security-detail .security-detail-row a {
+  min-height: 44px;
+}
+@media (max-width: 640px) {
+  .security-layout {
+    --security-icon-width: 1.5rem;
+    --security-row-gap: 0.6rem;
+    gap: 1.4rem;
+  }
+  .security-directory-intro {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .security-directory-link {
+    min-height: 56px;
+    padding-inline-end: 0;
+  }
+  .security-directory-status {
+    max-width: 7.7rem;
+    font-size: 0.79rem;
+  }
+  .security-detail .security-detail-row {
+    flex-wrap: wrap;
+  }
+  .security-detail .security-detail-row .security-item-main {
+    flex: 1 1 7rem;
+  }
+  .security-detail .security-detail-row .security-actions {
+    flex: 0 1 auto;
+  }
+  .security-detail
+    .security-detail-row:has(.security-actions > :nth-child(2))
+    .security-item-main {
+    flex-basis: calc(
+      100% - var(--security-icon-width) - var(--security-row-gap)
+    );
+  }
+  .security-detail
+    .security-detail-row:has(.security-actions > :nth-child(2))
+    .security-actions {
+    margin-inline-start: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .security-directory-link {
+    transition: none;
+  }
+}

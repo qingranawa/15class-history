@@ -218,7 +218,15 @@ for (const root of ["worker/src", "functions/_lib"]) {
       );
       assert.equal(authenticated.body.user.id, 31);
       assert.equal(authenticated.body.user.role, "Reviewer");
-      assert.equal(authenticated.body.user.accessLevel, 2);
+      // The stored access level remains 2, but this synthetic staff account
+      // has no verified roster binding. The established identity policy
+      // exposes effective access level 0 without changing its stored role.
+      assert.equal(authenticated.body.user.accessLevel, 0);
+      assert.equal(
+        db.database.prepare("SELECT access_level FROM users WHERE id=31").get()
+          .access_level,
+        2,
+      );
       assert.equal(authenticated.body.session.assurance, "phishing_resistant");
       assert.equal(authenticated.secureCookie, true);
       assert.equal(

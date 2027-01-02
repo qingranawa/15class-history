@@ -1,4 +1,11 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  ArrowLeft,
+  Check,
+  KeyRound,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
 import { createApiClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/controls";
@@ -15,14 +22,29 @@ import {
 const guest = createApiClient();
 export default function PendingFactor({
   challenge,
+  headingId,
   onComplete,
   onCancel,
 }: {
   challenge: PendingOutcome;
+  headingId: string;
   onComplete: (response: AuthOutcome) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [method, setMethod] = useState(challenge.methods[0] ?? "");
+  const methods = challenge.methods.filter((value) =>
+    ["totp", "recovery", "recovery_code"].includes(value),
+  );
+  const [method, setMethod] = useState(methods[0] ?? "");
+  const operation = useRef<AbortController | null>(null);
+  const nativeCancel = useRef<(() => void) | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+    return () => {
+      operation.current?.abort();
+      nativeCancel.current?.();
+    };
+  }, []);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [expired, setExpired] = useState(false),
@@ -35,22 +57,46 @@ export default function PendingFactor({
   } | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   useEffect(() => {
+    const deadline = recoverySetup?.expiresAt ?? challenge.expiresAt;
+    setExpired(deadline * 1000 <= Date.now());
+    if (deadline * 1000 <= Date.now()) return;
     const timer = window.setTimeout(
       () => setExpired(true),
-      Math.max(0, challenge.expiresAt * 1000 - Date.now()),
+      deadline * 1000 - Date.now(),
     );
     return () => window.clearTimeout(timer);
-  }, [challenge.expiresAt]);
-  async function run(action: () => Promise<void>) {
-    if (busy || expired) return;
+  }, [challenge.expiresAt, recoverySetup?.expiresAt]);
+  function cancel() {
+    operation.current?.abort();
+    nativeCancel.current?.();
+    onCancel();
+  }
+  async function run(action: (signal: AbortSignal) => Promise<void>) {
+    if (operation.current || expired) return;
+    const controller = new AbortController();
+    operation.current = controller;
     setBusy(true);
     setError("");
     try {
-      await action();
-    } catch {
-      setError("操作未完成，请核对验证码或设备状态，必要时重新登录。");
+      await action(controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const status = (error as { status?: number }).status;
+        const { name, code } = error as { name?: string; code?: string };
+        setError(
+          name === "NotAllowedError" || code === "ERROR_CEREMONY_ABORTED"
+            ? "已取消设备确认。你可以重试或返回登录。"
+            : status === 429
+              ? "尝试过多，请稍候再试。"
+              : "验证未完成。请核对最新验证码或设备状态后重试。",
+        );
+      }
     } finally {
-      setBusy(false);
+      if (operation.current === controller) {
+        operation.current = null;
+        nativeCancel.current = null;
+        if (!controller.signal.aborted) setBusy(false);
+      }
     }
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -58,7 +104,7 @@ export default function PendingFactor({
     const form = event.currentTarget;
     const code = String(new FormData(form).get("code") ?? "").trim();
     form.reset();
-    await run(async () => {
+    await run(async (signal) => {
       const path =
         method === "totp"
           ? "/api/auth/mfa/totp/verify"
@@ -66,24 +112,23 @@ export default function PendingFactor({
       const result = await guest.request(
         path,
         outcomeSchema,
-        json({ transactionId: challenge.transactionId, code }),
+        json({ transactionId: challenge.transactionId, code }, signal),
       );
-      await onComplete(result);
+      if (!signal.aborted) await onComplete(result);
     });
   }
   async function beginRecovery() {
-    await run(async () =>
-      setRecoverySetup(
-        await guest.request(
-          "/api/auth/mfa/totp/setup",
-          z.extend(transactionSchema, {
-            otpAuthUri: z.string(),
-            manualKey: z.string(),
-          }),
-          json({ transactionId: challenge.transactionId }),
-        ),
-      ),
-    );
+    await run(async (signal) => {
+      const next = await guest.request(
+        "/api/auth/mfa/totp/setup",
+        z.extend(transactionSchema, {
+          otpAuthUri: z.string(),
+          manualKey: z.string(),
+        }),
+        json({ transactionId: challenge.transactionId }, signal),
+      );
+      if (!signal.aborted) setRecoverySetup(next);
+    });
   }
   async function finishRecovery(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,7 +136,7 @@ export default function PendingFactor({
     const form = event.currentTarget,
       code = String(new FormData(form).get("code") ?? "").trim();
     form.reset();
-    await run(async () => {
+    await run(async (signal) => {
       const data = await guest.request(
         "/api/auth/mfa/totp/enable",
         z.object({
@@ -99,14 +144,15 @@ export default function PendingFactor({
           recoveryCodes: z.array(z.string()),
           reloginRequired: z.literal(true),
         }),
-        json({
-          transactionId: recoverySetup.transactionId,
-          code,
-          recovery: true,
-        }),
+        json(
+          { transactionId: recoverySetup.transactionId, code, recovery: true },
+          signal,
+        ),
       );
-      setRecoverySetup(null);
-      setRecoveryCodes(data.recoveryCodes);
+      if (!signal.aborted) {
+        setRecoverySetup(null);
+        setRecoveryCodes(data.recoveryCodes);
+      }
     });
   }
   async function registerStaff(event: FormEvent<HTMLFormElement>) {
@@ -115,32 +161,69 @@ export default function PendingFactor({
       new FormData(event.currentTarget).get("name") ?? "",
     ).trim();
     if (!name) return;
-    await run(async () => {
-      const { startRegistration } = await import("@simplewebauthn/browser");
+    await run(async (signal) => {
+      const sdk = await import("@simplewebauthn/browser");
       const tx = await guest.request(
         "/api/auth/passkeys/register/options",
         z.extend(transactionSchema, { options: z.unknown() }),
-        json({ name, enrollmentTransactionId: challenge.transactionId }),
+        json(
+          { name, enrollmentTransactionId: challenge.transactionId },
+          signal,
+        ),
       );
-      const response = await startRegistration({
+      if (signal.aborted) return;
+      nativeCancel.current = () => sdk.WebAuthnAbortService.cancelCeremony();
+      const response = await sdk.startRegistration({
         optionsJSON: tx.options as Parameters<
-          typeof startRegistration
+          typeof sdk.startRegistration
         >[0]["optionsJSON"],
       });
+      if (signal.aborted) return;
       await guest.request(
         "/api/auth/passkeys/register/verify",
         z.object({
           ok: z.literal(true),
           item: z.object({ id: z.string(), name: z.string() }),
         }),
-        json({
-          transactionId: tx.transactionId,
-          response,
-          enrollmentTransactionId: challenge.transactionId,
-        }),
+        json(
+          {
+            transactionId: tx.transactionId,
+            response,
+            enrollmentTransactionId: challenge.transactionId,
+          },
+          signal,
+        ),
       );
-      setStaffEnrolled(true);
+      if (!signal.aborted) setStaffEnrolled(true);
     });
+  }
+  function title(icon: React.ReactNode, text: string, detail: string) {
+    return (
+      <div className="auth-stage-heading">
+        <p className="auth-stage-progress">
+          <Check size={16} aria-hidden="true" /> 第一阶段已通过
+        </p>
+        <h2 id={headingId} ref={heading} tabIndex={-1}>
+          {icon}
+          {text}
+        </h2>
+        <p className="account-secondary">{detail}</p>
+      </div>
+    );
+  }
+  function back(label = "返回登录") {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        className="auth-stage-back"
+        disabled={busy}
+        onClick={cancel}
+      >
+        <ArrowLeft size={16} aria-hidden="true" />
+        {label}
+      </Button>
+    );
   }
   const codeSupported =
     method === "totp" || method === "recovery" || method === "recovery_code";
@@ -153,16 +236,17 @@ export default function PendingFactor({
       window.isSecureContext;
     return (
       <section className="auth-method-panel" aria-label="受限安全凭据登记">
-        <h2>首次登记通行密钥</h2>
-        <p className="account-secondary">
-          管理账户需要登记通行密钥。当前尚未获得业务访问权限。
-        </p>
+        {title(
+          <KeyRound size={23} aria-hidden="true" />,
+          "首次登记通行密钥",
+          "第一步已通过。管理账户仍需登记安全凭据，完成后须重新登录。",
+        )}
         {staffEnrolled ? (
           <>
             <p role="status">
               通行密钥已登记。请返回登录并使用新通行密钥完成一次独立认证。
             </p>
-            <Button className="login-submit" onClick={onCancel}>
+            <Button className="login-submit" onClick={cancel}>
               返回登录
             </Button>
           </>
@@ -196,16 +280,7 @@ export default function PendingFactor({
             {error}
           </p>
         )}
-        {!staffEnrolled && (
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={onCancel}
-          >
-            取消并返回登录
-          </Button>
-        )}
+        {!staffEnrolled && back("取消并返回登录")}
       </section>
     );
   }
@@ -222,10 +297,15 @@ export default function PendingFactor({
     }
     return (
       <section className="auth-method-panel" aria-label="重新绑定动态验证码">
-        <h2>重新绑定动态验证码</h2>
-        <p className="account-secondary">
-          当前不是已登录会话。完成安全凭据恢复后，必须重新登录。
-        </p>
+        {title(
+          <Smartphone size={23} aria-hidden="true" />,
+          recoveryCodes
+            ? "恢复完成"
+            : recoverySetup
+              ? "验证新的动态验证码"
+              : "重新绑定动态验证码",
+          "已通过恢复确认。完成安全凭据恢复后，仍需重新登录。",
+        )}
         {recoveryCodes ? (
           <>
             <p>恢复已完成。请安全保存一次性恢复代码。</p>
@@ -234,7 +314,9 @@ export default function PendingFactor({
                 <li key={index}>{code}</li>
               ))}
             </ul>
-            <Button onClick={onCancel}>已保存，重新登录</Button>
+            <Button className="login-submit" onClick={cancel}>
+              已保存，重新登录
+            </Button>
           </>
         ) : expired ? (
           <p role="alert">验证已过期，请重新开始。</p>
@@ -271,6 +353,7 @@ export default function PendingFactor({
         ) : (
           <Button
             type="button"
+            className="login-submit"
             disabled={busy}
             onClick={() => void beginRecovery()}
           >
@@ -278,36 +361,34 @@ export default function PendingFactor({
           </Button>
         )}
         {error && <p role="alert">{error}</p>}
-        {!recoveryCodes && (
-          <Button
-            variant="ghost"
-            type="button"
-            disabled={busy}
-            onClick={onCancel}
-          >
-            取消并返回登录
-          </Button>
-        )}
+        {!recoveryCodes && back("取消并返回登录")}
       </section>
     );
   }
   return (
     <section className="auth-method-panel" aria-label="继续身份验证">
-      <h2>
-        {challenge.status === "requires_enrollment"
-          ? "需要登记安全凭据"
-          : "继续身份验证"}
-      </h2>
-      <p className="account-secondary">
-        当前尚未登录。完成所需验证后才能访问账户。
-      </p>
+      {title(
+        <ShieldCheck size={23} aria-hidden="true" />,
+        challenge.status === "requires_enrollment"
+          ? "登记安全凭据"
+          : method === "totp"
+            ? "输入动态验证码"
+            : method === "recovery" || method === "recovery_code"
+              ? "使用恢复代码"
+              : "继续身份验证",
+        method === "totp"
+          ? "请打开已绑定的认证应用，输入当前的 6 位验证码。"
+          : method === "recovery" || method === "recovery_code"
+            ? "请输入一个尚未使用的恢复代码，完成安全恢复验证。"
+            : "完成剩余安全验证后，才能进入账户。",
+      )}
       {expired ? (
         <p role="alert">本次验证已过期。请返回并重新登录。</p>
       ) : (
         <>
-          {challenge.methods.length > 1 && (
-            <div className="auth-methods">
-              {challenge.methods.map((item) => (
+          {methods.length > 1 && (
+            <div className="auth-stage-methods" aria-label="选择验证方式">
+              {methods.map((item) => (
                 <Button
                   variant={item === method ? "default" : "outline"}
                   type="button"
@@ -319,6 +400,11 @@ export default function PendingFactor({
                   disabled={busy}
                   aria-pressed={item === method}
                 >
+                  {item === "totp" ? (
+                    <Smartphone size={16} aria-hidden="true" />
+                  ) : (
+                    <KeyRound size={16} aria-hidden="true" />
+                  )}{" "}
                   {methodLabel(item)}
                 </Button>
               ))}
@@ -333,8 +419,14 @@ export default function PendingFactor({
                 {methodLabel(method)}
                 <Input
                   name="code"
+                  placeholder={
+                    method === "totp" ? "输入 6 位验证码" : "输入一次性恢复代码"
+                  }
                   autoComplete="one-time-code"
                   inputMode={method === "totp" ? "numeric" : "text"}
+                  maxLength={method === "totp" ? 6 : undefined}
+                  autoCapitalize="none"
+                  spellCheck={false}
                   required
                 />
               </label>
@@ -354,9 +446,7 @@ export default function PendingFactor({
           {error}
         </p>
       )}
-      <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
-        返回登录
-      </Button>
+      {back()}
     </section>
   );
 }

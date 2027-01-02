@@ -40,7 +40,8 @@ Dot5 独占 worker/src/auth/session-policy.js、session-store.js、transactions.
 - GET /social/:provider/start?intent=sign_in|link、GET /social/:provider/callback；绑定回调、issuer+sub 与本地安全重定向；不自动按邮箱关联或开新账户；GET /social/accounts -> {items:[{id,provider,displayLabel,linkedAt,lastUsedAt}]}; DELETE /social/accounts/:id.
 - GET /sessions -> {items:[{id,current,createdAt,lastSeenAt,expiresAt,methods,assurance,deviceLabel}],legacySessionNotice?}; DELETE /sessions/:id; POST /sessions/revoke-others; POST /sessions/logout.
 - GET /trusted-devices -> {items:[{id,name,createdAt,lastUsedAt,expiresAt}]}; POST /trusted-devices {name}; DELETE /trusted-devices/:id. 可信设备仅已有强验证后登记，不替代管理员 UV/passkey 敏感操作。
-- GET /security-events?cursor=...&limit=... -> {items:[{id,kind,createdAt,deviceLabel,result}],nextCursor}.
+- GET /security-events?cursor=...&limit=... -> {items:[{id,kind,createdAt,deviceLabel,result,method,methods}],nextCursor}。仅本人记录和本人关联会话；默认20、上限100，按时间与事件ID稳定分页。`method`为事件实际记录的方式；`methods`仅登录成功时来自所属真实会话；设备标识为登录时浏览器自报的粗粒度系统/浏览器组合，无可靠标识时为null，不推断位置、硬件型号或设备认证。已完成事件标识success，登记启动为pending，其他未经确认的事件为recorded，不伪造失败或成功。
+- 当前有效中央交互式会话在敏感账户动作发生前缺乏指定用途证明时返回结构化REAUTH_REQUIRED与purpose。客户端只续接一次原先已明确发起的、尚未执行的非秘密操作；旧会话须重新登录，网络未知结果不得自动重放。修改密码在身份确认后进入表单，过期时清除未保存秘密重新输入。应用授权仍保留独立明确的最终决定。认证方法由服务端实际可用策略和正式RP确定，别名域不提供不可执行的通行密钥方式；可信设备仍需实际强认证登录，不把近期确认冒充已获强登录。
 - 原 /login、/register、/password、/me、/roster/* 等保持兼容，禁止旧入口绕过策略；真实账户/权限仅服务器确认。
 
 ## 迁移及所有权
