@@ -3673,7 +3673,7 @@ function validateRecentVerificationRevision(config) {
   );
   return reviewedRecentVerification.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforeFflateMaintenanceRouteLimit(config, path, metric) {
   const layoutLimit = beforeRecentVerificationRouteLimit(config, path, metric);
   const previous = beforePublicLayoutRouteLimit(config, path, metric);
   const revision = validateRecentVerificationRevision(config).find((route) =>
@@ -3690,6 +3690,116 @@ export function reviewedRouteLimit(config, path, metric) {
   );
   // Parallel reviews are absolute ceilings, not additive adjustments.
   return Math.max(layoutLimit, limit);
+}
+const reviewedFflateMaintenance = {
+  baseCommit: "8c03f5bfa594f717b4b61cdca80993a8813569ee",
+  measuredSourceTree: "d2d8ab9831482548668610042ae138e8e528be7f",
+  measurementSha256:
+    "f7a24a08716688b2a4e8fcb9c1fe117e6a87655c4a51bf0e7ccc52ad051d62a7",
+  scope:
+    "User-approved three existing gzip-only route calibrations from exact fflate 0.8.4 candidate in GitHub Actions run 53269358017, strict job 164966330193. Round each observed value to the next 50 bytes only; preserve every prior review and other metric or route.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 137200,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 137202,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 137250,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 140750,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 140754,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 140800,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 142250,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 142261,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 142300,
+      },
+    },
+  ],
+};
+function validateFflateMaintenanceRevision(config) {
+  assert.deepEqual(
+    config.reviewedFflateMaintenanceHeadroom,
+    reviewedFflateMaintenance,
+    "unreviewed fflate maintenance route or metric",
+  );
+  assert.equal(reviewedFflateMaintenance.routes.length, 3);
+  for (const route of reviewedFflateMaintenance.routes) {
+    sameKeys(
+      route.previousLimits,
+      ["largestDynamicRouteGzipBytes"],
+      "fflate previous metric",
+    );
+    sameKeys(
+      route.observed,
+      ["largestDynamicRouteGzipBytes"],
+      "fflate observed metric",
+    );
+    sameKeys(
+      route.limits,
+      ["largestDynamicRouteGzipBytes"],
+      "fflate reviewed metric",
+    );
+  }
+  return reviewedFflateMaintenance.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeFflateMaintenanceRouteLimit(config, path, metric);
+  const revision = validateFflateMaintenanceRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - previous === 50 &&
+      limit - measured < 50,
+  );
+  return limit;
 }
 const reviewedReaderTopology = {
   baseCommit: "90fe66add29ef67f6d58dc983411068a4638d5ef",
@@ -3840,6 +3950,16 @@ function check(evidenceSource) {
     "required recent verification route missing or duplicated",
   );
 
+  for (const reviewed of validateFflateMaintenanceRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed fflate maintenance route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
   for (const reviewed of validateRecentVerificationRevision(config)) {
     assert.equal(
       routes.filter((route) =>
