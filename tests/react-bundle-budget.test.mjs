@@ -24,7 +24,8 @@ import {
   beforePublicLayoutCiRouteLimit as publicLayoutReviewedRouteLimit,
   beforeRecentVerificationRouteLimit as finalPublicLayoutReviewedRouteLimit,
   beforeFflateMaintenanceRouteLimit as recentVerificationReviewedRouteLimit,
-  reviewedRouteLimit as fflateMaintenanceReviewedRouteLimit,
+  beforeAccountMotionRouteLimit as fflateMaintenanceReviewedRouteLimit,
+  reviewedRouteLimit as accountMotionReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
   validateReaderTopology,
@@ -2072,4 +2073,51 @@ test("public layout formal CI adds exactly one measured Brotli cap and preserves
       /unreviewed/,
     );
   }
+});
+
+test("account Motion changes exactly the three approved cumulative metrics and no prior ceilings", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const approved = policy.reviewedAccountMotionHeadroom.routes;
+  const gzip = "largestDynamicRouteGzipBytes";
+  const br = "largestDynamicRouteBrotliBytes";
+  const raw = "largestDynamicRouteRawBytes";
+  assert.deepEqual(
+    approved.map((route) => route.limits),
+    [{ [gzip]: 136100 }, { [gzip]: 137400, [br]: 120450 }],
+  );
+  const paths = new Map();
+  function collect(value) {
+    if (value === null || typeof value !== "object") return;
+    if (
+      Array.isArray(value.path) &&
+      value.path.every((part) => typeof part === "string")
+    )
+      paths.set(JSON.stringify(value.path), value.path);
+    for (const child of Object.values(value)) collect(child);
+  }
+  collect(policy);
+  for (const route of [
+    ...approved.map(({ path }) => [...path, "unrelated"]),
+    ["unrelated"],
+  ])
+    paths.set(JSON.stringify(route), route);
+  let changed = 0;
+  for (const [key, route] of paths) {
+    for (const metric of [raw, gzip, br]) {
+      const previous = fflateMaintenanceReviewedRouteLimit(
+        policy,
+        route,
+        metric,
+      );
+      const current = accountMotionReviewedRouteLimit(policy, route, metric);
+      const exact = approved.find(({ path }) => JSON.stringify(path) === key);
+      if (exact && Object.hasOwn(exact.limits, metric)) {
+        assert.equal(previous, exact.previousLimits[metric]);
+        assert.equal(current, exact.limits[metric]);
+        assert.equal(current - previous, 150);
+        changed++;
+      } else assert.equal(current, previous);
+    }
+  }
+  assert.equal(changed, 3);
 });

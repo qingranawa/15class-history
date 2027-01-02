@@ -417,9 +417,11 @@
   }
   .account-center-work {
     max-width: none;
+  }
+  .account-center-work:not([data-account-motion-enhanced]) {
     animation: account-enter 180ms ease-out both;
   }
-  .account-center-layout[data-returning="true"] .account-center-nav {
+  .account-center-nav[data-returning]:not([data-account-motion-enhanced]) {
     animation: account-return 180ms ease-out both;
   }
   .account-center[data-mobile-directory="false"]

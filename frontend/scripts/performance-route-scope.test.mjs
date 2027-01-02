@@ -123,3 +123,46 @@ test("only the reviewed header Motion manifest entry may use the special chunk l
     88064,
   );
 });
+
+test("account Motion ceiling applies only to the three exact approved metrics", async () => {
+  const { reviewedRouteLimit } =
+    await import("./check-business-performance-candidate.mjs");
+  const config = JSON.parse(
+    fs.readFileSync(
+      new URL("../performance-business-budget.candidate.json", import.meta.url),
+    ),
+  );
+  const account = [
+    "src/routes/account.tsx",
+    "src/features/account/AccountPage.tsx",
+  ];
+  const own = [...account, "src/features/account/OwnTickets.tsx"];
+  const totp = [
+    ...account,
+    "src/features/account/security/SecurityWorkspace.tsx",
+    "src/features/account/security/TotpQr.tsx",
+  ];
+  const raw = "largestDynamicRouteRawBytes";
+  const gzip = "largestDynamicRouteGzipBytes";
+  const br = "largestDynamicRouteBrotliBytes";
+  assert.equal(reviewedRouteLimit(config, own, gzip), 136100);
+  assert.equal(reviewedRouteLimit(config, own, br), 119000);
+  assert.equal(reviewedRouteLimit(config, own, raw), 401450);
+  assert.equal(reviewedRouteLimit(config, totp, gzip), 137400);
+  assert.equal(reviewedRouteLimit(config, totp, br), 120450);
+  assert.equal(reviewedRouteLimit(config, totp, raw), 399700);
+  const unrelatedFeature = [
+    ...account,
+    "src/features/account/account-motion-feature.ts",
+  ];
+  assert.equal(reviewedRouteLimit(config, unrelatedFeature, raw), 398000);
+  assert.equal(reviewedRouteLimit(config, unrelatedFeature, gzip), 134500);
+  assert.equal(reviewedRouteLimit(config, unrelatedFeature, br), 118000);
+  assert.equal(reviewedRouteLimit(config, [...own, "unrelated"], gzip), 134500);
+  const tampered = structuredClone(config);
+  tampered.reviewedAccountMotionHeadroom.routes[0].limits[gzip]++;
+  assert.throws(
+    () => reviewedRouteLimit(tampered, own, gzip),
+    /unreviewed account Motion/,
+  );
+});

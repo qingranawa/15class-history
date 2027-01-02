@@ -1,10 +1,4 @@
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { useAccountRouteScroll } from "./use-account-route-scroll";
 import { useQuery } from "@tanstack/react-query";
@@ -51,26 +45,22 @@ export const groups: {
     ],
   },
 ];
+const accountItems = groups.flatMap((group) => group.items);
 export const accountTabs = [
   "overview",
-  ...groups.flatMap((group) => group.items.map((item) => item.tab)),
+  ...accountItems.map((item) => item.tab),
 ];
 export function accountLabel(tab: string) {
-  return tab === "overview"
-    ? "账户概览"
-    : (groups.flatMap((group) => group.items).find((item) => item.tab === tab)
-        ?.label ?? "账户概览");
+  return accountItems.find((item) => item.tab === tab)?.label ?? "账户概览";
 }
 
-export function accountHref(tab: string, search = "") {
+export function accountHref(tab: string | null, search = "") {
   const params = new URLSearchParams(search);
-  params.set("tab", tab);
-  params.delete("mcp_link");
-  params.delete("ticket");
-  params.delete("credential");
-  params.delete("grant");
-  params.delete("security");
-  return "/account?" + params;
+  if (tab === null) params.delete("tab");
+  else params.set("tab", tab);
+  for (const key of ["mcp_link", "ticket", "credential", "grant", "security"])
+    params.delete(key);
+  return "/account" + (params.size ? "?" + params : "");
 }
 
 export function SettingsGroup({
@@ -300,6 +290,9 @@ function useAccountSummaries(enabled: boolean) {
   } as Record<string, string>;
 }
 
+// Cache only optional executable code, never a panel, session or interaction.
+let accountMotion:
+  typeof import("./account-motion-feature").animateAccountPanel | undefined;
 export function AccountShell({
   identity,
   accountScope,
@@ -321,7 +314,6 @@ export function AccountShell({
 }) {
   const { search } = useLocation();
   const summaries = useAccountSummaries(directory);
-  const [returning, setReturning] = useState(false);
   const previous = useRef(directory);
   const navRef = useRef<HTMLElement>(null);
   useAccountRouteScroll({
@@ -332,11 +324,27 @@ export function AccountShell({
     navRef,
   });
   useLayoutEffect(() => {
-    setReturning(directory && !previous.current);
+    if (directory === previous.current) return;
     previous.current = directory;
-  }, [directory]);
+    const nav = navRef.current;
+    nav?.toggleAttribute("data-returning", directory);
+    if (
+      !window.matchMedia(
+        "(max-width: 640px) and (prefers-reduced-motion: no-preference)",
+      ).matches
+    )
+      return;
+    if (accountMotion)
+      return accountMotion(directory ? nav : workRef.current, directory);
+    void import("./account-motion-feature").then(
+      (feature) => {
+        accountMotion = feature.animateAccountPanel;
+      },
+      () => {},
+    );
+  }, [directory, scrollView, workRef]);
   return (
-    <div className="account-center-layout" data-returning={returning}>
+    <div className="account-center-layout">
       <nav
         ref={navRef}
         className="account-center-nav"
