@@ -2294,36 +2294,74 @@ test("cold home fallback keeps the functional footer below the viewport until th
   ).toBeVisible();
 });
 
-test("known public semester views request only that grade and retire earlier results", async ({ page }) => {
+test("known public semester views request only that grade and retire earlier results", async ({
+  page,
+}) => {
   const api = routeArchive(page, { term: "八上" });
   await api.attach;
   let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  let gradeRequested = false;
-  await page.route((url) => url.origin === baseURL && url.pathname === "/api/records" && url.searchParams.get("grade") === "七下", async (route) => {
-    gradeRequested = true;
-    await held;
-    await route.fallback();
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
   });
+  let gradeRequested = false;
+  await page.route(
+    (url) =>
+      url.origin === baseURL &&
+      url.pathname === "/api/records" &&
+      url.searchParams.get("grade") === "七下",
+    async (route) => {
+      gradeRequested = true;
+      await held;
+      await route.fallback();
+    },
+  );
   await page.goto(baseURL + "/");
   await expect(article(page, a.title)).toBeVisible();
-  expect(api.seen.filter(({path}) => path === "/api/records").every(({query}) => !query.has("grade"))).toBe(true);
+  expect(
+    api.seen
+      .filter(({ path }) => path === "/api/records")
+      .every(({ query }) => !query.has("grade")),
+  ).toBe(true);
   try {
-    await page.getByRole("group", { name: "选择学期" }).getByRole("link", { name: "七下", exact: true }).click();
+    await page
+      .getByRole("group", { name: "选择学期" })
+      .getByRole("link", { name: "七下", exact: true })
+      .click();
     await expect.poll(() => gradeRequested).toBe(true);
     await expect(article(page, a.title)).toHaveCount(0);
     await expect(article(page, b.title)).toHaveCount(0);
-  } finally { release(); }
+  } finally {
+    release();
+  }
   await expect(article(page, b.title)).toBeVisible();
   await expect(article(page, a.title)).toHaveCount(0);
   await expect(article(page, denied.title)).toHaveCount(0);
-  expect(api.seen.some(({ path, query }) => path === "/api/records" && query.get("grade") === "七下")).toBe(true);
-  await page.getByRole("group", { name: "选择学期" }).getByRole("link", { name: "八上", exact: true }).click();
+  expect(
+    api.seen.some(
+      ({ path, query }) =>
+        path === "/api/records" && query.get("grade") === "七下",
+    ),
+  ).toBe(true);
+  await page
+    .getByRole("group", { name: "选择学期" })
+    .getByRole("link", { name: "八上", exact: true })
+    .click();
   await expect(article(page, a.title)).toBeVisible();
   await expect(article(page, b.title)).toHaveCount(0);
-  expect(api.seen.some(({ path, query }) => path === "/api/records" && query.get("grade") === "八上")).toBe(true);
+  expect(
+    api.seen.some(
+      ({ path, query }) =>
+        path === "/api/records" && query.get("grade") === "八上",
+    ),
+  ).toBe(true);
   const before = api.seen.length;
   await page.getByRole("link", { name: "最新", exact: true }).click();
   await expect(article(page, b.title)).toBeVisible();
-  expect(api.seen.slice(before).some(({ path, query }) => path === "/api/records" && !query.has("grade"))).toBe(true);
+  expect(
+    api.seen
+      .slice(before)
+      .some(
+        ({ path, query }) => path === "/api/records" && !query.has("grade"),
+      ),
+  ).toBe(true);
 });

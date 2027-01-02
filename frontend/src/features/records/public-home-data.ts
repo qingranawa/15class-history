@@ -17,12 +17,24 @@ async function read<T>(path: string, decode: (value: unknown) => T | undefined, 
 
 export const publicGrade = (signal: AbortSignal) => read("/api/config/public", validatePublicGrade, signal);
 
-export async function publicRecords(type: RecordType, signal: AbortSignal, grade?: LegacyGrade) {
+export async function publicRecords(
+  type: RecordType,
+  signal: AbortSignal,
+  grade?: LegacyGrade,
+) {
   if (grade !== undefined && (type !== "zhengshi" || !isLegacyGrade(grade)))
     throw new TypeError("公开学期筛选无效");
-  const path = `/api/records?type=${type}&status=approved` + (grade === undefined ? "" : `&grade=${encodeURIComponent(grade)}`);
+  const path =
+    `/api/records?type=${type}&status=approved` +
+    (grade === undefined ? "" : `&grade=${encodeURIComponent(grade)}`);
   const records = await read(path, validatePublicList, signal);
-  return records.filter((row) => row.type === type && row.status === "approved" && row.access_level === 0 && (grade === undefined || row.grade === grade));
+  return records.filter(
+    (row) =>
+      row.type === type &&
+      row.status === "approved" &&
+      row.access_level === 0 &&
+      (grade === undefined || row.grade === grade),
+  );
 }
 
 export async function publicCommemoration(signal: AbortSignal) {

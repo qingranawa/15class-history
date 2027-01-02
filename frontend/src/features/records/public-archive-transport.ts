@@ -16,8 +16,10 @@ export function requestAnonymousPublicArchivePayload(
   path: string,
   signal?: AbortSignal,
 ) {
-  const gradePath = LEGACY_GRADES.some((grade) =>
-    path === `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent(grade)}`,
+  const gradePath = LEGACY_GRADES.some(
+    (grade) =>
+      path ===
+      `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent(grade)}`,
   );
   const allowed =
     gradePath ||

@@ -160,7 +160,10 @@ export default function ArchiveHome() {
   // Only an explicitly selected semester may narrow this public request.
   // The unconfigured initial view keeps its original read, even when its
   // default semester arrives later. The authenticated catalogue is unchanged.
-  const publicGradeFilter = search.view === "grade" && isLegacyGrade(search.grade) ? search.grade : undefined;
+  const publicGradeFilter =
+    search.view === "grade" && isLegacyGrade(search.grade)
+      ? search.grade
+      : undefined;
   const loadRecords = useCallback(
     (signal: AbortSignal) =>
       type

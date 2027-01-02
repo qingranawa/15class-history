@@ -96,7 +96,10 @@ test("early public archive requests omit all credentials and reject non-public r
       "/api/records?type=waishi&status=approved",
       "/api/records?type=xishi&status=approved",
       "/api/commemorations/today",
-      ...["七上", "七下", "八上", "八下", "九上", "九下"].map((grade) => `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent(grade)}`),
+      ...["七上", "七下", "八上", "八下", "九上", "九下"].map(
+        (grade) =>
+          `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent(grade)}`,
+      ),
     ]) {
       await requestAnonymousPublicArchivePayload(path, signal);
     }
