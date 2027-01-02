@@ -506,13 +506,16 @@ export async function handleListRecords(request, env) {
   );
 }
 
-/** GET /api/records/:id —— 详情必须先由服务端验证等级与发布状态。 */
-export async function handleGetRecord(request, env, recordId) {
+/** Shared first read gate; output shaping is not part of authorization. */
+async function readRecordDetailGate(request, env, recordId, reader = false) {
   const auth = await withAuth(request, env);
   const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
   const record = await env.DB.prepare(
-    `SELECT r.*, u.username AS author_name FROM records r
-    LEFT JOIN users u ON u.id=r.author_id WHERE r.id=? AND r.access_level<=?`,
+    reader
+      ? `SELECT r.id, r.author_id, r.status, r.access_level FROM records r
+        WHERE r.id=? AND r.access_level<=?`
+      : `SELECT r.*, u.username AS author_name FROM records r
+        LEFT JOIN users u ON u.id=r.author_id WHERE r.id=? AND r.access_level<=?`,
   )
     .bind(recordId, getRecordAccessLevel(user, request))
     .first();
@@ -521,8 +524,16 @@ export async function handleGetRecord(request, env, recordId) {
     !record ||
     (record.status !== "approved" && !reviewer && record.author_id !== user.id)
   ) {
-    return errorResponse("记录不存在", 404);
+    return { response: errorResponse("记录不存在", 404) };
   }
+  return { record, user, auth };
+}
+
+/** GET /api/records/:id —— 详情必须先由服务端验证等级与发布状态。 */
+export async function handleGetRecord(request, env, recordId) {
+  const gate = await readRecordDetailGate(request, env, recordId);
+  if (gate.response) return gate.response;
+  const { record, user, auth } = gate;
   const result = await attachReadableVersion(env.DB, record, user, request);
   await attachPublicationReview(env, [result], auth);
   return jsonResponse(recordReadResponse(result, auth));
@@ -1539,15 +1550,14 @@ async function dispatchRecordsRoute(request, env, path) {
     const subPath = idMatch[2] || "";
 
     if (method === "GET" && subPath === "") {
-      const detail = await handleGetRecord(request, env, recordId);
       if (new URL(request.url).searchParams.get("view") !== "reader")
-        return detail;
-      if (!detail.ok) return detail;
-      const record = await detail.json();
-      if (record.id !== recordId || record.status !== "approved")
+        return handleGetRecord(request, env, recordId);
+      const gate = await readRecordDetailGate(request, env, recordId, true);
+      if (gate.response) return gate.response;
+      if (gate.record.id !== recordId || gate.record.status !== "approved")
         return errorResponse("史事暂不可访问", 404);
-      // Keep both established read gates. Never send the first read's metadata:
-      // the reader projection is produced alongside its published versions.
+      // Keep both established read gates. Only the final read produces the
+      // reader representation, so do not generate a discarded first body.
       return readPublishedRecordReader(request, env, recordId);
     }
     if (method === "PUT" && subPath === "")
