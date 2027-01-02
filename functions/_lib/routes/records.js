@@ -23,6 +23,7 @@ import {
 } from "./governance.js";
 import {
   collectionRows,
+  readPublishedRecordReader,
   executeIdempotentMutation,
   expectedRevision,
   revisionConflict,
@@ -1537,8 +1538,18 @@ async function dispatchRecordsRoute(request, env, path) {
     const recordId = parseInt(idMatch[1]);
     const subPath = idMatch[2] || "";
 
-    if (method === "GET" && subPath === "")
-      return handleGetRecord(request, env, recordId);
+    if (method === "GET" && subPath === "") {
+      const detail = await handleGetRecord(request, env, recordId);
+      if (new URL(request.url).searchParams.get("view") !== "reader")
+        return detail;
+      if (!detail.ok) return detail;
+      const record = await detail.json();
+      if (record.id !== recordId || record.status !== "approved")
+        return errorResponse("史事暂不可访问", 404);
+      // Keep both established read gates. Never send the first read's metadata:
+      // the reader projection is produced alongside its published versions.
+      return readPublishedRecordReader(request, env, recordId);
+    }
     if (method === "PUT" && subPath === "")
       return handleUpdateRecord(request, env, recordId);
     if (method === "DELETE" && subPath === "")

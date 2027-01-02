@@ -54,7 +54,7 @@ const DeferredVolumeFooter = lazy(() => import("./DeferredVolumeFooter"));
 const ArchiveCatalog = lazy(() => import("./ArchiveCatalog"));
 
 const Reader = lazyQuerySurface(() =>
-  import("./ArchiveReader").then((module) => module.ArchiveReader),
+  import("./ArchiveReaderEntry").then((module) => module.ArchiveReaderEntry),
 );
 const Stats = lazyQuerySurface(() =>
   import("./ArchiveStats").then((module) => module.ArchiveStats),
@@ -148,8 +148,12 @@ export default function ArchiveHome() {
   const scope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
   const guest = snapshot.status === "anonymous";
   const signedIn = snapshot.status === "authenticated";
+  // While identity is still being verified, the only permitted listing is the
+  // explicitly credential-free public projection. Scope changes discard it
+  // before any authenticated listing is allowed to appear.
+  const publicWhileRestoring = snapshot.status === "restoring";
   const guestListing =
-    guest &&
+    (guest || publicWhileRestoring) &&
     !!state.type &&
     (state.view === "latest" || state.sort !== "characters");
   const type = state.type;
@@ -311,7 +315,7 @@ export default function ArchiveHome() {
             title={state.label}
             description="当前栏目暂无可用内容。"
           />
-        ) : needsGrade || (!guest && !signedIn) ? (
+        ) : needsGrade || (!guestListing && !guest && !signedIn) ? (
           <ArchiveListSkeleton grid={state.grid} />
         ) : guestListing ? (
           <Suspense fallback={<ArchiveListSkeleton grid={state.grid} />}>

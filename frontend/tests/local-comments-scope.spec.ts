@@ -114,8 +114,26 @@ test("online comments use verified public scope, approved identity, consent, ser
           });
         case "/api/records":
           return respond([item]);
-        case "/api/records/1":
-          return respond(item);
+        case "/api/records/1": {
+          if (url.searchParams.get("view") !== "reader") return respond(item);
+          if (proofUnavailable && !signedIn)
+            return respond({ error: "无公开证明" }, 503);
+          const versions =
+            privateAlternate && signedIn
+              ? [
+                  version,
+                  {
+                    ...version,
+                    id: 12,
+                    name: "受限版",
+                    access_level: 2,
+                    is_default: 0,
+                    body: "受限正文",
+                  },
+                ]
+              : [version];
+          return respond({ record: item, versions });
+        }
         case "/api/records/1/versions":
           if (proofUnavailable && !signedIn)
             return respond({ error: "无公开证明" }, 503);

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod/mini";
-import { ApiError } from "@/api/client";
+import { ApiError, createApiClient } from "@/api/client";
 import { idSchema, metadata, useReadSession, type ReadSession } from "./data";
 
 const versionList = z.array(
@@ -59,6 +59,66 @@ async function readDetail(session: ReadSession, id: number, signal: AbortSignal)
   const version = defaultVersion(versions);
   if (!version) throw detailUnavailable();
   return { record, versions, version };
+}
+
+const readerDetailSchema = z.object({
+  record: metadata,
+  versions: versionList,
+});
+const anonymousSelectedReader = createApiClient({
+  fetcher: (input, init) =>
+    globalThis.fetch(input, {
+      ...init,
+      credentials: "omit",
+      redirect: "error",
+    }),
+});
+
+async function readSelectedDetail(
+  session: ReadSession,
+  id: number,
+  signal: AbortSignal,
+): Promise<ArchiveDetail> {
+  // The server preserves both established read gates and returns the approved
+  // record and readable published versions from one final content snapshot.
+  // Keep independent client checks as defense in depth.
+  const request = session.signedIn
+    ? session.scopedRequest
+    : anonymousSelectedReader.request;
+  const { record, versions: supplied } = await request(
+    `/api/records/${id}?view=reader`,
+    readerDetailSchema,
+    { signal },
+  );
+  if (
+    record.status !== "approved" ||
+    record.id !== id ||
+    record.access_level > session.level
+  )
+    throw detailUnavailable();
+  const versions = supplied.filter(
+    (version) =>
+      version.record_id === record.id &&
+      version.status === "published" &&
+      version.access_level >= record.access_level &&
+      version.access_level <= session.level,
+  );
+  const version = defaultVersion(versions);
+  if (!version) throw detailUnavailable();
+  return { record, versions, version };
+}
+
+// Only the actually selected reader uses the combined contract. Neighbors retain
+// their existing scoped reads and cannot provide cached authorization for this key.
+export function useSelectedRecordDetail(id: number) {
+  const session = useReadSession();
+  return useQuery({
+    queryKey: [...session.key, "selected-reader", id],
+    enabled: session.ready,
+    gcTime: 0,
+    networkMode: "always",
+    queryFn: ({ signal }) => readSelectedDetail(session, id, signal),
+  });
 }
 
 export function useRecordDetail(id: number) {

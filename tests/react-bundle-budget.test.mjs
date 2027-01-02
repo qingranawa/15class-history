@@ -23,6 +23,7 @@ import {
   reviewedRouteLimit as archiveTitleReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
+  validateReaderTopology,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
 
 function fixture() {
@@ -1425,5 +1426,51 @@ test("archive title admits only two measured gzip caps", () => {
   assert.throws(
     () => archiveTitleReviewedRouteLimit(tampered, ["unrelated"], metric),
     /unreviewed/,
+  );
+});
+
+test("reader topology retains both historical paths and requires the full actual nested entries", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const mappings = policy.reviewedReaderTopology.paths;
+  const routes = mappings.map((mapping) => ({ path: mapping.actual }));
+  assert.equal(mappings.length, 2);
+  assert.deepEqual(
+    validateReaderTopology(policy, routes),
+    mappings.map((mapping) => mapping.actual),
+  );
+  for (const index of [0, 1]) {
+    const wrong = structuredClone(policy);
+    wrong.reviewedReaderTopology.paths[index].actual.pop();
+    assert.throws(
+      () => validateReaderTopology(wrong, routes),
+      /unreviewed reader topology/,
+    );
+    const removed = routes.filter((_, i) => i !== index);
+    assert.throws(
+      () => validateReaderTopology(policy, removed),
+      /missing required full reader path/,
+    );
+  }
+  const old = structuredClone(policy);
+  old.requiredNestedBusinessPaths.pop();
+  assert.throws(
+    () => validateReaderTopology(old, routes),
+    /historical required nested paths changed/,
+  );
+  const entry = structuredClone(policy);
+  entry.requiredBusinessEntries = entry.requiredBusinessEntries.filter(
+    (item) => !item.endsWith("ArchiveReaderEntry.tsx"),
+  );
+  assert.throws(
+    () => validateReaderTopology(entry, routes),
+    /missing required reader entry/,
+  );
+  assert.throws(
+    () =>
+      validateReaderTopology(
+        policy,
+        mappings.map((mapping) => ({ path: mapping.historical })),
+      ),
+    /missing required full reader path/,
   );
 });

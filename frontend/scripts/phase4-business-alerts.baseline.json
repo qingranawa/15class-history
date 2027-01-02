@@ -11,6 +11,13 @@
     "sourceFrontendTree": "0a5dfe6f4bdca725218083d2f23c01c56bc32233",
     "fixturePath": "scripts/phase4-surfaces.synthetic.json",
     "fixtureSha256": "a0d7f5ed8145df016645a2939ff193658c41fe4f4084f7c36e4ef64fa4d8b303",
+    "compatibleFixtureRevisions": {
+      "readerProjection": {
+        "fixtureSha256": "ae32f2f204e57327202255fab117c9f41a75e29d46c811a8070f3627201e4d36",
+        "addedRoute": "GET /api/records/1?view=reader",
+        "reason": "Only the combined reader projection of the existing synthetic record and published version is added; all prior fixture entries and scenes retain their exact values and reconstruct the historical digest."
+      }
+    },
     "archivedReportSha256": "9da422b969dc8df277a76b8e8ca03eaae5f256ef278d2aac90d48e3d4ab93543",
     "reportSchemaVersion": 2,
     "browser": "154.0.8037.57",

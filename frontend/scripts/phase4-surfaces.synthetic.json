@@ -110,6 +110,33 @@
         }
       ]
     },
+    "GET /api/records/1?view=reader": {
+      "json": {
+        "record": {
+          "id": 1,
+          "title": "合成正史甲",
+          "date": "2026-11-20",
+          "grade": "八上",
+          "type": "zhengshi",
+          "status": "approved",
+          "access_level": 0,
+          "related_character_ids": "[72]"
+        },
+        "versions": [
+          {
+            "id": 11,
+            "name": "原文",
+            "access_level": 0,
+            "record_id": 1,
+            "status": "published",
+            "is_default": 1,
+            "body": "合成已发布原文",
+            "notes": "合成注释",
+            "commentary": "合成史评"
+          }
+        ]
+      }
+    },
     "GET /api/records/1/relations": {
       "json": []
     },
@@ -142,9 +169,7 @@
         "body": "合成列传正文",
         "status": "published",
         "access_level": 0,
-        "related_record_ids": [
-          1
-        ],
+        "related_record_ids": [1],
         "revision": 1
       }
     }

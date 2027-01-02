@@ -62,22 +62,28 @@ for (const count of [0, 1, 120] as const) {
             json: searchParams.get("type") === "zhengshi" ? records : [],
           });
         }
-        if (pathname === "/api/records/1" && count === 1) {
-          return route.fulfill({ json: records[0]! });
-        }
-        if (pathname === "/api/records/1/versions" && count === 1) {
+        if (
+          count === 1 &&
+          (pathname === "/api/records/1" ||
+            pathname === "/api/records/1/versions")
+        ) {
+          const versions = [
+            {
+              id: 1,
+              record_id: 1,
+              status: "published",
+              access_level: 0,
+              name: "原文",
+              is_default: 1,
+              body: records[0]!.content,
+            },
+          ];
           return route.fulfill({
-            json: [
-              {
-                id: 1,
-                record_id: 1,
-                status: "published",
-                access_level: 0,
-                name: "原文",
-                is_default: 1,
-                body: records[0]!.content,
-              },
-            ],
+            json: pathname.endsWith("/versions")
+              ? versions
+              : searchParams.get("view") === "reader"
+                ? { record: records[0]!, versions }
+                : records[0]!,
           });
         }
         return route.fulfill({ json: [] });

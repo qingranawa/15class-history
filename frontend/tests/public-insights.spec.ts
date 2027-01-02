@@ -63,18 +63,50 @@ async function setup(page: Page, options: {
       // Consciously return leaked synthetic rows to exercise frontend fail-closed filters too.
       return route.fulfill({ json: source.filter((item) => item.type === url.searchParams.get("type")) });
     }
+    const readerVersions = [
+      {
+        id: 1832,
+        record_id: 181,
+        status: "published",
+        access_level: 2,
+        name: "内部阅读版",
+        is_default: 1,
+        body: "合成受限正文",
+      },
+      {
+        id: 1811,
+        record_id: 181,
+        status: "draft",
+        access_level: 0,
+        name: "合成草稿版本",
+        is_default: 0,
+        body: "合成草稿正文",
+      },
+      {
+        id: 1812,
+        record_id: 181,
+        status: "published",
+        access_level: 0,
+        name: "原文",
+        is_default: 0,
+        body: "合成公开可阅读正文",
+      },
+    ];
     if (url.pathname === "/api/records/181") {
       await options.holdDetail?.();
-      return route.fulfill({ json: !bearer && options.revokePublic?.()
-        ? { ...records[0], access_level: 2 } : records[0] });
+      const record =
+        !bearer && options.revokePublic?.()
+          ? { ...records[0], access_level: 2 }
+          : records[0];
+      return route.fulfill({
+        json:
+          url.searchParams.get("view") === "reader"
+            ? { record, versions: readerVersions }
+            : record,
+      });
     }
-    if (url.pathname === "/api/records/181/versions") {
-      return route.fulfill({ json: [
-        { id: 1832, record_id: 181, status: "published", access_level: 2, name: "内部阅读版", is_default: 1, body: "合成受限正文" },
-        { id: 1811, record_id: 181, status: "draft", access_level: 0, name: "合成草稿版本", is_default: 0, body: "合成草稿正文" },
-        { id: 1812, record_id: 181, status: "published", access_level: 0, name: "原文", is_default: 0, body: "合成公开可阅读正文" },
-      ] });
-    }
+    if (url.pathname === "/api/records/181/versions")
+      return route.fulfill({ json: readerVersions });
     return route.fulfill({ json: [] });
   });
   return calls;

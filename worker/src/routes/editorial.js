@@ -1166,7 +1166,15 @@ async function committeeHistoryRoute(request, env, path) {
   return errorResponse("路由不存在", 404);
 }
 
-async function recordRelatedRoute(request, env, path) {
+// Internal reader representation; the ordinary versions endpoint is unchanged.
+export async function readPublishedRecordReader(request, env, recordId) {
+  const url = new URL(request.url);
+  url.pathname = `/api/records/${recordId}/versions`;
+  url.search = "";
+  return recordRelatedRoute(new Request(url, request), env, url.pathname, true);
+}
+
+async function recordRelatedRoute(request, env, path, reader = false) {
   const auth = await withAuth(request, env);
   const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
   const versionMatch = path.match(/^\/api\/records\/(\d+)\/versions$/);
@@ -1190,10 +1198,12 @@ async function recordRelatedRoute(request, env, path) {
         v.access_level, v.revision, v.status, v.is_original,
         CASE WHEN v.id=d.version_id THEN 1 ELSE 0 END AS is_default,
         ${reviewer || owner ? "d.revision" : "NULL"} AS default_revision
+        ${reader ? ", r.id AS reader_id, r.title AS reader_title, r.date AS reader_date, r.grade AS reader_grade, r.type AS reader_type, r.status AS reader_status, r.access_level AS reader_level, r.related_character_ids AS reader_characters" : ""}
         FROM record_versions v JOIN records r ON r.id=v.record_id
         LEFT JOIN record_default_versions d ON d.record_id=v.record_id
         WHERE v.record_id=? AND r.access_level<=? AND v.access_level>=r.access_level AND v.access_level<=?
-        AND (?=1 OR r.author_id=? OR (r.status='approved' AND v.status='published')) ORDER BY v.sort_order, v.id`;
+        AND (?=1 OR r.author_id=? OR (r.status='approved' AND v.status='published'))
+        ${reader ? "AND r.status='approved' AND v.status='published'" : ""} ORDER BY v.sort_order, v.id`;
       const page = await collectionRows(env.DB, request, sql, [
         recordId,
         getRecordAccessLevel(user, request),
@@ -1201,7 +1211,35 @@ async function recordRelatedRoute(request, env, path) {
         reviewer ? 1 : 0,
         auth.error ? null : user.id,
       ]);
-      return page.response ?? page.respond();
+      if (!reader) return page.response ?? page.respond();
+      if (page.response) return page.response;
+      const first = page.results[0];
+      if (!first) return errorResponse("史事暂不可访问", 404);
+      // All public-reader fields come from the same final SQL snapshot.
+      // Do not expose editorial metadata, revision keys or unpublished text.
+      return jsonResponse({
+        record: {
+          id: first.reader_id,
+          title: first.reader_title,
+          date: first.reader_date,
+          grade: first.reader_grade,
+          type: first.reader_type,
+          status: first.reader_status,
+          access_level: first.reader_level,
+          related_character_ids: first.reader_characters,
+        },
+        versions: page.results.map((version) => ({
+          id: version.id,
+          name: version.name,
+          record_id: version.record_id,
+          status: version.status,
+          access_level: version.access_level,
+          is_default: version.is_default,
+          body: version.body,
+          notes: version.notes,
+          commentary: version.commentary,
+        })),
+      });
     }
     if (request.method === "POST") {
       if (auth.error) return errorResponse(auth.error, auth.status);

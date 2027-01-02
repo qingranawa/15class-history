@@ -82,7 +82,11 @@ node scripts/report-phase4-business-alerts.mjs /tmp/phase4-surfaces.json
 
 The JSON reporter returns `within_alert_lines`, `alerts`, or `not_comparable`.
 Missing samples, mismatched browser/Node/viewport, or a different fixture are not
-a pass. New reports carry the fixture SHA-256; the exact archived 35-sample report
+a pass. The one exact additive reader-projection fixture revision is also comparable:
+the reporter reconstructs the historical SHA-256 by removing the added route
+and validates that the route projects the already-recorded synthetic metadata
+and version. Historical measurement and alert lines remain unchanged. New reports
+carry the fixture SHA-256; the exact archived 35-sample report
 is also accepted by its recorded SHA-256. This standalone command changes no
 exit code for measurements or alerts and is not hooked into npm scripts or CI.
 
