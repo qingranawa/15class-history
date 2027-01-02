@@ -28,7 +28,12 @@ export function SiteFooter({ inert }: { inert: boolean }) {
     <footer className="site-footer site-footer--functional" inert={inert}>
       <div className="site-footer__grid">
         <div className="site-footer__identity">
-          <p className="site-footer__brand">{volumeIdentity.verticalTitle}</p>
+          <p className="site-footer__brand">
+            <span className="site-brand__number">
+              {volumeIdentity.title.slice(0, 2)}
+            </span>
+            {volumeIdentity.title.slice(2)}
+          </p>
           <p>秉笔直书，存史留真。</p>
           <p>{volumeIdentity.committee}</p>
         </div>
@@ -58,9 +63,20 @@ export function SiteFooter({ inert }: { inert: boolean }) {
           © {new Date().getFullYear()} {volumeIdentity.committee}
         </p>
         <a
-          className="text-link"
+          className="text-link site-footer__github"
           href="https://github.com/qingranawa/15class-history"
         >
+          {/* Primer Octicons mark-github-16; exact upstream path, MIT.
+              https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg
+              Blob: 0e55a8ef2db1913cb35f81ae09ffdb58b5422319 */}
+          <img
+            src="/assets/github-mark-0e55a8ef.svg"
+            width={16}
+            height={16}
+            alt=""
+            loading="lazy"
+            decoding="async"
+          />
           GitHub
         </a>
       </div>

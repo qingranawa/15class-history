@@ -163,7 +163,7 @@ test("book cover and actual footer links remain accessible in mobile and desktop
       expect(seal).not.toBeNull();
       expect(Math.abs(seal!.width - seal!.height)).toBeLessThan(1);
       await end.scrollIntoViewIfNeeded();
-      await expect(end.getByText("十五班史记", { exact: true })).toHaveCSS(
+      await expect(end.getByText("15班史记", { exact: true })).toHaveCSS(
         "writing-mode",
         "vertical-rl",
       );

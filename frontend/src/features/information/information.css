@@ -18,7 +18,7 @@
 
 /* Shared editorial layout for the guide, contribution and MCP pages. */
 .archive-information--editorial {
-  max-width: 64rem;
+  max-width: var(--public-information-viewport-width);
   margin-block: 0;
 }
 
@@ -193,4 +193,10 @@
 
 .archive-information-layout > .information-home-link {
   margin-block-end: 0.5rem;
+}
+.archive-information--editorial > .information-home-link {
+  margin-block-end: 0;
+}
+.archive-information--editorial > .information-home-link li {
+  margin-block: 0;
 }

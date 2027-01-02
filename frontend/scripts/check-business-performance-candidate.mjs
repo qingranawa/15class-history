@@ -3034,7 +3034,7 @@ function validateArchiveTitleRevision(config) {
   );
   return reviewedArchiveTitle.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforePublicLayoutRouteLimit(config, path, metric) {
   const previous = beforeArchiveTitleRouteLimit(config, path, metric);
   const revision = validateArchiveTitleRevision(config).find((route) =>
     samePath(path, route.path),
@@ -3048,6 +3048,300 @@ export function reviewedRouteLimit(config, path, metric) {
       limit === Math.ceil(measured / 50) * 50 &&
       limit - measured < 50 &&
       limit - previous <= 50,
+  );
+  return limit;
+}
+const reviewedPublicLayout = {
+  baseCommit: "ef18fdc5934b652b569b4324f69088e5a6e5c6a3",
+  measuredSourceTree: "2add96f5f59c1ae236c9448484ea6ecd9ba3cea3",
+  productManifestSha256:
+    "b827dfcd8c70698f0b2b5d5c0b2250fe56822469d96b3161a24da5b73cc2a58b",
+  scope:
+    "Public layout and shared brand numeral typography; Node 24.24.0 actual locked artifact measurement of exactly eleven existing deferred Brotli route metrics, ceiling rounded up to 50 bytes. All historical, generic, startup, other metrics and single-asset limits preserved.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 119950,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 119955,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 120000,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordComposerForm.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 118500,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 118531,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 118550,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 119500,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 119536,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 119550,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 123150,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 123164,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 123200,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 126350,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 126357,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 126400,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 121300,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 121339,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 121350,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 124500,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 124532,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 124550,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/SectionWorkspace.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 118550,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 118556,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 118600,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 124750,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 124784,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 124800,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 119750,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 119766,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 119800,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 122950,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 122959,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 123000,
+      },
+    },
+  ],
+};
+function validatePublicLayoutRevision(config) {
+  assert.deepEqual(
+    config.reviewedPublicLayoutHeadroom,
+    reviewedPublicLayout,
+    "unreviewed public layout route or metric",
+  );
+  return reviewedPublicLayout.routes;
+}
+export function beforePublicLayoutCiRouteLimit(config, path, metric) {
+  const previous = beforePublicLayoutRouteLimit(config, path, metric);
+  const revision = validatePublicLayoutRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      limit - previous === 50,
+  );
+  return limit;
+}
+const reviewedPublicLayoutCi = {
+  baseCommit: "6561b4a239941e9926884161ada2d5108d300884",
+  measuredCommit: "bf7b9ab63fba3cf48afd838c2c3e5ccc0aa4b2ca",
+  measuredSourceTree: "f23949b44a401b5e29ad7ca36fba6e8c24f80ad9",
+  measurementRun: "53258821608/job/164932972156",
+  scope:
+    "Public layout synchronized to current main; the exact formal Strict artifact and frontend job measured only one additional existing OwnTickets Brotli route at 118961 bytes. Ceiling rounded up to 50 bytes; all eleven previously reviewed public layout entries and all other historical and global limits preserved.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/OwnTickets.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 118950,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 118961,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 119000,
+      },
+    },
+  ],
+};
+function validatePublicLayoutCiRevision(config) {
+  assert.deepEqual(
+    config.reviewedPublicLayoutCiHeadroom,
+    reviewedPublicLayoutCi,
+    "unreviewed public layout CI route or metric",
+  );
+  return reviewedPublicLayoutCi.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforePublicLayoutCiRouteLimit(config, path, metric);
+  const revision = validatePublicLayoutCiRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      limit - previous === 50,
   );
   return limit;
 }

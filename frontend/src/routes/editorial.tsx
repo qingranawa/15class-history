@@ -5,7 +5,7 @@ import { editorialEntryMode } from "@/app/legacy-routing";
 import { NotFoundPage } from "./not-found";
 
 const SubmitPage = lazyQuerySurface(() =>
-  import("@/features/editorial/PublicEditorialEntry").then(
+  import("@/features/editorial/PublicSubmissionEntry").then(
     ({ SubmitRoute: Page }) => Page,
   ),
 );

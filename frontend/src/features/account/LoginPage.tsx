@@ -390,7 +390,7 @@ export function LoginPage({
                       ? "登录管理工作台，继续班史编纂。"
                       : tab === "register"
                         ? "注册账户，开启你的班史之旅。"
-                        : "欢迎回到十五班史记。"}
+                        : `欢迎回到${volumeIdentity.title}。`}
                   </p>
                   {tabs.map(([name]) => (
                     <TabsContent

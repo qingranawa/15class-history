@@ -14,7 +14,7 @@
   flex: 1;
   min-height: 0;
   width: min(100% - 2rem, 76rem);
-  padding-block: 1rem 0.75rem;
+  padding-block: var(--public-page-block-start) 0.75rem;
 }
 
 #app-root[data-route-path="/principle"] .site-footer {
@@ -33,21 +33,23 @@
 .principle-page__heading {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: end;
   justify-content: space-between;
   gap: 0.5rem 1rem;
+  width: min(100%, var(--public-information-viewport-width));
+  margin-inline: auto;
 }
 
 .principle-page__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
+  display: grid;
+  min-width: 0;
+  justify-items: start;
+  gap: var(--public-heading-start-gap);
 }
 
 .principle-page__heading h1 {
   margin: 0;
-  font: 700 clamp(1.35rem, 3vw, 1.8rem)/1.3 var(--font-display);
+  font: 700 clamp(1.8rem, 4vw, 3rem)/1.2 var(--font-display);
   font-variant-numeric: lining-nums proportional-nums;
 }
 
@@ -147,14 +149,14 @@
 @media (max-width: 40rem) {
   #app-root[data-route-path="/principle"] .main-content {
     width: 100%;
-    padding-block: 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+    padding-block: var(--public-page-block-start)
+      max(0.5rem, env(safe-area-inset-bottom));
   }
   .principle-page {
     gap: 0.4rem;
   }
-  .principle-page__heading,
   .principle-page__note {
-    padding-inline: 0.625rem;
+    padding-inline: 1rem;
   }
   .principle-page__reader {
     border-radius: 0;

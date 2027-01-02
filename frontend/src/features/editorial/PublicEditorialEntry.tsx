@@ -1,7 +1,7 @@
 import { Breadcrumb } from "@/components/shared/Breadcrumb";
 import { Link, useLocation } from "react-router";
 import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
-import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
+import { Suspense, useEffect } from "react";
 import { editorialEntryMode, type LegacySearch } from "@/app/legacy-routing";
 import { EmptyState, LoadingState } from "@/components/ui/states";
 import { appBrowserCredentials } from "@/session/browser-credentials";
@@ -10,70 +10,13 @@ import { useSession } from "@/session/session-context";
 import { EditorProvider, roleAtLeast, useEditor } from "./lifecycle";
 import { LifecyclePanel, type LifecycleTab } from "./EditorialEntry";
 import { editorialNavigation } from "./navigation";
+import { loginUrl } from "./editorial-login-url";
 import "./editorial.css";
 
 const tabs = editorialNavigation as ((typeof editorialNavigation)[number] & {
   id: LifecycleTab;
 })[];
 const managementTabs = new Set(["roster", "access"]);
-const SubmitPage = lazy(() =>
-  import("./Materials").then((module) => ({ default: module.SubmitPage })),
-);
-
-function loginUrl(location: {
-  pathname: string;
-  search: string;
-  hash: string;
-}) {
-  const returnPath = location.pathname + location.search + location.hash;
-  return `/login?redirect=${encodeURIComponent(returnPath)}`;
-}
-
-export function SubmitRoute() {
-  const { snapshot } = useSession();
-  const location = useLocation();
-  const form = useRef<HTMLFormElement>(null);
-  // A quick history return can keep the currently rendered form mounted
-  // while a lazy destination is loading. Discard fields when confirmed.
-  const discardDraft = useCallback(() => form.current?.reset(), []);
-  useEffect(() => {
-    document.title = "提交草稿 · 15班史记";
-  }, []);
-  return (
-    <div className="editorial-shell editorial-submission">
-      <Breadcrumb current="提交草稿" />
-      {snapshot.status === "restoring" ? (
-        <LoadingState label="正在检查登录状态…" />
-      ) : snapshot.identity ? (
-        <EditorProvider key={snapshot.epoch} onNavigationDiscard={discardDraft}>
-          <Suspense fallback={<LoadingState label="正在加载投稿表单" />}>
-            <SubmitPage formRef={form} />
-          </Suspense>
-        </EditorProvider>
-      ) : (
-        <article className="submission-page">
-          <header className="submission-header">
-            <p className="submission-eyebrow" lang="en">
-              MANUSCRIPT SUBMISSION
-            </p>
-            <h1>
-              提交草稿<span>。</span>
-            </h1>
-            <p className="submission-intro">
-              记录你所见、所闻、所经历的班级往事。
-            </p>
-          </header>
-          <p>
-            投稿需要登录。
-            <Link className="text-link" to={loginUrl(location)}>
-              登录账户
-            </Link>
-          </p>
-        </article>
-      )}
-    </div>
-  );
-}
 
 function Workbench({ own, search }: { own: boolean; search: LegacySearch }) {
   const { identity } = useEditor();

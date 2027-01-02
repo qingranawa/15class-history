@@ -20,7 +20,9 @@ import {
   beforeAccountScrollRouteLimit as sessionPerformanceReviewedRouteLimit,
   beforeResponsiveLoginRouteLimit as accountScrollReviewedRouteLimit,
   beforeArchiveTitleRouteLimit as responsiveLoginReviewedRouteLimit,
-  reviewedRouteLimit as archiveTitleReviewedRouteLimit,
+  beforePublicLayoutRouteLimit as archiveTitleReviewedRouteLimit,
+  beforePublicLayoutCiRouteLimit as publicLayoutReviewedRouteLimit,
+  reviewedRouteLimit as finalPublicLayoutReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
   validateReaderTopology,
@@ -1473,4 +1475,340 @@ test("reader topology retains both historical paths and requires the full actual
       ),
     /missing required full reader path/,
   );
+});
+
+test("public layout admits only eleven exact measured Brotli caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedPublicLayoutHeadroom;
+  const metric = "largestDynamicRouteBrotliBytes";
+  const expected = [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      previous: 119950,
+      observed: 119955,
+      limit: 120000,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordComposerForm.tsx",
+      ],
+      previous: 118500,
+      observed: 118531,
+      limit: 118550,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+      ],
+      previous: 119500,
+      observed: 119536,
+      limit: 119550,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previous: 123150,
+      observed: 123164,
+      limit: 123200,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previous: 126350,
+      observed: 126357,
+      limit: 126400,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previous: 121300,
+      observed: 121339,
+      limit: 121350,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previous: 124500,
+      observed: 124532,
+      limit: 124550,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/SectionWorkspace.tsx",
+      ],
+      previous: 118550,
+      observed: 118556,
+      limit: 118600,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previous: 124750,
+      observed: 124784,
+      limit: 124800,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previous: 119750,
+      observed: 119766,
+      limit: 119800,
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previous: 122950,
+      observed: 122959,
+      limit: 123000,
+    },
+  ];
+  assert.equal(revision.routes.length, 11);
+  for (const [index, entry] of expected.entries()) {
+    const route = revision.routes[index];
+    assert.deepEqual(route.path, entry.path);
+    assert.deepEqual(route.previousLimits, { [metric]: entry.previous });
+    assert.deepEqual(route.observed, { [metric]: entry.observed });
+    assert.deepEqual(route.limits, { [metric]: entry.limit });
+    assert.equal(
+      archiveTitleReviewedRouteLimit(policy, route.path, metric),
+      entry.previous,
+    );
+    assert.equal(
+      publicLayoutReviewedRouteLimit(policy, route.path, metric),
+      entry.limit,
+    );
+    assert.equal(entry.limit - entry.previous, 50);
+    for (const field of ["previousLimits", "observed", "limits"]) {
+      const tampered = structuredClone(policy);
+      tampered.reviewedPublicLayoutHeadroom.routes[index][field][metric]++;
+      assert.throws(
+        () => publicLayoutReviewedRouteLimit(tampered, route.path, metric),
+        /unreviewed/,
+      );
+    }
+    for (const otherMetric of [
+      "largestDynamicRouteRawBytes",
+      "largestDynamicRouteGzipBytes",
+    ])
+      assert.equal(
+        publicLayoutReviewedRouteLimit(policy, route.path, otherMetric),
+        archiveTitleReviewedRouteLimit(policy, route.path, otherMetric),
+      );
+    for (const otherPath of [
+      route.path.slice(0, -1),
+      [...route.path, "unreviewed"],
+    ]) {
+      if (
+        !expected.some(
+          (item) => JSON.stringify(item.path) === JSON.stringify(otherPath),
+        )
+      )
+        assert.equal(
+          publicLayoutReviewedRouteLimit(policy, otherPath, metric),
+          archiveTitleReviewedRouteLimit(policy, otherPath, metric),
+        );
+    }
+  }
+  for (const mutate of [
+    (r) => r.routes.push({ ...r.routes[0], path: ["unreviewed"] }),
+    (r) => r.routes.pop(),
+    (r) => {
+      r.routes[0].limits.largestDynamicRouteGzipBytes = 1;
+    },
+    (r) => {
+      r.measuredSourceTree = "unreviewed";
+    },
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedPublicLayoutHeadroom);
+    assert.throws(
+      () => publicLayoutReviewedRouteLimit(tampered, ["unreviewed"], metric),
+      /unreviewed/,
+    );
+  }
+  for (const route of [
+    ["unreviewed"],
+    [
+      "src/routes/editorial.tsx",
+      "src/features/editorial/PublicSubmissionEntry.tsx",
+    ],
+  ])
+    for (const m of [
+      metric,
+      "largestDynamicRouteRawBytes",
+      "largestDynamicRouteGzipBytes",
+    ])
+      assert.equal(
+        publicLayoutReviewedRouteLimit(policy, route, m),
+        archiveTitleReviewedRouteLimit(policy, route, m),
+      );
+});
+
+test("public layout formal CI adds exactly one measured Brotli cap and preserves eleven previous caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedPublicLayoutCiHeadroom;
+  const metric = "largestDynamicRouteBrotliBytes";
+  const route = [
+    "src/routes/account.tsx",
+    "src/features/account/AccountPage.tsx",
+    "src/features/account/OwnTickets.tsx",
+  ];
+  assert.deepEqual(revision.routes, [
+    {
+      path: route,
+      previousLimits: { [metric]: 118950 },
+      observed: { [metric]: 118961 },
+      limits: { [metric]: 119000 },
+    },
+  ]);
+  assert.equal(revision.measurementRun, "53258821608/job/164932972156");
+  assert.equal(publicLayoutReviewedRouteLimit(policy, route, metric), 118950);
+  assert.equal(
+    finalPublicLayoutReviewedRouteLimit(policy, route, metric),
+    119000,
+  );
+  const prior = policy.reviewedPublicLayoutHeadroom.routes;
+  assert.equal(prior.length + revision.routes.length, 12);
+  assert.equal(
+    new Set(
+      [...prior, ...revision.routes].map((entry) => JSON.stringify(entry.path)),
+    ).size,
+    12,
+  );
+  for (const old of prior) {
+    assert.equal(
+      finalPublicLayoutReviewedRouteLimit(policy, old.path, metric),
+      old.limits[metric],
+    );
+    assert.equal(
+      finalPublicLayoutReviewedRouteLimit(policy, old.path, metric),
+      publicLayoutReviewedRouteLimit(policy, old.path, metric),
+    );
+  }
+  for (const otherMetric of [
+    "largestDynamicRouteRawBytes",
+    "largestDynamicRouteGzipBytes",
+  ])
+    for (const candidate of [route, ...prior.map((entry) => entry.path)])
+      assert.equal(
+        finalPublicLayoutReviewedRouteLimit(policy, candidate, otherMetric),
+        publicLayoutReviewedRouteLimit(policy, candidate, otherMetric),
+      );
+  for (const other of [
+    route.slice(0, -1),
+    [...route, "unreviewed"],
+    ["unreviewed"],
+    [
+      "src/routes/editorial.tsx",
+      "src/features/editorial/PublicSubmissionEntry.tsx",
+    ],
+  ])
+    for (const m of [
+      metric,
+      "largestDynamicRouteRawBytes",
+      "largestDynamicRouteGzipBytes",
+    ])
+      assert.equal(
+        finalPublicLayoutReviewedRouteLimit(policy, other, m),
+        publicLayoutReviewedRouteLimit(policy, other, m),
+      );
+  for (const mutate of [
+    (r) => {
+      r.routes[0].previousLimits[metric]++;
+    },
+    (r) => {
+      r.routes[0].observed[metric]++;
+    },
+    (r) => {
+      r.routes[0].limits[metric]++;
+    },
+    (r) => {
+      r.routes[0].limits.largestDynamicRouteGzipBytes = 1;
+    },
+    (r) => {
+      r.routes[0].path.push("unreviewed");
+    },
+    (r) => {
+      r.routes.push({ ...r.routes[0], path: ["unreviewed"] });
+    },
+    (r) => {
+      r.routes.pop();
+    },
+    (r) => {
+      r.measuredCommit = "unreviewed";
+    },
+    (r) => {
+      r.measurementRun = "unreviewed";
+    },
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedPublicLayoutCiHeadroom);
+    assert.throws(
+      () => finalPublicLayoutReviewedRouteLimit(tampered, route, metric),
+      /unreviewed/,
+    );
+  }
 });
