@@ -23,7 +23,8 @@ import {
   beforePublicLayoutRouteLimit as archiveTitleReviewedRouteLimit,
   beforePublicLayoutCiRouteLimit as publicLayoutReviewedRouteLimit,
   beforeRecentVerificationRouteLimit as finalPublicLayoutReviewedRouteLimit,
-  reviewedRouteLimit as recentVerificationReviewedRouteLimit,
+  beforeFflateMaintenanceRouteLimit as recentVerificationReviewedRouteLimit,
+  reviewedRouteLimit as fflateMaintenanceReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
   validateReaderTopology,
@@ -1561,6 +1562,134 @@ test("recent verification admits exactly the 21 approved existing route metrics"
     () => recentVerificationReviewedRouteLimit(tampered, lazyPath, metrics[0]),
     /unreviewed/,
   );
+});
+
+test("fflate maintenance admits exactly three approved existing gzip caps and preserves every other reviewed metric", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedFflateMaintenanceHeadroom;
+  const gzip = "largestDynamicRouteGzipBytes";
+  const metrics = [
+    "largestDynamicRouteRawBytes",
+    gzip,
+    "largestDynamicRouteBrotliBytes",
+  ];
+  const adminPrefix = [
+    "src/routes/admin.tsx",
+    "src/features/admin/AdminPage.tsx",
+    "src/features/editorial/EditorialEntry.tsx",
+    "src/features/editorial/RecordWorkspace.tsx",
+    "src/features/editorial/RecordDetails.tsx",
+  ];
+  const publicationForm = "src/features/editorial/PublicationForm.tsx";
+  const reauth = "src/features/editorial/PublicationReauth.tsx";
+  const sdk = "node_modules/@simplewebauthn/browser/esm/index.js";
+  const expected = [
+    [
+      [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      137200,
+      137202,
+      137250,
+    ],
+    [[...adminPrefix, publicationForm, reauth], 140750, 140754, 140800],
+    [[...adminPrefix, reauth, sdk], 142250, 142261, 142300],
+  ];
+  assert.deepEqual(
+    revision.routes.map((route) => [
+      route.path,
+      route.previousLimits[gzip],
+      route.observed[gzip],
+      route.limits[gzip],
+    ]),
+    expected,
+  );
+  for (const route of revision.routes) {
+    for (const field of ["previousLimits", "observed", "limits"])
+      assert.deepEqual(Object.keys(route[field]), [gzip]);
+  }
+  const paths = new Map();
+  function collect(value) {
+    if (value === null || typeof value !== "object") return;
+    if (
+      Array.isArray(value.path) &&
+      value.path.every((part) => typeof part === "string")
+    )
+      paths.set(JSON.stringify(value.path), value.path);
+    for (const child of Object.values(value)) collect(child);
+  }
+  collect(policy);
+  for (const route of [
+    ["unrelated"],
+    [...adminPrefix, publicationForm, reauth, sdk],
+    ...expected.map(([route]) => [...route, "unrelated"]),
+  ])
+    paths.set(JSON.stringify(route), route);
+  const approved = new Map(
+    expected.map(([route, previous, , limit]) => [
+      JSON.stringify(route),
+      { previous, limit },
+    ]),
+  );
+  let changed = 0;
+  for (const [key, route] of paths) {
+    for (const metric of metrics) {
+      const previous = recentVerificationReviewedRouteLimit(
+        policy,
+        route,
+        metric,
+      );
+      const current = fflateMaintenanceReviewedRouteLimit(
+        policy,
+        route,
+        metric,
+      );
+      const cap = approved.get(key);
+      if (cap && metric === gzip) {
+        assert.equal(previous, cap.previous);
+        assert.equal(current, cap.limit);
+        assert.equal(current - previous, 50);
+        changed++;
+      } else assert.equal(current, previous);
+    }
+  }
+  assert.equal(changed, 3);
+  assert.equal(
+    fflateMaintenanceReviewedRouteLimit(
+      policy,
+      [...adminPrefix, publicationForm, reauth, sdk],
+      gzip,
+    ),
+    144500,
+  );
+  for (const [index, route] of revision.routes.entries()) {
+    for (const field of ["previousLimits", "observed", "limits"]) {
+      const tampered = structuredClone(policy);
+      tampered.reviewedFflateMaintenanceHeadroom.routes[index][field][gzip]++;
+      assert.throws(
+        () => fflateMaintenanceReviewedRouteLimit(tampered, route.path, gzip),
+        /unreviewed/,
+      );
+    }
+  }
+  for (const mutate of [
+    (review) => review.routes[2].path.splice(5, 0, publicationForm),
+    (review) => {
+      review.routes[0].limits.largestDynamicRouteRawBytes = 1;
+    },
+    (review) =>
+      review.routes.push({ ...review.routes[0], path: ["unrelated"] }),
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedFflateMaintenanceHeadroom);
+    assert.throws(
+      () => fflateMaintenanceReviewedRouteLimit(tampered, expected[0][0], gzip),
+      /unreviewed/,
+    );
+  }
 });
 
 test("reader topology retains both historical paths and requires the full actual nested entries", () => {
