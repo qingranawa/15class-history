@@ -1,12 +1,12 @@
 import {
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { Link, useLocation, useNavigationType } from "react-router";
+import { Link, useLocation } from "react-router";
+import { useAccountRouteScroll } from "./use-account-route-scroll";
 import { useQuery } from "@tanstack/react-query";
 import {
   BadgeCheck,
@@ -105,6 +105,7 @@ export function SettingsRow({
     <li className="settings-row">
       <Link
         to={to}
+        preventScrollReset={to.startsWith("/account?")}
         aria-current={active ? "page" : undefined}
         aria-label={label}
         aria-describedby={value ? summaryId : undefined}
@@ -158,6 +159,7 @@ export function AccountProfile({
       className="account-profile account-profile-link"
       aria-label="账户概览"
       to={to}
+      preventScrollReset={to.startsWith("/account?")}
       aria-current={active ? "page" : undefined}
     >
       {content}
@@ -300,6 +302,8 @@ function useAccountSummaries(enabled: boolean) {
 
 export function AccountShell({
   identity,
+  accountScope,
+  scrollView,
   selectedTab,
   directory,
   children,
@@ -307,39 +311,37 @@ export function AccountShell({
   onSignOut,
 }: {
   identity: Readonly<SessionIdentity>;
+  accountScope: string;
+  scrollView: string;
   selectedTab: string;
   directory: boolean;
   children: ReactNode;
   workRef: React.RefObject<HTMLDivElement | null>;
   onSignOut: () => void;
 }) {
-  const { search, key } = useLocation();
-  const navType = useNavigationType();
+  const { search } = useLocation();
   const summaries = useAccountSummaries(directory);
   const [returning, setReturning] = useState(false);
-  const directoryScroll = useRef(0);
   const previous = useRef(directory);
-  useEffect(() => {
-    if (!directory) return;
-    const record = () => {
-      directoryScroll.current = window.scrollY;
-    };
-    window.addEventListener("scroll", record, { passive: true });
-    return () => window.removeEventListener("scroll", record);
-  }, [directory]);
+  const navRef = useRef<HTMLElement>(null);
+  useAccountRouteScroll({
+    accountScope,
+    view: scrollView,
+    directory,
+    workRef,
+    navRef,
+  });
   useLayoutEffect(() => {
-    if (directory && !previous.current) {
-      setReturning(true);
-      if (navType !== "POP" && window.matchMedia("(max-width: 640px)").matches)
-        requestAnimationFrame(() =>
-          window.scrollTo(0, directoryScroll.current),
-        );
-    } else if (!directory) setReturning(false);
+    setReturning(directory && !previous.current);
     previous.current = directory;
-  }, [directory, navType, key]);
+  }, [directory]);
   return (
     <div className="account-center-layout" data-returning={returning}>
-      <nav className="account-center-nav" aria-label="个人事务分类">
+      <nav
+        ref={navRef}
+        className="account-center-nav"
+        aria-label="个人事务分类"
+      >
         <AccountProfile
           identity={identity}
           to={accountHref("overview", search)}

@@ -2809,7 +2809,7 @@ function validateSessionPerformanceRevision(config) {
   );
   return revision.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforeAccountScrollRouteLimit(config, path, metric) {
   const previous = beforeSessionPerformanceRouteLimit(config, path, metric);
   const revision = validateSessionPerformanceRevision(config).find((route) =>
     samePath(path, route.path),
@@ -2824,6 +2824,88 @@ export function reviewedRouteLimit(config, path, metric) {
       limit === Math.ceil(measured / 50) * 50 &&
       limit - measured < 50 &&
       (limit - previous) / previous < 0.001,
+  );
+  return limit;
+}
+const reviewedAccountScroll = {
+  baseCommit: "0643c57812a4051740ce7c93ad57190b7bc29da8",
+  measuredSourceTree: "6a153c93595ceed2cf1f5e48bbe7340bb0fe60ce",
+  productManifestSha256:
+    "4878f7f57222a6bc2cbf19b935ba2a26d4f796d1554bca7903741a5fe06ef35b",
+  scope:
+    "Account-local history and asynchronous scroll restoration; Node 24.24.0 actual measurement of exactly two existing deferred account routes and six metrics, ceiling rounded up to 50 bytes. All previous revisions, generic, startup, artifact and single-asset limits remain unchanged.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/OwnTickets.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteRawBytes: 398700,
+        largestDynamicRouteGzipBytes: 134950,
+        largestDynamicRouteBrotliBytes: 118050,
+      },
+      observed: {
+        largestDynamicRouteRawBytes: 401394,
+        largestDynamicRouteGzipBytes: 135929,
+        largestDynamicRouteBrotliBytes: 118882,
+      },
+      limits: {
+        largestDynamicRouteRawBytes: 401400,
+        largestDynamicRouteGzipBytes: 135950,
+        largestDynamicRouteBrotliBytes: 118900,
+      },
+    },
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteRawBytes: 398000,
+        largestDynamicRouteGzipBytes: 135800,
+        largestDynamicRouteBrotliBytes: 119000,
+      },
+      observed: {
+        largestDynamicRouteRawBytes: 398278,
+        largestDynamicRouteGzipBytes: 136805,
+        largestDynamicRouteBrotliBytes: 119901,
+      },
+      limits: {
+        largestDynamicRouteRawBytes: 398300,
+        largestDynamicRouteGzipBytes: 136850,
+        largestDynamicRouteBrotliBytes: 119950,
+      },
+    },
+  ],
+};
+function validateAccountScrollRevision(config) {
+  const revision = config.reviewedAccountScrollHeadroom;
+  assert.deepEqual(
+    revision,
+    reviewedAccountScroll,
+    "unreviewed account scroll route or metric",
+  );
+  return revision.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeAccountScrollRouteLimit(config, path, metric);
+  const revision = validateAccountScrollRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      (measured - previous) / previous < 0.0076 &&
+      (limit - previous) / previous < 0.008,
   );
   return limit;
 }
@@ -2902,6 +2984,16 @@ function check(evidenceSource) {
   );
   const routes = report.dynamicRoutes;
   const entries = new Set(routes.map((route) => route.entry));
+  for (const reviewed of validateAccountScrollRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed account scroll route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
   for (const reviewed of validateSessionPerformanceRevision(config)) {
     assert.equal(
       routes.filter((route) =>

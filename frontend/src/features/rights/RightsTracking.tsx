@@ -85,14 +85,18 @@ export function RightsTracking({
   const [listRetry, setListRetry] = useState(0);
   const [detailRetry, setDetailRetry] = useState(0);
   function updateAccountParams(values: Record<string, string>) {
-    setParams((previous) => {
-      const next = new URLSearchParams(previous);
-      for (const [key, value] of Object.entries(values)) {
-        if (!value || (key === "ticketPage" && value === "1")) next.delete(key);
-        else next.set(key, value);
-      }
-      return next;
-    });
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        for (const [key, value] of Object.entries(values)) {
+          if (!value || (key === "ticketPage" && value === "1"))
+            next.delete(key);
+          else next.set(key, value);
+        }
+        return next;
+      },
+      { preventScrollReset: true },
+    );
   }
   const [listError, setListError] = useState("");
   const [busy, setBusy] = useState(false);

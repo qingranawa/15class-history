@@ -15,12 +15,15 @@ export default function OwnApplications() {
   const pageValue = Number(params.get("applicationPage") ?? "1");
   const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
   const setPage = (value: number) =>
-    setParams((previous) => {
-      const next = new URLSearchParams(previous);
-      if (value === 1) next.delete("applicationPage");
-      else next.set("applicationPage", String(value));
-      return next;
-    });
+    setParams(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value === 1) next.delete("applicationPage");
+        else next.set("applicationPage", String(value));
+        return next;
+      },
+      { preventScrollReset: true },
+    );
   const query = useQuery({
     queryKey: [
       "account",

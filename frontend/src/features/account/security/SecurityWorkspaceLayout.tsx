@@ -137,7 +137,7 @@ export function SecurityWorkspaceLayout({
     if (params.has("security") && !resolved) {
       const next = new URLSearchParams(params);
       next.delete("security");
-      setParams(next, { replace: true });
+      setParams(next, { replace: true, preventScrollReset: true });
     }
   }, [params, resolved, setParams]);
 
@@ -209,6 +209,7 @@ export function SecurityWorkspaceLayout({
                   <li key={view}>
                     <Link
                       to={securityViewLink(view)}
+                      preventScrollReset
                       data-security-view={view}
                       className="security-directory-link"
                     >
