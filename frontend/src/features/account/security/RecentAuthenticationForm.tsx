@@ -107,6 +107,7 @@ export default function RecentAuthenticationForm({
         "data_delete",
         "mcp_authorization",
         "credential_change",
+        "account_metadata",
       ].includes(purpose)
     )
       return;

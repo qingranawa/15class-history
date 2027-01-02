@@ -243,6 +243,7 @@ export class SessionManager {
               "data_delete",
               "mcp_authorization",
               "credential_change",
+              "account_metadata",
             ].includes(recentProofPurpose ?? "") &&
               init.method === "POST" &&
               [

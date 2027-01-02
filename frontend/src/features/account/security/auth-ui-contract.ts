@@ -68,6 +68,7 @@ export const securitySchema = z.object({
   }),
   session: sessionSchema,
   available: z.extend(capabilitiesSchema, {
+    recentVerificationAvailable: z.optional(z.boolean()),
     totpRegistration: z.optional(z.boolean()),
     voluntaryTotp: z.optional(z.boolean()),
   }),

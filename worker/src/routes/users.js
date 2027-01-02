@@ -177,7 +177,7 @@ export async function handleUpdateUserRole(request, env, userId) {
     const results = await env.DB.batch([
       env.DB.prepare(
         `UPDATE users SET role=?, revision=revision+1, last_mutation_token=?, updated_at=datetime('now')
-        WHERE id=? AND role=? AND revision=?${restorationGuard.sql}`,
+        WHERE id=? AND role=? AND revision=?${restorationGuard.sql} RETURNING id`,
       ).bind(
         body.role,
         key,
@@ -206,7 +206,7 @@ export async function handleUpdateUserRole(request, env, userId) {
         key,
       ),
     ]);
-    if (Number(results[0]?.meta?.changes || 0) !== 1) {
+    if (results[0]?.results?.length !== 1) {
       const latest = await env.DB.prepare(
         "SELECT revision FROM users WHERE id=?",
       )
@@ -257,7 +257,7 @@ export async function handleDeleteUser(request, env, userId) {
       env.DB.prepare(
         `UPDATE users SET is_active=0, deleted_at=datetime('now'), revision=revision+1,
         last_mutation_token=?, updated_at=datetime('now')
-        WHERE id=? AND role=? AND revision=? AND roster_exam_no IS NULL AND is_active=1`,
+        WHERE id=? AND role=? AND revision=? AND roster_exam_no IS NULL AND is_active=1 RETURNING id`,
       ).bind(key, userId, target.role, expected.value),
       env.DB.prepare(
         `INSERT INTO audit_logs (user_id, action, target_type, target_id, details)
@@ -265,7 +265,7 @@ export async function handleDeleteUser(request, env, userId) {
         WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND revision=? AND last_mutation_token=?)`,
       ).bind(auth.user.id, userId, userId, expected.value + 1, key),
     ]);
-    if (Number(results[0]?.meta?.changes || 0) !== 1) {
+    if (results[0]?.results?.length !== 1) {
       const latest = await env.DB.prepare(
         "SELECT revision FROM users WHERE id=?",
       )

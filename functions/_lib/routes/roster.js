@@ -141,7 +141,7 @@ async function importRoster(request, env, user) {
           activation_attempts=0, revoked_at=NULL, revision=class_roster.revision+1,
           last_mutation_token=excluded.last_mutation_token, updated_at=datetime('now')
         WHERE class_roster.bound_at IS NULL AND EXISTS
-          (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`,
+          (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?) RETURNING exam_no`,
           ).bind(
             entry.examNo,
             entry.legalName,
@@ -168,7 +168,7 @@ async function importRoster(request, env, user) {
       }
       const issuedCount = results
         .slice(1, -1)
-        .filter((result) => Number(result.meta?.changes || 0) === 1).length;
+        .filter((result) => result.results?.length === 1).length;
       return rosterJson({
         issuedCount,
         skippedCount: entries.length - issuedCount,
@@ -245,7 +245,7 @@ async function revokeRoster(request, env, user, examNo) {
         activation_attempts=5, bound_at=NULL, revoked_at=datetime('now'), revision=revision+1,
         last_mutation_token=?, updated_at=datetime('now')
         WHERE exam_no=? AND revision=? AND EXISTS
-          (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`,
+          (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?) RETURNING exam_no`,
         ).bind(writeToken, examNo, expected.value, writeToken),
         env.DB.prepare(
           `UPDATE users SET roster_exam_no=NULL, access_level=0, revision=revision+1,
@@ -264,7 +264,7 @@ async function revokeRoster(request, env, user, examNo) {
       ]);
       if (
         Number(results[0]?.meta?.changes || 0) !== 1 ||
-        Number(results[1]?.meta?.changes || 0) !== 1
+        results[1]?.results?.length !== 1
       ) {
         const latest = await env.DB.prepare(
           "SELECT revision FROM class_roster WHERE exam_no=?",
@@ -595,7 +595,7 @@ export async function handleUpdateAccessLevel(request, env, userId) {
         WHERE id=? AND role=? AND revision=? AND is_active=1
         AND (?=0 OR EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=users.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))
         AND EXISTS (SELECT 1 FROM users actor WHERE actor.id=? AND actor.is_active=1 AND actor.role=? AND actor.access_level=? AND actor.roster_exam_no IS ?
-          AND (?=0 OR actor.role IN ('Chairperson','ExecutiveDeputyChair') OR EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=actor.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL)))`,
+          AND (?=0 OR actor.role IN ('Chairperson','ExecutiveDeputyChair') OR EXISTS(SELECT 1 FROM class_roster r WHERE r.exam_no=actor.roster_exam_no AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL))) RETURNING id`,
         ).bind(
           accessLevel,
           key,
@@ -629,7 +629,7 @@ export async function handleUpdateAccessLevel(request, env, userId) {
           key,
         ),
       ]);
-      if (Number(result[0]?.meta?.changes || 0) !== 1) {
+      if (result[0]?.results?.length !== 1) {
         const latest = await env.DB.prepare(
           "SELECT revision FROM users WHERE id=?",
         )

@@ -1,4 +1,5 @@
 import { SecurityMethodChoices } from "./SecurityMethodChoices";
+import type { RecentProofPurpose } from "@/api/client";
 import {
   lazy,
   Suspense,
@@ -35,6 +36,9 @@ import {
 } from "./SecurityWorkspaceLayout";
 import { useSensitiveOperation } from "./use-sensitive-operation";
 const Qr = lazy(() => import("./TotpQr"));
+const RecentVerificationStatus = lazy(
+  () => import("./RecentVerificationStatus"),
+);
 
 function passkeyStorageLabel(deviceType: string, backedUp: boolean): string {
   if (deviceType === "singleDevice" && !backedUp) return "设备绑定";
@@ -154,6 +158,7 @@ type ActionDialog = {
   id?: string;
   name?: string;
   path?: string;
+  purpose?: RecentProofPurpose;
 };
 const list = (children: ReactNode) => (
   <ul className="security-item-list">{children}</ul>
@@ -175,6 +180,16 @@ export default function SecurityWorkspace({
     gcTime: 0,
   });
   const enabled = query.data?.available;
+  const metadataAvailable = Boolean(
+    enabled?.recentVerificationAvailable &&
+    enabled.passkey &&
+    (query.data?.mfa.passkeyCount ?? 0) > 0,
+  );
+  const verificationKey = [
+    "auth-recent-verification",
+    snapshot.identity?.id,
+    snapshot.epoch,
+  ] as const;
   const voluntary = enabled?.voluntaryPasskeys || enabled?.voluntaryTotp;
   const [dialog, setDialog] = useState<ActionDialog | null>(null),
     [notice, setNotice] = useState(""),
@@ -201,6 +216,8 @@ export default function SecurityWorkspace({
     ? `${snapshot.identity.id}:${snapshot.epoch}:${searchParams.get("security") ?? ""}`
     : null;
   const operation = useSensitiveOperation(scope);
+  const confirmationPurpose =
+    operation.pending?.purpose ?? dialog?.purpose ?? "credential_change";
   useEffect(() => {
     setDialog(null);
     setSetup(null);
@@ -280,6 +297,10 @@ export default function SecurityWorkspace({
     setEmailStep(null);
     setOldEmailTx(null);
   }
+  function refreshVerification() {
+    if (metadataAvailable)
+      void queryClient.invalidateQueries({ queryKey: verificationKey });
+  }
   async function refresh(action: ActionDialog) {
     // Invalidate only the display data affected by the completed mutation.
     // Disabled detail queries remain invalidated and fetch when opened. Every
@@ -317,6 +338,7 @@ export default function SecurityWorkspace({
         }
         break;
     }
+    if (action.kind !== "rename") refreshVerification();
     await Promise.allSettled([
       ...(summary ? [query.refetch()] : []),
       ...domains.map((domain) =>
@@ -357,7 +379,10 @@ export default function SecurityWorkspace({
     setNotice("");
     await operation.begin({
       title: action.title,
-      purpose: "credential_change",
+      purpose:
+        action.kind === "rename" && metadataAvailable
+          ? "account_metadata"
+          : "credential_change",
       strongEnrollment: action.kind === "totp",
       ...(action.kind === "delete" &&
       action.path?.startsWith("/api/auth/passkeys/") &&
@@ -674,13 +699,34 @@ export default function SecurityWorkspace({
             activity: { status: "查看记录" },
           }}
           introAction={
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => open({ kind: "reauth", title: "重新确认身份" })}
-            >
-              确认身份
-            </Button>
+            !metadataAvailable ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => open({ kind: "reauth", title: "重新确认身份" })}
+              >
+                确认身份
+              </Button>
+            ) : undefined
+          }
+          recentVerification={
+            metadataAvailable && request ? (
+              <Suspense fallback={<p role="status">正在读取近期身份验证…</p>}>
+                <RecentVerificationStatus
+                  key={snapshot.epoch}
+                  read={request}
+                  queryKey={verificationKey}
+                  disabled={Boolean(dialog) || operation.phase !== "idle"}
+                  onConfirm={() =>
+                    open({
+                      kind: "reauth",
+                      title: "确认近期身份",
+                      purpose: "account_metadata",
+                    })
+                  }
+                />
+              </Suspense>
+            ) : undefined
           }
           sections={{
             password: passwordPanel,
@@ -1066,17 +1112,21 @@ export default function SecurityWorkspace({
         request ? (
           <RecentAuthenticationForm
             MethodChoices={SecurityMethodChoices}
-            purpose={operation.pending?.purpose ?? "credential_change"}
+            purpose={confirmationPurpose}
             read={request}
             label="确认身份"
             description={
-              operation.pending
-                ? `${operation.pending.title}前，请完成一次身份验证，以保护账户安全。`
-                : "请选择已登记的方式确认身份，以保护账户安全。"
+              confirmationPurpose === "account_metadata"
+                ? "请确认身份。确认后15分钟内可办理通行密钥名称修改，重要安全操作仍需单独确认。"
+                : operation.pending
+                  ? `${operation.pending.title}前，请完成一次身份验证，以保护账户安全。`
+                  : "请选择已登记的方式确认身份，以保护账户安全。"
             }
             failureNotice="身份未确认，请重新验证。"
             requiredMethod={operation.pending?.method ?? "preferred"}
             confirmed={() => {
+              if (confirmationPurpose === "account_metadata")
+                refreshVerification();
               if (operation.pending) void operation.confirm();
               else {
                 open(null);

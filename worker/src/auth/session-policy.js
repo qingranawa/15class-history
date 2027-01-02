@@ -1,4 +1,12 @@
 import {
+  metadataScope,
+  recentGrantsEnabled,
+  recentContextLive,
+  issueMetadataGrant,
+  storeSeparateProof,
+  recentVerificationStatus,
+} from "./recent-grants.js";
+import {
   totpAvailable,
   recoveryAvailable,
   getTotpPolicy,
@@ -145,6 +153,7 @@ export async function getAuthCapabilities(env, request) {
   // own independent, fresh checks; this snapshot never authorizes an action.
   const {
     passwordPolicy,
+    recentVerificationAvailable,
     voluntaryPasskeys: voluntary,
     voluntaryTotp,
     passkey: phase,
@@ -162,6 +171,7 @@ export async function getAuthCapabilities(env, request) {
   );
   return {
     unifiedAuth: active,
+    recentVerificationAvailable: active && recentVerificationAvailable,
     passwordKdfApproved: passwordKdfApproved(env),
     passwordMinLength: passwordPolicy ? 15 : 6,
     passwordMaxLength: passwordPolicy ? 128 : null,
@@ -361,6 +371,7 @@ export async function completeVerifiedAuthentication(
     credentialId,
     credentialStage = "global",
     factorScope = "global",
+    recentContext = null,
   } = verifiedResult;
   if (
     !Number.isInteger(userId) ||
@@ -375,6 +386,26 @@ export async function completeVerifiedAuthentication(
     .first();
   if (!user) return errorResponse("身份确认失败", 401);
   const policy = await policyFor(env, user);
+  // Old purpose proofs stay independent and at five minutes. Once the
+  // optional stage is enabled, all new reauth challenges bind their original
+  // live generation; a pre-activation/terminated proof cannot reappear.
+  const guardedReauth =
+    purpose === "reauth" && (await recentGrantsEnabled(env));
+  if (
+    purpose === "reauth" &&
+    (guardedReauth || recentContext || reauthPurpose === metadataScope)
+  ) {
+    if (
+      !guardedReauth ||
+      !recentContext ||
+      recentContext.userId !== userId ||
+      !(await recentContextLive(env, recentContext))
+    )
+      return errorResponse("认证请求已失效，请重新确认身份", 401);
+  }
+  const reauthPurposeAllowed =
+    validPurposes.has(reauthPurpose) ||
+    (guardedReauth && reauthPurpose === metadataScope);
   if (method === "passkey") {
     // A passkey proof must never result in single-assurance (password) recent confirmation.
     if (userVerified !== true)
@@ -454,9 +485,7 @@ export async function completeVerifiedAuthentication(
       purpose === "reauth" ? await readInteractiveSession(request, env) : null;
     if (
       purpose === "reauth" &&
-      (!current ||
-        current.user.id !== userId ||
-        !validPurposes.has(reauthPurpose))
+      (!current || current.user.id !== userId || !reauthPurposeAllowed)
     )
       return errorResponse("近期认证不满足安全要求", 401);
     if (!["reauth", "login"].includes(purpose))
@@ -472,6 +501,7 @@ export async function completeVerifiedAuthentication(
         primary: method,
         epoch: user.session_epoch,
         reauthPurpose: reauthPurpose ?? null,
+        ...(recentContext ? { recentContext } : {}),
         factorScope: policy.totpScope,
       },
     });
@@ -510,23 +540,60 @@ export async function completeVerifiedAuthentication(
     if (
       !auth ||
       auth.user.id !== user.id ||
-      !validPurposes.has(reauthPurpose) ||
+      !reauthPurposeAllowed ||
       (policy.totpEnabled && assurance === "single") ||
       !["password", "passkey", "totp"].includes(method)
     )
       return errorResponse("近期认证不满足安全要求", 401);
     const at = now();
-    await env.DB.prepare(
-      "UPDATE auth_sessions SET recent_auth_at=?,recent_auth_purpose=?,recent_auth_assurance=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
-    )
-      .bind(at, reauthPurpose, assurance, auth.session.id, userId)
-      .run();
+    if (guardedReauth) {
+      if (
+        recentContext.sessionId !== auth.session.id ||
+        !(await interactivePolicyPermits(env, auth))
+      )
+        return errorResponse("认证请求已失效，请重新确认身份", 401);
+      const proofMethod =
+        method === "passkey" && credentialStage === "voluntary"
+          ? "voluntary_passkey"
+          : method === "totp" && factorScope === "voluntary"
+            ? "voluntary_totp"
+            : method;
+      const stored =
+        reauthPurpose === metadataScope
+          ? await issueMetadataGrant(env, recentContext, {
+              method: proofMethod,
+              assurance,
+              at,
+            })
+          : await storeSeparateProof(env, recentContext, {
+              purpose: reauthPurpose,
+              assurance,
+              at,
+            });
+      if (!stored) return errorResponse("认证请求已失效，请重新确认身份", 401);
+    } else {
+      await env.DB.prepare(
+        "UPDATE auth_sessions SET recent_auth_at=?,recent_auth_purpose=?,recent_auth_assurance=? WHERE id=? AND user_id=? AND revoked_at IS NULL",
+      )
+        .bind(at, reauthPurpose, assurance, auth.session.id, userId)
+        .run();
+    }
     await recordSecurityEvent(env, {
       userId,
       sessionId: auth.session.id,
       type: "reauthenticated",
       method,
     });
+    if (reauthPurpose === metadataScope) {
+      const state = await recentVerificationStatus(env, auth, policy);
+      if (!state || state.status !== "active")
+        return errorResponse("认证请求已失效，请重新确认身份", 401);
+      return jsonResponse({
+        ok: true,
+        expiresAt: state.expiresAt,
+        recentVerification: state,
+      });
+    }
     return jsonResponse({ ok: true, expiresAt: at + 300 });
   }
   if (purpose !== "login") return errorResponse("认证用途无效", 400);

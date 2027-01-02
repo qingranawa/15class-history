@@ -157,7 +157,7 @@ export default {
       } else if (path.startsWith("/api/auth/social/")) {
         response = await handleAuthSocial(request, env, path);
       } else if (
-        /^\/api\/auth\/(?:capabilities|security-events|security|sessions|reauth|trusted-devices)(?:\/|$)/.test(
+        /^\/api\/auth\/(?:capabilities|security-events|security|sessions|reauth|trusted-devices|recent-verification)(?:\/|$)/.test(
           path,
         )
       ) {

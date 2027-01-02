@@ -358,7 +358,7 @@ async function finish(request, env) {
       return failure("该第三方账户已绑定", 409, "IDENTITY_CONFLICT");
     try {
       const inserted = await env.DB.prepare(
-        "INSERT INTO auth_social_accounts(id,user_id,provider,issuer,subject,display_label,linked_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(issuer,subject) DO UPDATE SET revoked_at=NULL,linked_at=excluded.linked_at WHERE auth_social_accounts.user_id=excluded.user_id",
+        "INSERT INTO auth_social_accounts(id,user_id,provider,issuer,subject,display_label,linked_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(issuer,subject) DO UPDATE SET revoked_at=NULL,linked_at=excluded.linked_at WHERE auth_social_accounts.user_id=excluded.user_id RETURNING user_id",
       )
         .bind(
           randomHex(16),
@@ -369,8 +369,8 @@ async function finish(request, env) {
           provider,
           nowSeconds(),
         )
-        .run();
-      if (Number(inserted.meta?.changes) !== 1)
+        .first();
+      if (inserted?.user_id !== row.user_id)
         return failure("该第三方账户已绑定", 409, "IDENTITY_CONFLICT");
     } catch {
       return failure("无法绑定该账户", 409, "IDENTITY_CONFLICT");
@@ -444,12 +444,11 @@ async function unlink(request, env, id) {
   if (auth.error)
     return failure(auth.error, auth.status || 401, "REAUTH_REQUIRED");
   const result = await env.DB.prepare(
-    "UPDATE auth_social_accounts SET revoked_at=? WHERE user_id=? AND id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND password_hash IS NOT NULL AND password_hash<>'')",
+    "UPDATE auth_social_accounts SET revoked_at=? WHERE user_id=? AND id=? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND password_hash IS NOT NULL AND password_hash<>'') RETURNING id",
   )
     .bind(nowSeconds(), auth.user.id, id, auth.user.id)
-    .run();
-  if (Number(result.meta?.changes) !== 1)
-    return failure("无法解除绑定", 409, "UNLINK_CONFLICT");
+    .first();
+  if (result?.id !== id) return failure("无法解除绑定", 409, "UNLINK_CONFLICT");
   await recordSecurityEvent(env, {
     userId: auth.user.id,
     type: "social_unlinked",

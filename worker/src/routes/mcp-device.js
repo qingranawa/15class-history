@@ -148,14 +148,14 @@ export async function handleMcpDevice(request, env, path) {
       ),
       env.DB.prepare(
         `INSERT INTO plugin_credentials (id,token_hash,user_id,scopes,expires_at,created_at)
-        SELECT ?,?,approved_user_id,scopes,?,? FROM mcp_device_links WHERE user_code=? AND consumed_id=?`,
+        SELECT ?,?,approved_user_id,scopes,?,? FROM mcp_device_links WHERE user_code=? AND consumed_id=? RETURNING id`,
       ).bind(id, await hash(token), expiresAt, time, body.user_code, id),
       env.DB.prepare(
         `INSERT INTO audit_logs (user_id,action,target_type,target_id,details)
         SELECT approved_user_id,'create_plugin_credential','plugin_credential',NULL,'通过网站确认连接插件凭证' FROM mcp_device_links WHERE user_code=? AND consumed_id=?`,
       ).bind(body.user_code, id),
     ]);
-    if (result[0]?.meta?.changes !== 1 || result[1]?.meta?.changes !== 1)
+    if (result[0]?.meta?.changes !== 1 || result[1]?.results?.length !== 1)
       return privateError("授权已过期或已使用", 410);
     return privateJson({
       status: "authorized",

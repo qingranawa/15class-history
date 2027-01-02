@@ -22,7 +22,8 @@ import {
   beforeArchiveTitleRouteLimit as responsiveLoginReviewedRouteLimit,
   beforePublicLayoutRouteLimit as archiveTitleReviewedRouteLimit,
   beforePublicLayoutCiRouteLimit as publicLayoutReviewedRouteLimit,
-  reviewedRouteLimit as finalPublicLayoutReviewedRouteLimit,
+  beforeRecentVerificationRouteLimit as finalPublicLayoutReviewedRouteLimit,
+  reviewedRouteLimit as recentVerificationReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
   validateReaderTopology,
@@ -1427,6 +1428,137 @@ test("archive title admits only two measured gzip caps", () => {
   });
   assert.throws(
     () => archiveTitleReviewedRouteLimit(tampered, ["unrelated"], metric),
+    /unreviewed/,
+  );
+});
+
+test("recent verification admits exactly the 21 approved existing route metrics", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedRecentVerificationHeadroom;
+  const expected = [
+    [401400, 401429, 401450],
+    [398300, 399659, 399700],
+    [136850, 137176, 137200],
+    [119950, 120298, 120300],
+    [118500, 118542, 118550],
+    [119500, 119536, 119550],
+    [123150, 123193, 123200],
+    [406400, 406454, 406500],
+    [126350, 126386, 126400],
+    [121300, 121356, 121400],
+    [402000, 402011, 402050],
+    [124500, 124549, 124550],
+    [121600, 121630, 121650],
+    [402200, 402205, 402250],
+    [124750, 124823, 124850],
+    [119750, 119793, 119800],
+    [397750, 397762, 397800],
+    [122950, 122986, 123000],
+    [118350, 118383, 118400],
+    [121550, 121576, 121600],
+    [119700, 119739, 119750],
+  ];
+  const metrics = [
+    "largestDynamicRouteRawBytes",
+    "largestDynamicRouteGzipBytes",
+    "largestDynamicRouteBrotliBytes",
+  ];
+  const measured = [];
+  for (const [index, route] of revision.routes.entries()) {
+    for (const metric of metrics) {
+      const previous = archiveTitleReviewedRouteLimit(
+        policy,
+        route.path,
+        metric,
+      );
+      if (!Object.hasOwn(route.limits, metric)) {
+        assert.equal(
+          recentVerificationReviewedRouteLimit(policy, route.path, metric),
+          finalPublicLayoutReviewedRouteLimit(policy, route.path, metric),
+        );
+        continue;
+      }
+      assert.equal(previous, route.previousLimits[metric]);
+      const observed = route.observed[metric],
+        limit = route.limits[metric];
+      measured.push([previous, observed, limit]);
+      assert.equal(
+        recentVerificationReviewedRouteLimit(policy, route.path, metric),
+        Math.max(
+          limit,
+          finalPublicLayoutReviewedRouteLimit(policy, route.path, metric),
+        ),
+      );
+      for (const field of ["previousLimits", "observed", "limits"]) {
+        const tampered = structuredClone(policy);
+        tampered.reviewedRecentVerificationHeadroom.routes[index][field][
+          metric
+        ]++;
+        assert.throws(
+          () =>
+            recentVerificationReviewedRouteLimit(tampered, route.path, metric),
+          /unreviewed/,
+        );
+      }
+    }
+  }
+  assert.deepEqual(measured, expected);
+  const recentCaps = new Map(
+    revision.routes.flatMap((route) =>
+      Object.entries(route.limits).map(([metric, limit]) => [
+        JSON.stringify([route.path, metric]),
+        limit,
+      ]),
+    ),
+  );
+  const layoutCaps = [
+    ...policy.reviewedPublicLayoutHeadroom.routes,
+    ...policy.reviewedPublicLayoutCiHeadroom.routes,
+  ];
+  let overlap = 0;
+  for (const route of layoutCaps)
+    for (const [metric, layoutLimit] of Object.entries(route.limits)) {
+      const recent = recentCaps.get(JSON.stringify([route.path, metric]));
+      if (recent !== undefined) overlap++;
+      assert.equal(
+        recentVerificationReviewedRouteLimit(policy, route.path, metric),
+        Math.max(layoutLimit, recent ?? 0),
+      );
+    }
+  assert.equal(overlap, 10);
+  // The newly mandatory optional UI chunk receives no exception. Its entire
+  // route remains under the ordinary limits checked by the strict artifact job.
+  const lazyPath = [
+    "src/routes/account.tsx",
+    "src/features/account/AccountPage.tsx",
+    "src/features/account/security/SecurityWorkspace.tsx",
+    "src/features/account/security/RecentVerificationStatus.tsx",
+  ];
+  for (const route of [
+    ["unrelated"],
+    lazyPath,
+    [...revision.routes[0].path, "unrelated"],
+  ]) {
+    for (const metric of metrics) {
+      assert.equal(
+        recentVerificationReviewedRouteLimit(policy, route, metric),
+        finalPublicLayoutReviewedRouteLimit(policy, route, metric),
+      );
+    }
+  }
+  for (const metric of metrics) {
+    assert.equal(
+      recentVerificationReviewedRouteLimit(policy, lazyPath, metric),
+      policy.nonReaderLimits[metric],
+    );
+  }
+  const tampered = structuredClone(policy);
+  tampered.reviewedRecentVerificationHeadroom.routes.push({
+    ...revision.routes[0],
+    path: lazyPath,
+  });
+  assert.throws(
+    () => recentVerificationReviewedRouteLimit(tampered, lazyPath, metrics[0]),
     /unreviewed/,
   );
 });

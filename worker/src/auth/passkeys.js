@@ -1,3 +1,11 @@
+import {
+  metadataScope,
+  recentGrantsEnabled,
+  readMetadataGrant,
+  metadataRenameGuard,
+  captureRecentContext,
+  separateRenameGuard,
+} from "./recent-grants.js";
 import { passkeyCredentialStage, voluntaryTotpStage } from "./session-store.js";
 import {
   generateAuthenticationOptions,
@@ -357,7 +365,9 @@ export function createPasskeyHandler(services) {
           : undefined;
     if (
       username === undefined ||
-      (purpose === "reauth" && !REAUTH_PURPOSES.has(data.purpose))
+      (purpose === "reauth" &&
+        !REAUTH_PURPOSES.has(data.purpose) &&
+        !(data.purpose === metadataScope && (await recentGrantsEnabled(env))))
     )
       return fail(400, "INVALID_AUTH_REQUEST");
     // Discoverable credentials avoid revealing whether a username exists.
@@ -459,6 +469,7 @@ export function createPasskeyHandler(services) {
       credentialId: row.id,
       credentialStage: phase.scope,
       reauthPurpose: transaction.metadata?.purpose,
+      recentContext: transaction.metadata?.recentContext ?? null,
     });
   }
 
@@ -504,6 +515,8 @@ export function createPasskeyHandler(services) {
       path.startsWith("/register/") &&
       data.enrollmentTransactionId !== undefined;
     let actor;
+    let grantContext = null;
+    let separateContext = null;
     if (enrollment) {
       if (phase.scope === "voluntary") return invalid();
       if (!validTransactionId(data.enrollmentTransactionId)) return invalid();
@@ -528,6 +541,41 @@ export function createPasskeyHandler(services) {
         : reauth
           ? await services.readInteractiveSession(request, env)
           : null;
+      if (
+        management &&
+        (!actor || actor.error) &&
+        keyAction &&
+        method === "PUT" &&
+        (await recentGrantsEnabled(env))
+      ) {
+        const current = await services.readInteractiveSession(request, env);
+        if (
+          current &&
+          (await services.interactivePolicyPermits(env, current))
+        ) {
+          grantContext = await readMetadataGrant(
+            env,
+            current,
+            await services.getAuthenticationPolicy(env, current.user),
+          );
+          if (grantContext) actor = current;
+        }
+      }
+      if (
+        keyAction &&
+        method === "PUT" &&
+        actor &&
+        !actor.error &&
+        !grantContext &&
+        (await recentGrantsEnabled(env))
+      ) {
+        separateContext = await captureRecentContext(
+          env,
+          actor.user.id,
+          actor.session.id,
+        );
+        if (!separateContext) return recentError(null);
+      }
       if (management && (!actor || actor.error)) return recentError(actor);
       if (
         reauth &&
@@ -566,11 +614,22 @@ export function createPasskeyHandler(services) {
     if (method === "PUT") {
       const name = normalizeName(data.name);
       if (!name) return fail(400, "INVALID_NAME");
+      const guard = grantContext
+        ? metadataRenameGuard(grantContext, now())
+        : separateContext
+          ? separateRenameGuard(
+              separateContext,
+              now(),
+              actor.session.recentAuthAssurance,
+            )
+          : null;
       const updated = await env.DB.prepare(
-        `UPDATE ${phase.table} SET name=? WHERE id=? AND user_id=? AND revoked_at IS NULL`,
+        `UPDATE ${phase.table} SET name=? WHERE id=? AND user_id=? AND revoked_at IS NULL ${guard ? "AND " + guard.sql : ""}`,
       )
-        .bind(name, id, actor.user.id)
+        .bind(name, id, actor.user.id, ...(guard?.values ?? []))
         .run();
+      if (guard && Number(updated.meta?.changes || 0) !== 1)
+        return recentError(null);
       if (Number(updated.meta?.changes || 0) !== 1)
         return fail(404, "NOT_FOUND");
       await services.recordSecurityEvent(env, {
@@ -596,7 +655,7 @@ export function createPasskeyHandler(services) {
           : "";
       const revoke = env.DB.prepare(
         `UPDATE ${phase.table} SET revoked_at=? WHERE id=? AND user_id=? AND revoked_at IS NULL AND
-         (?=1 OR (SELECT COUNT(*) FROM ${phase.table} WHERE user_id=? AND revoked_at IS NULL)>1) ${retainStaffAlternative}`,
+         (?=1 OR (SELECT COUNT(*) FROM ${phase.table} WHERE user_id=? AND revoked_at IS NULL)>1) ${retainStaffAlternative} RETURNING id`,
       ).bind(now(), id, actor.user.id, Number(allowLast), actor.user.id);
       const result =
         phase.scope === "voluntary"
@@ -608,8 +667,8 @@ export function createPasskeyHandler(services) {
                 ).bind(actor.user.id),
               ])
             )[0]
-          : await revoke.run();
-      if (Number(result.meta?.changes || 0) !== 1)
+          : await revoke.all();
+      if (result.results?.length !== 1 || result.results[0].id !== id)
         return fail(
           409,
           phase.scope === "voluntary" && !allowLast

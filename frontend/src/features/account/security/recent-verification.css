@@ -1,0 +1,75 @@
+.recent-verification {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  min-width: 0;
+  border-block: 1px solid var(--border);
+  padding: 0.9rem 0;
+}
+.recent-verification-icon {
+  color: var(--primary);
+  align-self: start;
+  margin-top: 0.12rem;
+}
+.recent-verification-copy {
+  min-width: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.recent-verification-copy h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--foreground);
+}
+.recent-verification-copy p,
+.recent-verification-note {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.recent-verification-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.recent-verification-actions button {
+  min-height: 44px;
+}
+.recent-verification-state {
+  display: grid;
+  justify-items: end;
+  gap: 0.1rem;
+  font-size: 0.82rem;
+  color: var(--muted-foreground);
+}
+.recent-verification-verified {
+  color: var(--foreground);
+  font-weight: 600;
+}
+.recent-verification-time {
+  color: var(--primary);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.recent-verification-note {
+  grid-column: 2 / -1;
+}
+@media (max-width: 560px) {
+  .recent-verification {
+    grid-template-columns: 1.75rem minmax(0, 1fr);
+  }
+  .recent-verification-actions {
+    grid-column: 2;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .recent-verification-state {
+    justify-items: start;
+  }
+}
