@@ -242,11 +242,25 @@ test("Lighthouse stops when the browser executable cannot be resolved", () => {
     spawnSync("bash", ["-e", "-c", functions + "\n" + step], {
       encoding: "utf8",
     });
-  const failed = run("node() { return 17; }; npm() { echo unexpected; }");
+  const failed = run("command() { return 17; }; npm() { echo unexpected; }");
   assert.equal(failed.status, 17);
   assert.equal(failed.stdout, "");
+  const locate =
+    'command() { test "$*" = "-v google-chrome-stable" && echo synthetic_chrome; }';
+  const versionFailed = run(
+    locate + "\nsynthetic_chrome() { return 18; }; npm() { echo unexpected; }",
+  );
+  assert.equal(versionFailed.status, 18);
+  assert.equal(versionFailed.stdout, "");
+  const startupFailed = run(
+    locate +
+      '\nsynthetic_chrome() { if test "$*" = "--version"; then return 0; fi; test "$*" = "--headless --dump-dom about:blank" && return 19; return 20; }; npm() { echo unexpected; }',
+  );
+  assert.equal(startupFailed.status, 19);
+  assert.equal(startupFailed.stdout, "");
   const passed = run(
-    'node() { echo /synthetic/chromium; }; npm() { test "$CHROME_PATH" = /synthetic/chromium; }',
+    locate +
+      '\nchecks=""; synthetic_chrome() { checks="$checks;$*"; }; npm() { test "$CHROME_PATH" = synthetic_chrome && test "$checks" = ";--version;--headless --dump-dom about:blank" && test "$*" = "run lhci -- autorun"; }',
   );
   assert.equal(passed.status, 0);
 });

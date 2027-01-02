@@ -47,10 +47,13 @@ export async function handleListCharacters(request, env) {
   const page = await collectionRows(
     env.DB,
     request,
-    `SELECT c.*,
-      (SELECT COUNT(*) FROM audit_logs l WHERE l.target_type='character' AND l.target_id=c.id
-        AND l.action IN ('create_character','update_character','delete_character')) AS revision
-     FROM characters c ${filter} ORDER BY c.name ASC, c.id ASC`,
+    `SELECT c.*, COALESCE(revisions.revision, 0) AS revision
+     FROM characters c LEFT JOIN (
+       SELECT target_id, COUNT(*) AS revision FROM audit_logs
+       WHERE target_type='character' AND action IN ('create_character','update_character','delete_character')
+       GROUP BY target_id
+     ) revisions ON revisions.target_id=c.id
+     ${filter} ORDER BY c.name ASC, c.id ASC`,
     keyword ? [keyword, keyword] : [],
   );
   if (page.response) return page.response;

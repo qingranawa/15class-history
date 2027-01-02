@@ -1550,7 +1550,8 @@ async function dispatchRecordsRoute(request, env, path) {
     const subPath = idMatch[2] || "";
 
     if (method === "GET" && subPath === "") {
-      if (new URL(request.url).searchParams.get("view") !== "reader")
+      const view = new URL(request.url).searchParams.get("view");
+      if (view !== "reader" && view !== "reader-title")
         return handleGetRecord(request, env, recordId);
       const gate = await readRecordDetailGate(request, env, recordId, true);
       if (gate.response) return gate.response;
@@ -1558,7 +1559,12 @@ async function dispatchRecordsRoute(request, env, path) {
         return errorResponse("史事暂不可访问", 404);
       // Keep both established read gates. Only the final read produces the
       // reader representation, so do not generate a discarded first body.
-      return readPublishedRecordReader(request, env, recordId);
+      return readPublishedRecordReader(
+        request,
+        env,
+        recordId,
+        view === "reader-title",
+      );
     }
     if (method === "PUT" && subPath === "")
       return handleUpdateRecord(request, env, recordId);

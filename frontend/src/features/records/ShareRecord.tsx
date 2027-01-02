@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { z } from "zod";
+import { z } from "zod/mini";
 import { createApiClient } from "@/api/client";
 import { calendarDateLabel } from "./model";
 import { Download } from "lucide-react";
 import "./archive-share.css";
-import { renderSharePage } from "./share-page";
 
 import { Button } from "@/components/ui/button";
 
@@ -12,23 +11,23 @@ const anonymous = createApiClient({
   fetcher: (path, init) => fetch(path, { ...init, credentials: "omit" }),
 });
 const parentSchema = z.object({
-  id: z.number().int().positive(),
+  id: z.int().check(z.positive()),
   status: z.string(),
   access_level: z.number(),
   type: z.enum(["zhengshi", "waishi", "xishi"]),
-  title: z.string().min(1),
-  date: z.string().nullish(),
-  grade: z.string().nullish(),
+  title: z.string().check(z.minLength(1)),
+  date: z.nullish(z.string()),
+  grade: z.nullish(z.string()),
 });
 const versionSchema = z.array(
   z.object({
-    record_id: z.number().int().positive(),
+    record_id: z.int().check(z.positive()),
     status: z.string(),
     access_level: z.number(),
     is_default: z.union([z.boolean(), z.literal(0), z.literal(1)]),
-    body: z.string().nullish(),
-    notes: z.string().nullish(),
-    commentary: z.string().nullish(),
+    body: z.nullish(z.string()),
+    notes: z.nullish(z.string()),
+    commentary: z.nullish(z.string()),
   }),
 );
 
@@ -85,6 +84,9 @@ export function ShareRecord({ recordId }: { recordId: number }) {
           .join("")
           .replace(/[\\/\u0000-\u001f\u007f:*?"<>|]/g, "_")
           .trim() || "史事") + "_史记分享";
+      if (request.signal.aborted) return;
+      const { renderSharePage } = await import("./share-page");
+      if (request.signal.aborted) return;
       const result = await renderSharePage(
         {
           id: parent.id,

@@ -12,7 +12,7 @@ const VolumeFooter = lazy(() =>
 export default function DeferredVolumeFooter({
   grade,
 }: {
-  grade: LegacyGrade;
+  grade: LegacyGrade | undefined;
 }) {
   const ref = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);

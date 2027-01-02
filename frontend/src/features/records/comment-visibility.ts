@@ -1,14 +1,19 @@
-import { z } from "zod";
+import { z } from "zod/mini";
 import { createApiClient } from "@/api/client";
 import type { ArchiveDetail } from "./record-detail-data";
 
 const anonymous = createApiClient({ fetcher: (path, init) => fetch(path, { ...init, credentials: "omit" }) });
-const id = z.number().int().positive();
+const id = z.int().check(z.positive());
 const proof = z.object({ id, status: z.string(), access_level: z.number() });
-const versions = z.array(proof.extend({
-  record_id: id, is_default: z.union([z.boolean(), z.literal(0), z.literal(1)]),
-  body: z.string().nullish(), notes: z.string().nullish(), commentary: z.string().nullish(),
-}));
+const versions = z.array(
+  z.extend(proof, {
+    record_id: id,
+    is_default: z.union([z.boolean(), z.literal(0), z.literal(1)]),
+    body: z.nullish(z.string()),
+    notes: z.nullish(z.string()),
+    commentary: z.nullish(z.string()),
+  }),
+);
 
 export async function confirmPublicComments(detail: ArchiveDetail, signal: AbortSignal): Promise<boolean> {
   const recordId = detail.record.id;

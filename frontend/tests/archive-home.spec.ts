@@ -134,7 +134,9 @@ function routeArchive(page: Page, options: {
           ? respond(
               url.searchParams.get("view") === "reader"
                 ? { record: body, versions: versions() }
-                : body,
+                : url.searchParams.get("view") === "reader-title"
+                  ? { ...(body as object), kind: "reader-title" }
+                  : body,
             )
           : respond({ error: "不存在" }, 404);
       }
@@ -1412,6 +1414,26 @@ test("reader progress resets across authorized adjacent entries and return resto
     reader.getByRole("link", { name: /下一篇.*合成正史乙/ }),
   ).toBeVisible();
   await expect(reader.getByText("已到篇首")).toBeVisible();
+  const neighborReads = api.seen.filter(({ path }) =>
+    path.startsWith("/api/records/2"),
+  );
+  // React StrictMode development replay may retry the same aborted request.
+  // The production artifact must send exactly one title request per neighbor.
+  console.log(
+    "READER_NEIGHBOR_REQUESTS",
+    JSON.stringify(
+      neighborReads.map(({ path, query }) => path + "?" + query.toString()),
+    ),
+  );
+  expect(neighborReads.length).toBeGreaterThanOrEqual(1);
+  expect(
+    neighborReads.every(
+      ({ path, query }) =>
+        path === "/api/records/2" && query.get("view") === "reader-title",
+    ),
+  ).toBe(true);
+  if (process.env.REACT_TEST_DEV_SERVER !== "1")
+    expect(neighborReads).toHaveLength(1);
   const progress = reader.getByRole("progressbar", { name: "阅读进度" });
   await page.screenshot({
     path: "test-results/uiux-reader-desktop-dark.png",
@@ -1437,6 +1459,148 @@ test("reader progress resets across authorized adjacent entries and return resto
     .poll(() => page.evaluate(() => window.scrollY))
     .toBeGreaterThanOrEqual(listScroll - 2);
   expect(api.disallowed).toEqual([]);
+});
+
+test("neighbor title fails closed when a legacy API returns ordinary record details", async ({
+  page,
+}) => {
+  const api = routeArchive(page);
+  await api.attach;
+  await page.route(
+    (url) =>
+      url.origin === baseURL &&
+      url.pathname === "/api/records/2" &&
+      url.searchParams.get("view") === "reader-title",
+    (route) => route.fulfill({ json: b }),
+  );
+  await page.goto(baseURL + "/?view=zhengshi&recordOrder=desc");
+  const response = page.waitForResponse((result) =>
+    result.url().endsWith("/api/records/2?view=reader-title"),
+  );
+  await article(page, a.title).click();
+  await response;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  const nav = page
+    .getByRole("dialog", { name: "史事详情" })
+    .getByRole("navigation", { name: "连续阅读" });
+  await expect(nav.getByText("暂不可访问")).toBeVisible();
+  await expect(nav.getByText(b.title, { exact: true })).toHaveCount(0);
+});
+
+test("asynchronous reader supplements do not shift continuous reading navigation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    if (!PerformanceObserver.supportedEntryTypes.includes("layout-shift"))
+      return;
+    const entries: {
+      value: number;
+      hadRecentInput: boolean;
+      startTime: number;
+    }[] = [];
+    Object.defineProperty(window, "__readerLayoutShifts", { value: entries });
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const shift = entry as PerformanceEntry & {
+          value: number;
+          hadRecentInput: boolean;
+        };
+        entries.push({
+          value: shift.value,
+          hadRecentInput: shift.hadRecentInput,
+          startTime: shift.startTime,
+        });
+      }
+    });
+    observer.observe({ type: "layout-shift", buffered: true });
+  });
+  let releasePeople!: (items: unknown[]) => void;
+  const people = new Promise<unknown[]>((resolve) => {
+    releasePeople = resolve;
+  });
+  const names = Array.from(
+    { length: 12 },
+    (_, index) => `合成人物${index + 1}`,
+  );
+  const api = routeArchive(page, {
+    versions: (id) => [makeVersion(id, "published", names.join("，"))],
+  });
+  await api.attach;
+  await page.route(
+    (url) => url.origin === baseURL && url.pathname === "/api/characters",
+    async (route) => route.fulfill({ json: await people }),
+  );
+  await page.goto(baseURL + "/?view=zhengshi");
+  await article(page, a.title).click();
+  const reader = page.getByRole("dialog", { name: "史事详情" });
+  const nav = reader.getByRole("navigation", { name: "连续阅读" });
+  await expect(reader.getByRole("heading", { name: a.title })).toBeVisible();
+  await expect(nav).toBeVisible();
+  const coordinate = () =>
+    nav.evaluate(
+      (el) => el.getBoundingClientRect().top + el.closest("dialog")!.scrollTop,
+    );
+  try {
+    await expect(reader.getByText("正在加载人物").first()).toBeVisible();
+    // Delay the synthetic response past the recent-input exclusion window; the
+    // observer below measures actual browser shift rather than simulated delay.
+    const opened = await page.evaluate(() => performance.now());
+    await page.waitForFunction(
+      (start) => performance.now() - start > 550,
+      opened,
+    );
+    const before = await coordinate();
+    const started = await page.evaluate(() => performance.now());
+    releasePeople(names.map((name, index) => ({ id: index + 1, name })));
+    await expect(
+      reader
+        .getByRole("region", { name: "本卷相关人物" })
+        .getByText(names[11], { exact: true }),
+    ).toBeVisible();
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    const after = await coordinate();
+    const shift = await page.evaluate((start) => {
+      const entries = (
+        window as Window & {
+          __readerLayoutShifts?: {
+            value: number;
+            hadRecentInput: boolean;
+            startTime: number;
+          }[];
+        }
+      ).__readerLayoutShifts;
+      return entries
+        ? entries
+            .filter(
+              (entry) => entry.startTime >= start && !entry.hadRecentInput,
+            )
+            .reduce((sum, entry) => sum + entry.value, 0)
+        : null;
+    }, started);
+    console.log(
+      "READER_SUPPLEMENT_NAV_SHIFT",
+      JSON.stringify({
+        before,
+        after,
+        delta: after - before,
+        observedShift: shift,
+      }),
+    );
+    expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  } finally {
+    releasePeople([]);
+  }
 });
 
 test("search ranks a matching body excerpt and restores the result list scroll after reading", async ({
@@ -2364,4 +2528,87 @@ test("known public semester views request only that grade and retire earlier res
         ({ path, query }) => path === "/api/records" && !query.has("grade"),
       ),
   ).toBe(true);
+});
+
+test("guest automatic revalidation keeps the same listing, merges events and retries a transient failure", async ({
+  page,
+}) => {
+  const api = routeArchive(page, {
+    select: (type) => (type === "zhengshi" ? [a, b] : []),
+  });
+  await api.attach;
+  let refresh = false;
+  let listReads = 0;
+  let retrySuccess = false;
+  let finishRefresh!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishRefresh = resolve;
+  });
+  await page.route(
+    "**/api/records?type=zhengshi&status=approved",
+    async (route) => {
+      listReads++;
+      if (!refresh) return route.fulfill({ json: [a, b] });
+      if (retrySuccess)
+        return route.fulfill({ json: [{ ...b, title: "核对后的合成正史乙" }] });
+      await pending;
+      return route.fulfill({ status: 503, json: { error: "暂时无法读取" } });
+    },
+  );
+  await page.goto(baseURL + "/?view=zhengshi");
+  const first = article(page, a.title);
+  await expect(first).toBeVisible();
+  await first.focus();
+  const before = await page.evaluate(() => window.scrollY);
+  const initialReads = listReads;
+  refresh = true;
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect.poll(() => listReads).toBe(initialReads + 1);
+  await expect(first).toBeVisible();
+  await expect(first).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  finishRefresh();
+  const notice = page.getByText("更新失败，仍显示上次读取的内容。", {
+    exact: false,
+  });
+  await expect(notice).toBeVisible();
+  await expect(first).toBeVisible();
+  retrySuccess = true;
+  await notice.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(article(page, "核对后的合成正史乙")).toBeVisible();
+  await expect(first).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+});
+
+test("default semester configuration errors never masquerade as 八上 and allow retry", async ({
+  page,
+}) => {
+  const api = routeArchive(page, {
+    select: (type) => (type === "zhengshi" ? [a, b] : []),
+  });
+  await api.attach;
+  let available = false;
+  await page.route("**/api/config/public", (route) =>
+    route.fulfill(
+      available
+        ? { json: { defaultGrade: "七下" } }
+        : { status: 503, json: { error: "暂时无法读取默认学期，请稍后重试" } },
+    ),
+  );
+  await page.goto(baseURL + "/");
+  const failure = page.getByRole("alert").filter({
+    has: page.getByRole("heading", { name: "默认学期读取失败", exact: true }),
+  });
+  await expect(failure).toBeVisible();
+  await expect(page.getByText("八上卷", { exact: true })).toHaveCount(0);
+  await expect(article(page, a.title)).toHaveCount(0);
+  available = true;
+  await failure.getByRole("button", { name: "重试", exact: true }).click();
+  await expect(article(page, b.title)).toBeVisible();
+  await expect(page.getByText("七下卷", { exact: true }).first()).toBeVisible();
+  await expect(failure).toHaveCount(0);
 });

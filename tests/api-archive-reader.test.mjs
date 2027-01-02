@@ -262,6 +262,39 @@ for (const [name, load] of implementations) {
               ),
           );
           assert.ok(combined.bytes < oldRecord.bytes + oldVersions.bytes);
+          const title = await read(
+            "/api/records/" + id + "?view=reader-title",
+            signed,
+          );
+          assert.equal(title.status, 200);
+          assert.equal(title.cache, "private, no-store");
+          assert.deepEqual(title.result, {
+            kind: "reader-title",
+            ...Object.fromEntries(
+              ["id", "title", "status", "access_level"].map((key) => [
+                key,
+                combined.result.record[key],
+              ]),
+            ),
+          });
+          assert.ok(title.bytes < combined.bytes);
+          assert.equal(title.d1.length, combined.d1.length);
+          assert.equal(
+            title.d1.filter((phase) => phase === "fresh-session").length,
+            signed ? 2 : 0,
+          );
+          console.log(
+            "READER_TITLE_COMPARISON",
+            JSON.stringify({
+              implementation: name,
+              id,
+              signed,
+              oldBytes: oldRecord.bytes + oldVersions.bytes,
+              titleBytes: title.bytes,
+              oldD1: oldRecord.d1.length + oldVersions.d1.length,
+              titleD1: title.d1.length,
+            }),
+          );
           return combined.result;
         };
         const guest = await compare(1);
@@ -272,6 +305,11 @@ for (const [name, load] of implementations) {
         for (const id of [2, 3]) {
           const denied = await read("/api/records/" + id + "?view=reader");
           assert.equal(denied.status, 404);
+          const deniedTitle = await read(
+            "/api/records/" + id + "?view=reader-title",
+          );
+          assert.equal(deniedTitle.status, 404);
+          assert.ok(!("title" in deniedTitle.result));
           assert.ok(
             !("record" in denied.result || "versions" in denied.result),
           );
@@ -315,6 +353,25 @@ for (const [name, load] of implementations) {
         const changed = await read("/api/records/1?view=reader");
         assert.equal(changed.status, 200);
         assert.equal(changed.result.record.title, "Synthetic updated title");
+        transition = () =>
+          db.database
+            .prepare(
+              "UPDATE records SET title='Synthetic latest title' WHERE id=1",
+            )
+            .run();
+        const changedTitle = await read("/api/records/1?view=reader-title");
+        assert.equal(changedTitle.status, 200);
+        assert.equal(changedTitle.result.title, "Synthetic latest title");
+        transition = () =>
+          db.database
+            .prepare("UPDATE record_versions SET status='withdrawn' WHERE id=1")
+            .run();
+        const withdrawnTitle = await read("/api/records/1?view=reader-title");
+        assert.equal(withdrawnTitle.status, 404);
+        assert.ok(!("title" in withdrawnTitle.result));
+        db.database
+          .prepare("UPDATE record_versions SET status='published' WHERE id=1")
+          .run();
         transition = () =>
           db.database
             .prepare("UPDATE record_versions SET status='withdrawn' WHERE id=1")
@@ -362,6 +419,12 @@ for (const [name, load] of implementations) {
           .run();
         const revoked = await read("/api/records/2?view=reader", true);
         assert.equal(revoked.status, 404);
+        const revokedTitle = await read(
+          "/api/records/2?view=reader-title",
+          true,
+        );
+        assert.equal(revokedTitle.status, 404);
+        assert.ok(!("title" in revokedTitle.result));
         assert.ok(
           !("record" in revoked.result || "versions" in revoked.result),
         );
@@ -381,6 +444,9 @@ for (const [name, load] of implementations) {
         assert.ok(cookie);
         const otherDenied = await read("/api/records/2?view=reader", true);
         assert.equal(otherDenied.status, 404);
+        const otherTitle = await read("/api/records/2?view=reader-title", true);
+        assert.equal(otherTitle.status, 404);
+        assert.ok(!("title" in otherTitle.result));
         assert.ok(
           !("record" in otherDenied.result || "versions" in otherDenied.result),
         );

@@ -973,7 +973,7 @@ function ConfigWorkspace() {
   const query = useEditorQuery(["system-config"], "/api/config", config);
   const editor = useEditor();
   const queryClient = useQueryClient();
-  const data = queryData(query);
+  const data = query.isError ? undefined : queryData(query);
   const [selected, setSelected] = useState<
     (typeof LEGACY_GRADES)[number] | null
   >(null);

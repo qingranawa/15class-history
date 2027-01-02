@@ -762,3 +762,150 @@ for (const [name, load] of fixtures)
       }
     },
   );
+
+// Local synthetic scheduler fixtures only; no real publication data or policy.
+function schedulerFixture() {
+  const db = new IsolatedD1();
+  db.database.exec(schema);
+  db.database.exec(
+    "INSERT INTO users(id,username,password_hash,role) VALUES(1,'synthetic-scheduler','fixture','Chairperson'),(2,'synthetic-reviewer','fixture','ExecutiveDeputyChair')",
+  );
+  const decisions = [];
+  const env = { DB: db, PUBLICATIONS_SCHEDULER_ENABLED: "true" };
+  const refreshPolicy = () => {
+    env.PUBLICATIONS_POLICY = JSON.stringify({
+      reference: "SYNTHETIC-SCHEDULER-POLICY",
+      review_ids: [2],
+      publish_ids: [1],
+      effect_ids: [1],
+      visibility_ids: [1],
+      category_ids: [1],
+      decisions,
+    });
+    env.PUBLICATIONS_POLICY_SHA256 = hash(env.PUBLICATIONS_POLICY);
+  };
+  const insert = (
+    kind,
+    n,
+    publishAt = "2020-01-01T00:00:00.000Z",
+    blocked = false,
+  ) => {
+    const id = `${kind === "announcement" ? "ANN" : "DOC"}-00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
+    const table =
+      kind === "announcement" ? "announcements" : "committee_documents";
+    const snapshot = {
+      kind,
+      effect_applicable: kind === "document",
+      title: "Synthetic scheduled title",
+      number: null,
+      summary: "Synthetic summary",
+      body: "Synthetic content",
+      category_id: null,
+      category_name: null,
+      issuer: "Synthetic issuer",
+      signatory: "",
+      issue_date: "2020-01-01",
+      effective_from: null,
+      expires_at: null,
+      visibility: "public",
+      audience_user_ids: [],
+      important: false,
+      pinned: false,
+      relations: [],
+      attachments: [],
+    };
+    if (kind === "document")
+      decisions.push({
+        publication_id: id,
+        action: "schedule",
+        reference: "SYNTHETIC-SCHEDULER-DECISION",
+      });
+    refreshPolicy();
+    db.database
+      .prepare(
+        `INSERT INTO ${table}(id,draft_json,status,revision,author_id,editor_id,reviewer_id,publish_at,scheduled_actor_id,scheduled_policy_hash,authority_reference,last_mutation,created_at,updated_at) VALUES(?,?,'scheduled',4,1,1,2,?,1,?,?,'synthetic-insert',?,?)`,
+      )
+      .run(
+        id,
+        JSON.stringify(snapshot),
+        publishAt,
+        blocked ? "synthetic-obsolete-policy" : env.PUBLICATIONS_POLICY_SHA256,
+        "SYNTHETIC-SCHEDULER-DECISION",
+        publishAt,
+        publishAt,
+      );
+    return id;
+  };
+  const row = (kind, id) =>
+    db.database
+      .prepare(
+        `SELECT status,revision,public_json FROM ${kind === "announcement" ? "announcements" : "committee_documents"} WHERE id=?`,
+      )
+      .get(id);
+  const versionCount = (id) =>
+    db.database
+      .prepare(
+        "SELECT COUNT(*) AS count FROM publication_versions WHERE publication_id=?",
+      )
+      .get(id).count;
+  return { db, env, insert, row, versionCount };
+}
+for (const [name, load] of [
+  ["Worker", () => import("../worker/src/routes/publications.js")],
+  ["Pages", () => import("../functions/_lib/routes/publications.js")],
+]) {
+  test(`${name} scheduled publications progress beyond a blocked page and stable timestamp ties`, async () => {
+    const { runScheduledPublications } = await load();
+    const { db, env, insert, row, versionCount } = schedulerFixture();
+    try {
+      const blocked = [];
+      for (let id = 1; id <= 50; id++)
+        blocked.push(insert("announcement", id, undefined, true));
+      const boundary = insert("announcement", 51);
+      const later = insert("announcement", 52, "2020-01-02T00:00:00.000Z");
+      assert.equal(await runScheduledPublications(env), 2);
+      for (const id of blocked) {
+        assert.equal(row("announcement", id).status, "scheduled");
+        assert.equal(versionCount(id), 0);
+      }
+      for (const id of [boundary, later]) {
+        assert.equal(row("announcement", id).status, "published");
+        assert.equal(row("announcement", id).revision, 5);
+        assert.equal(versionCount(id), 1);
+      }
+      assert.equal(await runScheduledPublications(env), 0);
+      for (const id of [boundary, later]) assert.equal(versionCount(id), 1);
+    } finally {
+      db.close();
+    }
+  });
+  test(`${name} scheduled publication batch failure is isolated, rolled back, and safely retryable`, async () => {
+    const { runScheduledPublications } = await load();
+    const { db, env, insert, row, versionCount } = schedulerFixture();
+    try {
+      const doc = insert("document", 1);
+      const fail = insert("announcement", 1);
+      const next = insert("announcement", 2, "2020-01-02T00:00:00.000Z");
+      // Remove only this local fixture's write fault after proving transaction safety.
+      db.database.exec(
+        `CREATE TRIGGER synthetic_scheduler_fault BEFORE INSERT ON publication_audit WHEN NEW.publication_id='${fail}' AND NEW.action='scheduled_publish' BEGIN SELECT RAISE(ABORT,'synthetic fault'); END;`,
+      );
+      assert.equal(await runScheduledPublications(env), 2);
+      assert.deepEqual(
+        { ...row("announcement", fail) },
+        { status: "scheduled", revision: 4, public_json: null },
+      );
+      assert.equal(versionCount(fail), 0);
+      assert.equal(row("announcement", next).status, "published");
+      assert.equal(row("document", doc).status, "published");
+      assert.equal(versionCount(next), 1);
+      assert.equal(versionCount(doc), 1);
+      db.database.exec("DROP TRIGGER synthetic_scheduler_fault");
+      assert.equal(await runScheduledPublications(env), 1);
+      assert.equal(await runScheduledPublications(env), 0);
+      for (const id of [fail, next, doc]) assert.equal(versionCount(id), 1);
+    } finally {
+      db.close();
+    }
+  });
+}
