@@ -9,6 +9,8 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type ComponentType,
+  type MouseEvent,
 } from "react";
 import { ArrowUpRight, Menu, UserRound, X } from "lucide-react";
 import { useSession } from "@/session/session-context";
@@ -38,6 +40,42 @@ const primaryLinks = [
 
 export function AppShell({ pathname, children }: AppShellProps) {
   const { snapshot } = useSession();
+  const [HeaderIndicator, setHeaderIndicator] = useState<ComponentType<{
+    anchor: HTMLElement;
+    activePath: string;
+  }> | null>(null);
+  const indicatorLoading = useRef(false);
+  const labelRefs = useRef(new Map<string, HTMLSpanElement>());
+  const activePrimary = primaryLinks.find(
+    (item) => pathname === item.path || pathname.startsWith(item.path + "/"),
+  );
+  const indicatorAnchor =
+    activePrimary && labelRefs.current.get(activePrimary.path);
+
+  const requestHeaderIndicator = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (
+      indicatorLoading.current ||
+      HeaderIndicator ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      !window.matchMedia(
+        "(width > 68rem) and (prefers-reduced-motion: no-preference)",
+      ).matches
+    )
+      return;
+    indicatorLoading.current = true;
+    void import("./HeaderMotionIndicator")
+      .then(({ HeaderMotionIndicator }) => {
+        setHeaderIndicator(() => HeaderMotionIndicator);
+      })
+      .catch(() => {
+        indicatorLoading.current = false;
+      });
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
@@ -228,7 +266,10 @@ export function AppShell({ pathname, children }: AppShellProps) {
                       className={`site-navigation__link${active ? " is-active" : ""}`}
                       to={item.path}
                       aria-current={active ? "page" : undefined}
-                      onClick={() => closeMobileMenu(item.path)}
+                      onClick={(event) => {
+                        requestHeaderIndicator(event);
+                        closeMobileMenu(item.path);
+                      }}
                     >
                       <span
                         className="site-navigation__index-number"
@@ -236,7 +277,14 @@ export function AppShell({ pathname, children }: AppShellProps) {
                       >
                         {item.number}
                       </span>
-                      <span className="site-navigation__link-label">
+                      <span
+                        className="site-navigation__link-label"
+                        ref={(element) => {
+                          if (element)
+                            labelRefs.current.set(item.path, element);
+                          else labelRefs.current.delete(item.path);
+                        }}
+                      >
                         {item.label}
                       </span>
                       <ArrowUpRight
@@ -248,6 +296,12 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 );
               })}
             </ul>
+            {HeaderIndicator && activePrimary && indicatorAnchor && (
+              <HeaderIndicator
+                anchor={indicatorAnchor}
+                activePath={activePrimary.path}
+              />
+            )}
             {mobileMenuOpen && (
               <div
                 className="site-navigation__index-signature"

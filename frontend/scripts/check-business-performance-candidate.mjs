@@ -3859,6 +3859,69 @@ export function validateReaderTopology(config, routes) {
     );
   return reviewedReaderTopology.paths.map((mapping) => mapping.actual);
 }
+const headerMotionModule = "src/components/shared/header-motion-dom-layout.ts";
+const headerMotionPath = [
+  "src/components/shared/AppShell.tsx",
+  "src/components/shared/HeaderMotionIndicator.tsx",
+  headerMotionModule,
+];
+const headerMotionLimits = {
+  largestAsyncChunkRawBytes: 114000,
+  largestAsyncChunkGzipBytes: 40000,
+  largestAsyncChunkBrotliBytes: 36500,
+};
+
+function validateHeaderMotionRevision(config) {
+  const revision = config.reviewedHeaderMotionChunk;
+  sameKeys(
+    revision,
+    [
+      "baseCommit",
+      "module",
+      "path",
+      "lockedMotion",
+      "moduleSha256",
+      "observed",
+      "limits",
+      "scope",
+    ],
+    "unexpected header Motion revision",
+  );
+  assert.equal(revision.baseCommit, "d886bc83255119ea988c4e1fb54569c13c53ebfb");
+  assert.equal(revision.module, headerMotionModule);
+  assert.deepEqual(revision.path, headerMotionPath);
+  assert.equal(revision.lockedMotion, "15.1.0");
+  assert.equal(
+    revision.moduleSha256,
+    "9ce316a7d013af798103f1cf3b24815d3bc6e53eaafa2e2d2f828798fe6944c8",
+  );
+  assert.deepEqual(revision.observed, {
+    largestAsyncChunkRawBytes: 113476,
+    largestAsyncChunkGzipBytes: 39579,
+    largestAsyncChunkBrotliBytes: 35909,
+  });
+  assert.deepEqual(revision.limits, headerMotionLimits);
+  assert.equal(
+    config.singleAssetLimits[headerMotionModule],
+    headerMotionLimits.largestAsyncChunkRawBytes,
+  );
+  return revision;
+}
+
+export function reviewedHeaderMotionChunkLimit(config, manifest, file, metric) {
+  const revision = validateHeaderMotionRevision(config);
+  const entry = manifest[revision.module];
+  if (
+    entry?.src === revision.module &&
+    entry.isDynamicEntry === true &&
+    entry.file === file &&
+    Object.values(manifest).filter((node) => node.file === file).length === 1 &&
+    Object.hasOwn(revision.limits, metric)
+  )
+    return revision.limits[metric];
+  return config.nonReaderLimits[metric];
+}
+
 function check(evidenceSource) {
   const config = readJson(candidateFile);
   assert.equal(config.schemaVersion, 1);
@@ -3933,6 +3996,56 @@ function check(evidenceSource) {
     "candidate artifact measurements are incomplete",
   );
   const routes = report.dynamicRoutes;
+  const headerMotion = validateHeaderMotionRevision(config);
+  assert.equal(
+    createHash("sha256")
+      .update(readFileSync(new URL(headerMotion.module, frontend)))
+      .digest("hex"),
+    headerMotion.moduleSha256,
+  );
+  const lock = readJson(new URL("package-lock.json", frontend));
+  const packageJson = readJson(new URL("package.json", frontend));
+  for (const name of ["motion", "framer-motion", "motion-dom"]) {
+    assert.equal(
+      lock.packages[`node_modules/${name}`].version,
+      headerMotion.lockedMotion,
+    );
+    assert.equal(
+      readJson(new URL(`node_modules/${name}/package.json`, frontend)).version,
+      headerMotion.lockedMotion,
+    );
+  }
+  assert.equal(packageJson.dependencies.motion, headerMotion.lockedMotion);
+  assert.equal(lock.packages["node_modules/motion-utils"].version, "15.0.4");
+  assert.equal(
+    readJson(new URL("node_modules/motion-utils/package.json", frontend))
+      .version,
+    "15.0.4",
+  );
+  const manifest = readJson(new URL(".vite/manifest.json", dist));
+  assert.equal(
+    routes.filter((route) => samePath(route.path, headerMotion.path)).length,
+    1,
+    "header Motion feature must have exactly one reviewed route",
+  );
+  assert.equal(
+    routes.filter((route) => route.path.includes(headerMotion.module)).length,
+    1,
+    "header Motion feature must not be loaded by another route",
+  );
+  const feature = manifest[headerMotion.module];
+  assert.equal(feature.src, headerMotion.module);
+  assert.equal(feature.isDynamicEntry, true);
+  assert.equal(
+    Object.values(manifest).filter((entry) => entry.file === feature.file)
+      .length,
+    1,
+  );
+  assert.ok(
+    routes
+      .find((route) => samePath(route.path, headerMotion.path))
+      .files.includes(feature.file),
+  );
   const entries = new Set(routes.map((route) => route.entry));
   // This optional account capability has a real nested chunk. Its complete
   // path must be present exactly once and is subject to the unchanged
@@ -4148,7 +4261,12 @@ function check(evidenceSource) {
         if (scripts.has(file)) {
           const metric =
             "largestAsyncChunk" + ["Raw", "Gzip", "Brotli"][i] + "Bytes";
-          compare(file, metric, bytes, config.nonReaderLimits[metric]);
+          compare(
+            file,
+            metric,
+            bytes,
+            reviewedHeaderMotionChunkLimit(config, manifest, file, metric),
+          );
         }
       });
     }

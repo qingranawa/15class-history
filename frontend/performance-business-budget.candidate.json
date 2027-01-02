@@ -677,7 +677,8 @@
     "node_modules/@embedpdf/engine/workers/embedpdf-worker.js": 1027000,
     "node_modules/@embedpdf/engine/workers/inline-transport.js": 1016900,
     "node_modules/@jitl/quickjs-singlefile-browser-release-sync/dist/emscripten-module.browser-VTL2UBYQ.mjs": 721600,
-    "src/features/principle/PrincipleViewer.tsx": 1489000
+    "src/features/principle/PrincipleViewer.tsx": 1489000,
+    "src/components/shared/header-motion-dom-layout.ts": 114000
   },
   "reviewedBreadcrumbRouteHeadroomRevision": {
     "approvedAt": "2026-12-30T23:30:00+08:00",
@@ -3292,5 +3293,27 @@
         }
       }
     ]
+  },
+  "reviewedHeaderMotionChunk": {
+    "baseCommit": "d886bc83255119ea988c4e1fb54569c13c53ebfb",
+    "module": "src/components/shared/header-motion-dom-layout.ts",
+    "path": [
+      "src/components/shared/AppShell.tsx",
+      "src/components/shared/HeaderMotionIndicator.tsx",
+      "src/components/shared/header-motion-dom-layout.ts"
+    ],
+    "lockedMotion": "15.1.0",
+    "moduleSha256": "9ce316a7d013af798103f1cf3b24815d3bc6e53eaafa2e2d2f828798fe6944c8",
+    "observed": {
+      "largestAsyncChunkRawBytes": 113476,
+      "largestAsyncChunkGzipBytes": 39579,
+      "largestAsyncChunkBrotliBytes": 35909
+    },
+    "limits": {
+      "largestAsyncChunkRawBytes": 114000,
+      "largestAsyncChunkGzipBytes": 40000,
+      "largestAsyncChunkBrotliBytes": 36500
+    },
+    "scope": "Approved only for the exact desktop header domLayout feature chunk; all other chunk, cumulative-route, startup, runtime, artifact and security budgets unchanged."
   }
 }
