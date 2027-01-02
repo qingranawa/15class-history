@@ -3784,7 +3784,7 @@ function validateFflateMaintenanceRevision(config) {
   }
   return reviewedFflateMaintenance.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforeAccountMotionRouteLimit(config, path, metric) {
   const previous = beforeFflateMaintenanceRouteLimit(config, path, metric);
   const revision = validateFflateMaintenanceRevision(config).find((route) =>
     samePath(path, route.path),
@@ -3798,6 +3798,76 @@ export function reviewedRouteLimit(config, path, metric) {
       limit === Math.ceil(measured / 50) * 50 &&
       limit - previous === 50 &&
       limit - measured < 50,
+  );
+  return limit;
+}
+const reviewedAccountMotion = {
+  baseCommit: "506cd14108274a06ed340d6a11a078a9e7f597f5",
+  measuredSourceTree: "11efb9103f25265098db1e92498d6b8fcde6191c",
+  productManifestSha256:
+    "bca2cab9140418615a5b6f21c875fcd856b375e1f1a8ad5c24b5529ed75045bc",
+  measurementSha256:
+    "6bf93e3a135ab08e9ebaaf4f581cd9641871dca8dab54f5e545731a51cb9a9d7",
+  scope:
+    "User-approved exact +150 byte ceilings on three measured existing account route metrics, after lazy Motion navigation and equivalent label deduplication; Node 24.24.0. All other existing paths, metrics, startup and artifact limits remain unchanged.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/OwnTickets.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 135950,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 136064,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 136100,
+      },
+    },
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 137250,
+        largestDynamicRouteBrotliBytes: 120300,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 137328,
+        largestDynamicRouteBrotliBytes: 120372,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 137400,
+        largestDynamicRouteBrotliBytes: 120450,
+      },
+    },
+  ],
+};
+function validateAccountMotionRevision(config) {
+  assert.deepEqual(
+    config.reviewedAccountMotionHeadroom,
+    reviewedAccountMotion,
+    "unreviewed account Motion route or metric",
+  );
+  return reviewedAccountMotion.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeAccountMotionRouteLimit(config, path, metric);
+  const revision = validateAccountMotionRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous && measured <= limit && limit - previous === 150,
   );
   return limit;
 }
@@ -4062,6 +4132,17 @@ function check(evidenceSource) {
     1,
     "required recent verification route missing or duplicated",
   );
+
+  for (const reviewed of validateAccountMotionRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed account Motion route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
 
   for (const reviewed of validateFflateMaintenanceRevision(config)) {
     assert.equal(

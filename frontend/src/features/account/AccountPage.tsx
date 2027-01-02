@@ -1275,15 +1275,7 @@ export function AccountPage() {
       : securityDetail
         ? securityViewLabel(securityDetail)
         : accountLabel(selectedTab);
-  const parentParams = new URLSearchParams(search);
-  parentParams.delete("tab");
-  parentParams.delete("ticket");
-  parentParams.delete("mcp_link");
-  parentParams.delete("credential");
-  parentParams.delete("grant");
-  parentParams.delete("security");
-  const directoryHref =
-    "/account" + (parentParams.size ? "?" + parentParams : "");
+  const directoryHref = accountHref(null, search);
   function logout() {
     if (!window.confirm("退出当前账户？此浏览器的登录状态将结束。")) return;
     if (canSignOutWithUnsavedWork()) void signOut();
@@ -1354,27 +1346,21 @@ export function AccountPage() {
                     </Link>
                   </li>
                 )}
-                <li>
-                  <Link preventScrollReset to={taskLink("tickets")}>
-                    <BookUser size={18} aria-hidden="true" />
-                    查看我的工单
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </Link>
-                </li>
-                <li>
-                  <Link preventScrollReset to={taskLink("security")}>
-                    <ShieldCheck size={18} aria-hidden="true" />
-                    管理账户安全
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </Link>
-                </li>
-                <li>
-                  <Link preventScrollReset to={taskLink("submissions")}>
-                    <FileText size={18} aria-hidden="true" />
-                    查看投稿
-                    <ChevronRight size={16} aria-hidden="true" />
-                  </Link>
-                </li>
+                {(
+                  [
+                    ["tickets", "查看我的工单", BookUser],
+                    ["security", "管理账户安全", ShieldCheck],
+                    ["submissions", "查看投稿", FileText],
+                  ] as const
+                ).map(([tab, label, Icon]) => (
+                  <li key={tab}>
+                    <Link preventScrollReset to={taskLink(tab)}>
+                      <Icon size={18} aria-hidden="true" />
+                      {label}
+                      <ChevronRight size={16} aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
               </ul>
             </Panel>
           </>
