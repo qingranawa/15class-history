@@ -550,34 +550,55 @@ body:has(#app-root[data-route-path="/login"]),
   }
 }
 
-/* A pending challenge is a dedicated account-service page, not another login cover. */
-.editorial-auth--verification {
-  width: min(100%, 31rem);
-  padding: max(1.5rem, env(safe-area-inset-top))
-    max(1.25rem, env(safe-area-inset-right))
-    max(1.25rem, env(safe-area-inset-bottom))
-    max(1.25rem, env(safe-area-inset-left));
+/* Shared desktop frontispiece. Only the narrow verification presentation
+   collapses the cover; the same brand and form shell stay mounted. */
+.editorial-auth__mast--compact {
+  display: none;
 }
-.editorial-auth--verification .editorial-auth__mast {
-  padding-bottom: 1.25rem;
-  font-size: 0.875rem;
-}
-.editorial-auth--verification .editorial-auth__mast h1 {
-  font: 700 1.125rem/1.4 var(--font-family-sans, sans-serif);
-  color: var(--foreground);
-}
-.editorial-auth--verification .editorial-auth__spread {
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-}
-.editorial-auth--verification .auth-layout__body {
-  align-self: start;
-  align-items: flex-start;
-  padding: 1.25rem 0 2rem;
-  border: 0;
-}
-.editorial-auth--verification .login-page {
-  margin: 0;
-  max-width: none;
+@media (max-width: 850px) {
+  .editorial-auth--verification {
+    width: min(100%, 31rem);
+    padding: max(1.5rem, env(safe-area-inset-top))
+      max(1.25rem, env(safe-area-inset-right))
+      max(1.25rem, env(safe-area-inset-bottom))
+      max(1.25rem, env(safe-area-inset-left));
+  }
+  .editorial-auth--verification .editorial-auth__mast--cover,
+  .editorial-auth--verification .editorial-auth__brand {
+    display: none;
+  }
+  .editorial-auth--verification .editorial-auth__mast--compact {
+    display: flex;
+    padding-bottom: 1.25rem;
+    font-size: 0.875rem;
+  }
+  .editorial-auth--verification .editorial-auth__mast--compact h1 {
+    font: 700 1.125rem/1.4 var(--font-family-sans, sans-serif);
+    color: var(--foreground);
+  }
+  .editorial-auth--verification .editorial-auth__spread {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .editorial-auth--verification .auth-layout__body {
+    align-self: start;
+    align-items: flex-start;
+    padding: 1.25rem 0 2rem;
+    border: 0;
+  }
+  .editorial-auth--verification .login-page {
+    margin: 0;
+    max-width: none;
+  }
+  .editorial-auth--verification .editorial-auth__colophon {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.35rem;
+  }
+  .editorial-auth--verification .editorial-auth__colophon > span:first-child {
+    color: var(--foreground);
+    font-weight: 500;
+  }
 }
 .editorial-auth--verification .auth-method-panel {
   margin: 0;
@@ -629,20 +650,10 @@ body:has(#app-root[data-route-path="/login"]),
   border-top: 1px solid var(--auth-rule);
   padding-top: 0.75rem;
 }
-.editorial-auth--verification .editorial-auth__colophon {
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 0.35rem;
-}
-.editorial-auth--verification .editorial-auth__colophon > span:first-child {
-  color: var(--foreground);
-  font-weight: 500;
-}
 .auth-otp-field {
   position: relative;
   width: min(100%, calc(312px + 5 * clamp(5px, 2vw, 9px)));
-  margin-inline: auto;
+  margin-inline: 0;
   min-width: 0;
 }
 .editorial-auth--verification .account-form .auth-otp-input {

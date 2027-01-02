@@ -18,7 +18,8 @@ import {
   beforeJointVisualRouteLimit as combinedReviewedRouteLimit,
   beforeSessionPerformanceRouteLimit as jointVisualReviewedRouteLimit,
   beforeAccountScrollRouteLimit as sessionPerformanceReviewedRouteLimit,
-  reviewedRouteLimit as accountScrollReviewedRouteLimit,
+  beforeResponsiveLoginRouteLimit as accountScrollReviewedRouteLimit,
+  reviewedRouteLimit as responsiveLoginReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -1309,4 +1310,57 @@ test("account scroll admits only six measured caps on two exact account routes",
       /unreviewed/,
     );
   }
+});
+
+test("responsive login admits only two measured Brotli caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedResponsiveLoginHeadroom;
+  const metric = "largestDynamicRouteBrotliBytes";
+  assert.equal(revision.routes.length, 2);
+  const expected = [
+    [118900, 118902, 118950],
+    [118500, 118515, 118550],
+  ];
+  for (const [index, route] of revision.routes.entries()) {
+    assert.deepEqual(
+      [
+        route.previousLimits[metric],
+        route.observed[metric],
+        route.limits[metric],
+      ],
+      expected[index],
+    );
+    assert.equal(
+      accountScrollReviewedRouteLimit(policy, route.path, metric),
+      expected[index][0],
+    );
+    assert.equal(
+      responsiveLoginReviewedRouteLimit(policy, route.path, metric),
+      expected[index][2],
+    );
+    for (const field of ["previousLimits", "observed", "limits"]) {
+      const tampered = structuredClone(policy);
+      tampered.reviewedResponsiveLoginHeadroom.routes[index][field][metric]++;
+      assert.throws(
+        () => responsiveLoginReviewedRouteLimit(tampered, route.path, metric),
+        /unreviewed/,
+      );
+    }
+    for (const other of [
+      "largestDynamicRouteRawBytes",
+      "largestDynamicRouteGzipBytes",
+    ])
+      assert.equal(
+        responsiveLoginReviewedRouteLimit(policy, route.path, other),
+        accountScrollReviewedRouteLimit(policy, route.path, other),
+      );
+  }
+  for (const route of [
+    ["unrelated"],
+    [...revision.routes[0].path, "unrelated"],
+  ])
+    assert.equal(
+      responsiveLoginReviewedRouteLimit(policy, route, metric),
+      accountScrollReviewedRouteLimit(policy, route, metric),
+    );
 });

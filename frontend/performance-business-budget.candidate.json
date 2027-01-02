@@ -2554,5 +2554,46 @@
         }
       }
     ]
+  },
+  "reviewedResponsiveLoginHeadroom": {
+    "baseCommit": "3e7df51bd92c73c65f49b7612e8caa0f8f6f12d1",
+    "measuredSourceTree": "53c9329d2bdda09bf1b735916a9bee802102d36c",
+    "productManifestSha256": "335296be3a4a42ff5c92d449b6fff8218680b23eac67238dd83d0a3b99bbeb20",
+    "scope": "Responsive login stage layout; Node 24.24.0 actual locked local artifact measurement of two existing deferred route Brotli metrics. Only the ceiling rounded up to 50 bytes; all historical, generic and other limits unchanged.",
+    "routes": [
+      {
+        "path": [
+          "src/routes/account.tsx",
+          "src/features/account/AccountPage.tsx",
+          "src/features/account/OwnTickets.tsx"
+        ],
+        "previousLimits": {
+          "largestDynamicRouteBrotliBytes": 118900
+        },
+        "observed": {
+          "largestDynamicRouteBrotliBytes": 118902
+        },
+        "limits": {
+          "largestDynamicRouteBrotliBytes": 118950
+        }
+      },
+      {
+        "path": [
+          "src/routes/admin.tsx",
+          "src/features/admin/AdminPage.tsx",
+          "src/features/editorial/EditorialEntry.tsx",
+          "src/features/editorial/SectionWorkspace.tsx"
+        ],
+        "previousLimits": {
+          "largestDynamicRouteBrotliBytes": 118500
+        },
+        "observed": {
+          "largestDynamicRouteBrotliBytes": 118515
+        },
+        "limits": {
+          "largestDynamicRouteBrotliBytes": 118550
+        }
+      }
+    ]
   }
 }

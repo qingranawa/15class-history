@@ -56,44 +56,37 @@ function AuthLayout({
       className={`auth-layout editorial-auth${verification ? " editorial-auth--verification" : ""}`}
       aria-labelledby={brandTitle}
     >
-      <header className="editorial-auth__mast">
-        {verification ? (
-          <>
-            <h1 id={brandTitle}>{volumeIdentity.title}</h1>
-            <span>账户服务</span>
-          </>
-        ) : (
-          <>
-            {navigation ?? (
-              <Link className="auth-layout__back" to="/">
-                <ArrowLeft size={18} aria-hidden="true" /> 返回首页
-              </Link>
-            )}
-            <span>{volumeIdentity.verticalTitle} · 账户服务</span>
-          </>
+      <header className="editorial-auth__mast editorial-auth__mast--cover">
+        {navigation ?? (
+          <Link className="auth-layout__back" to="/">
+            <ArrowLeft size={18} aria-hidden="true" /> 返回首页
+          </Link>
         )}
+        <span>{volumeIdentity.verticalTitle} · 账户服务</span>
+      </header>
+      <header className="editorial-auth__mast editorial-auth__mast--compact">
+        <h1>{volumeIdentity.title}</h1>
+        <span>账户服务</span>
       </header>
       <div className="editorial-auth__spread">
-        {!verification && (
-          <section className="editorial-auth__brand" aria-label="班史编纂理念">
-            <span className="editorial-auth__mark" aria-hidden="true" />
-            <p className="editorial-auth__eyebrow" lang="en">
-              THE EDITORIAL OFFICE
-            </p>
-            <p className="editorial-auth__title">
-              执笔记史，
-              <br />
-              以文存真<span>。</span>
-            </p>
-            <h1
-              className="editorial-auth__identity"
-              id={brandTitle}
-              aria-label={volumeIdentity.title}
-            >
-              {volumeIdentity.verticalTitle} · 账户服务
-            </h1>
-          </section>
-        )}
+        <section className="editorial-auth__brand" aria-label="班史编纂理念">
+          <span className="editorial-auth__mark" aria-hidden="true" />
+          <p className="editorial-auth__eyebrow" lang="en">
+            THE EDITORIAL OFFICE
+          </p>
+          <p className="editorial-auth__title">
+            执笔记史，
+            <br />
+            以文存真<span>。</span>
+          </p>
+          <h1
+            className="editorial-auth__identity"
+            id={brandTitle}
+            aria-label={volumeIdentity.title}
+          >
+            {volumeIdentity.verticalTitle} · 账户服务
+          </h1>
+        </section>
         <div className="auth-layout__body">{children}</div>
       </div>
       <footer className="editorial-auth__colophon">
