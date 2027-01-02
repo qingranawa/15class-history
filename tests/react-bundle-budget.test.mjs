@@ -17,7 +17,8 @@ import {
   accountSecurityUxReviewedRouteLimit,
   beforeJointVisualRouteLimit as combinedReviewedRouteLimit,
   beforeSessionPerformanceRouteLimit as jointVisualReviewedRouteLimit,
-  reviewedRouteLimit as sessionPerformanceReviewedRouteLimit,
+  beforeAccountScrollRouteLimit as sessionPerformanceReviewedRouteLimit,
+  reviewedRouteLimit as accountScrollReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -1214,6 +1215,97 @@ test("session performance admits only two precisely measured QR route compressed
     mutate(tampered.reviewedSessionPerformanceHeadroom);
     assert.throws(
       () => sessionPerformanceReviewedRouteLimit(tampered, ["unrelated"], raw),
+      /unreviewed/,
+    );
+  }
+});
+
+test("account scroll admits only six measured caps on two exact account routes", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedAccountScrollHeadroom;
+  const metrics = [
+    "largestDynamicRouteRawBytes",
+    "largestDynamicRouteGzipBytes",
+    "largestDynamicRouteBrotliBytes",
+  ];
+  const base = [
+    "src/routes/account.tsx",
+    "src/features/account/AccountPage.tsx",
+  ];
+  const routes = [
+    {
+      path: [...base, "src/features/account/OwnTickets.tsx"],
+      previous: [398700, 134950, 118050],
+      observed: [401394, 135929, 118882],
+      limits: [401400, 135950, 118900],
+    },
+    {
+      path: [
+        ...base,
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      previous: [398000, 135800, 119000],
+      observed: [398278, 136805, 119901],
+      limits: [398300, 136850, 119950],
+    },
+  ];
+  assert.equal(revision.routes.length, 2);
+  for (const [index, expected] of routes.entries()) {
+    const route = revision.routes[index];
+    assert.deepEqual(route.path, expected.path);
+    for (const [i, metric] of metrics.entries()) {
+      assert.equal(route.previousLimits[metric], expected.previous[i]);
+      assert.equal(route.observed[metric], expected.observed[i]);
+      assert.equal(route.limits[metric], expected.limits[i]);
+      assert.equal(
+        sessionPerformanceReviewedRouteLimit(policy, route.path, metric),
+        expected.previous[i],
+      );
+      assert.equal(
+        accountScrollReviewedRouteLimit(policy, route.path, metric),
+        expected.limits[i],
+      );
+      assert.ok(
+        expected.limits[i] + 1 >
+          accountScrollReviewedRouteLimit(policy, route.path, metric),
+      );
+      for (const field of ["previousLimits", "observed", "limits"]) {
+        const tampered = structuredClone(policy);
+        tampered.reviewedAccountScrollHeadroom.routes[index][field][metric]++;
+        assert.throws(
+          () => accountScrollReviewedRouteLimit(tampered, route.path, metric),
+          /unreviewed/,
+        );
+      }
+    }
+  }
+  for (const route of [
+    ["unrelated"],
+    [...base],
+    [...routes[0].path, "unrelated"],
+  ]) {
+    for (const metric of metrics)
+      assert.equal(
+        accountScrollReviewedRouteLimit(policy, route, metric),
+        sessionPerformanceReviewedRouteLimit(policy, route, metric),
+      );
+  }
+  for (const mutate of [
+    (r) => r.routes.push({ ...r.routes[0], path: ["unrelated"] }),
+    (r) => r.routes.pop(),
+    (r) => {
+      r.routes[0].limits.unreviewed = 1;
+    },
+    (r) => {
+      r.measuredSourceTree = "unreviewed";
+    },
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedAccountScrollHeadroom);
+    assert.throws(
+      () =>
+        accountScrollReviewedRouteLimit(tampered, ["unrelated"], metrics[0]),
       /unreviewed/,
     );
   }

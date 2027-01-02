@@ -478,6 +478,7 @@ export function PublicOAuthManagement({
                           "/account?tab=apps&grant=" +
                           encodeURIComponent(grant.id)
                         }
+                        preventScrollReset
                       >
                         查看授权详情
                       </Link>

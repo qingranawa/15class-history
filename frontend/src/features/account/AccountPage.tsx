@@ -640,6 +640,7 @@ function CredentialRow({
           <Link
             className="text-link"
             to={"/account?tab=apps&credential=" + encodeURIComponent(item.id)}
+            preventScrollReset
           >
             查看授权详情
           </Link>
@@ -1258,6 +1259,15 @@ export function AccountPage() {
   const appDetail = !!(credentialId || grantId);
   const securityDetail =
     selectedTab === "security" ? securityViewFromSearch(params) : null;
+  const scrollView = showMobileList
+    ? "directory"
+    : JSON.stringify([
+        selectedTab,
+        securityDetail,
+        credentialId,
+        grantId,
+        ticketDetail ? params.get("ticket") : null,
+      ]);
   const activeLabel = ticketDetail
     ? "工单详情"
     : appDetail
@@ -1313,6 +1323,8 @@ export function AccountPage() {
       </header>
       <AccountShell
         identity={identity}
+        accountScope={`${identity.id}:${snapshot.epoch}`}
+        scrollView={scrollView}
         selectedTab={selectedTab}
         directory={showMobileList}
         workRef={work}
@@ -1343,21 +1355,21 @@ export function AccountPage() {
                   </li>
                 )}
                 <li>
-                  <Link to={taskLink("tickets")}>
+                  <Link preventScrollReset to={taskLink("tickets")}>
                     <BookUser size={18} aria-hidden="true" />
                     查看我的工单
                     <ChevronRight size={16} aria-hidden="true" />
                   </Link>
                 </li>
                 <li>
-                  <Link to={taskLink("security")}>
+                  <Link preventScrollReset to={taskLink("security")}>
                     <ShieldCheck size={18} aria-hidden="true" />
                     管理账户安全
                     <ChevronRight size={16} aria-hidden="true" />
                   </Link>
                 </li>
                 <li>
-                  <Link to={taskLink("submissions")}>
+                  <Link preventScrollReset to={taskLink("submissions")}>
                     <FileText size={18} aria-hidden="true" />
                     查看投稿
                     <ChevronRight size={16} aria-hidden="true" />
@@ -1488,7 +1500,7 @@ export function AccountPage() {
               <ul className="account-quick-links">
                 {["submissions", "applications", "tickets"].map((tab) => (
                   <li key={tab}>
-                    <Link to={taskLink(tab)}>
+                    <Link preventScrollReset to={taskLink(tab)}>
                       {accountLabel(tab)}
                       <ChevronRight size={16} aria-hidden="true" />
                     </Link>
