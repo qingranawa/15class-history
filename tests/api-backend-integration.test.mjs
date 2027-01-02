@@ -5603,3 +5603,159 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name}: commemoration default date follows Shanghai calendar boundaries`, async (t) => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const env = { DB: adapter, JWT_SECRET };
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens: {},
+    };
+    const insert = adapter.database.prepare(
+      "INSERT INTO commemorations (id,title,month,day,event_year,enabled,display_from,display_until) VALUES (?,?,?,?,?,1,?,?)",
+    );
+    insert.run(
+      100,
+      "Synthetic December",
+      12,
+      31,
+      2020,
+      "2026-12-31",
+      "2026-12-31",
+    );
+    insert.run(
+      101,
+      "Synthetic January",
+      1,
+      1,
+      2020,
+      "2027-01-01",
+      "2027-01-01",
+    );
+    insert.run(
+      102,
+      "Synthetic January 2",
+      1,
+      2,
+      2020,
+      "2027-01-02",
+      "2027-01-02",
+    );
+    insert.run(
+      103,
+      "Synthetic February",
+      2,
+      1,
+      2020,
+      "2027-02-01",
+      "2027-02-01",
+    );
+    try {
+      for (const [instant, id, years, explicit] of [
+        ["2026-12-31T15:59:59Z", 100, 6, "2026-12-31"],
+        ["2026-12-31T16:00:00Z", 101, 7, "2027-01-01"],
+        ["2026-12-31T23:59:59Z", 101, 7, "2027-01-01"],
+        ["2027-01-01T00:00:00Z", 101, 7, "2027-01-01"],
+        ["2027-01-01T16:00:00Z", 102, 7, "2027-01-02"],
+        ["2027-01-31T16:00:00Z", 103, 7, "2027-02-01"],
+      ]) {
+        t.mock.timers.enable({ apis: ["Date"], now: new Date(instant) });
+        try {
+          const request = (path) =>
+            appCall(implementation, env, "GET", path, null);
+          const response = await request("/commemorations/today");
+          assert.equal(response.status, 200);
+          const rows = await response.json();
+          assert.deepEqual(
+            rows.map(({ id, yearsSince }) => [id, yearsSince]),
+            [[id, years]],
+            instant,
+          );
+          const explicitResponse = await request(
+            `/commemorations/today?date=${explicit}`,
+          );
+          assert.deepEqual(await explicitResponse.json(), rows);
+          const alternative = await request("/commemorations?date=2027-01-02");
+          assert.deepEqual(
+            (await alternative.json()).map(({ id, yearsSince }) => [
+              id,
+              yearsSince,
+            ]),
+            [[102, 7]],
+          );
+        } finally {
+          t.mock.timers.reset();
+        }
+      }
+    } finally {
+      adapter.close();
+    }
+  });
+
+  test(`${root.name}: default grade distinguishes absent, valid, invalid and temporarily unavailable configuration`, async () => {
+    const module = await root.load();
+    const adapter = initializeDatabase();
+    const { signJWT } = await import("../worker/src/utils.js");
+    const implementation = {
+      app: root.name === "Worker" ? module.default : module,
+      kind: root.name === "Worker" ? "worker" : "pages",
+      tokens: { 1: await signJWT({ userId: 1 }, JWT_SECRET) },
+    };
+    const env = { DB: adapter, JWT_SECRET };
+    const readBoth = async () =>
+      Promise.all([
+        appCall(implementation, env, "GET", "/config/public", null),
+        appCall(implementation, env, "GET", "/config", 1),
+      ]);
+    const assertGrade = async (grade) => {
+      for (const response of await readBoth()) {
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).defaultGrade, grade);
+      }
+    };
+    const assertError = async (message) => {
+      for (const response of await readBoth()) {
+        assert.equal(response.status, 503);
+        const body = await response.json();
+        assert.equal(body.error, message);
+        assert.equal(Object.hasOwn(body, "defaultGrade"), false);
+      }
+    };
+    try {
+      adapter.database.exec(
+        "DELETE FROM system_config WHERE config_key='default_grade'",
+      );
+      await assertGrade("八上");
+      const setGrade = adapter.database.prepare(
+        "INSERT OR REPLACE INTO system_config(config_key,config_value) VALUES ('default_grade',?)",
+      );
+      setGrade.run("九上");
+      await assertGrade("九上");
+      setGrade.run("synthetic-invalid");
+      await assertError("默认学期配置无效，请联系管理员");
+      setGrade.run("九上");
+      const prepare = adapter.prepare.bind(adapter);
+      adapter.prepare = (sql) => {
+        if (
+          sql.trim() ===
+          "SELECT config_value FROM system_config WHERE config_key = 'default_grade'"
+        ) {
+          return {
+            first: async () => {
+              throw new Error("synthetic read failure");
+            },
+          };
+        }
+        return prepare(sql);
+      };
+      await assertError("暂时无法读取默认学期，请稍后重试");
+      adapter.prepare = prepare;
+      await assertGrade("九上");
+    } finally {
+      adapter.close();
+    }
+  });
+}

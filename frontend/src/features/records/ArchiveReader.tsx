@@ -14,7 +14,7 @@ import {
 import { ApiError } from "@/api/client";
 import { currentResult } from "./data";
 import {
-  useRecordDetail,
+  useReaderTitle,
   type useSelectedRecordDetail,
 } from "./record-detail-data";
 import { RecordRelations } from "./RecordRelations";
@@ -22,7 +22,9 @@ import { RecordVersions } from "./RecordVersions";
 import "./archive-reader.css";
 
 const RecordPeople = lazy(() =>
-  import("./People").then(({ RecordPeople }) => ({ default: RecordPeople })),
+  import("./People").then(({ RecordPeople }) => ({
+    default: RecordPeople,
+  })),
 );
 
 const ShareRecord = lazy(() =>
@@ -187,9 +189,9 @@ function NeighborLinkTarget({
     ) : (
       <ArrowRight size={15} aria-hidden="true" />
     );
-  const query = useRecordDetail(id);
-  const detail = currentResult(query);
-  if (!detail || query.isError)
+  const query = useReaderTitle(id);
+  const title = currentResult(query);
+  if (!title || query.isError)
     return (
       <span
         className="archive-reader-neighbor is-disabled"
@@ -228,7 +230,7 @@ function NeighborLinkTarget({
         <small>{direction === "previous" ? "上一篇" : "下一篇"}</small>
         {directionIcon}
       </span>
-      <span>{detail.record.title}</span>
+      <span>{title}</span>
     </Link>
   );
 }
@@ -332,6 +334,12 @@ export function ArchiveReader({
               ) : undefined
             }
           />
+          <NeighborNavigation
+            currentId={id}
+            previousId={previousId}
+            nextId={nextId}
+            sequence={sequence}
+          />
           <div className="archive-reader-supplements">
             <Suspense fallback={<LoadingState label="正在加载人物" />}>
               <RecordPeople detail={result} />
@@ -349,12 +357,6 @@ export function ArchiveReader({
               />
             </Suspense>
           </div>
-          <NeighborNavigation
-            currentId={id}
-            previousId={previousId}
-            nextId={nextId}
-            sequence={sequence}
-          />
           <nav className="archive-reader-links" aria-label="阅读页辅助导航">
             <Link to="/principle">编纂宪章</Link>
             <Link to="/joinus">加入我们</Link>

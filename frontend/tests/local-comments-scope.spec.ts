@@ -5,6 +5,10 @@ const baseURL =
     ? "http://127.0.0.1:4174"
     : "http://127.0.0.1:4173");
 
+test.use({
+  timezoneId: process.env.READER_COMMENT_TEST_TIMEZONE ?? "Asia/Shanghai",
+});
+
 test("online comments use verified public scope, approved identity, consent, server state and no legacy storage", async ({
   page,
 }, info) => {
@@ -75,7 +79,7 @@ test("online comments use verified public scope, approved identity, consent, ser
     id: "RC-00000000000000000000000000000006",
     author: "留声者-XYZ123",
     text: "已经公开的合成评论",
-    created_at: "2026-12-29T00:00:00Z",
+    created_at: "2026-12-29 16:00:00",
   };
   await page.route(
     (url) => url.origin === baseURL && url.pathname.startsWith("/api/"),
@@ -217,6 +221,13 @@ test("online comments use verified public scope, approved identity, consent, ser
   await expect(comments.getByText(publicItem.text)).toBeVisible({
     timeout: 15_000,
   });
+  const time = comments.locator("time").first();
+  await expect(time).toHaveAttribute("datetime", "2026-12-29T16:00:00.000Z");
+  await expect(time).toHaveText(
+    await page.evaluate(() =>
+      new Date("2026-12-29T16:00:00Z").toLocaleString("zh-CN"),
+    ),
+  );
   await expect(body).toBeVisible();
   await expect(body).toBeDisabled();
   const disclosure = comments.locator("details");
@@ -322,6 +333,13 @@ test("online comments use verified public scope, approved identity, consent, ser
   });
   await expect(comments.getByText("待审核", { exact: true })).toBeVisible();
   await expect(comments.getByText(comment.text, { exact: true })).toBeVisible();
+  const ownTime = comments.locator("time").last();
+  await expect(ownTime).toHaveAttribute("datetime", "2026-12-29T01:00:00.000Z");
+  await expect(ownTime).toHaveText(
+    await page.evaluate(() =>
+      new Date("2026-12-29T01:00:00Z").toLocaleString("zh-CN"),
+    ),
+  );
   await expect(comments.locator("script")).toHaveCount(0);
   page.once("dialog", (dialog) => dialog.accept());
   await comments.getByRole("button", { name: "撤回评论" }).click();

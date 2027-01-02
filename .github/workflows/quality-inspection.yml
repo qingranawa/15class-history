@@ -55,6 +55,7 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix worker --ignore-scripts
       - name: Rehearse schema, migrations, versions, role boundaries and MCP credentials on isolated SQLite
         run: npm run test:integration && node --test tests/backup-recovery.test.mjs
 
@@ -66,10 +67,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Scan documentation and shipped static pages
-        uses: lycheeverse/lychee-action@v2
+        uses: lycheeverse/lychee-action@v2.9.0
         with:
-          args: --verbose --no-progress --max-retries 2 --timeout 20 --exclude-mail --accept 200,206 docs frontend/index.html frontend/src README.md
+          lycheeVersion: v0.24.2
+          args: --verbose --no-progress --max-retries 2 --timeout 20 --accept 200,206 docs frontend/index.html frontend/src README.md
+          output: lychee/out.md
           fail: true
+          failIfEmpty: true
+      - name: Preserve link scan report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-link-scan
+          path: lychee/out.md
+          if-no-files-found: error
+          retention-days: 30
 
   recurring-full-browser:
     name: Monthly full browser and responsive regression
@@ -220,7 +232,7 @@ jobs:
   recurring-lighthouse:
     name: Monthly Lighthouse CI performance budget
     if: github.event_name == 'schedule' && github.event.schedule == '17 7 1 * *' || github.event_name == 'workflow_dispatch' && (inputs.suite == 'regression' || inputs.suite == 'all')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -230,10 +242,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm ci --prefix frontend
-      - run: npm exec --prefix frontend -- playwright install --with-deps chromium
       - name: Run Lighthouse on the synthetic production React preview
         run: |
-          CHROME_PATH="$(node -p "require('./frontend/node_modules/playwright').chromium.executablePath()")"
+          # Runner-packaged Chrome uses the distro's supported sandbox profile.
+          CHROME_PATH="$(command -v google-chrome-stable)"
+          "$CHROME_PATH" --version
+          "$CHROME_PATH" --headless --dump-dom about:blank
           export CHROME_PATH
           npm run lhci -- autorun
       - name: Preserve Lighthouse reports
@@ -242,7 +256,7 @@ jobs:
         with:
           name: monthly-lighthouse-reports
           path: /tmp/lighthouse-reports/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 30
 
   recurring-maintenance:

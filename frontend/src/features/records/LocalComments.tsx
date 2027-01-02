@@ -33,6 +33,21 @@ const anonymous = createApiClient({
 const path = (record: number, page: number, own = false) =>
   `${endpoint}${own ? "/mine" : ""}?record_id=${record}&page=${page}&page_size=20`;
 
+function CommentTime({ value }: { value: string }) {
+  // SQLite datetime('now') returns UTC without a timezone suffix; never let
+  // the browser interpret that D1 value as a local wall-clock time.
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(
+    value,
+  )
+    ? value.replace(" ", "T") + "Z"
+    : value;
+  const date = new Date(normalized);
+  if (!Number.isFinite(date.getTime())) return <span>时间未知</span>;
+  return (
+    <time dateTime={date.toISOString()}>{date.toLocaleString("zh-CN")}</time>
+  );
+}
+
 function Pages({
   name,
   page,
@@ -533,9 +548,7 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
                     {publicList.items.map((item) => (
                       <li key={item.id} className="archive-parity-result">
                         <strong>{item.author}</strong>{" "}
-                        <time dateTime={item.created_at}>
-                          {new Date(item.created_at).toLocaleString("zh-CN")}
-                        </time>
+                        <CommentTime value={item.created_at} />
                         <p>{item.text}</p>
                       </li>
                     ))}
@@ -577,11 +590,7 @@ export function OnlineComments({ detail }: { detail: ArchiveDetail }) {
                         .map((item) => (
                           <li key={item.id} className="archive-parity-result">
                             <strong>{commentStatuses[item.status]}</strong>{" "}
-                            <time dateTime={item.created_at}>
-                              {new Date(item.created_at).toLocaleString(
-                                "zh-CN",
-                              )}
-                            </time>
+                            <CommentTime value={item.created_at} />
                             <p>{item.text}</p>
                             {item.reason && <p>审核意见：{item.reason}</p>}
                             {item.status !== "withdrawn" && (

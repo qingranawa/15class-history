@@ -49,6 +49,7 @@ jobs:
             frontend/package-lock.json
       - run: npm ci
       - run: npm ci --prefix frontend
+      - run: npm ci --prefix worker --ignore-scripts
       - name: Build and verify the only Pages frontend
         run: npm run build:pages:release && npm run check:public-artifact && npm run check:bundle-budget && npm run check:react-bundle-budget
       - name: Exercise migration, release state and backup recovery in synthetic SQLite only

@@ -1500,68 +1500,100 @@ export async function runScheduledPublications(e) {
   const p = await policy(e);
   if (!p) return 0;
   let count = 0;
+  const cutoff = now();
   for (const k of Object.keys(tables)) {
-    const t = tables[k],
-      rows = await all(
+    const t = tables[k];
+    let cursor = null,
+      skipped = 0,
+      failed = 0;
+    // Use a fixed due-date cutoff and a keyset cursor; skipped rows remain scheduled
+    // for later retry without permanently blocking rows behind them.
+    while (true) {
+      const rows = await all(
         e,
         "SELECT * FROM " +
           t +
-          " WHERE status='scheduled' AND publish_at<=? LIMIT 50",
-        now(),
+          " WHERE status='scheduled' AND publish_at<=?" +
+          (cursor ? " AND (publish_at,id)>(?,?)" : "") +
+          " ORDER BY publish_at,id LIMIT 50",
+        cutoff,
+        ...(cursor || []),
       );
-    for (const r of rows) {
-      if (
-        r.scheduled_policy_hash !== e.PUBLICATIONS_POLICY_SHA256 ||
-        (k === "document" &&
-          !decision(p, r.id, "schedule", r.authority_reference)) ||
-        !p.publish_ids.includes(r.scheduled_actor_id) ||
-        !p.visibility_ids.includes(r.scheduled_actor_id) ||
-        !p.review_ids.includes(r.reviewer_id) ||
-        r.reviewer_id === r.editor_id ||
-        r.reviewer_id === r.author_id
-      )
-        continue;
-      const d = parse(r.draft_json),
-        checked = await draft(e, k, d, d).catch(() => null);
-      if (!checked || JSON.stringify(d) !== JSON.stringify(checked)) continue;
-      const time = now(),
-        m = uid("MUT"),
-        v = publicationSnapshot(r, d, time, r.revision + 1),
-        rev = r.revision + 1;
-      const commands = [
-        stmt(
-          e,
-          "UPDATE " +
-            t +
-            " SET public_json=?,status='published',revision=?,last_mutation=?,updated_at=?,scheduled_actor_id=NULL,scheduled_policy_hash=NULL WHERE id=? AND revision=? AND status='scheduled' AND publish_at<=? AND scheduled_policy_hash=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL AND role IN ('Chairperson','ExecutiveDeputyChair')) AND EXISTS(SELECT 1 FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL AND role IN ('Chairperson','ExecutiveDeputyChair'))",
-          JSON.stringify(v),
-          rev,
-          m,
-          time,
-          r.id,
-          r.revision,
-          time,
-          e.PUBLICATIONS_POLICY_SHA256,
-          r.scheduled_actor_id,
-          r.reviewer_id,
-        ),
-        versionStmt(e, k, r.id, v, t, m, parse(r.public_json)),
-        audit(
-          e,
-          k,
-          r.id,
-          r.scheduled_actor_id,
-          "scheduled_publish",
-          null,
-          r.authority_reference,
-          rev,
-          t,
-          m,
-        ),
-      ];
-      const result = await e.DB.batch(commands);
-      count += result[0]?.meta?.changes || 0;
+      for (const r of rows) {
+        if (
+          r.scheduled_policy_hash !== e.PUBLICATIONS_POLICY_SHA256 ||
+          (k === "document" &&
+            !decision(p, r.id, "schedule", r.authority_reference)) ||
+          !p.publish_ids.includes(r.scheduled_actor_id) ||
+          !p.visibility_ids.includes(r.scheduled_actor_id) ||
+          !p.review_ids.includes(r.reviewer_id) ||
+          r.reviewer_id === r.editor_id ||
+          r.reviewer_id === r.author_id
+        ) {
+          skipped++;
+          continue;
+        }
+        const d = parse(r.draft_json),
+          checked = await draft(e, k, d, d).catch(() => null);
+        if (!checked || JSON.stringify(d) !== JSON.stringify(checked)) {
+          skipped++;
+          continue;
+        }
+        const time = now(),
+          m = uid("MUT"),
+          v = publicationSnapshot(r, d, time, r.revision + 1),
+          rev = r.revision + 1;
+        const commands = [
+          stmt(
+            e,
+            "UPDATE " +
+              t +
+              " SET public_json=?,status='published',revision=?,last_mutation=?,updated_at=?,scheduled_actor_id=NULL,scheduled_policy_hash=NULL WHERE id=? AND revision=? AND status='scheduled' AND publish_at<=? AND scheduled_policy_hash=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL AND role IN ('Chairperson','ExecutiveDeputyChair')) AND EXISTS(SELECT 1 FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL AND role IN ('Chairperson','ExecutiveDeputyChair'))",
+            JSON.stringify(v),
+            rev,
+            m,
+            time,
+            r.id,
+            r.revision,
+            time,
+            e.PUBLICATIONS_POLICY_SHA256,
+            r.scheduled_actor_id,
+            r.reviewer_id,
+          ),
+          versionStmt(e, k, r.id, v, t, m, parse(r.public_json)),
+          audit(
+            e,
+            k,
+            r.id,
+            r.scheduled_actor_id,
+            "scheduled_publish",
+            null,
+            r.authority_reference,
+            rev,
+            t,
+            m,
+          ),
+        ];
+        try {
+          const result = await e.DB.batch(commands);
+          const changes = result[0]?.meta?.changes || 0;
+          count += changes;
+          if (!changes) skipped++;
+        } catch {
+          // An atomic write failure must not prevent later entries from being processed.
+          failed++;
+        }
+      }
+      if (rows.length < 50) break;
+      const last = rows[rows.length - 1];
+      cursor = [last.publish_at, last.id];
     }
+    if (skipped || failed)
+      console.warn("Scheduled publication entries not published", {
+        kind: k,
+        skipped,
+        failed,
+      });
   }
   return count;
 }

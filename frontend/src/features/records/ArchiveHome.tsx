@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { isKnownLegacyView } from "@/app/legacy-routing";
-import { EmptyState, LoadingState } from "@/components/ui/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import {
   ArchiveListSkeleton,
   ArchiveStatsSkeleton,
@@ -28,7 +28,6 @@ import {
   usePublicResource,
 } from "./public-home-data";
 import {
-  DEFAULT_GRADE,
   getArchiveView,
   isLegacyGrade,
   parseRecordId,
@@ -60,7 +59,7 @@ const Stats = lazyQuerySurface(() =>
   import("./ArchiveStats").then((module) => module.ArchiveStats),
 );
 const People = lazyQuerySurface(() =>
-  import("./People").then((module) => module.PeopleDirectory),
+  import("./PeopleDirectory").then((module) => module.PeopleDirectory),
 );
 const Sections = lazyQuerySurface(() =>
   import("./ReadingSections").then((module) => module.ReadingSections),
@@ -153,17 +152,22 @@ export default function ArchiveHome() {
     if (!readingId) setCatalogStarted(true);
   }, [readingId]);
   const showCatalog = !readingId || catalogStarted;
-  const configuration = usePublicResource(
+  const configurationRead = usePublicResource(
     useConfiguredGrade || (bookVisible && search.view !== "grade"),
     "public-grade",
     publicGrade,
-  ).result;
+  );
+  const configuration = configurationRead.result;
   const grade =
     configuration.phase === "ready"
       ? configuration.data.defaultGrade
-      : DEFAULT_GRADE;
+      : undefined;
   const state = getArchiveView(search, grade);
-  const needsGrade = useConfiguredGrade && configuration.phase === "loading";
+  const needsGrade = useConfiguredGrade && configuration.phase !== "ready";
+  const configurationError =
+    useConfiguredGrade && configuration.phase === "error";
+  const configurationRefreshError =
+    configuration.phase === "ready" && configuration.refreshError;
   const volumeGrade = state.grade ?? grade;
   const scope = `${snapshot.epoch}:${snapshot.status}:${snapshot.identity?.id ?? "guest"}`;
   const guest = snapshot.status === "anonymous";
@@ -320,7 +324,27 @@ export default function ArchiveHome() {
         >
           {sectionTitle}
         </h2>
-        {chapter ? (
+        {configurationRefreshError && (
+          <p className="archive-list-refresh-note" role="status">
+            默认学期更新失败，仍显示上次确认的学期。
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={configurationRead.retry}
+            >
+              重试
+            </Button>
+          </p>
+        )}
+        {configurationError ? (
+          <ErrorState
+            variant="editorial"
+            title="默认学期读取失败"
+            description="请重试，或选择明确的学期。"
+            onRetry={configurationRead.retry}
+          />
+        ) : chapter ? (
           <Suspense fallback={<ChapterPageSkeleton />}>
             <Sections
               key={chapter}
@@ -350,6 +374,10 @@ export default function ArchiveHome() {
               state={state}
               loading={listing.result.phase === "loading"}
               error={listing.result.phase === "error"}
+              refreshError={
+                listing.result.phase === "ready" &&
+                !!listing.result.refreshError
+              }
               retry={listing.retry}
               data={
                 listing.result.phase === "ready"

@@ -1167,14 +1167,31 @@ async function committeeHistoryRoute(request, env, path) {
 }
 
 // Internal reader representation; the ordinary versions endpoint is unchanged.
-export async function readPublishedRecordReader(request, env, recordId) {
+export async function readPublishedRecordReader(
+  request,
+  env,
+  recordId,
+  titleOnly = false,
+) {
   const url = new URL(request.url);
   url.pathname = `/api/records/${recordId}/versions`;
   url.search = "";
-  return recordRelatedRoute(new Request(url, request), env, url.pathname, true);
+  return recordRelatedRoute(
+    new Request(url, request),
+    env,
+    url.pathname,
+    true,
+    titleOnly,
+  );
 }
 
-async function recordRelatedRoute(request, env, path, reader = false) {
+async function recordRelatedRoute(
+  request,
+  env,
+  path,
+  reader = false,
+  titleOnly = false,
+) {
   const auth = await withAuth(request, env);
   const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
   const versionMatch = path.match(/^\/api\/records\/(\d+)\/versions$/);
@@ -1194,6 +1211,27 @@ async function recordRelatedRoute(request, env, path, reader = false) {
       const owner = !auth.error && parent.author_id === user.id;
       if (parent.status !== "approved" && !reviewer && !owner)
         return errorResponse("史事不存在", 404);
+      if (reader && titleOnly) {
+        // The same two fresh read gates and final published-version visibility
+        // predicate as the reader, without retrieving full versions or text.
+        const level = getRecordAccessLevel(user, request);
+        const row = await env.DB.prepare(
+          `SELECT r.id, r.title AS reader_title, r.status, r.access_level
+          FROM records r WHERE r.id=? AND r.status='approved' AND r.access_level<=?
+          AND EXISTS (SELECT 1 FROM record_versions v WHERE v.record_id=r.id
+            AND v.status='published' AND v.access_level>=r.access_level AND v.access_level<=?)`,
+        )
+          .bind(recordId, level, level)
+          .first();
+        if (!row) return errorResponse("史事暂不可访问", 404);
+        return jsonResponse({
+          kind: "reader-title",
+          id: row.id,
+          title: row.reader_title,
+          status: row.status,
+          access_level: row.access_level,
+        });
+      }
       const sql = `SELECT v.id, v.record_id, v.name, v.body, v.notes, v.commentary, v.sort_order,
         v.access_level, v.revision, v.status, v.is_original,
         CASE WHEN v.id=d.version_id THEN 1 ELSE 0 END AS is_default,
@@ -2753,6 +2791,20 @@ async function timelineRoute(request, env, path) {
   return errorResponse("路由不存在", 404);
 }
 
+function siteCalendarDate() {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(new Date())
+      .map(({ type, value }) => [type, value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 async function commemorationsRoute(request, env, path) {
   const auth = await withAuth(request, env);
   const user = auth.error ? { access_level: 0, role: "user" } : auth.user;
@@ -2765,8 +2817,7 @@ async function commemorationsRoute(request, env, path) {
   ) {
     const searchParams = new URL(request.url).searchParams;
     const showAll = manager && searchParams.get("all") === "1";
-    const dateText =
-      searchParams.get("date") || new Date().toISOString().slice(0, 10);
+    const dateText = searchParams.get("date") || siteCalendarDate();
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(dateText) ||
       Number.isNaN(Date.parse(`${dateText}T00:00:00Z`))

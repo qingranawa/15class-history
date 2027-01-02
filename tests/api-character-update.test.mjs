@@ -336,3 +336,87 @@ for (const root of roots) {
     }
   });
 }
+
+for (const root of roots) {
+  test(`${root.name}: character listing aggregates audit revisions once with equivalent filters and pagination`, async () => {
+    const adapter = new IsolatedD1();
+    try {
+      adapter.database.exec(
+        fs.readFileSync(
+          new URL("../worker/schema.sql", import.meta.url),
+          "utf8",
+        ),
+      );
+      adapter.database.exec(
+        "INSERT INTO users(id,username,password_hash,role,access_level) VALUES(1,'synthetic-editor','synthetic-only','DraftWriter',5)",
+      );
+      const person = adapter.database.prepare(
+        "INSERT INTO characters(id,name,nicknames) VALUES(?,?,?)",
+      );
+      const audit = adapter.database.prepare(
+        "INSERT INTO audit_logs(user_id,action,target_type,target_id) VALUES(1,?,?,?)",
+      );
+      for (let id = 1; id <= 34; id++) {
+        person.run(
+          id,
+          `SYNTHETIC-PERSON-${String(id).padStart(2, "0")}`,
+          id % 3 === 0 ? '["MATCH-NICKNAME"]' : "[]",
+        );
+        if (id % 3) {
+          audit.run("create_character", "character", id);
+          if (id % 3 === 2) audit.run("update_character", "character", id);
+          audit.run("view_character", "character", id);
+          audit.run("update_character", "material", id);
+        }
+      }
+      for (let i = 0; i < 2000; i++) audit.run("login", "user", i % 8);
+      audit.run("delete_character", "character", 999);
+      const { handleListCharacters } = await root.load();
+      const prepared = [];
+      const prepare = adapter.prepare.bind(adapter);
+      adapter.prepare = (sql) => {
+        prepared.push(sql);
+        return prepare(sql);
+      };
+      const read = async (suffix = "") => {
+        const response = await handleListCharacters(
+          new Request(`https://synthetic.invalid/api/characters${suffix}`),
+          { DB: adapter },
+        );
+        assert.equal(response.status, 200);
+        return response.json();
+      };
+      const actual = await read();
+      const legacySql = `SELECT c.id,(SELECT COUNT(*) FROM audit_logs l WHERE l.target_type='character' AND l.target_id=c.id AND l.action IN ('create_character','update_character','delete_character')) AS revision FROM characters c ORDER BY c.name ASC,c.id ASC`;
+      const legacy = adapter.database
+        .prepare(legacySql)
+        .all()
+        .map(({ id, revision }) => ({ id, revision }));
+      assert.deepEqual(
+        actual.map(({ id, revision }) => ({ id, revision })),
+        legacy,
+      );
+      const listSql = prepared.find((sql) => sql.includes("SELECT c.*"));
+      assert.ok(listSql);
+      const plan = adapter.database
+        .prepare("EXPLAIN QUERY PLAN " + listSql)
+        .all()
+        .map((row) => row.detail);
+      assert.equal(
+        plan.some((detail) => detail.includes("CORRELATED SCALAR SUBQUERY")),
+        false,
+        plan.join("\n"),
+      );
+      const matches = actual.filter(({ nicknames }) =>
+        nicknames.includes("MATCH-NICKNAME"),
+      );
+      assert.deepEqual(await read("?keyword=match-nickname"), matches);
+      const page = await read("?keyword=match-nickname&page=2&pageSize=3");
+      assert.equal(page.total, matches.length);
+      assert.deepEqual(page.items, matches.slice(3, 6));
+      assert.equal(page.hasMore, true);
+    } finally {
+      adapter.close();
+    }
+  });
+}

@@ -309,3 +309,59 @@ test("strict artifact result is mandatory even for backend-only changes", () => 
   needs["l1-frontend"] = { result: "success" };
   assert.equal(evaluateAcceptance(plan, needs, {}).passed, true);
 });
+
+test("scheduled data audit and release migration preflight install the locked Worker dependencies", () => {
+  const scheduled = readFileSync(
+    new URL("../.github/workflows/quality-inspection.yml", import.meta.url),
+    "utf8",
+  );
+  const release = readFileSync(
+    new URL(
+      "../.github/workflows/quality-release-validation.yml",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  for (const job of [
+    scheduled
+      .split("  recurring-data-integrity:")[1]
+      .split("  recurring-broken-links:")[0],
+    release
+      .split("  local-release-preflight:")[1]
+      .split("  read-only-deployment-smoke:")[0],
+  ]) {
+    const install = job.indexOf("npm ci --prefix worker --ignore-scripts");
+    const tests = job.indexOf(
+      "npm run test:integration && node --test tests/backup-recovery.test.mjs",
+    );
+    assert.ok(install >= 0 && install < tests);
+  }
+});
+
+test("weekly link scan pins a supported lychee and preserves a scan report", () => {
+  const source = readFileSync(
+    new URL("../.github/workflows/quality-inspection.yml", import.meta.url),
+    "utf8",
+  );
+  const job = source
+    .split("  recurring-broken-links:")[1]
+    .split("  recurring-full-browser:")[0];
+  assert.match(job, /lycheeVersion: v0\.24\.2/);
+  assert.doesNotMatch(job, /--exclude-mail/);
+  assert.match(job, /fail: true/);
+  assert.match(job, /uses: actions\/upload-artifact@v4/);
+});
+
+test("Lighthouse uses a packaged sandboxed browser and fails if reports are absent", () => {
+  const source = readFileSync(
+    new URL("../.github/workflows/quality-inspection.yml", import.meta.url),
+    "utf8",
+  );
+  const job = source
+    .split("  recurring-lighthouse:")[1]
+    .split("  recurring-maintenance:")[0];
+  assert.match(job, /command -v google-chrome-stable/);
+  assert.match(job, /--headless --dump-dom about:blank/);
+  assert.doesNotMatch(job, /--no-sandbox|disable-setuid-sandbox/);
+  assert.match(job, /if-no-files-found: error/);
+});

@@ -7,7 +7,7 @@ export function VolumeHeader({
   grade,
   ref,
 }: {
-  grade: LegacyGrade;
+  grade: LegacyGrade | undefined;
   ref?: Ref<HTMLElement>;
 }) {
   return (
@@ -30,7 +30,9 @@ export function VolumeHeader({
       <p className="volume-header__english" lang="en">
         {book.englishTitle}
       </p>
-      <p className="volume-header__edition">{grade}卷</p>
+      <p className="volume-header__edition">
+        {grade ? `${grade}卷` : "学期待确认"}
+      </p>
       <p className="volume-header__subtitle">
         {book.span} · {book.motto}
       </p>

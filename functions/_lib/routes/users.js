@@ -31,11 +31,15 @@ async function getDefaultGrade(env) {
     const config = await env.DB.prepare(
       "SELECT config_value FROM system_config WHERE config_key = 'default_grade'",
     ).first();
-    return VALID_GRADES.includes(config?.config_value)
-      ? config.config_value
-      : DEFAULT_GRADE;
+    if (!config) return { value: DEFAULT_GRADE };
+    if (!VALID_GRADES.includes(config.config_value)) {
+      console.warn("Invalid default grade configuration");
+      return { response: errorResponse("默认学期配置无效，请联系管理员", 503) };
+    }
+    return { value: config.config_value };
   } catch {
-    return DEFAULT_GRADE;
+    console.warn("Unable to read default grade configuration");
+    return { response: errorResponse("暂时无法读取默认学期，请稍后重试", 503) };
   }
 }
 
@@ -360,7 +364,8 @@ export async function handleListLogs(request, env) {
 
 /** GET /api/config/public —— 获取访客需要的公开配置 */
 export async function handleGetPublicConfig(request, env) {
-  return jsonResponse({ defaultGrade: await getDefaultGrade(env) });
+  const grade = await getDefaultGrade(env);
+  return grade.response ?? jsonResponse({ defaultGrade: grade.value });
 }
 
 /** GET /api/config —— 获取系统配置（Chairperson / ExecutiveDeputyChair） */
@@ -371,6 +376,9 @@ export async function handleGetConfig(request, env) {
   if (requireRole(auth.user, "Chairperson")) {
     return errorResponse("权限不足", 403);
   }
+
+  const grade = await getDefaultGrade(env);
+  if (grade.response) return grade.response;
 
   // 返回系统统计信息
   const userCount = await env.DB.prepare(
@@ -394,7 +402,7 @@ export async function handleGetConfig(request, env) {
     records: recordCount.count,
     materials: materialCount.count,
     roles: ADMIN_ROLES,
-    defaultGrade: await getDefaultGrade(env),
+    defaultGrade: grade.value,
     configRevision: Number(configRevision?.revision || 0),
   });
 }

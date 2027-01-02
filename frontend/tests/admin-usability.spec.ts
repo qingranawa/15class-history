@@ -714,3 +714,36 @@ test("阅读页人物快捷编辑复用失败刷新草稿保护", async ({ page 
   await expect(submit).toBeDisabled();
   expect(writes).toBe(1);
 });
+
+test("系统配置重新读取503后不再显示或允许提交旧默认学期", async ({ page }) => {
+  let unavailable = false;
+  await setup(page, (route, url) => {
+    if (url.pathname === "/api/config")
+      return route.fulfill(
+        unavailable
+          ? { status: 503, json: { error: "暂时无法读取默认学期，请稍后重试" } }
+          : {
+              json: {
+                users: 2,
+                records: 1,
+                materials: 0,
+                roles: ["ExecutiveDeputyChair"],
+                defaultGrade: "八上",
+                configRevision: 1,
+              },
+            },
+      );
+  });
+  await page.goto("/admin?tab=system");
+  const grade = page.getByRole("combobox", { name: "首页默认学期" });
+  await expect(grade).toBeVisible();
+  unavailable = true;
+  await page.getByRole("button", { name: "重新读取配置" }).click();
+  const failure = page.getByRole("heading", { name: "系统配置加载失败" });
+  await expect(failure).toBeVisible({ timeout: 15000 });
+  await expect(grade).toHaveCount(0);
+  unavailable = false;
+  await page.getByRole("button", { name: "重新读取配置" }).click();
+  await expect(grade).toBeVisible();
+  await expect(failure).toHaveCount(0);
+});

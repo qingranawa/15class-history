@@ -108,8 +108,8 @@ async function readSelectedDetail(
   return { record, versions, version };
 }
 
-// Only the actually selected reader uses the combined contract. Neighbors retain
-// their existing scoped reads and cannot provide cached authorization for this key.
+// Only the actually selected reader uses the combined text contract. Neighbors
+// use a separate fresh, scoped title query and cannot authorize this key.
 export function useSelectedRecordDetail(id: number) {
   const session = useReadSession();
   return useQuery({
@@ -121,14 +121,37 @@ export function useSelectedRecordDetail(id: number) {
   });
 }
 
-export function useRecordDetail(id: number) {
+const readerTitle = z.object({
+  // Reject ordinary details returned by a previous backend release, which
+  // cannot prove that an accessible published reading version still exists.
+  kind: z.literal("reader-title"),
+  id: idSchema,
+  title: z.string().check(z.minLength(1)),
+  status: z.string(),
+  access_level: z.int().check(z.minimum(0), z.maximum(6)),
+});
+
+export function useReaderTitle(id: number) {
   const session = useReadSession();
   return useQuery({
-    queryKey: [...session.key, "detail", id],
+    queryKey: [...session.key, "reader-title", id],
     enabled: session.ready,
     gcTime: 0,
     networkMode: "always",
-    queryFn: ({ signal }) => readDetail(session, id, signal),
+    queryFn: async ({ signal }) => {
+      const result = await session.scopedRequest(
+        `/api/records/${id}?view=reader-title`,
+        readerTitle,
+        { signal },
+      );
+      if (
+        result.id !== id ||
+        result.status !== "approved" ||
+        result.access_level > session.level
+      )
+        throw detailUnavailable();
+      return result.title;
+    },
   });
 }
 
