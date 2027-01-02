@@ -18,7 +18,6 @@ export const capabilitiesSchema = z.object({
   passwordMaxLength: z.optional(z.nullable(z.int())),
   passwordWriteEnabled: z.optional(z.boolean()),
   unifiedAuth: z.optional(z.boolean()),
-  recentVerificationAvailable: z.optional(z.boolean()),
 });
 export type Capabilities = z.infer<typeof capabilitiesSchema>;
 export const pendingSchema = z.object({
@@ -69,6 +68,7 @@ export const securitySchema = z.object({
   }),
   session: sessionSchema,
   available: z.extend(capabilitiesSchema, {
+    recentVerificationAvailable: z.optional(z.boolean()),
     totpRegistration: z.optional(z.boolean()),
     voluntaryTotp: z.optional(z.boolean()),
   }),
@@ -113,23 +113,3 @@ export function json(
 ): RequestInit {
   return { method, body: JSON.stringify(body), ...(signal ? { signal } : {}) };
 }
-
-export const recentVerificationSchema = z.object({
-  status: z.enum([
-    "inactive",
-    "active",
-    "expired",
-    "terminated",
-    "invalidated",
-  ]),
-  serverNow: z.int(),
-  verifiedAt: z.nullable(z.int()),
-  expiresAt: z.nullable(z.int()),
-  assurance: z.nullable(z.string()),
-  reusableScopeIds: z.array(z.string()),
-});
-export const recentVerificationResponseSchema = z.object({
-  available: z.boolean(),
-  recentVerification: z.nullable(recentVerificationSchema),
-});
-export type RecentVerification = z.infer<typeof recentVerificationSchema>;

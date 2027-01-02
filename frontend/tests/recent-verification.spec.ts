@@ -17,6 +17,7 @@ for (const backend of ["Worker", "Pages"] as const) {
     expect(["127.0.0.1", "localhost"].includes(local.hostname)).toBe(true);
     const cookies = new Map<string, string>();
     let interruptEndResponse = false;
+    let recentModuleRequests = 0;
     const env = {
       DB,
       JWT_SECRET: "synthetic-local-only",
@@ -70,6 +71,13 @@ for (const backend of ["Worker", "Pages"] as const) {
         const req = route.request(),
           url = new URL(req.url());
         if (url.origin !== local.origin) return route.abort();
+        if (
+          /RecentVerificationStatus[-.].*\.(?:js|tsx)(?:$|\?)/.test(
+            url.pathname,
+          ) ||
+          url.pathname.endsWith("/RecentVerificationStatus.tsx")
+        )
+          recentModuleRequests++;
         if (!url.pathname.startsWith("/api/")) return route.continue();
         const method = req.method(),
           headers = new Headers(await req.allHeaders());
@@ -160,9 +168,17 @@ for (const backend of ["Worker", "Pages"] as const) {
       ).toBeVisible();
       await expect(section).toHaveCount(0);
       expect(count("/api/auth/recent-verification")).toBe(0);
+      expect(recentModuleRequests).toBe(0);
       set.run("1", "auth_recent_verification_enabled");
-      await page.reload();
+      await page.goto("/account?tab=security&security=sessions");
+      await expect(
+        page.getByRole("heading", { name: "登录会话", exact: true }),
+      ).toBeVisible();
+      expect(count("/api/auth/recent-verification")).toBe(0);
+      expect(recentModuleRequests).toBe(0);
+      await page.goto("/account?tab=security");
       await expect(status).toHaveText("未验证");
+      expect(recentModuleRequests).toBeGreaterThan(0);
       await section
         .getByRole("button", { name: "确认身份", exact: true })
         .click();

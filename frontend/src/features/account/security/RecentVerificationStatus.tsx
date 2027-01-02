@@ -4,18 +4,28 @@ import { z } from "zod/mini";
 import { ShieldCheck, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ApiClient } from "@/api/client";
-import {
-  json,
-  recentVerificationResponseSchema,
-  recentVerificationSchema,
-  type RecentVerification,
-} from "./auth-ui-contract";
+import { json } from "./auth-ui-contract";
 import "./recent-verification.css";
 
-export const recentVerificationKey = (
-  identity: number | undefined,
-  epoch: number,
-) => ["auth-recent-verification", identity, epoch] as const;
+const recentVerificationSchema = z.object({
+  status: z.enum([
+    "inactive",
+    "active",
+    "expired",
+    "terminated",
+    "invalidated",
+  ]),
+  serverNow: z.int(),
+  verifiedAt: z.nullable(z.int()),
+  expiresAt: z.nullable(z.int()),
+  assurance: z.nullable(z.string()),
+  reusableScopeIds: z.array(z.string()),
+});
+const recentVerificationResponseSchema = z.object({
+  available: z.boolean(),
+  recentVerification: z.nullable(recentVerificationSchema),
+});
+type RecentVerification = z.infer<typeof recentVerificationSchema>;
 const endSchema = z.object({
   ok: z.literal(true),
   recentVerification: z.nullable(recentVerificationSchema),
@@ -39,7 +49,7 @@ function countdown(state: RecentVerification | null, receivedAt: number) {
     ),
   );
 }
-export function RecentVerificationStatus({
+export default function RecentVerificationStatus({
   read,
   queryKey,
   disabled,

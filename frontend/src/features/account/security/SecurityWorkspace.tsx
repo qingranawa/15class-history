@@ -1,8 +1,4 @@
 import { SecurityMethodChoices } from "./SecurityMethodChoices";
-import {
-  RecentVerificationStatus,
-  recentVerificationKey,
-} from "./RecentVerificationStatus";
 import type { RecentProofPurpose } from "@/api/client";
 import {
   lazy,
@@ -40,6 +36,9 @@ import {
 } from "./SecurityWorkspaceLayout";
 import { useSensitiveOperation } from "./use-sensitive-operation";
 const Qr = lazy(() => import("./TotpQr"));
+const RecentVerificationStatus = lazy(
+  () => import("./RecentVerificationStatus"),
+);
 
 function passkeyStorageLabel(deviceType: string, backedUp: boolean): string {
   if (deviceType === "singleDevice" && !backedUp) return "设备绑定";
@@ -186,10 +185,11 @@ export default function SecurityWorkspace({
     enabled.passkey &&
     (query.data?.mfa.passkeyCount ?? 0) > 0,
   );
-  const verificationKey = recentVerificationKey(
+  const verificationKey = [
+    "auth-recent-verification",
     snapshot.identity?.id,
     snapshot.epoch,
-  );
+  ] as const;
   const voluntary = enabled?.voluntaryPasskeys || enabled?.voluntaryTotp;
   const [dialog, setDialog] = useState<ActionDialog | null>(null),
     [notice, setNotice] = useState(""),
@@ -709,19 +709,21 @@ export default function SecurityWorkspace({
           }
           recentVerification={
             metadataAvailable && request ? (
-              <RecentVerificationStatus
-                key={snapshot.epoch}
-                read={request}
-                queryKey={verificationKey}
-                disabled={Boolean(dialog) || operation.phase !== "idle"}
-                onConfirm={() =>
-                  open({
-                    kind: "reauth",
-                    title: "确认近期身份",
-                    purpose: "account_metadata",
-                  })
-                }
-              />
+              <Suspense fallback={<p role="status">正在读取近期身份验证…</p>}>
+                <RecentVerificationStatus
+                  key={snapshot.epoch}
+                  read={request}
+                  queryKey={verificationKey}
+                  disabled={Boolean(dialog) || operation.phase !== "idle"}
+                  onConfirm={() =>
+                    open({
+                      kind: "reauth",
+                      title: "确认近期身份",
+                      purpose: "account_metadata",
+                    })
+                  }
+                />
+              </Suspense>
             ) : undefined
           }
           sections={{

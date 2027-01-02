@@ -28,6 +28,11 @@ for (const [name, load] of implementations) {
             "INSERT INTO users(id,username,password_hash,role,access_level,roster_exam_no) VALUES(1,'synthetic-reader',?,'user',1,'0424251518')",
           )
           .run(hash);
+        db.database
+          .prepare(
+            "INSERT INTO users(id,username,password_hash,role,access_level) VALUES(2,'synthetic-other',?,'user',0)",
+          )
+          .run(hash);
         db.database.exec(
           "INSERT INTO class_roster(exam_no,legal_name,bound_at) VALUES('0424251518','Synthetic Reader',datetime('now'))",
         );
@@ -99,9 +104,46 @@ for (const [name, load] of implementations) {
           AUTH_FACTORS_KEY: randomUUID().replaceAll("-", "").repeat(2),
           CORS_ORIGIN: origin,
         };
+        // Count performed D1 operations, not prepare() calls. Keep the
+        // authorization and final reader query independently observable.
+        let trace = [];
+        const prepare = db.prepare.bind(db);
+        db.prepare = (sql) => {
+          const phase = sql.includes("WITH ranked_versions")
+            ? "unused-first-version"
+            : sql.includes("AS reader_title")
+              ? "final-reader"
+              : sql.includes("FROM auth_sessions")
+                ? "fresh-session"
+                : sql.includes("FROM system_config")
+                  ? "fresh-policy"
+                  : "other";
+          const track = (statement) => ({
+            ...statement,
+            bind: (...args) => track(statement.bind(...args)),
+            first: (...args) => {
+              trace.push(phase);
+              return statement.first(...args);
+            },
+            all: (...args) => {
+              trace.push(phase);
+              return statement.all(...args);
+            },
+            run: (...args) => {
+              trace.push(phase);
+              return statement.run(...args);
+            },
+          });
+          return track(prepare(sql));
+        };
         const app = await load();
         let cookie;
-        const invoke = async (path, signed = false, login = false) => {
+        const invoke = async (
+          path,
+          signed = false,
+          login = false,
+          username = "synthetic-reader",
+        ) => {
           const request = new Request(origin + path, {
             method: login ? "POST" : "GET",
             headers: {
@@ -112,7 +154,7 @@ for (const [name, load] of implementations) {
             ...(login
               ? {
                   body: JSON.stringify({
-                    username: "synthetic-reader",
+                    username,
                     password,
                   }),
                 }
@@ -131,12 +173,14 @@ for (const [name, load] of implementations) {
           return response;
         };
         const read = async (path, signed = false) => {
+          trace = [];
           const response = await invoke(path, signed);
           const raw = await response.text();
           return {
             status: response.status,
             cache: response.headers.get("Cache-Control"),
             bytes: Buffer.byteLength(raw),
+            d1: [...trace],
             result: JSON.parse(raw),
           };
         };
@@ -175,6 +219,26 @@ for (const [name, load] of implementations) {
           assert.equal(oldVersions.status, 200);
           assert.equal(combined.status, 200);
           assert.equal(combined.cache, "private, no-store");
+          assert.equal(combined.d1.length, signed ? 15 : 3);
+          assert.equal(
+            combined.d1.filter((phase) => phase === "unused-first-version")
+              .length,
+            0,
+          );
+          assert.equal(
+            combined.d1.filter((phase) => phase === "final-reader").length,
+            1,
+          );
+          assert.equal(
+            combined.d1.filter((phase) => phase === "fresh-session").length,
+            signed ? 2 : 0,
+          );
+          assert.equal(
+            combined.d1.filter((phase) => phase === "fresh-policy").length,
+            signed ? 6 : 0,
+          );
+          assert.ok(oldRecord.d1.includes("unused-first-version"));
+          assert.ok(!oldVersions.d1.includes("final-reader"));
           assert.deepEqual(Object.keys(combined.result).sort(), [
             "record",
             "versions",
@@ -281,6 +345,44 @@ for (const [name, load] of implementations) {
         assert.equal(restricted.status, 404);
         assert.ok(
           !("record" in restricted.result || "versions" in restricted.result),
+        );
+        db.database.exec(
+          "BEGIN; UPDATE records SET access_level=1 WHERE id=2; UPDATE record_versions SET access_level=1 WHERE record_id=2; COMMIT;",
+        );
+        assert.equal(
+          (await read("/api/records/2?view=reader", true)).status,
+          200,
+        );
+        // A normally revoked class-membership fixture must lose member access
+        // even when the earlier account session cookie is still presented.
+        db.database
+          .prepare(
+            "UPDATE class_roster SET revoked_at=datetime('now') WHERE exam_no='0424251518'",
+          )
+          .run();
+        const revoked = await read("/api/records/2?view=reader", true);
+        assert.equal(revoked.status, 404);
+        assert.ok(
+          !("record" in revoked.result || "versions" in revoked.result),
+        );
+        // Sign in the second independently seeded account through the normal
+        // password entry. The previous account's read cannot supply its scope.
+        const other = await invoke(
+          "/api/auth/login",
+          false,
+          true,
+          "synthetic-other",
+        );
+        assert.equal(other.status, 200);
+        cookie = other.headers
+          .getSetCookie()
+          .map((c) => c.split(";")[0])
+          .find((c) => c.startsWith("__Host-history-session="));
+        assert.ok(cookie);
+        const otherDenied = await read("/api/records/2?view=reader", true);
+        assert.equal(otherDenied.status, 404);
+        assert.ok(
+          !("record" in otherDenied.result || "versions" in otherDenied.result),
         );
       } finally {
         db.close();
