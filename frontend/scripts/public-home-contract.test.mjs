@@ -96,10 +96,14 @@ test("early public archive requests omit all credentials and reject non-public r
       "/api/records?type=waishi&status=approved",
       "/api/records?type=xishi&status=approved",
       "/api/commemorations/today",
+      ...["七上", "七下", "八上", "八下", "九上", "九下"].map(
+        (grade) =>
+          `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent(grade)}`,
+      ),
     ]) {
       await requestAnonymousPublicArchivePayload(path, signal);
     }
-    assert.equal(calls.length, 5);
+    assert.equal(calls.length, 11);
     for (const { init } of calls) {
       assert.equal(init.credentials, "omit");
       assert.equal(init.cache, "no-store");
@@ -115,13 +119,17 @@ test("early public archive requests omit all credentials and reject non-public r
       "/api/records?type=zhengshi&status=draft",
       "/api/records?type=zhengshi&status=approved&extra=1",
       "/api/records?type=zhengshi&status=approved&status=approved",
+      `/api/records?type=waishi&status=approved&grade=${encodeURIComponent("八上")}`,
+      `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent("无效学期")}`,
+      `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent("八上")}&grade=${encodeURIComponent("七下")}`,
+      `/api/records?type=zhengshi&status=approved&grade=${encodeURIComponent("八上")}&mine=1`,
       "https://example.invalid/api/config/public",
     ]) {
       await assert.rejects(async () =>
         requestAnonymousPublicArchivePayload(path),
       );
     }
-    assert.equal(calls.length, 5);
+    assert.equal(calls.length, 11);
   } finally {
     globalThis.fetch = original;
   }
