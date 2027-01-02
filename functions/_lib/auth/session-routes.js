@@ -1,4 +1,3 @@
-import { recoveryCodeCount } from "./factors.js";
 import { listSecurityNotices } from "./security-notices.js";
 import { takeAuthRate } from "../routes/auth.js";
 import { requireRecentAuthentication } from "./session-policy.js";
@@ -144,35 +143,42 @@ export async function handleSessionRoutes(request, env, path) {
     // The interactive session and its policy have already been validated above.
     // These independent display reads do not authorize a new operation.
     const policyRead = getAuthenticationPolicy(env, user);
-    const [policy, password, email, recovery, available] = await Promise.all([
+    const [policy, display, available] = await Promise.all([
       policyRead,
-      env.DB.prepare(
-        "SELECT password_hash IS NOT NULL AS configured FROM users WHERE id=?",
-      )
-        .bind(user.id)
-        .first(),
-      env.DB.prepare(
-        "SELECT verified_at,normalized_email FROM auth_emails WHERE user_id=?",
-      )
-        .bind(user.id)
-        .first(),
-      policyRead.then((policy) =>
-        recoveryCodeCount(env, user.id, policy.totpScope),
-      ),
+      policyRead.then((policy) => {
+        // The fresh display policy chooses exactly one recovery table. Do not
+        // read either table when the account has no enabled authenticator.
+        const recoveryTable =
+          policy.totpScope === "voluntary"
+            ? "auth_voluntary_recovery_codes"
+            : policy.totpScope === "global"
+              ? "auth_recovery_codes"
+              : null;
+        return env.DB.prepare(
+          `WITH subject(user_id) AS (VALUES(?))
+           SELECT u.password_hash IS NOT NULL AS configured,
+             e.verified_at,e.normalized_email,
+             ${recoveryTable ? `(SELECT COUNT(*) FROM ${recoveryTable} r WHERE r.user_id=subject.user_id AND r.consumed_at IS NULL)` : "0"} AS recovery
+           FROM subject LEFT JOIN users u ON u.id=subject.user_id
+             LEFT JOIN auth_emails e ON e.user_id=subject.user_id`,
+        )
+          .bind(user.id)
+          .first();
+      }),
       getAuthCapabilities(env, request),
     ]);
-    const masked = email?.normalized_email
-      ? email.normalized_email.slice(0, 1) +
+    const masked = display?.normalized_email
+      ? display.normalized_email.slice(0, 1) +
         "***@" +
-        email.normalized_email.split("@")[1]
+        display.normalized_email.split("@")[1]
       : null;
     return jsonResponse({
-      password: { configured: Boolean(password?.configured) },
-      email: { masked, verified: Boolean(email?.verified_at) },
+      password: { configured: Boolean(display?.configured) },
+      email: { masked, verified: Boolean(display?.verified_at) },
       mfa: {
         totpEnabled: policy.totpEnabled,
         passkeyCount: policy.passkeyCount,
-        recoveryCodesRemaining: recovery,
+        recoveryCodesRemaining: Number(display?.recovery || 0),
       },
       policy: {
         requiredMethods: policy.staffStrongRequired
