@@ -11,6 +11,7 @@
 
 html {
   min-width: 320px;
+  scrollbar-gutter: stable;
   scroll-padding-block-start: 5rem;
   background: var(--background);
   color: var(--foreground);
@@ -51,6 +52,13 @@ a {
 .main-content,
 .site-footer {
   width: min(100% - 2rem, 76rem);
+  margin-inline: auto;
+}
+
+/* Navigation and the public footer use one real fluid outer grid. */
+.site-header__inner,
+.site-footer.site-footer--functional {
+  width: var(--public-shell-width);
   margin-inline: auto;
 }
 
@@ -120,6 +128,20 @@ a {
 .main-content {
   min-height: 52vh;
   padding-block: clamp(2rem, 6vw, 5rem);
+}
+
+/* Ordinary public pages share a compact header rhythm; the home, account,
+   admin and transactional workspaces retain their own layout. */
+#app-root:is(
+    [data-route-path^="/announcements"],
+    [data-route-path="/guide"],
+    [data-route-path="/contribute"],
+    [data-route-path="/mcp-connect"],
+    [data-route-path="/submit"],
+    [data-route-path="/joinus"],
+    [data-route-path="/rights"]
+  ) .main-content {
+  padding-block-start: var(--public-page-block-start);
 }
 
 .content-panel {

@@ -1,8 +1,9 @@
 // Publication identity shared by both covers and the public functional footer.
 // The era names the 2026 edition, not the viewer's current calendar year.
+const brandTitle = "15班史记";
 export const volumeIdentity = {
-  title: "15班史记",
-  verticalTitle: "十五班史记",
+  title: brandTitle,
+  verticalTitle: brandTitle,
   className: "贰零贰伍级 · 壹拾伍班",
   englishTitle: "THE CHRONICLES OF CLASS XV",
   seal: "班史编纂",

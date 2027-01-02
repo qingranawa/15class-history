@@ -1,5 +1,4 @@
 .site-footer.site-footer--functional {
-  width: min(100% - 2.5rem, var(--public-information-grid-width));
   margin-top: clamp(2rem, 5vw, 3rem);
   padding: clamp(1.5rem, 4vw, 2rem) 0 1rem;
   font-size: 0.875rem;
@@ -68,6 +67,16 @@
   text-decoration: underline;
 }
 
+.site-footer__github {
+  gap: 0.45rem;
+  margin-inline-start: auto;
+}
+.site-footer__github img {
+  flex: none;
+}
+:root[data-theme="dark"] .site-footer__github img {
+  filter: invert(1);
+}
 .site-footer__bottom {
   display: flex;
   justify-content: space-between;
@@ -80,10 +89,6 @@
 }
 
 @media (max-width: 40rem) {
-  .site-footer.site-footer--functional {
-    width: min(100% - 2rem, var(--public-information-grid-width));
-  }
-
   .site-footer__grid {
     grid-template-columns: 1fr;
     gap: 1.5rem;

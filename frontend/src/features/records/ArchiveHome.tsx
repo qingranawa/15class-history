@@ -82,10 +82,30 @@ const ArchiveRecordListing = lazy(() =>
 function BackToTop() {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
-    const update = () => setVisible(window.scrollY > 300);
+    const footer = document.querySelector(".site-footer");
+    const intersectsViewport = () => {
+      const bounds = footer?.getBoundingClientRect();
+      return !!bounds && bounds.top < window.innerHeight && bounds.bottom > 0;
+    };
+    let footerVisible = intersectsViewport();
+    const update = () => {
+      if (!observer) footerVisible = intersectsViewport();
+      setVisible(window.scrollY > 300 && !footerVisible);
+    };
+    const observer =
+      footer && "IntersectionObserver" in window
+        ? new IntersectionObserver(([entry]) => {
+            footerVisible = !!entry?.isIntersecting;
+            update();
+          })
+        : null;
+    if (footer) observer?.observe(footer);
     update();
     window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", update);
+    };
   }, []);
 
   function returnToTop() {

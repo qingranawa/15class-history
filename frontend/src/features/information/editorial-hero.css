@@ -1,12 +1,7 @@
 /* One grid and cover composition for the editorial service pages. */
 .editorial-page-grid {
-  max-width: 72rem;
+  width: min(100%, var(--public-information-viewport-width));
   margin-inline: auto;
-}
-@media (width > 68rem) {
-  .editorial-page-grid {
-    max-width: min(100% - 0.5rem, var(--public-information-grid-width));
-  }
 }
 .editorial-hero {
   position: relative;

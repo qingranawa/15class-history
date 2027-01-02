@@ -1,5 +1,5 @@
 .account-center {
-  max-width: var(--public-information-grid-width);
+  max-width: var(--public-information-viewport-width);
   --primary: #943e34;
   --ring: #943e34;
 }

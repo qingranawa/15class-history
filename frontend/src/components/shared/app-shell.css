@@ -36,17 +36,8 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  width: min(100% - 2.5rem, var(--public-information-grid-width));
   min-height: 66px;
-  margin-inline: auto;
   column-gap: 0.75rem;
-}
-
-/* Keep the account area's fractional grid edges within the fluid desktop shell. */
-@media (68rem < width <= 68.5rem) {
-  .site-header__inner {
-    padding-inline-end: 1px;
-  }
 }
 
 .site-brand {
@@ -192,10 +183,7 @@
     position: relative;
     z-index: 2;
     min-height: calc(58px + env(safe-area-inset-top, 0px));
-    width: 100%;
-    padding: env(safe-area-inset-top, 0px)
-      max(1rem, env(safe-area-inset-right, 0px)) 0
-      max(1rem, env(safe-area-inset-left, 0px));
+    padding-block-start: env(safe-area-inset-top, 0px);
     column-gap: 0.5rem;
   }
 
@@ -206,6 +194,8 @@
     position: fixed;
     z-index: 2;
     inset: 0 0 auto;
+    width: 100%;
+    padding-inline: var(--public-shell-inset);
     min-height: var(--mobile-header-height);
     border-bottom: 1px solid var(--border);
     background: var(--background);
@@ -374,10 +364,6 @@
 }
 
 @media (max-width: 22rem) {
-  .site-header__inner {
-    padding-inline: max(0.75rem, env(safe-area-inset-left, 0px))
-      max(0.75rem, env(safe-area-inset-right, 0px));
-  }
   .site-brand {
     font-size: 1.125rem;
   }

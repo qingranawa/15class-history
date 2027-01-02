@@ -913,7 +913,7 @@ for (const authenticated of [false, true]) {
       ).toBeVisible();
       await expect(
         navigation.locator(".site-navigation__index-label"),
-      ).toHaveText("十五班史记 · 卷目INDEX");
+      ).toHaveText("15班史记 · 卷目INDEX");
       await expect(
         navigation.locator(".site-navigation__index-number"),
       ).toHaveText(["壹", "贰", "叁", "肆", "伍"]);
