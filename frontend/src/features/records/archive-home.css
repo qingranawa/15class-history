@@ -219,6 +219,9 @@
 .archive-records--masonry [data-column="1"] .archive-date {
   margin-inline-end: auto;
 }
+.archive-records--masonry [data-column="0"] .archive-card-title {
+  text-align: end;
+}
 @media (max-width: 767px) {
   .archive-desktop-navigation { display: none; }
   .archive-mobile-trigger {

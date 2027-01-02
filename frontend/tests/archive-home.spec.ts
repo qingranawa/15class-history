@@ -481,7 +481,13 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
       content: "短正文。",
     },
     {
-      ...makeRecord(205, "zhengshi", "长篇史事丁", "八上", "2026-01-05"),
+      ...makeRecord(
+        205,
+        "zhengshi",
+        "长篇史事丁：用于验证双列长标题自然换行而不影响原有摘要边界",
+        "八上",
+        "2026-01-05",
+      ),
       content: "另一段长正文。\n".repeat(28),
     },
     {
@@ -604,6 +610,37 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
       }),
     );
   expect(mirroredDates).toBe(true);
+  const assertTitleAlignment = async (grid: boolean) => {
+    const result = await cards.evaluateAll((items, grid) => {
+      let wraps = false;
+      const aligned = items.every((item) => {
+        const title = item.querySelector<HTMLElement>(".archive-card-title")!;
+        const date = item.querySelector<HTMLElement>(".archive-date")!;
+        const body = item.querySelector<HTMLElement>(".archive-preview")!;
+        const more = item.querySelector<HTMLElement>(".archive-more")!;
+        const end = grid && item.getAttribute("data-column") === "0";
+        const box = title.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(title);
+        const lines = [...range.getClientRects()];
+        if (lines.length > 1) wraps = true;
+        const edge = (rect: DOMRect) => (end ? rect.right : rect.left);
+        const leftAligned = (element: HTMLElement) =>
+          ["start", "left"].includes(getComputedStyle(element).textAlign);
+        return (
+          title.scrollWidth <= title.clientWidth + 1 &&
+          lines.every((line) => Math.abs(edge(line) - edge(box)) < 2) &&
+          Math.abs(edge(date.getBoundingClientRect()) - edge(box)) < 2 &&
+          leftAligned(body) &&
+          leftAligned(more)
+        );
+      });
+      return { aligned, wraps };
+    }, grid);
+    expect(result.aligned).toBe(true);
+    expect(result.wraps).toBe(true);
+  };
+  await assertTitleAlignment(true);
   const distinctSameDayNodes = await page
     .locator(".archive-record")
     .evaluateAll((items) => {
@@ -677,6 +714,7 @@ test("measured masonry cards keep independent columns, centered nodes and mobile
     await expect(page.locator(".archive-timeline-node")).toHaveCount(
       records.length,
     );
+    await assertTitleAlignment(false);
     const hasOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
