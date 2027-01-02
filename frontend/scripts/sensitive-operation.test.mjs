@@ -103,3 +103,23 @@ test("duplicate start is ignored; cancel aborts inflight work and late results",
   assert.equal(calls, 1);
   assert.equal(state.phase, "idle");
 });
+
+test("metadata confirmation never converts an independent credential proof denial", async () => {
+  let state,
+    calls = 0;
+  const c = createSensitiveOperation((s) => (state = s));
+  await c.begin({
+    title: "名称修改",
+    purpose: "account_metadata",
+    execute: async () => {
+      calls++;
+      throw Object.assign(rejected("REAUTH_REQUIRED"), {
+        reauthPurpose: "credential_change",
+      });
+    },
+  });
+  assert.equal(state.phase, "idle");
+  assert.ok(state.error);
+  await c.confirm();
+  assert.equal(calls, 1);
+});

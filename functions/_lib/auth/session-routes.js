@@ -1,3 +1,9 @@
+import {
+  metadataScope,
+  recentGrantsEnabled,
+  recentVerificationStatus,
+  terminateRecentGrant,
+} from "./recent-grants.js";
 import { recoveryCodeCount } from "./factors.js";
 import { listSecurityNotices } from "./security-notices.js";
 import { takeAuthRate } from "../routes/auth.js";
@@ -73,7 +79,8 @@ export async function handleSessionRoutes(request, env, path) {
         "data_delete",
         "mcp_authorization",
         "publication",
-      ].includes(body?.purpose)
+      ].includes(body?.purpose) &&
+      !(body?.purpose === metadataScope && (await recentGrantsEnabled(env)))
     )
       return errorResponse("认证用途无效", 400);
     const policy = await getAuthenticationPolicy(env, user);
@@ -138,6 +145,30 @@ export async function handleSessionRoutes(request, env, path) {
       userVerified: false,
       purpose: "reauth",
       reauthPurpose: transaction.metadata.purpose,
+      recentContext: transaction.metadata.recentContext ?? null,
+    });
+  }
+  if (path === "/api/auth/recent-verification" && method === "GET") {
+    const state = await recentVerificationStatus(
+      env,
+      auth,
+      await getAuthenticationPolicy(env, user),
+    );
+    return jsonResponse({
+      available: Boolean(state),
+      recentVerification: state,
+    });
+  }
+  if (path === "/api/auth/recent-verification/end" && method === "POST") {
+    if (!(await terminateRecentGrant(env, auth)))
+      return errorResponse("未能确认已结束，请重试", 409);
+    return jsonResponse({
+      ok: true,
+      recentVerification: await recentVerificationStatus(
+        env,
+        auth,
+        await getAuthenticationPolicy(env, user),
+      ),
     });
   }
   if (path === "/api/auth/security" && method === "GET") {

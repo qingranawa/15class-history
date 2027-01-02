@@ -1,3 +1,4 @@
+import { captureRecentContext, recentGrantsEnabled } from "./recent-grants.js";
 const now = () => Math.floor(Date.now() / 1000);
 const MAX_LIFETIME = 10 * 60;
 const parse = (row) =>
@@ -21,6 +22,22 @@ export async function createAuthTransaction(env, input) {
     expiresInSeconds > MAX_LIFETIME
   )
     throw new Error("Invalid auth transaction");
+  // Bind each new reauthentication challenge to the current account/session
+  // generation when the guarded optional stage is active. Pending factors
+  // carry their original snapshot; they never recapture a newer grant.
+  let boundMetadata = metadata;
+  if (
+    sessionId &&
+    userId &&
+    ["reauth", "voluntary_reauth"].includes(purpose) &&
+    method !== "factor" &&
+    (await recentGrantsEnabled(env))
+  ) {
+    const recentContext = await captureRecentContext(env, userId, sessionId);
+    if (!recentContext)
+      throw new Error("Recent authentication state unavailable");
+    boundMetadata = { ...metadata, recentContext };
+  }
   const transactionId = crypto.randomUUID();
   const createdAt = now();
   const expiresAt = createdAt + expiresInSeconds;
@@ -34,7 +51,7 @@ export async function createAuthTransaction(env, input) {
       purpose,
       method,
       challenge,
-      JSON.stringify(metadata),
+      JSON.stringify(boundMetadata),
       createdAt,
       expiresAt,
     )

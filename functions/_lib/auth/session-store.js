@@ -96,6 +96,7 @@ export async function readAuthStageConfiguration(env) {
       throw new Error("Authentication configuration unavailable");
     return {
       passwordPolicy: true,
+      recentVerificationAvailable: false,
       voluntaryPasskeys: inactiveStage(),
       voluntaryTotp: inactiveStage(),
       passkey: selectPasskeyStage(env, true, inactiveStage()),
@@ -110,8 +111,10 @@ export async function readAuthStageConfiguration(env) {
       MAX(CASE WHEN config_key='auth_voluntary_passkeys_decision' THEN config_value END) AS passkey_decision,
       MAX(CASE WHEN config_key='auth_voluntary_totp_started' THEN config_value END) AS totp_started,
       MAX(CASE WHEN config_key='auth_voluntary_totp_enrollment' THEN config_value END) AS totp_enrollment,
-      MAX(CASE WHEN config_key='auth_voluntary_totp_decision' THEN config_value END) AS totp_decision
-      FROM system_config WHERE config_key IN ('auth_policy_migrated','auth_voluntary_passkeys_started','auth_voluntary_passkeys_enrollment','auth_voluntary_passkeys_decision','auth_voluntary_totp_started','auth_voluntary_totp_enrollment','auth_voluntary_totp_decision')`,
+      MAX(CASE WHEN config_key='auth_voluntary_totp_decision' THEN config_value END) AS totp_decision,
+      MAX(CASE WHEN config_key='auth_recent_verification_enabled' THEN config_value END) AS recent_enabled,
+      MAX(CASE WHEN config_key='auth_recent_verification_guard_version' THEN config_value END) AS recent_guard_version
+      FROM system_config WHERE config_key IN ('auth_recent_verification_enabled','auth_recent_verification_guard_version','auth_policy_migrated','auth_voluntary_passkeys_started','auth_voluntary_passkeys_enrollment','auth_voluntary_passkeys_decision','auth_voluntary_totp_started','auth_voluntary_totp_enrollment','auth_voluntary_totp_decision')`,
   ).first();
   // An aggregate SELECT must return one row even on a pre-migration empty
   // configuration. An unavailable/malformed response is not an inactive policy.
@@ -132,6 +135,8 @@ export async function readAuthStageConfiguration(env) {
   );
   return {
     passwordPolicy,
+    recentVerificationAvailable:
+      row.recent_enabled === "1" && row.recent_guard_version === "1",
     voluntaryPasskeys,
     voluntaryTotp,
     passkey: selectPasskeyStage(env, passwordPolicy, voluntaryPasskeys),

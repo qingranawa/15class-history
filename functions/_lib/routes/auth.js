@@ -549,7 +549,7 @@ export async function handleUnbindRosterIdentity(request, env) {
         `UPDATE roster_state SET revision=revision+1,last_mutation_token=? WHERE id=1 AND EXISTS (SELECT 1 FROM users u JOIN class_roster r ON r.exam_no=u.roster_exam_no WHERE u.id=? AND u.roster_exam_no=? AND u.is_active=1 AND u.session_epoch=? AND r.bound_at IS NOT NULL AND r.revoked_at IS NULL)`,
       ).bind(token, userId, examNo, Number(auth.user.session_epoch || 0)),
       env.DB.prepare(
-        `UPDATE users SET roster_exam_no=NULL,access_level=0,revision=revision+1,last_mutation_token=?,updated_at=datetime('now') WHERE id=? AND roster_exam_no=? AND is_active=1 AND session_epoch=? AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`,
+        `UPDATE users SET roster_exam_no=NULL,access_level=0,revision=revision+1,last_mutation_token=?,updated_at=datetime('now') WHERE id=? AND roster_exam_no=? AND is_active=1 AND session_epoch=? AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?) RETURNING id`,
       ).bind(
         token,
         userId,
@@ -558,7 +558,7 @@ export async function handleUnbindRosterIdentity(request, env) {
         token,
       ),
       env.DB.prepare(
-        `UPDATE class_roster SET bound_at=NULL,activation_token_hash=NULL,activation_expires_at=NULL,activation_attempts=0,revision=revision+1,last_mutation_token=?,updated_at=datetime('now') WHERE exam_no=? AND bound_at IS NOT NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no IS NULL AND last_mutation_token=?)`,
+        `UPDATE class_roster SET bound_at=NULL,activation_token_hash=NULL,activation_expires_at=NULL,activation_attempts=0,revision=revision+1,last_mutation_token=?,updated_at=datetime('now') WHERE exam_no=? AND bound_at IS NOT NULL AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id=? AND roster_exam_no IS NULL AND last_mutation_token=?) RETURNING exam_no`,
       ).bind(token, examNo, userId, token),
       env.DB.prepare(
         `INSERT INTO roster_identity_account_cooldowns(user_id,cooldown_until) SELECT ?,? WHERE EXISTS (SELECT 1 FROM users WHERE id=? AND last_mutation_token=?) ON CONFLICT(user_id) DO UPDATE SET cooldown_until=excluded.cooldown_until`,
@@ -568,8 +568,8 @@ export async function handleUnbindRosterIdentity(request, env) {
       ).bind(userId, userId, token),
     ]);
     if (
-      Number(result?.[1]?.meta?.changes || 0) !== 1 ||
-      Number(result?.[2]?.meta?.changes || 0) !== 1
+      result?.[1]?.results?.length !== 1 ||
+      result?.[2]?.results?.length !== 1
     )
       return errorResponse("身份状态已变化，请刷新后重试", 409);
     return jsonResponse(
@@ -673,7 +673,7 @@ export async function handleActivate(request, env) {
         bound_at = datetime('now'), revision=revision+1, last_mutation_token=?, updated_at = datetime('now')
         WHERE exam_no = ? AND activation_token_hash = ? AND bound_at IS NULL
           AND EXISTS (SELECT 1 FROM users WHERE roster_exam_no = ? AND username = ?)
-          AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?)`,
+          AND EXISTS (SELECT 1 FROM roster_state WHERE id=1 AND last_mutation_token=?) RETURNING exam_no`,
       ).bind(operationId, examNo, tokenHash, examNo, username, operationId),
       env.DB.prepare(
         `UPDATE class_roster SET activation_attempts=MIN(activation_attempts+1,5),
@@ -690,7 +690,7 @@ export async function handleActivate(request, env) {
     ];
     const results = await env.DB.batch(statements);
     const created = Number(results?.[1]?.meta?.changes || 0) === 1;
-    const consumed = Number(results?.[2]?.meta?.changes || 0) === 1;
+    const consumed = results?.[2]?.results?.length === 1;
     if (!created || !consumed) return genericError();
     const user = await env.DB.prepare(
       "SELECT id, username, role, access_level FROM users WHERE roster_exam_no = ?",

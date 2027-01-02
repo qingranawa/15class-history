@@ -438,6 +438,7 @@ async function verifyPending(request, env, body, method) {
     transactionId: body.transactionId,
     purpose: pending.purpose,
     reauthPurpose: pending.metadata?.reauthPurpose,
+    recentContext: pending.metadata?.recentContext ?? null,
     factorScope: pending.metadata.factorScope ?? "global",
   });
 }
@@ -531,11 +532,11 @@ async function verifyRecovery(request, env, body, pending) {
       return invalid();
   } else {
     const used = await env.DB.prepare(
-      `UPDATE ${phase.recoveryTable} SET consumed_at=? WHERE user_id=? AND code_hash=? AND consumed_at IS NULL AND EXISTS(SELECT 1 FROM ${phase.totpTable} WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL)`,
+      `UPDATE ${phase.recoveryTable} SET consumed_at=? WHERE user_id=? AND code_hash=? AND consumed_at IS NULL AND EXISTS(SELECT 1 FROM ${phase.totpTable} WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL) RETURNING id`,
     )
       .bind(nowSeconds(), user.id, hash, user.id, old.encrypted_secret)
-      .run();
-    if (Number(used.meta?.changes) !== 1) return invalid();
+      .first();
+    if (!used) return invalid();
     if (
       !(await consumeAuthTransaction(env, {
         transactionId: body.transactionId,
@@ -636,7 +637,7 @@ async function recoveryEnable(request, env, body) {
   const changed = await env.DB.batch([
     env.DB.prepare(
       `UPDATE ${phase.totpTable} SET encrypted_secret=?,key_version='v1',enabled_at=?,last_verified_step=?
-      WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='user' AND is_active=1 AND deleted_at IS NULL AND session_epoch=?)`,
+      WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND role='user' AND is_active=1 AND deleted_at IS NULL AND session_epoch=?) RETURNING user_id`,
     ).bind(
       cipher,
       at,
@@ -647,17 +648,14 @@ async function recoveryEnable(request, env, body) {
       proof.user.session_epoch,
     ),
     env.DB.prepare(
-      `UPDATE users SET session_epoch=session_epoch+1 WHERE id=? AND role='user' AND session_epoch=? AND EXISTS(SELECT 1 FROM ${phase.totpTable} WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL)`,
+      `UPDATE users SET session_epoch=session_epoch+1 WHERE id=? AND role='user' AND session_epoch=? AND EXISTS(SELECT 1 FROM ${phase.totpTable} WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL) RETURNING id`,
     ).bind(proof.user.id, proof.user.session_epoch, proof.user.id, cipher),
     env.DB.prepare(
       `DELETE FROM ${phase.recoveryTable} WHERE user_id=? AND EXISTS(SELECT 1 FROM ${phase.totpTable} WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL)`,
     ).bind(proof.user.id, proof.user.id, cipher),
     ...set.statements,
   ]);
-  if (
-    Number(changed[0].meta?.changes) !== 1 ||
-    Number(changed[1].meta?.changes) !== 1
-  )
+  if (changed[0]?.results?.length !== 1 || changed[1]?.results?.length !== 1)
     return invalid();
   await recordSecurityEvent(env, {
     userId: proof.user.id,
@@ -693,7 +691,7 @@ async function revoke(request, env) {
     const at = nowSeconds();
     const results = await env.DB.batch([
       env.DB.prepare(
-        "UPDATE auth_voluntary_totp SET revoked_at=? WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND session_epoch=? AND role=? AND is_active=1 AND deleted_at IS NULL)",
+        "UPDATE auth_voluntary_totp SET revoked_at=? WHERE user_id=? AND encrypted_secret=? AND revoked_at IS NULL AND EXISTS(SELECT 1 FROM users WHERE id=? AND session_epoch=? AND role=? AND is_active=1 AND deleted_at IS NULL) RETURNING user_id",
       ).bind(
         at,
         auth.user.id,
@@ -703,16 +701,13 @@ async function revoke(request, env) {
         auth.user.role,
       ),
       env.DB.prepare(
-        "UPDATE users SET session_epoch=session_epoch+1 WHERE id=? AND session_epoch=? AND changes()=1",
+        "UPDATE users SET session_epoch=session_epoch+1 WHERE id=? AND session_epoch=? AND changes()=1 RETURNING id",
       ).bind(auth.user.id, auth.user.session_epoch),
       env.DB.prepare(
         "UPDATE auth_voluntary_recovery_codes SET consumed_at=? WHERE user_id=? AND consumed_at IS NULL AND changes()=1",
       ).bind(at, auth.user.id),
     ]);
-    if (
-      Number(results[0]?.meta?.changes) !== 1 ||
-      Number(results[1]?.meta?.changes) !== 1
-    )
+    if (results[0]?.results?.length !== 1 || results[1]?.results?.length !== 1)
       return failure("认证状态已变化，请重新登录", 409, "TOTP_STATE_CHANGED");
     await recordSecurityEvent(env, {
       userId: auth.user.id,

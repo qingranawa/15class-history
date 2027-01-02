@@ -115,11 +115,13 @@ export function SecurityWorkspaceLayout({
   summaries,
   sections,
   introAction,
+  recentVerification,
   activityPreview,
 }: {
   summaries: Partial<Record<SecurityView, SecuritySummary>>;
   sections: Partial<Record<SecurityView, ReactNode>>;
   introAction?: ReactNode;
+  recentVerification?: ReactNode;
   activityPreview?: ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
@@ -169,6 +171,7 @@ export function SecurityWorkspaceLayout({
           </span>
           <p>{entry.description}</p>
         </header>
+        {resolved === "passkeys" && recentVerification}
         {sections[resolved]}
       </div>
     );
@@ -182,6 +185,7 @@ export function SecurityWorkspaceLayout({
           <div className="security-directory-intro-action">{introAction}</div>
         )}
       </header>
+      {recentVerification}
       {groups.map((group) => {
         const visible = group.views.filter(
           (view) => summaries[view] && sections[view] != null,

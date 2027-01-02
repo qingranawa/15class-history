@@ -26,7 +26,8 @@ export type RecentProofPurpose =
   | "permission_change"
   | "data_delete"
   | "mcp_authorization"
-  | "credential_change";
+  | "credential_change"
+  | "account_metadata";
 export type ApiRequestInit = RequestInit & {
   recentProofPurpose?: RecentProofPurpose;
 };

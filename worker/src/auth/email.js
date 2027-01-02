@@ -379,16 +379,16 @@ async function change(request, env, body) {
     const saved =
       row.purpose === "verify"
         ? await env.DB.prepare(
-            "INSERT INTO auth_emails(user_id,normalized_email,verified_at) VALUES (?,?,?) ON CONFLICT(user_id) DO NOTHING",
+            "INSERT INTO auth_emails(user_id,normalized_email,verified_at) VALUES (?,?,?) ON CONFLICT(user_id) DO NOTHING RETURNING user_id",
           )
             .bind(auth.user.id, e, nowSeconds())
-            .run()
+            .first()
         : await env.DB.prepare(
-            "UPDATE auth_emails SET normalized_email=?,verified_at=? WHERE user_id=? AND normalized_email=?",
+            "UPDATE auth_emails SET normalized_email=?,verified_at=? WHERE user_id=? AND normalized_email=? RETURNING user_id",
           )
             .bind(e, nowSeconds(), auth.user.id, tx.metadata.oldEmail)
-            .run();
-    if (Number(saved.meta?.changes) !== 1)
+            .first();
+    if (saved?.user_id !== auth.user.id)
       return failure("邮箱已变更，请重新确认", 409, "EMAIL_CONFLICT");
   } catch {
     return failure("无法绑定该邮箱", 409, "EMAIL_UNAVAILABLE");
@@ -462,11 +462,11 @@ async function resetPassword(request, env, body) {
     ${(await voluntaryTotpStage(env)).active ? "AND NOT EXISTS(SELECT 1 FROM auth_voluntary_totp WHERE user_id=users.id AND revoked_at IS NULL)" : ""}
     AND NOT EXISTS(SELECT 1 FROM auth_passkeys WHERE user_id=users.id AND revoked_at IS NULL)
     AND NOT EXISTS(SELECT 1 FROM auth_voluntary_passkeys WHERE user_id=users.id AND revoked_at IS NULL)
-    AND NOT EXISTS(SELECT 1 FROM auth_social_accounts WHERE user_id=users.id AND revoked_at IS NULL)`,
+    AND NOT EXISTS(SELECT 1 FROM auth_social_accounts WHERE user_id=users.id AND revoked_at IS NULL) RETURNING id`,
   )
     .bind(hash, row.user_id, tx.metadata.email)
-    .run();
-  if (Number(changed.meta?.changes) !== 1)
+    .first();
+  if (changed?.id !== row.user_id)
     return failure("需要其他身份核验方式", 403, "RECOVERY_POLICY_REQUIRED");
   await recordSecurityEvent(env, {
     userId: row.user_id,

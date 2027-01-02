@@ -75,14 +75,14 @@ async function revokeGrant(env, predicate, values, reason) {
   const marker = crypto.randomUUID();
   const results = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE mcp_oauth_grants SET revoked_at=?,revocation_id=? WHERE revoked_at IS NULL AND (${predicate})`,
+      `UPDATE mcp_oauth_grants SET revoked_at=?,revocation_id=? WHERE revoked_at IS NULL AND (${predicate}) RETURNING id`,
     ).bind(time(), marker, ...values),
     env.DB.prepare(
       `INSERT INTO audit_logs(user_id,action,target_type,details)
       SELECT user_id,'revoke_public_oauth_grant','public_oauth',? || '；授权编号 ' || id FROM mcp_oauth_grants WHERE revocation_id=?`,
     ).bind(reason, marker),
   ]);
-  return results[0].meta.changes === 1 && results[1].meta.changes === 1;
+  return results[0]?.results?.length === 1 && results[1].meta.changes === 1;
 }
 function httpsURL(value) {
   try {
@@ -836,7 +836,7 @@ async function tokenEndpoint(request, env, c) {
       ),
       env.DB.prepare(
         `INSERT INTO mcp_oauth_grants(id,user_id,client_id,redirect_uri,resource,scope,access_hash,refresh_hash,access_expires_at,expires_at,created_at,updated_at)
-        SELECT ?,user_id,client_id,redirect_uri,resource,scope,?,?,?,?,?,? FROM mcp_oauth_requests WHERE code_hash=? AND consumed_grant=?`,
+        SELECT ?,user_id,client_id,redirect_uri,resource,scope,?,?,?,?,?,? FROM mcp_oauth_requests WHERE code_hash=? AND consumed_grant=? RETURNING id`,
       ).bind(
         id,
         accessHash,
@@ -866,7 +866,7 @@ async function tokenEndpoint(request, env, c) {
           ]
         : []),
     ]);
-    return results[0].meta.changes === 1 && results[1].meta.changes === 1
+    return results[0].meta.changes === 1 && results[1]?.results?.length === 1
       ? issued(access, refresh)
       : err("invalid_grant");
   }

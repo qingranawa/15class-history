@@ -249,6 +249,122 @@ for (const root of ["worker/src", "functions/_lib"]) {
         ).status,
         401,
       );
+      // The optional stage uses the real native UV ceremony and retains the
+      // existing staff assurance and independent high-risk proof boundaries.
+      for (const file of [
+        "migration-auth-recent-grants.sql",
+        "migration-auth-recent-grant-guards.sql",
+      ]) {
+        db.database.exec(
+          readFileSync(resolve(centralRoot, "worker", file), "utf8"),
+        );
+      }
+      const enableRecent = db.database.prepare(
+        "UPDATE system_config SET config_value=? WHERE config_key='auth_recent_verification_enabled'",
+      );
+      enableRecent.run("1");
+      const scopedStart = await api(
+        "reauth/start",
+        "POST",
+        { purpose: "account_metadata" },
+        authenticated.cookie,
+      );
+      assert.equal(scopedStart.status, 200);
+      assert.deepEqual(scopedStart.body.methods, ["passkey"]);
+      const scoped = await api(
+        "passkeys/reauth/options",
+        "POST",
+        { purpose: "account_metadata" },
+        authenticated.cookie,
+      );
+      assert.equal(scoped.status, 200);
+      const scopedProof = await page.evaluate(
+        async (options) =>
+          (
+            await navigator.credentials.get({
+              publicKey:
+                PublicKeyCredential.parseRequestOptionsFromJSON(options),
+            })
+          ).toJSON(),
+        scoped.body.options,
+      );
+      const confirmed = await api(
+        "passkeys/reauth/verify",
+        "POST",
+        { transactionId: scoped.body.transactionId, response: scopedProof },
+        authenticated.cookie,
+      );
+      assert.equal(confirmed.status, 200);
+      assert.equal(
+        confirmed.body.recentVerification.assurance,
+        "phishing_resistant",
+      );
+      assert.equal(
+        confirmed.body.recentVerification.expiresAt -
+          confirmed.body.recentVerification.verifiedAt,
+        900,
+      );
+      assert.equal(
+        (
+          await api(
+            "passkeys/" + enrolled.body.item.id,
+            "PUT",
+            { name: "Staff metadata rename" },
+            authenticated.cookie,
+          )
+        ).status,
+        200,
+      );
+      assert.equal(
+        (
+          await api(
+            "passkeys/register/options",
+            "POST",
+            { name: "Independent registration" },
+            authenticated.cookie,
+          )
+        ).status,
+        401,
+      );
+      assert.equal(
+        (
+          await api(
+            "passkeys/" + enrolled.body.item.id,
+            "DELETE",
+            undefined,
+            authenticated.cookie,
+          )
+        ).status,
+        401,
+      );
+      assert.equal(
+        (await api("recent-verification/end", "POST", {}, authenticated.cookie))
+          .status,
+        200,
+      );
+      assert.equal(
+        (
+          await api(
+            "passkeys/" + enrolled.body.item.id,
+            "PUT",
+            { name: "After ending" },
+            authenticated.cookie,
+          )
+        ).status,
+        401,
+      );
+      enableRecent.run("0");
+      assert.equal(
+        (
+          await api(
+            "recent-verification",
+            "GET",
+            undefined,
+            authenticated.cookie,
+          )
+        ).body.available,
+        false,
+      );
       const step = await api(
         "passkeys/reauth/options",
         "POST",
