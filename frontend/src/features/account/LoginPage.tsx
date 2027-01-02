@@ -1,14 +1,6 @@
 import { Link } from "react-router";
-import { useRouteSearch } from "@/app/navigation";
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useRouteNavigate, useRouteSearch } from "@/app/navigation";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
@@ -23,7 +15,7 @@ import "./editorial-auth.css";
 import "./security/security-ui.css";
 import SignInMethods, { Turnstile } from "./security/SignInMethods";
 import { useAuthCapabilities } from "./security/use-auth-capabilities";
-const PendingFactor = lazy(() => import("./security/PendingFactor"));
+type PendingFactorView = typeof import("./security/PendingFactor").default;
 import {
   outcomeSchema,
   type AuthOutcome,
@@ -126,9 +118,24 @@ export function LoginPage({
     null,
   );
   const [challenge, setChallenge] = useState<PendingOutcome | null>(null);
+  const [PendingFactor, setPendingFactor] = useState<PendingFactorView | null>(
+    null,
+  );
+  const [factorLoadError, setFactorLoadError] = useState(false);
+  function preparePendingFactor() {
+    if (PendingFactor) return;
+    setFactorLoadError(false);
+    // Fetch component code during an actual sign-in action, not at page load.
+    // This does not send a factor request or create any authentication state.
+    void import("./security/PendingFactor").then(
+      ({ default: Component }) => setPendingFactor(() => Component),
+      () => setFactorLoadError(true),
+    );
+  }
   const [turnstileToken, setTurnstileToken] = useState("");
   const [widgetVersion, setWidgetVersion] = useState(0);
   const search = useRouteSearch();
+  const navigate = useRouteNavigate();
   const id = useId();
   const loginUser = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -145,6 +152,29 @@ export function LoginPage({
       mode === "admin" ? "管理登录 · 15班史记" : "登录与注册 · 15班史记";
   }, [mode]);
   const target = accountReturnPath(search.redirect, window.location.href);
+  async function returnToSite() {
+    // accountReturnPath has already validated origin and destination. Reuse the
+    // verified site's in-memory session only on known ordinary site routes.
+    // Special/legacy entrypoints retain their previous document navigation.
+    const destination = new URL(target, window.location.href);
+    if (
+      [
+        "/",
+        "/account",
+        "/guide",
+        "/contribute",
+        "/joinus",
+        "/joinus/apply",
+        "/principle",
+        "/submit",
+      ].includes(destination.pathname) &&
+      !destination.searchParams.has("auth_return")
+    ) {
+      await navigate({ to: target, replace: true });
+    } else {
+      window.location.replace(target);
+    }
+  }
 
   const turnstileRequired =
     tab === "login"
@@ -155,6 +185,7 @@ export function LoginPage({
   const passwordWriteDisabled = capabilities?.passwordWriteEnabled === false;
   async function handleOutcome(outcome: AuthOutcome) {
     if (outcome.status !== "authenticated") {
+      preparePendingFactor();
       setChallenge(outcome);
       setMethodMode(null);
       return;
@@ -165,7 +196,7 @@ export function LoginPage({
     if (!adapter.completeAuthentication)
       throw new Error("会话认证模块尚未配置");
     await adapter.completeAuthentication(outcome);
-    if (mode === "site") window.location.replace(target);
+    if (mode === "site") await returnToSite();
   }
   function choose(next: Tab) {
     if (pending || next === tab) return;
@@ -204,6 +235,7 @@ export function LoginPage({
           setNotice({ text: "请输入用户名和密码。", error: true });
           return;
         }
+        preparePendingFactor();
         const result: unknown =
           mode === "admin"
             ? await (
@@ -244,7 +276,7 @@ export function LoginPage({
           (typeof result !== "object" || result === null || !("id" in result))
         )
           throw new Error("认证响应无效");
-        if (mode === "site") window.location.replace(target);
+        if (mode === "site") await returnToSite();
         return;
       }
       // Registration/activation validation is needed only for a submitted
@@ -526,7 +558,7 @@ export function LoginPage({
                 </Tabs>
               )}
               {challenge ? (
-                <Suspense fallback={<LoadingState label="正在加载身份验证" />}>
+                PendingFactor ? (
                   <PendingFactor
                     key={challenge.transactionId}
                     headingId={`${id}-title`}
@@ -534,7 +566,23 @@ export function LoginPage({
                     onComplete={handleOutcome}
                     onCancel={() => setChallenge(null)}
                   />
-                </Suspense>
+                ) : factorLoadError ? (
+                  <div className="auth-method-panel">
+                    <p role="alert">身份验证界面暂时无法加载，请重试。</p>
+                    <Button type="button" onClick={preparePendingFactor}>
+                      重新加载
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setChallenge(null)}
+                    >
+                      返回登录
+                    </Button>
+                  </div>
+                ) : (
+                  <LoadingState label="正在加载身份验证" />
+                )
               ) : (
                 tab === "login" && (
                   <SignInMethods

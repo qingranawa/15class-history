@@ -3,12 +3,10 @@ export const SESSION_COOKIE = "__Host-history-session";
 const seconds = () => Math.floor(Date.now() / 1000);
 export const isUnifiedAuthEnabled = (env) =>
   env.AUTH_UNIFIED_ENABLED === "true";
+const forcedAuthPolicy = (env) =>
+  isUnifiedAuthEnabled(env) || env.AUTH_POLICY_ENFORCEMENT_ENABLED === "true";
 export async function authPolicyEnforced(env, persistedMarker) {
-  if (
-    isUnifiedAuthEnabled(env) ||
-    env.AUTH_POLICY_ENFORCEMENT_ENABLED === "true"
-  )
-    return true;
+  if (forcedAuthPolicy(env)) return true;
   if (persistedMarker !== undefined) return persistedMarker !== "0";
   const migrated = await env.DB.prepare(
     "SELECT config_value FROM system_config WHERE config_key=?",
@@ -61,29 +59,22 @@ export async function voluntaryTotpStage(env) {
       row.decision.trim().length > 0,
   };
 }
-export async function centralSessionActive(
-  env,
-  persistedMarker,
-  voluntaryMarker,
-  voluntaryTotpMarker,
-) {
-  if (await authPolicyEnforced(env, persistedMarker)) return true;
-  if (
-    voluntaryMarker === undefined
-      ? (await voluntaryPasskeyStage(env)).active
-      : voluntaryMarker === "1"
-  )
-    return true;
-  return voluntaryTotpMarker === undefined
-    ? (await voluntaryTotpStage(env)).active
-    : voluntaryTotpMarker === "1";
+// Read a consistent configuration for one immediate decision. The result is
+// never cached: callers with independent admission, final issuance or policy
+// checks still read separately. Only configuration is read, not factor state.
+const inactiveStage = () => ({ active: false, enrollmentOpen: false });
+function stageFromConfig(started, enrollment, decision) {
+  const active = started === "1";
+  return {
+    active,
+    enrollmentOpen:
+      active &&
+      enrollment === "open" &&
+      typeof decision === "string" &&
+      decision.trim().length > 0,
+  };
 }
-// Full/global policy is authoritative. No voluntary credential is silently promoted to it.
-export async function passkeyCredentialStage(env) {
-  const full = env?.DB ? await authPolicyEnforced(env) : false;
-  const voluntary = full
-    ? { active: false, enrollmentOpen: false }
-    : await voluntaryPasskeyStage(env);
+function selectPasskeyStage(env, full, voluntary) {
   if (!full && voluntary.active)
     return {
       scope: "voluntary",
@@ -98,6 +89,94 @@ export async function passkeyCredentialStage(env) {
     available,
     enrollmentOpen: available,
   };
+}
+export async function readAuthStageConfiguration(env) {
+  if (!env?.DB) {
+    if (!forcedAuthPolicy(env))
+      throw new Error("Authentication configuration unavailable");
+    return {
+      passwordPolicy: true,
+      voluntaryPasskeys: inactiveStage(),
+      voluntaryTotp: inactiveStage(),
+      passkey: selectPasskeyStage(env, true, inactiveStage()),
+    };
+  }
+  const row = await env.DB.prepare(
+    `SELECT
+      COUNT(CASE WHEN config_key='auth_policy_migrated' THEN 1 END) AS migrated_count,
+      MAX(CASE WHEN config_key='auth_policy_migrated' THEN config_value END) AS migrated_value,
+      MAX(CASE WHEN config_key='auth_voluntary_passkeys_started' THEN config_value END) AS passkey_started,
+      MAX(CASE WHEN config_key='auth_voluntary_passkeys_enrollment' THEN config_value END) AS passkey_enrollment,
+      MAX(CASE WHEN config_key='auth_voluntary_passkeys_decision' THEN config_value END) AS passkey_decision,
+      MAX(CASE WHEN config_key='auth_voluntary_totp_started' THEN config_value END) AS totp_started,
+      MAX(CASE WHEN config_key='auth_voluntary_totp_enrollment' THEN config_value END) AS totp_enrollment,
+      MAX(CASE WHEN config_key='auth_voluntary_totp_decision' THEN config_value END) AS totp_decision
+      FROM system_config WHERE config_key IN ('auth_policy_migrated','auth_voluntary_passkeys_started','auth_voluntary_passkeys_enrollment','auth_voluntary_passkeys_decision','auth_voluntary_totp_started','auth_voluntary_totp_enrollment','auth_voluntary_totp_decision')`,
+  ).first();
+  // An aggregate SELECT must return one row even on a pre-migration empty
+  // configuration. An unavailable/malformed response is not an inactive policy.
+  if (!row || ![0, 1].includes(row.migrated_count))
+    throw new Error("Authentication configuration unavailable");
+  const passwordPolicy =
+    forcedAuthPolicy(env) ||
+    (row.migrated_count === 1 && row.migrated_value !== "0");
+  const voluntaryPasskeys = stageFromConfig(
+    row.passkey_started,
+    row.passkey_enrollment,
+    row.passkey_decision,
+  );
+  const voluntaryTotp = stageFromConfig(
+    row.totp_started,
+    row.totp_enrollment,
+    row.totp_decision,
+  );
+  return {
+    passwordPolicy,
+    voluntaryPasskeys,
+    voluntaryTotp,
+    passkey: selectPasskeyStage(env, passwordPolicy, voluntaryPasskeys),
+  };
+}
+export async function centralSessionActive(
+  env,
+  persistedMarker,
+  voluntaryMarker,
+  voluntaryTotpMarker,
+) {
+  if (
+    forcedAuthPolicy(env) ||
+    (persistedMarker !== undefined && persistedMarker !== "0")
+  )
+    return true;
+  // JWT validation already supplies all three markers from the same user read.
+  if (persistedMarker !== undefined && voluntaryMarker === "1") return true;
+  if (
+    persistedMarker !== undefined &&
+    voluntaryMarker !== undefined &&
+    voluntaryTotpMarker !== undefined
+  )
+    return voluntaryTotpMarker === "1";
+  if (!env?.DB) {
+    // Preserve behavior for older callers with supplied markers and no binding.
+    if (await authPolicyEnforced(env, persistedMarker)) return true;
+    return voluntaryMarker === "1" || voluntaryTotpMarker === "1";
+  }
+  const stage = await readAuthStageConfiguration(env);
+  return (
+    (persistedMarker === undefined && stage.passwordPolicy) ||
+    (voluntaryMarker === undefined
+      ? stage.voluntaryPasskeys.active
+      : voluntaryMarker === "1") ||
+    (voluntaryTotpMarker === undefined
+      ? stage.voluntaryTotp.active
+      : voluntaryTotpMarker === "1")
+  );
+}
+// Full/global policy is authoritative. No voluntary credential is silently promoted to it.
+export async function passkeyCredentialStage(env) {
+  if (!env?.DB || forcedAuthPolicy(env))
+    return selectPasskeyStage(env, true, inactiveStage());
+  return (await readAuthStageConfiguration(env)).passkey;
 }
 export function sameOriginMutation(request) {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) return true;

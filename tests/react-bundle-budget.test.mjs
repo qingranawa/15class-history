@@ -16,7 +16,8 @@ import {
   publicHeaderReviewedRouteLimit as headerReviewedRouteLimit,
   accountSecurityUxReviewedRouteLimit,
   beforeJointVisualRouteLimit as combinedReviewedRouteLimit,
-  reviewedRouteLimit as jointVisualReviewedRouteLimit,
+  beforeSessionPerformanceRouteLimit as jointVisualReviewedRouteLimit,
+  reviewedRouteLimit as sessionPerformanceReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -1146,6 +1147,73 @@ test("joint visual revision admits only 32 measured caps on 14 exact routes", ()
     mutate(tampered.reviewedJointVisualHeadroom);
     assert.throws(
       () => jointVisualReviewedRouteLimit(tampered, ["unrelated"], metrics[0]),
+      /unreviewed/,
+    );
+  }
+});
+
+test("session performance admits only two precisely measured QR route compressed caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedSessionPerformanceHeadroom;
+  assert.equal(revision.routes.length, 1);
+  const route = revision.routes[0],
+    gzip = "largestDynamicRouteGzipBytes",
+    brotli = "largestDynamicRouteBrotliBytes",
+    raw = "largestDynamicRouteRawBytes";
+  assert.deepEqual(route.path, [
+    "src/routes/account.tsx",
+    "src/features/account/AccountPage.tsx",
+    "src/features/account/security/SecurityWorkspace.tsx",
+    "src/features/account/security/TotpQr.tsx",
+  ]);
+  assert.deepEqual(route.previousLimits, { [gzip]: 135700, [brotli]: 118950 });
+  assert.deepEqual(route.observed, { [gzip]: 135784, [brotli]: 118971 });
+  assert.deepEqual(route.limits, { [gzip]: 135800, [brotli]: 119000 });
+  for (const metric of [gzip, brotli]) {
+    assert.equal(
+      jointVisualReviewedRouteLimit(policy, route.path, metric),
+      route.previousLimits[metric],
+    );
+    assert.equal(
+      sessionPerformanceReviewedRouteLimit(policy, route.path, metric),
+      route.limits[metric],
+    );
+    assert.ok(
+      route.limits[metric] + 1 >
+        sessionPerformanceReviewedRouteLimit(policy, route.path, metric),
+    );
+    for (const field of ["limits", "observed", "previousLimits"]) {
+      const tampered = structuredClone(policy);
+      tampered.reviewedSessionPerformanceHeadroom.routes[0][field][metric]++;
+      assert.throws(
+        () =>
+          sessionPerformanceReviewedRouteLimit(tampered, route.path, metric),
+        /unreviewed/,
+      );
+    }
+  }
+  assert.equal(
+    sessionPerformanceReviewedRouteLimit(policy, route.path, raw),
+    jointVisualReviewedRouteLimit(policy, route.path, raw),
+  );
+  for (const metric of [raw, gzip, brotli])
+    assert.equal(
+      sessionPerformanceReviewedRouteLimit(policy, ["unrelated"], metric),
+      jointVisualReviewedRouteLimit(policy, ["unrelated"], metric),
+    );
+  for (const mutate of [
+    (r) => r.routes.push({ ...r.routes[0], path: ["unrelated"] }),
+    (r) => {
+      r.routes[0].limits[raw] = 999999;
+    },
+    (r) => {
+      r.measuredSourceTree = "unreviewed";
+    },
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedSessionPerformanceHeadroom);
+    assert.throws(
+      () => sessionPerformanceReviewedRouteLimit(tampered, ["unrelated"], raw),
       /unreviewed/,
     );
   }

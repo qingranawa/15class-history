@@ -141,8 +141,11 @@ export async function handleSessionRoutes(request, env, path) {
     });
   }
   if (path === "/api/auth/security" && method === "GET") {
-    const policy = await getAuthenticationPolicy(env, user);
-    const [password, email, recovery] = await Promise.all([
+    // The interactive session and its policy have already been validated above.
+    // These independent display reads do not authorize a new operation.
+    const policyRead = getAuthenticationPolicy(env, user);
+    const [policy, password, email, recovery, available] = await Promise.all([
+      policyRead,
       env.DB.prepare(
         "SELECT password_hash IS NOT NULL AS configured FROM users WHERE id=?",
       )
@@ -153,7 +156,10 @@ export async function handleSessionRoutes(request, env, path) {
       )
         .bind(user.id)
         .first(),
-      recoveryCodeCount(env, user.id, policy.totpScope),
+      policyRead.then((policy) =>
+        recoveryCodeCount(env, user.id, policy.totpScope),
+      ),
+      getAuthCapabilities(env, request),
     ]);
     const masked = email?.normalized_email
       ? email.normalized_email.slice(0, 1) +
@@ -178,7 +184,7 @@ export async function handleSessionRoutes(request, env, path) {
           policy.staffStrongRequired && policy.passkeyCount === 0,
       },
       session,
-      available: await getAuthCapabilities(env, request),
+      available,
     });
   }
   if (path === "/api/auth/trusted-devices" && method === "GET") {
@@ -359,28 +365,28 @@ export async function handleSessionRoutes(request, env, path) {
     values.push(limit + 1);
     // Only the owner's events and their own associated session metadata.
     // An absent or historical session label remains unknown, never inferred.
-    const result = await env.DB.prepare(
-      `SELECT e.id,e.type,e.method,e.created_at,s.device_label,s.methods
-       FROM auth_security_events e
-       LEFT JOIN auth_sessions s ON s.id=e.session_id AND s.user_id=e.user_id
-       WHERE e.user_id=? ${bound ? "AND (e.created_at<? OR (e.created_at=? AND e.id<?))" : ""}
-       ORDER BY e.created_at DESC,e.id DESC LIMIT ?`,
-    )
-      .bind(...values)
-      .all();
+    const [result, notices] = await Promise.all([
+      env.DB.prepare(
+        `SELECT e.id,e.type,e.method,e.created_at,s.device_label,s.methods
+         FROM auth_security_events e
+         LEFT JOIN auth_sessions s ON s.id=e.session_id AND s.user_id=e.user_id
+         WHERE e.user_id=? ${bound ? "AND (e.created_at<? OR (e.created_at=? AND e.id<?))" : ""}
+         ORDER BY e.created_at DESC,e.id DESC LIMIT ?`,
+      )
+        .bind(...values)
+        .all(),
+      listSecurityNotices(env, user.id)
+        .then(
+          (rows) =>
+            new Map(
+              rows.map((notice) => [notice.eventId, notice.noticeStatus]),
+            ),
+        )
+        // Read compatibility before additive migration.
+        .catch(() => new Map()),
+    ]);
     const rows = result.results.slice(0, limit);
     const last = rows.at(-1);
-    let notices = new Map();
-    try {
-      notices = new Map(
-        (await listSecurityNotices(env, user.id)).map((notice) => [
-          notice.eventId,
-          notice.noticeStatus,
-        ]),
-      );
-    } catch {
-      // Read compatibility before additive migration.
-    }
     return jsonResponse({
       items: rows.map((row) => {
         let methods = [];
