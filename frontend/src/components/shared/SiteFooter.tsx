@@ -64,7 +64,7 @@ export function SiteFooter({ inert }: { inert: boolean }) {
         </p>
         <a
           className="text-link site-footer__github"
-          href="https://github.com/qingranawa/15class-history"
+          href="https://github.com/qingran-meow/15class-history"
         >
           {/* Primer Octicons mark-github-16; exact upstream path, MIT.
               https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg

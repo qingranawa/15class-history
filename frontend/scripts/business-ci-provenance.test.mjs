@@ -11,7 +11,12 @@ const repoId = 1225666243;
 const payloadEntries = ['index.html', '.vite/manifest.json', 'BUILD-MANIFEST.txt', 'RELEASE-ARTIFACT-APPROVAL.txt'];
 const payloadFiles = () => payloadEntries.map(path => ({ path, bytes: 4, sha256: digest('test') }));
 function fixture() {
- const expected = { repository: 'qingranawa/15class-history', repositoryId: repoId, source: sha, signer, workflowSha: sha,
+  const expected = {
+    repository: "qingran-meow/15class-history",
+    repositoryId: repoId,
+    source: sha,
+    signer,
+    workflowSha: sha,
   runId: 12, attempt: 2, jobId: 45, artifactId: 34, workflowPath: '.github/workflows/approved-diagnostic.yml',
   branch: 'synthetic', artifactName: 'synthetic-build', jobName: 'Build candidate', buildStep: 'Build provenance bundle',
   uploadStep: 'Upload diagnostic', node: 'v24.24.0', vite: '8.4.2',
@@ -28,7 +33,11 @@ function fixture() {
   run: { repository: { full_name: expected.repository, id: repoId }, head_repository: { full_name: expected.repository, id: repoId }, head_sha: sha,
    id: 12, run_attempt: 2, status: 'completed', path: expected.workflowPath, head_branch: 'synthetic', event: 'workflow_dispatch' },
   artifact: { id: 34, name: 'synthetic-build', expired: false, workflow_run: { id: 12, head_sha: sha, repository_id: repoId, head_repository_id: repoId }, digest: 'sha256:' + digest('zip'), created_at: '2026-12-14T12:01:00Z' },
-  jobs: [{ id: 45, url: 'https://api.github.com/repos/qingranawa/15class-history/actions/jobs/45', head_sha: sha,
+   jobs: [
+     {
+       id: 45,
+       url: "https://api.github.com/repos/qingran-meow/15class-history/actions/jobs/45",
+       head_sha: sha,
    name: expected.jobName, run_id: 12, run_attempt: 2, runner_id: 99, runner_name: expected.runner.name,
    runner_group_id: 7, runner_group_name: expected.runner.groupName, labels: [...expected.runner.jobLabels], status: 'completed', conclusion: 'success',
    started_at: '2026-12-14T12:00:00Z', completed_at: '2026-12-14T12:02:00Z',
@@ -51,6 +60,9 @@ test('synthetic binding never clears frozen gate, activates budget or approves s
 const corruptions = {
  'different source': d => d.run.head_sha = 'c'.repeat(40),
  'fork repository': d => d.run.head_repository.full_name = 'outsider/fork',
+  "retired repository name": (d) =>
+    (d.run.repository.full_name = "qingranawa/15class-history"),
+  "other repository ID under current name": (d) => (d.run.repository.id = 99),
  'PR merge ref': d => d.run.event = 'pull_request',
  'stale attempt': d => d.run.run_attempt = 1,
  'queued job': d => d.jobs[0].runner_id = 0,

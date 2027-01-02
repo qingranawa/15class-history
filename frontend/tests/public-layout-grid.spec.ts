@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("public headings share the navigation grid while submission and reader keep their own measures", async ({
+test("public headings, submission and charter reader share the public grid", async ({
   page,
   baseURL,
 }) => {
@@ -59,6 +59,7 @@ test("public headings share the navigation grid while submission and reader keep
           ".publication-page, .archive-information-layout, .public-submission, .principle-page__heading, .rights-page, .account-center",
         )!;
         const reader = bounds(".principle-page__reader");
+        const readerNote = bounds(".principle-page__note");
         const form = bounds(".submission-form");
         const git = bounds(".site-footer__github img");
         return {
@@ -67,7 +68,8 @@ test("public headings share the navigation grid while submission and reader keep
           crumbTop: crumb.top,
           brand: brand.left,
           grid: [pageGrid.left, pageGrid.width],
-          reader: reader ? [reader.left, reader.width] : null,
+          reader: reader ? [reader.left, reader.right] : null,
+          readerNote: readerNote ? [readerNote.left, readerNote.right] : null,
           form: form ? [form.left, form.width] : null,
           submissionEdges: [
             ".submission-header",
@@ -165,13 +167,17 @@ test("public headings share the navigation grid while submission and reader keep
           page.getByRole("link", { name: "在腾讯文档中打开" }),
         ).toBeVisible();
         expect(measures.reader).not.toBeNull();
-        if (width === 1440)
-          expect(measures.reader![1]).toBeGreaterThan(measures.grid[1]);
+        expect(measures.readerNote).not.toBeNull();
+        const gridRight = measures.grid[0] + measures.grid[1];
+        for (const edge of [measures.reader!, measures.readerNote!]) {
+          expect(Math.abs(edge[0] - measures.grid[0])).toBeLessThanOrEqual(1);
+          expect(Math.abs(edge[1] - gridRight)).toBeLessThanOrEqual(1);
+        }
       } else {
         const github = page.getByRole("link", { name: "GitHub", exact: true });
         await expect(github).toHaveAttribute(
           "href",
-          "https://github.com/qingranawa/15class-history",
+          "https://github.com/qingran-meow/15class-history",
         );
         expect(measures.git).toEqual([16, 16]);
         const mark = github.locator("img");

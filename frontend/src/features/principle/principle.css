@@ -13,7 +13,7 @@
   display: flex;
   flex: 1;
   min-height: 0;
-  width: min(100% - 2rem, 76rem);
+  width: var(--public-information-viewport-width);
   padding-block: var(--public-page-block-start) 0.75rem;
 }
 
@@ -148,18 +148,10 @@
 
 @media (max-width: 40rem) {
   #app-root[data-route-path="/principle"] .main-content {
-    width: 100%;
     padding-block: var(--public-page-block-start)
       max(0.5rem, env(safe-area-inset-bottom));
   }
   .principle-page {
     gap: 0.4rem;
-  }
-  .principle-page__note {
-    padding-inline: 1rem;
-  }
-  .principle-page__reader {
-    border-radius: 0;
-    border-inline: 0;
   }
 }

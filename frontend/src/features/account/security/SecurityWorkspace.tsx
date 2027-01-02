@@ -216,6 +216,8 @@ export default function SecurityWorkspace({
     ? `${snapshot.identity.id}:${snapshot.epoch}:${searchParams.get("security") ?? ""}`
     : null;
   const operation = useSensitiveOperation(scope);
+  const confirmationPurpose =
+    operation.pending?.purpose ?? dialog?.purpose ?? "credential_change";
   useEffect(() => {
     setDialog(null);
     setSetup(null);
@@ -1110,16 +1112,11 @@ export default function SecurityWorkspace({
         request ? (
           <RecentAuthenticationForm
             MethodChoices={SecurityMethodChoices}
-            purpose={
-              operation.pending?.purpose ??
-              dialog.purpose ??
-              "credential_change"
-            }
+            purpose={confirmationPurpose}
             read={request}
             label="确认身份"
             description={
-              (operation.pending?.purpose ?? dialog.purpose) ===
-              "account_metadata"
+              confirmationPurpose === "account_metadata"
                 ? "请确认身份。确认后15分钟内可办理通行密钥名称修改，重要安全操作仍需单独确认。"
                 : operation.pending
                   ? `${operation.pending.title}前，请完成一次身份验证，以保护账户安全。`
@@ -1128,10 +1125,7 @@ export default function SecurityWorkspace({
             failureNotice="身份未确认，请重新验证。"
             requiredMethod={operation.pending?.method ?? "preferred"}
             confirmed={() => {
-              if (
-                (operation.pending?.purpose ?? dialog.purpose) ===
-                "account_metadata"
-              )
+              if (confirmationPurpose === "account_metadata")
                 refreshVerification();
               if (operation.pending) void operation.confirm();
               else {
