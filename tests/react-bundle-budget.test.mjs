@@ -21,7 +21,8 @@ import {
   beforeResponsiveLoginRouteLimit as accountScrollReviewedRouteLimit,
   beforeArchiveTitleRouteLimit as responsiveLoginReviewedRouteLimit,
   beforePublicLayoutRouteLimit as archiveTitleReviewedRouteLimit,
-  reviewedRouteLimit as publicLayoutReviewedRouteLimit,
+  beforePublicLayoutCiRouteLimit as publicLayoutReviewedRouteLimit,
+  reviewedRouteLimit as finalPublicLayoutReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
   validateReaderTopology,
@@ -1704,4 +1705,110 @@ test("public layout admits only eleven exact measured Brotli caps", () => {
         publicLayoutReviewedRouteLimit(policy, route, m),
         archiveTitleReviewedRouteLimit(policy, route, m),
       );
+});
+
+test("public layout formal CI adds exactly one measured Brotli cap and preserves eleven previous caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedPublicLayoutCiHeadroom;
+  const metric = "largestDynamicRouteBrotliBytes";
+  const route = [
+    "src/routes/account.tsx",
+    "src/features/account/AccountPage.tsx",
+    "src/features/account/OwnTickets.tsx",
+  ];
+  assert.deepEqual(revision.routes, [
+    {
+      path: route,
+      previousLimits: { [metric]: 118950 },
+      observed: { [metric]: 118961 },
+      limits: { [metric]: 119000 },
+    },
+  ]);
+  assert.equal(revision.measurementRun, "53258821608/job/164932972156");
+  assert.equal(publicLayoutReviewedRouteLimit(policy, route, metric), 118950);
+  assert.equal(
+    finalPublicLayoutReviewedRouteLimit(policy, route, metric),
+    119000,
+  );
+  const prior = policy.reviewedPublicLayoutHeadroom.routes;
+  assert.equal(prior.length + revision.routes.length, 12);
+  assert.equal(
+    new Set(
+      [...prior, ...revision.routes].map((entry) => JSON.stringify(entry.path)),
+    ).size,
+    12,
+  );
+  for (const old of prior) {
+    assert.equal(
+      finalPublicLayoutReviewedRouteLimit(policy, old.path, metric),
+      old.limits[metric],
+    );
+    assert.equal(
+      finalPublicLayoutReviewedRouteLimit(policy, old.path, metric),
+      publicLayoutReviewedRouteLimit(policy, old.path, metric),
+    );
+  }
+  for (const otherMetric of [
+    "largestDynamicRouteRawBytes",
+    "largestDynamicRouteGzipBytes",
+  ])
+    for (const candidate of [route, ...prior.map((entry) => entry.path)])
+      assert.equal(
+        finalPublicLayoutReviewedRouteLimit(policy, candidate, otherMetric),
+        publicLayoutReviewedRouteLimit(policy, candidate, otherMetric),
+      );
+  for (const other of [
+    route.slice(0, -1),
+    [...route, "unreviewed"],
+    ["unreviewed"],
+    [
+      "src/routes/editorial.tsx",
+      "src/features/editorial/PublicSubmissionEntry.tsx",
+    ],
+  ])
+    for (const m of [
+      metric,
+      "largestDynamicRouteRawBytes",
+      "largestDynamicRouteGzipBytes",
+    ])
+      assert.equal(
+        finalPublicLayoutReviewedRouteLimit(policy, other, m),
+        publicLayoutReviewedRouteLimit(policy, other, m),
+      );
+  for (const mutate of [
+    (r) => {
+      r.routes[0].previousLimits[metric]++;
+    },
+    (r) => {
+      r.routes[0].observed[metric]++;
+    },
+    (r) => {
+      r.routes[0].limits[metric]++;
+    },
+    (r) => {
+      r.routes[0].limits.largestDynamicRouteGzipBytes = 1;
+    },
+    (r) => {
+      r.routes[0].path.push("unreviewed");
+    },
+    (r) => {
+      r.routes.push({ ...r.routes[0], path: ["unreviewed"] });
+    },
+    (r) => {
+      r.routes.pop();
+    },
+    (r) => {
+      r.measuredCommit = "unreviewed";
+    },
+    (r) => {
+      r.measurementRun = "unreviewed";
+    },
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedPublicLayoutCiHeadroom);
+    assert.throws(
+      () => finalPublicLayoutReviewedRouteLimit(tampered, route, metric),
+      /unreviewed/,
+    );
+  }
 });

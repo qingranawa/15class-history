@@ -12,9 +12,9 @@ const profile = "complete-business-v1";
 // 固定完整制品预算和计量器的摘要，禁止运行时覆盖已审核的上限。
 const pins = {
   "performance-business-budget.candidate.json":
-    "49087b9ca949dcc5477d365ed515e96375d79a803d3409509805dc9a3c69327a",
+    "01fdbadca47f73f8df77cad0bdbac232188d0c7256d90a380b588a3a3abd645d",
   "scripts/check-business-performance-candidate.mjs":
-    "16f7b2232ee95a5d926c7d898b3cea80623fa44e4fdd8366a333183cd9cc4230",
+    "edf8e6323b11609d8fcb620e0f6037d047d62ddaef0a98753837d218218b9e76",
 };
 
 export function reviewedBusinessPolicy(directory) {

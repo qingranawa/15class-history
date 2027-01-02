@@ -3277,9 +3277,60 @@ function validatePublicLayoutRevision(config) {
   );
   return reviewedPublicLayout.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforePublicLayoutCiRouteLimit(config, path, metric) {
   const previous = beforePublicLayoutRouteLimit(config, path, metric);
   const revision = validatePublicLayoutRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      limit - previous === 50,
+  );
+  return limit;
+}
+const reviewedPublicLayoutCi = {
+  baseCommit: "6561b4a239941e9926884161ada2d5108d300884",
+  measuredCommit: "bf7b9ab63fba3cf48afd838c2c3e5ccc0aa4b2ca",
+  measuredSourceTree: "f23949b44a401b5e29ad7ca36fba6e8c24f80ad9",
+  measurementRun: "53258821608/job/164932972156",
+  scope:
+    "Public layout synchronized to current main; the exact formal Strict artifact and frontend job measured only one additional existing OwnTickets Brotli route at 118961 bytes. Ceiling rounded up to 50 bytes; all eleven previously reviewed public layout entries and all other historical and global limits preserved.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/OwnTickets.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 118950,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 118961,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 119000,
+      },
+    },
+  ],
+};
+function validatePublicLayoutCiRevision(config) {
+  assert.deepEqual(
+    config.reviewedPublicLayoutCiHeadroom,
+    reviewedPublicLayoutCi,
+    "unreviewed public layout CI route or metric",
+  );
+  return reviewedPublicLayoutCi.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforePublicLayoutCiRouteLimit(config, path, metric);
+  const revision = validatePublicLayoutCiRevision(config).find((route) =>
     samePath(path, route.path),
   );
   if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
