@@ -2960,9 +2960,83 @@ function validateResponsiveLoginRevision(config) {
   );
   return reviewedResponsiveLogin.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforeArchiveTitleRouteLimit(config, path, metric) {
   const previous = beforeResponsiveLoginRouteLimit(config, path, metric);
   const revision = validateResponsiveLoginRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      limit - previous <= 50,
+  );
+  return limit;
+}
+const reviewedArchiveTitle = {
+  baseCommit: "194e3ed721a93f11ef2b2dce14220ee683bbde14",
+  measuredSourceTree: "890b00bf31a18588aefc2ba0e7e879294c333082",
+  productManifestSha256:
+    "c7c7f0f44752042f51d52c8ee511af367d50bb3a9dc739d52817b33615a66533",
+  scope:
+    "Mirrored archive timeline titles; Node 24.24.0 actual locked local artifact measurement of two existing deferred route gzip metrics. Only the ceiling rounded up to 50 bytes; all historical, generic and other limits unchanged.",
+  routes: [
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationForm.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+        "node_modules/@simplewebauthn/browser/esm/index.js",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 144450,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 144454,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 144500,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/RecordWorkspace.tsx",
+        "src/features/editorial/RecordDetails.tsx",
+        "src/features/editorial/PublicationReauth.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 136700,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 136707,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 136750,
+      },
+    },
+  ],
+};
+function validateArchiveTitleRevision(config) {
+  assert.deepEqual(
+    config.reviewedArchiveTitleHeadroom,
+    reviewedArchiveTitle,
+    "unreviewed archive title route or metric",
+  );
+  return reviewedArchiveTitle.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeArchiveTitleRouteLimit(config, path, metric);
+  const revision = validateArchiveTitleRevision(config).find((route) =>
     samePath(path, route.path),
   );
   if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
@@ -3052,6 +3126,16 @@ function check(evidenceSource) {
   );
   const routes = report.dynamicRoutes;
   const entries = new Set(routes.map((route) => route.entry));
+  for (const reviewed of validateArchiveTitleRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed archive title route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
   for (const reviewed of validateResponsiveLoginRevision(config)) {
     assert.equal(
       routes.filter((route) =>

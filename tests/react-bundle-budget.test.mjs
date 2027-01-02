@@ -19,7 +19,8 @@ import {
   beforeSessionPerformanceRouteLimit as jointVisualReviewedRouteLimit,
   beforeAccountScrollRouteLimit as sessionPerformanceReviewedRouteLimit,
   beforeResponsiveLoginRouteLimit as accountScrollReviewedRouteLimit,
-  reviewedRouteLimit as responsiveLoginReviewedRouteLimit,
+  beforeArchiveTitleRouteLimit as responsiveLoginReviewedRouteLimit,
+  reviewedRouteLimit as archiveTitleReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -1363,4 +1364,66 @@ test("responsive login admits only two measured Brotli caps", () => {
       responsiveLoginReviewedRouteLimit(policy, route, metric),
       accountScrollReviewedRouteLimit(policy, route, metric),
     );
+});
+
+test("archive title admits only two measured gzip caps", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedArchiveTitleHeadroom;
+  const metric = "largestDynamicRouteGzipBytes";
+  assert.equal(revision.routes.length, 2);
+  const expected = [
+    [144450, 144454, 144500],
+    [136700, 136707, 136750],
+  ];
+  for (const [index, route] of revision.routes.entries()) {
+    assert.deepEqual(
+      [
+        route.previousLimits[metric],
+        route.observed[metric],
+        route.limits[metric],
+      ],
+      expected[index],
+    );
+    assert.equal(
+      responsiveLoginReviewedRouteLimit(policy, route.path, metric),
+      expected[index][0],
+    );
+    assert.equal(
+      archiveTitleReviewedRouteLimit(policy, route.path, metric),
+      expected[index][2],
+    );
+    for (const field of ["previousLimits", "observed", "limits"]) {
+      const tampered = structuredClone(policy);
+      tampered.reviewedArchiveTitleHeadroom.routes[index][field][metric]++;
+      assert.throws(
+        () => archiveTitleReviewedRouteLimit(tampered, route.path, metric),
+        /unreviewed/,
+      );
+    }
+    for (const other of [
+      "largestDynamicRouteRawBytes",
+      "largestDynamicRouteBrotliBytes",
+    ])
+      assert.equal(
+        archiveTitleReviewedRouteLimit(policy, route.path, other),
+        responsiveLoginReviewedRouteLimit(policy, route.path, other),
+      );
+  }
+  for (const route of [
+    ["unrelated"],
+    [...revision.routes[0].path, "unrelated"],
+  ])
+    assert.equal(
+      archiveTitleReviewedRouteLimit(policy, route, metric),
+      responsiveLoginReviewedRouteLimit(policy, route, metric),
+    );
+  const tampered = structuredClone(policy);
+  tampered.reviewedArchiveTitleHeadroom.routes.push({
+    ...revision.routes[0],
+    path: ["unrelated"],
+  });
+  assert.throws(
+    () => archiveTitleReviewedRouteLimit(tampered, ["unrelated"], metric),
+    /unreviewed/,
+  );
 });
