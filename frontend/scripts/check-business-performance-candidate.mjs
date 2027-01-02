@@ -2751,7 +2751,7 @@ function validateJointVisualRevision(config) {
   );
   return revision.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforeSessionPerformanceRouteLimit(config, path, metric) {
   const previous = beforeJointVisualRouteLimit(config, path, metric);
   const revision = validateJointVisualRevision(config).find((route) =>
     samePath(path, route.path),
@@ -2770,6 +2770,63 @@ export function reviewedRouteLimit(config, path, metric) {
   return limit;
 }
 
+const reviewedSessionPerformance = {
+  baseCommit: "9dd2ac26cf92a2238b60506e64cf7af59b15cdfa",
+  measuredSourceTree: "2d9afcbb172fe6234abc57a0dc2384574be0ab19",
+  productManifestSha256:
+    "2f822a0b01757dc73a8570a814a5be0997489b765d6d785582450153c0b9bcc5",
+  scope:
+    "Authentication request and render continuity performance candidate; Node24.24.0 actual measurement of precisely one existing deferred TOTP QR route, gzip and Brotli only. Other and historical caps preserved.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/security/SecurityWorkspace.tsx",
+        "src/features/account/security/TotpQr.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteGzipBytes: 135700,
+        largestDynamicRouteBrotliBytes: 118950,
+      },
+      observed: {
+        largestDynamicRouteGzipBytes: 135784,
+        largestDynamicRouteBrotliBytes: 118971,
+      },
+      limits: {
+        largestDynamicRouteGzipBytes: 135800,
+        largestDynamicRouteBrotliBytes: 119000,
+      },
+    },
+  ],
+};
+function validateSessionPerformanceRevision(config) {
+  const revision = config.reviewedSessionPerformanceHeadroom;
+  assert.deepEqual(
+    revision,
+    reviewedSessionPerformance,
+    "unreviewed session performance route or metric",
+  );
+  return revision.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeSessionPerformanceRouteLimit(config, path, metric);
+  const revision = validateSessionPerformanceRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit - previous <= 100 &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      (limit - previous) / previous < 0.001,
+  );
+  return limit;
+}
 function check(evidenceSource) {
   const config = readJson(candidateFile);
   assert.equal(config.schemaVersion, 1);
@@ -2845,6 +2902,17 @@ function check(evidenceSource) {
   );
   const routes = report.dynamicRoutes;
   const entries = new Set(routes.map((route) => route.entry));
+  for (const reviewed of validateSessionPerformanceRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed session performance route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
+
   for (const reviewed of validateJointVisualRevision(config)) {
     assert.equal(
       routes.filter((route) =>

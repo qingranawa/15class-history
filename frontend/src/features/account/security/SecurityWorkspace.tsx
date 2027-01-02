@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod/mini";
 import { useSearchParams } from "react-router";
 import { Fingerprint, Monitor, ShieldCheck, Clock3 } from "lucide-react";
@@ -31,6 +31,7 @@ import RecentAuthenticationForm from "./RecentAuthenticationForm";
 import {
   SecurityWorkspaceLayout,
   SecurityRow as Row,
+  securityViewFromSearch,
 } from "./SecurityWorkspaceLayout";
 import { useSensitiveOperation } from "./use-sensitive-operation";
 const Qr = lazy(() => import("./TotpQr"));
@@ -163,6 +164,7 @@ export default function SecurityWorkspace({
   passwordPanel: ReactNode;
 }) {
   const { request, snapshot, signOut } = useSession();
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["auth-security", snapshot.identity?.id, snapshot.epoch],
     queryFn: ({ signal }) =>
@@ -194,6 +196,7 @@ export default function SecurityWorkspace({
     [oldEmailTx, setOldEmailTx] = useState<string | null>(null),
     [cursor, setCursor] = useState("");
   const [searchParams] = useSearchParams();
+  const view = securityViewFromSearch(searchParams);
   const scope = snapshot.identity
     ? `${snapshot.identity.id}:${snapshot.epoch}:${searchParams.get("security") ?? ""}`
     : null;
@@ -218,7 +221,7 @@ export default function SecurityWorkspace({
     queryKey: [...baseKey, "passkeys"],
     queryFn: ({ signal }) =>
       request!("/api/auth/passkeys", passkeysSchema, { signal }),
-    enabled: !!request && !!enabled?.passkey,
+    enabled: !!request && !!enabled?.passkey && view === "passkeys",
     retry: false,
     gcTime: 0,
   });
@@ -226,7 +229,7 @@ export default function SecurityWorkspace({
     queryKey: [...baseKey, "sessions"],
     queryFn: ({ signal }) =>
       request!("/api/auth/sessions", sessionsSchema, { signal }),
-    enabled: !!request && !!query.data,
+    enabled: !!request && !!query.data && view === "sessions",
     retry: false,
     gcTime: 0,
   });
@@ -234,7 +237,7 @@ export default function SecurityWorkspace({
     queryKey: [...baseKey, "trusted"],
     queryFn: ({ signal }) =>
       request!("/api/auth/trusted-devices", trustedSchema, { signal }),
-    enabled: !!request && !!query.data,
+    enabled: !!request && !!query.data && view === "trusted",
     retry: false,
     gcTime: 0,
   });
@@ -242,7 +245,13 @@ export default function SecurityWorkspace({
     queryKey: [...baseKey, "social"],
     queryFn: ({ signal }) =>
       request!("/api/auth/social/accounts", socialSchema, { signal }),
-    enabled: !!request && !!query.data && !voluntary,
+    // Without configured providers, older linked accounts must still remain
+    // discoverable. In the ordinary voluntary stage this request is absent.
+    enabled:
+      !!request &&
+      !!query.data &&
+      !voluntary &&
+      (view === "social" || enabled?.socialProviders.length === 0),
     retry: false,
     gcTime: 0,
   });
@@ -255,7 +264,7 @@ export default function SecurityWorkspace({
         eventsSchema,
         { signal },
       ),
-    enabled: !!request && !!query.data,
+    enabled: !!request && !!query.data && view === "activity",
     retry: false,
     gcTime: 0,
   });
@@ -271,14 +280,50 @@ export default function SecurityWorkspace({
     setEmailStep(null);
     setOldEmailTx(null);
   }
-  async function refresh() {
+  async function refresh(action: ActionDialog) {
+    // Invalidate only the display data affected by the completed mutation.
+    // Disabled detail queries remain invalidated and fetch when opened. Every
+    // mutation and recent proof still goes through the live server request.
+    const domains = ["events"];
+    let summary = false;
+    switch (action.kind) {
+      case "passkey":
+        summary = true;
+        domains.push("passkeys");
+        break;
+      case "rename":
+        domains.push("passkeys");
+        break;
+      case "device":
+        domains.push("trusted");
+        break;
+      case "totp":
+      case "totp-disable":
+      case "recovery":
+      case "email":
+        summary = true;
+        break;
+      case "delete":
+        if (action.path?.startsWith("/api/auth/passkeys/")) {
+          summary = true;
+          domains.push("passkeys");
+        } else if (action.path?.startsWith("/api/auth/sessions/")) {
+          domains.push("sessions", "trusted");
+        } else if (action.path?.startsWith("/api/auth/trusted-devices/")) {
+          domains.push("trusted");
+        } else if (action.path?.startsWith("/api/auth/social/accounts/")) {
+          summary = true;
+          domains.push("social");
+        }
+        break;
+    }
     await Promise.allSettled([
-      query.refetch(),
-      sessions.refetch(),
-      trusted.refetch(),
-      ...(!voluntary ? [social.refetch()] : []),
-      events.refetch(),
-      ...(enabled?.passkey ? [passkeys.refetch()] : []),
+      ...(summary ? [query.refetch()] : []),
+      ...domains.map((domain) =>
+        queryClient.invalidateQueries({
+          queryKey: [...baseKey, domain],
+        }),
+      ),
     ]);
   }
   function cancel() {
@@ -376,7 +421,7 @@ export default function SecurityWorkspace({
               id: result.item.id,
               name: result.item.name,
             });
-            await refresh();
+            await refresh(action);
             return;
           }
           case "rename":
@@ -428,7 +473,7 @@ export default function SecurityWorkspace({
             setSetup(null);
             setCodes(result.recoveryCodes);
             if (result.reloginRequired) setReloginAfterCodes(true);
-            else await refresh();
+            else await refresh(action);
             return;
           }
           case "totp-disable": {
@@ -453,7 +498,7 @@ export default function SecurityWorkspace({
             );
             check();
             setCodes(result.recoveryCodes);
-            await refresh();
+            await refresh(action);
             return;
           }
           case "delete": {
@@ -531,7 +576,7 @@ export default function SecurityWorkspace({
         }
         check();
         open(null);
-        await refresh();
+        await refresh(action);
         setNotice("操作已完成。");
       },
     });
@@ -540,6 +585,7 @@ export default function SecurityWorkspace({
     state: {
       isError: boolean;
       isLoading: boolean;
+      isFetching: boolean;
       data?: { items: T[] } | undefined;
       refetch: () => Promise<unknown>;
     },
@@ -554,7 +600,7 @@ export default function SecurityWorkspace({
           }}
         />
       );
-    if (state.isLoading || !state.data)
+    if (state.isLoading || state.isFetching || !state.data)
       return <LoadingState label="正在加载" />;
     return state.data.items.length ? (
       list(state.data.items.map(render))
@@ -619,22 +665,12 @@ export default function SecurityWorkspace({
               (social.data?.items.length ?? 0) > 0)
               ? {
                   social: {
-                    status: social.data
-                      ? social.data.items.length + " 个已关联"
-                      : "读取中",
+                    status: "查看账户",
                   },
                 }
               : {}),
-            sessions: {
-              status: sessions.data
-                ? sessions.data.items.length + " 个会话"
-                : "读取会话",
-            },
-            trusted: {
-              status: trusted.data
-                ? trusted.data.items.length + " 台设备"
-                : "读取设备",
-            },
+            sessions: { status: "查看会话" },
+            trusted: { status: "查看设备" },
             activity: { status: "查看记录" },
           }}
           introAction={
@@ -870,7 +906,7 @@ export default function SecurityWorkspace({
                 heading="登录设备与会话"
                 description="查看真实有效的会话；未知设备或不再使用的会话可以注销。"
               >
-                {sessions.data?.legacySessionNotice && (
+                {!sessions.isFetching && sessions.data?.legacySessionNotice && (
                   <p className="account-secondary">
                     {sessions.data.legacySessionNotice}
                   </p>
@@ -907,20 +943,21 @@ export default function SecurityWorkspace({
                     </Button>
                   </Row>
                 ))}
-                {!!sessions.data?.items.some((item) => !item.current) && (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      open({
-                        kind: "delete",
-                        title: "注销其他全部会话",
-                        path: "/api/auth/sessions/revoke-others",
-                      })
-                    }
-                  >
-                    注销其他会话
-                  </Button>
-                )}
+                {!sessions.isFetching &&
+                  !!sessions.data?.items.some((item) => !item.current) && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        open({
+                          kind: "delete",
+                          title: "注销其他全部会话",
+                          path: "/api/auth/sessions/revoke-others",
+                        })
+                      }
+                    >
+                      注销其他会话
+                    </Button>
+                  )}
               </Panel>
             ),
             trusted: (
@@ -954,7 +991,7 @@ export default function SecurityWorkspace({
                     </Button>
                   </Row>
                 ))}
-                {trusted.data && (
+                {!trusted.isFetching && trusted.data && (
                   <Button
                     variant="outline"
                     onClick={() =>
@@ -990,7 +1027,7 @@ export default function SecurityWorkspace({
                       .join(" · ")}
                   />
                 ))}
-                {events.data?.nextCursor && (
+                {!events.isFetching && events.data?.nextCursor && (
                   <Button
                     variant="outline"
                     onClick={() => setCursor(events.data.nextCursor!)}

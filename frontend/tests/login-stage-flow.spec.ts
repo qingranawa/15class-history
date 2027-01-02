@@ -47,9 +47,13 @@ for (const backend of ["Worker", "Pages"] as const) {
         set.run("open", "auth_voluntary_totp_enrollment");
         DB.database
           .prepare(
-            "INSERT INTO users(id,username,password_hash,role) VALUES(81,'synthetic_ordinary',?,'user'),(82,'synthetic_recovery',?,'user')",
+            "INSERT INTO users(id,username,password_hash,role) VALUES(81,'synthetic_ordinary',?,'user'),(82,'synthetic_recovery',?,'user'),(83,'synthetic_password',?,'user')",
           )
-          .run(await hashPassword(password), await hashPassword(password));
+          .run(
+            await hashPassword(password),
+            await hashPassword(password),
+            await hashPassword(password),
+          );
         for (const id of [81, 82])
           DB.database
             .prepare(
@@ -130,6 +134,16 @@ for (const backend of ["Worker", "Pages"] as const) {
             });
           },
         );
+        let pendingModuleRequestedAt: number | undefined;
+        let loginRespondedAt: number | undefined;
+        page.on("request", (request) => {
+          if (new URL(request.url()).pathname.includes("PendingFactor"))
+            pendingModuleRequestedAt ??= performance.now();
+        });
+        page.on("response", (response) => {
+          if (new URL(response.url()).pathname === "/api/auth/login")
+            loginRespondedAt ??= performance.now();
+        });
         await page.emulateMedia({
           colorScheme: backend === "Worker" ? "dark" : "light",
         });
@@ -146,6 +160,10 @@ for (const backend of ["Worker", "Pages"] as const) {
           page.getByRole("heading", { name: "两步验证" }),
         ).toBeVisible();
         await expect(page.getByText("账户密码已验证")).toBeVisible();
+        expect(pendingModuleRequestedAt).toBeDefined();
+        expect(loginRespondedAt).toBeDefined();
+        // Only code is loaded in parallel with the actual password request.
+        expect(pendingModuleRequestedAt!).toBeLessThan(loginRespondedAt!);
         await expect(page.getByText("步骤 2 / 2")).toBeVisible();
         await expect(page.locator(".editorial-auth__brand")).toHaveCount(0);
         const codeInput = page.getByLabel("动态验证码", { exact: true });
@@ -243,11 +261,51 @@ for (const backend of ["Worker", "Pages"] as const) {
         await page.getByRole("button", { name: "验证并登录" }).click();
         await expect(page.getByRole("alert")).toContainText("验证未完成");
         expect(cookies.has("__Host-history-session")).toBe(false);
+        const browserRequests: string[] = [];
+        let documentRequests = 0;
+        page.on("request", (request) => {
+          if (request.resourceType() === "document") documentRequests++;
+          const path = new URL(request.url()).pathname;
+          if (path.startsWith("/api/auth/")) browserRequests.push(path);
+        });
         await page.getByLabel("动态验证码", { exact: true }).fill(valid);
         await page.getByRole("button", { name: "验证并登录" }).click();
         await expect(page).toHaveURL(/\/account/);
+        await expect(
+          page.getByRole("heading", { name: "个人事务中心", exact: true }),
+        ).toBeVisible();
         expect(cookies.has("__Host-history-session")).toBe(true);
         expect((await dispatch("/api/auth/me", "GET")).status).toBe(200);
+        // Site navigation reuses only the freshly verified, epoch-bound identity.
+        expect(documentRequests).toBe(0);
+        expect(
+          browserRequests.filter((path) => path === "/api/auth/me"),
+        ).toHaveLength(1);
+        await page.setViewportSize({ width: 1440, height: 900 });
+        browserRequests.length = 0;
+        await page
+          .getByRole("navigation", { name: "个人事务分类" })
+          .getByRole("link", { name: /账户安全/ })
+          .click();
+        await expect(page.locator(".security-directory")).toBeVisible();
+        await expect(page.getByText("查看会话", { exact: true })).toBeVisible();
+        await expect(page.getByText("查看设备", { exact: true })).toBeVisible();
+        expect(browserRequests).toEqual(["/api/auth/security"]);
+        browserRequests.length = 0;
+        await page.locator('[data-security-view="sessions"]').click();
+        await expect(page.locator(".security-detail")).toBeVisible();
+        await expect
+          .poll(() => browserRequests)
+          .toEqual(["/api/auth/sessions"]);
+        browserRequests.length = 0;
+        await page.goBack();
+        await expect(page.locator(".security-directory")).toBeVisible();
+        expect(browserRequests).toEqual([]);
+        await page.locator('[data-security-view="trusted"]').click();
+        await expect(page.locator(".security-detail")).toBeVisible();
+        await expect
+          .poll(() => browserRequests)
+          .toEqual(["/api/auth/trusted-devices"]);
 
         cookies.clear();
         await page.goto("/login?redirect=/account");
@@ -313,6 +371,34 @@ for (const backend of ["Worker", "Pages"] as const) {
           page.getByRole("button", { name: "登录账户", exact: true }),
         ).toBeVisible();
         expect(cookies.has("__Host-history-session")).toBe(false);
+
+        // A separate legacy password-only account also gets one actual server
+        // identity check, without a document reload or any previous identity.
+        browserRequests.length = 0;
+        documentRequests = 0;
+        await page
+          .getByLabel("用户名", { exact: true })
+          .fill("synthetic_password");
+        await page.getByLabel("密码", { exact: true }).fill(password);
+        await page
+          .getByRole("button", { name: "登录账户", exact: true })
+          .click();
+        await expect(page).toHaveURL(/\/account/);
+        await expect(
+          page
+            .getByRole("navigation", { name: "个人事务分类" })
+            .getByText("synthetic_password", { exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByText("synthetic_ordinary", { exact: true }),
+        ).toHaveCount(0);
+        await expect(
+          page.getByText("synthetic_recovery", { exact: true }),
+        ).toHaveCount(0);
+        expect(documentRequests).toBe(0);
+        expect(
+          browserRequests.filter((path) => path === "/api/auth/me"),
+        ).toHaveLength(1);
       } finally {
         DB.close();
       }

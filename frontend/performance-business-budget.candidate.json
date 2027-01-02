@@ -2473,5 +2473,33 @@
         }
       }
     ]
+  },
+  "reviewedSessionPerformanceHeadroom": {
+    "baseCommit": "9dd2ac26cf92a2238b60506e64cf7af59b15cdfa",
+    "measuredSourceTree": "2d9afcbb172fe6234abc57a0dc2384574be0ab19",
+    "productManifestSha256": "2f822a0b01757dc73a8570a814a5be0997489b765d6d785582450153c0b9bcc5",
+    "scope": "Authentication request and render continuity performance candidate; Node24.24.0 actual measurement of precisely one existing deferred TOTP QR route, gzip and Brotli only. Other and historical caps preserved.",
+    "routes": [
+      {
+        "path": [
+          "src/routes/account.tsx",
+          "src/features/account/AccountPage.tsx",
+          "src/features/account/security/SecurityWorkspace.tsx",
+          "src/features/account/security/TotpQr.tsx"
+        ],
+        "previousLimits": {
+          "largestDynamicRouteGzipBytes": 135700,
+          "largestDynamicRouteBrotliBytes": 118950
+        },
+        "observed": {
+          "largestDynamicRouteGzipBytes": 135784,
+          "largestDynamicRouteBrotliBytes": 118971
+        },
+        "limits": {
+          "largestDynamicRouteGzipBytes": 135800,
+          "largestDynamicRouteBrotliBytes": 119000
+        }
+      }
+    ]
   }
 }

@@ -338,7 +338,9 @@ for (const target of ["worker", "pages"])
       await page
         .locator('input[name="code"]')
         .fill(await generate({ secret: totpSecret }));
-      await page.getByRole("button", { name: "继续验证", exact: true }).click();
+      await page
+        .getByRole("button", { name: "验证并登录", exact: true })
+        .click();
       await page.waitForURL((url) => url.pathname !== "/login");
       assert.equal(
         seen.filter((v) => v[0] === "/api/auth/mfa/totp/verify" && v[2] === 200)

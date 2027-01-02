@@ -18,8 +18,7 @@ import {
   randomSecret,
   authPolicyEnforced,
   centralSessionActive,
-  voluntaryPasskeyStage,
-  voluntaryTotpStage,
+  readAuthStageConfiguration,
   passkeyCredentialStage,
   sameOriginMutation,
 } from "./session-store.js";
@@ -29,6 +28,7 @@ import {
 } from "./transactions.js";
 import { recordSecurityEvent } from "./security-events.js";
 import { passwordKdfApproved } from "./password-kdf.js";
+import { keyConfigured } from "./factor-primitives.js";
 const now = () => Math.floor(Date.now() / 1000);
 const pendingCookie = "__Host-history-auth-pending";
 const enrollmentCookie = "__Host-history-auth-enrollment";
@@ -141,15 +141,17 @@ export async function canRevokeAuthenticationMethod(
   );
 }
 export async function getAuthCapabilities(env, request) {
-  const passwordPolicy = await authPolicyEnforced(env);
-  const voluntary = passwordPolicy
-    ? { active: false, enrollmentOpen: false }
-    : await voluntaryPasskeyStage(env);
-  const voluntaryTotp = await voluntaryTotpStage(env);
+  // A capability response is informational. All mutations still perform their
+  // own independent, fresh checks; this snapshot never authorizes an action.
+  const {
+    passwordPolicy,
+    voluntaryPasskeys: voluntary,
+    voluntaryTotp,
+    passkey: phase,
+  } = await readAuthStageConfiguration(env);
   const active = passwordPolicy || voluntary.active || voluntaryTotp.active;
-  const voluntaryTotpAvailable =
-    voluntaryTotp.active && (await totpRecoveryAvailable(env, "voluntary"));
-  const phase = await passkeyCredentialStage(env);
+  const voluntaryTotpAvailable = voluntaryTotp.active && keyConfigured(env);
+  const blocklistReady = passwordPolicy && (await passwordBlocklistReady(env));
   const passkeyAvailable = phase.available;
   const passkeyRegistration = phase.enrollmentOpen;
   const origin = request ? new URL(request.url).origin : "";
@@ -163,11 +165,9 @@ export async function getAuthCapabilities(env, request) {
     passwordKdfApproved: passwordKdfApproved(env),
     passwordMinLength: passwordPolicy ? 15 : 6,
     passwordMaxLength: passwordPolicy ? 128 : null,
-    passwordBlocklistReady:
-      passwordPolicy && (await passwordBlocklistReady(env)),
+    passwordBlocklistReady: blocklistReady,
     passwordWriteEnabled:
-      !passwordPolicy ||
-      (passwordKdfApproved(env) && (await passwordBlocklistReady(env))),
+      !passwordPolicy || (passwordKdfApproved(env) && blocklistReady),
     passkey:
       active && passkeyAvailable && origin === "https://history.qingran.vip",
     voluntaryPasskeys: phase.scope === "voluntary",
