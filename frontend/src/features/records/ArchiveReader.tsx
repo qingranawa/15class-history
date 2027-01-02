@@ -332,21 +332,23 @@ export function ArchiveReader({
               ) : undefined
             }
           />
-          <Suspense fallback={<LoadingState label="正在加载人物" />}>
-            <RecordPeople detail={result} />
-          </Suspense>
-          <RecordRelations id={result.record.id} />
-          {result.record.access_level === 0 && (
-            <Suspense fallback={null}>
-              <ShareRecord key={`${snapshot.epoch}:${id}`} recordId={id} />
+          <div className="archive-reader-supplements">
+            <Suspense fallback={<LoadingState label="正在加载人物" />}>
+              <RecordPeople detail={result} />
             </Suspense>
-          )}
-          <Suspense fallback={null}>
-            <OnlineComments
-              key={`${snapshot.epoch}:${id}:${query.dataUpdatedAt}`}
-              detail={result}
-            />
-          </Suspense>
+            <RecordRelations id={result.record.id} />
+            {result.record.access_level === 0 && (
+              <Suspense fallback={null}>
+                <ShareRecord key={`${snapshot.epoch}:${id}`} recordId={id} />
+              </Suspense>
+            )}
+            <Suspense fallback={null}>
+              <OnlineComments
+                key={`${snapshot.epoch}:${id}:${query.dataUpdatedAt}`}
+                detail={result}
+              />
+            </Suspense>
+          </div>
           <NeighborNavigation
             currentId={id}
             previousId={previousId}

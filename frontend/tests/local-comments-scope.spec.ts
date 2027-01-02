@@ -211,7 +211,7 @@ test("online comments use verified public scope, approved identity, consent, ser
   );
   const visit = () => page.goto(baseURL + "/?view=zhengshi&readingRecord=1");
   const comments = page.getByRole("region", { name: "雁过留声" });
-  const body = comments.getByLabel("评论内容");
+  const body = page.locator("textarea[name=comment]");
   await page.setViewportSize({ width: 1440, height: 900 });
   await visit();
   await expect(comments.getByText(publicItem.text)).toBeVisible({
@@ -227,18 +227,41 @@ test("online comments use verified public scope, approved identity, consent, ser
   await expect(comments.getByText("合成告知：仅本项处理。")).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(comments.getByText("合成告知：仅本项处理。")).toBeHidden();
-  await comments.getByLabel("未满十四周岁或暂不确认").check();
+  await expect(comments.getByText("提交前确认")).toHaveCount(0);
+  await comments.screenshot({ path: info.outputPath("comments-initial.png") });
+  await comments.getByRole("button", { name: "发布评论" }).click();
+  const confirmation = page.getByRole("dialog", { name: "评论提交资格" });
+  await expect(confirmation).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirmation).toBeHidden();
+  await expect(comments).toBeVisible();
+  expect(posts).toBe(0);
+  await comments.getByRole("button", { name: "发布评论" }).click();
+  await confirmation.getByLabel("未满十四周岁或暂不确认").check();
   await expect(body).toBeDisabled();
   expect(posts).toBe(0);
-  await comments.getByLabel("已满十四周岁").check();
+  await expect(
+    confirmation.getByRole("button", { name: "继续填写" }),
+  ).toBeDisabled();
+  await confirmation.getByRole("button", { name: "取消" }).click();
+  await expect(confirmation).toBeHidden();
+  expect(posts).toBe(0);
+  await comments.getByRole("button", { name: "发布评论" }).click();
+  await confirmation.getByLabel("已满十四周岁").check();
   await expect(body).toBeDisabled();
-  await comments.getByLabel("已阅读并同意本次评论信息处理说明").check();
+  await confirmation.getByLabel("已阅读并同意本次评论信息处理说明").check();
+  await confirmation.screenshot({
+    path: info.outputPath("comments-confirmation.png"),
+  });
+  await confirmation.getByRole("button", { name: "继续填写" }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(body).toBeFocused();
   await expect(body).toBeVisible();
   await expect(body).toBeEnabled();
   await expect(comments.getByLabel("署名")).toHaveCount(0);
   await expect(comments.getByText(/署名由服务端生成/)).toBeVisible();
   await expect(comments.getByText("不应作为署名的真实账户")).toHaveCount(0);
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
@@ -248,11 +271,31 @@ test("online comments use verified public scope, approved identity, consent, ser
           Array.from(node.querySelectorAll("input,textarea,button")).map(
             (el) => {
               const r = el.getBoundingClientRect();
-              return { height: r.height, right: r.right, left: r.left };
+              return {
+                height: r.height,
+                right: r.right,
+                left: r.left,
+                top: r.top,
+              };
             },
           ),
         );
       expect(boxes.map((box) => box.height)).toEqual([44, 44]);
+      expect(Math.abs(boxes[0].top - boxes[1].top)).toBeLessThanOrEqual(1);
+      const personBounds = await page
+        .getByRole("region", { name: "本卷相关人物" })
+        .boundingBox();
+      const commentBounds = await comments.boundingBox();
+      expect(Math.abs(personBounds!.x - commentBounds!.x)).toBeLessThanOrEqual(
+        1,
+      );
+      expect(
+        Math.abs(personBounds!.width - commentBounds!.width),
+      ).toBeLessThanOrEqual(1);
+      console.log(
+        "COMMENT_GRID",
+        JSON.stringify({ width, theme, personBounds, commentBounds, boxes }),
+      );
       expect(boxes.every((box) => box.right <= width && box.left >= 0)).toBe(
         true,
       );
@@ -262,10 +305,10 @@ test("online comments use verified public scope, approved identity, consent, ser
     }
   }
   await body.fill(comment.text);
-  await comments.getByRole("button", { name: "提交评论" }).click();
+  await comments.getByRole("button", { name: "发布评论" }).click();
   await expect(comments.getByRole("alert")).toHaveText("合成提交失败，请重试");
   await expect(body).toHaveValue(comment.text);
-  await comments.getByRole("button", { name: "提交评论" }).click();
+  await comments.getByRole("button", { name: "发布评论" }).click();
   await expect(
     comments.getByText("评论已提交，等待审核；尚未公开。"),
   ).toBeVisible();

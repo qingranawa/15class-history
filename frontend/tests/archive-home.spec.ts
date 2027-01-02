@@ -1133,7 +1133,7 @@ test("legacy search, random reading and closed online comments are interactive",
   const dialogue = page.getByRole("dialog", { name: "史事详情" });
   const notes = dialogue.getByRole("region", { name: "雁过留声" });
   await expect(notes.getByText("在线评论功能尚未开放。")).toBeVisible();
-  await expect(notes.getByRole("button", { name: "提交评论" })).toHaveCount(0);
+  await expect(notes.getByRole("button", { name: "发布评论" })).toHaveCount(0);
   await page.reload();
   await expect(notes.getByText("在线评论功能尚未开放。")).toBeVisible();
 });
