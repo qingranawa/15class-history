@@ -380,3 +380,23 @@
     transition: none;
   }
 }
+
+/* A loaded layout indicator replaces only the existing desktop label rule. */
+[data-header-motion-indicator] {
+  display: none;
+}
+@media (width > 68rem) and (prefers-reduced-motion: no-preference) {
+  .site-navigation__link.is-active
+    .site-navigation__link-label:has(> [data-header-motion-indicator])::after {
+    visibility: hidden;
+  }
+  [data-header-motion-indicator] {
+    display: block;
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    height: 2px;
+    background: var(--site-nav-accent);
+    pointer-events: none;
+  }
+}
