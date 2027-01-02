@@ -12,7 +12,8 @@ import {
   beforeJointSyncRouteLimit as reviewedRouteLimit,
   beforeVoluntaryPasskeyRouteLimit as finalReviewedRouteLimit,
   beforeVoluntaryTotpRouteLimit as voluntaryReviewedRouteLimit,
-  reviewedRouteLimit as totpReviewedRouteLimit,
+  beforePublicHeaderRouteLimit as totpReviewedRouteLimit,
+  reviewedRouteLimit as headerReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -897,5 +898,59 @@ test("voluntary TOTP applies only four measured raw caps and preserves all compr
   assert.equal(
     totpReviewedRouteLimit(policy, ["unrelated"], metric),
     voluntaryReviewedRouteLimit(policy, ["unrelated"], metric),
+  );
+});
+
+test("public header applies only 30 measured metrics on 15 exact existing routes", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedPublicHeaderHeadroom;
+  assert.equal(revision.routes.length, 15);
+  const metrics = [
+    "largestDynamicRouteRawBytes",
+    "largestDynamicRouteGzipBytes",
+    "largestDynamicRouteBrotliBytes",
+  ];
+  let measuredMetrics = 0;
+  for (const route of revision.routes) {
+    for (const metric of metrics) {
+      const previous = totpReviewedRouteLimit(policy, route.path, metric);
+      if (!Object.hasOwn(route.limits, metric)) {
+        assert.equal(
+          headerReviewedRouteLimit(policy, route.path, metric),
+          previous,
+        );
+        continue;
+      }
+      measuredMetrics++;
+      assert.equal(route.previousLimits[metric], previous);
+      assert.ok(route.observed[metric] > previous);
+      const minimum = Math.ceil(route.observed[metric] / 50) * 50;
+      assert.equal(
+        headerReviewedRouteLimit(policy, route.path, metric),
+        minimum,
+      );
+      assert.ok((minimum - previous) / previous <= 0.003);
+      const tampered = structuredClone(policy);
+      tampered.reviewedPublicHeaderHeadroom.routes.find(
+        (other) => JSON.stringify(other.path) === JSON.stringify(route.path),
+      ).limits[metric] += 50;
+      assert.throws(() =>
+        headerReviewedRouteLimit(tampered, route.path, metric),
+      );
+    }
+  }
+  assert.equal(measuredMetrics, 30);
+  for (const metric of metrics)
+    assert.equal(
+      headerReviewedRouteLimit(policy, ["unrelated"], metric),
+      totpReviewedRouteLimit(policy, ["unrelated"], metric),
+    );
+  const extra = structuredClone(policy);
+  extra.reviewedPublicHeaderHeadroom.routes.push({
+    path: ["unrelated"],
+    limits: {},
+  });
+  assert.throws(() =>
+    headerReviewedRouteLimit(extra, ["unrelated"], metrics[0]),
   );
 });

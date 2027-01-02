@@ -14,15 +14,10 @@
   --font-brand-numerals: "Brand Numerals", "Noto Serif SC", Georgia, serif;
 }
 
-.site-brand__mark,
 .site-brand__number {
   font-family: var(--font-brand-numerals);
   font-weight: 600;
   font-variant-numeric: lining-nums proportional-nums;
-}
-
-.site-brand__mark {
-  letter-spacing: -0.02em;
 }
 
 .site-brand__number {

@@ -101,7 +101,6 @@ test("book cover and actual footer links remain accessible in mobile and desktop
         page.getByRole("link", { name: "15班史记", exact: true }),
       ).toBeVisible();
       for (const numeral of [
-        page.locator(".site-brand__mark"),
         page.locator(".site-brand__number"),
         header.locator(".volume-header__number"),
       ]) {
