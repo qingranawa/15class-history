@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 export const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const REPOSITORY = 'qingranawa/15class-history';
+const REPOSITORY = "qingran-meow/15class-history";
 const REPOSITORY_ID = 1225666243;
 const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 const fullSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);

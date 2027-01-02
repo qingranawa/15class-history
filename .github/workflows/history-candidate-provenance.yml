@@ -15,13 +15,15 @@ jobs:
   diagnostic:
     name: History exact-SHA diagnostic
     if: >-
-      github.repository == 'qingranawa/15class-history' &&
+      github.repository == 'qingran-meow/15class-history' &&
       github.repository_id == '1225666243' &&
+      github.repository_owner_id == '183189638' &&
       github.event_name == 'push' &&
       github.ref == 'refs/heads/phase4/public-startup' &&
       github.ref_protected &&
-      github.actor == 'qingranawa' &&
-      github.triggering_actor == 'qingranawa' &&
+      github.actor == 'qingran-meow' &&
+      github.actor_id == '183189638' &&
+      github.triggering_actor == 'qingran-meow' &&
       github.run_attempt == '1' &&
       vars.HISTORY_CI_ARMED == 'true' &&
       vars.HISTORY_CI_APPROVED_SHA == github.sha &&
@@ -73,7 +75,7 @@ jobs:
       - name: Checkout approved exact source without persistent credentials
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: qingranawa/15class-history
+          repository: qingran-meow/15class-history
           ref: ${{ github.sha }}
           path: history-candidate
           clean: true
