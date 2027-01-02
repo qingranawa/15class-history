@@ -1019,8 +1019,8 @@ export default function SecurityWorkspace({
           if (!visible && !codes) cancel();
         }}
         title={
-          operation.pending
-            ? "确认身份 · " + operation.pending.title
+          operation.pending || dialog?.kind === "reauth"
+            ? "确认您的身份"
             : (dialog?.title ?? "账户安全")
         }
       >
@@ -1032,7 +1032,11 @@ export default function SecurityWorkspace({
             purpose={operation.pending?.purpose ?? "credential_change"}
             read={request}
             label="确认身份"
-            description="请选择已登记的方式确认身份。"
+            description={
+              operation.pending
+                ? `${operation.pending.title}前，请完成一次身份验证，以保护账户安全。`
+                : "请选择已登记的方式确认身份，以保护账户安全。"
+            }
             failureNotice="身份未确认，请重新验证。"
             requiredMethod={operation.pending?.method ?? "preferred"}
             confirmed={() => {

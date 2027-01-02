@@ -234,7 +234,6 @@ export default function ClassIdentityPanel({
                   }
                 }}
                 title="确认您的身份"
-                description="身份确认成功后自动继续您已确认的解绑操作。"
               >
                 {continuation.pending && request && (
                   <Suspense
@@ -246,7 +245,7 @@ export default function ClassIdentityPanel({
                       requiredMethod={continuation.pending.method}
                       read={request}
                       label="解绑身份确认"
-                      description="请确认身份，尚未解除绑定。"
+                      description="确认身份后继续您已明确确认的解绑操作。"
                       failureNotice="身份确认未完成，尚未解绑。"
                       confirmed={() => {
                         void continuation.confirm();

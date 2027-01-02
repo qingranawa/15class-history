@@ -251,6 +251,11 @@ test("security center shows real response metadata without inventing unknown dev
               nextCursor: null,
             },
           });
+        case "/api/auth/passkeys/register/options":
+          return route.fulfill({
+            status: 401,
+            json: { code: "REAUTH_REQUIRED", purpose: "credential_change" },
+          });
         case "/api/auth/reauth/start":
           return route.fulfill({
             json: {
@@ -435,9 +440,17 @@ test("security center shows real response metadata without inventing unknown dev
         fullPage: true,
         animations: "disabled",
       });
-      await page.getByRole("button", { name: "确认身份", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "重新确认身份" });
+      await viewLink("passkeys").click();
+      await page
+        .getByRole("button", { name: "添加通行密钥", exact: true })
+        .click();
+      const dialog = page.getByRole("dialog", { name: "确认您的身份" });
       await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByText(
+          "新增通行密钥前，请完成一次身份验证，以保护账户安全。",
+        ),
+      ).toBeVisible();
       const choices = dialog.getByRole("group", { name: "选择身份确认方式" });
       await expect(
         choices.getByRole("button", { name: "用通行密钥" }),
@@ -445,27 +458,50 @@ test("security center shows real response metadata without inventing unknown dev
       await expect(
         choices.getByRole("button", { name: "改用密码" }),
       ).toBeVisible();
-      await page.screenshot({
+      await expect(
+        choices.getByRole("button", { name: "用通行密钥" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await expect(
+        dialog.getByRole("button", { name: "继续验证" }),
+      ).toBeEnabled();
+      const box = await dialog.boundingBox();
+      expect(
+        box && box.x >= 15 && box.x + box.width <= width - 15,
+      ).toBeTruthy();
+      for (const button of await dialog.getByRole("button").all()) {
+        const rect = await button.boundingBox();
+        expect(rect?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await dialog.screenshot({
         path: info.outputPath(
           `security-confirmation-${colorScheme}-${width}.png`,
         ),
-        fullPage: false,
         animations: "disabled",
       });
       await choices.getByRole("button", { name: "改用密码" }).click();
       await expect(
         dialog.getByLabel("当前密码", { exact: true }),
       ).toBeVisible();
+      const emptyPassword = dialog.getByLabel("当前密码", { exact: true });
+      await expect(emptyPassword).toHaveValue("");
+      await expect(emptyPassword).toHaveAttribute("type", "password");
+      await dialog.getByRole("button", { name: "显示密码" }).click();
+      await expect(emptyPassword).toHaveAttribute("type", "text");
+      await dialog.getByRole("button", { name: "隐藏密码" }).click();
+      await expect(emptyPassword).toHaveAttribute("type", "password");
       // No credential is ever filled or captured in a screenshot.
-      await page.screenshot({
+      await expect(
+        choices.getByRole("button", { name: "改用密码" }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await dialog.screenshot({
         path: info.outputPath(
           `security-confirm-password-${colorScheme}-${width}.png`,
         ),
-        fullPage: false,
         animations: "disabled",
       });
       await dialog.getByRole("button", { name: "取消身份确认" }).click();
       await expect(dialog).toHaveCount(0);
+      await securityParent().click();
     }
   }
 });

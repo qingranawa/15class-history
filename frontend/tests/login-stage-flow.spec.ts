@@ -130,6 +130,9 @@ for (const backend of ["Worker", "Pages"] as const) {
             });
           },
         );
+        await page.emulateMedia({
+          colorScheme: backend === "Worker" ? "dark" : "light",
+        });
         await page.setViewportSize({ width: 320, height: 560 });
         await page.goto("/login?redirect=/account");
         await page
@@ -140,9 +143,36 @@ for (const backend of ["Worker", "Pages"] as const) {
           .getByRole("button", { name: "登录账户", exact: true })
           .click();
         await expect(
-          page.getByRole("heading", { name: "输入动态验证码" }),
+          page.getByRole("heading", { name: "两步验证" }),
         ).toBeVisible();
-        await expect(page.getByText("第一阶段已通过")).toBeVisible();
+        await expect(page.getByText("账户密码已验证")).toBeVisible();
+        await expect(page.getByText("步骤 2 / 2")).toBeVisible();
+        await expect(page.locator(".editorial-auth__brand")).toHaveCount(0);
+        const codeInput = page.getByLabel("动态验证码", { exact: true });
+        await expect(codeInput).toHaveCount(1);
+        await expect(codeInput).toHaveAttribute(
+          "autocomplete",
+          "one-time-code",
+        );
+        await expect(codeInput).toHaveAttribute("inputmode", "numeric");
+        await expect(page.locator(".auth-otp-slots span")).toHaveCount(6);
+        await expect(codeInput).toBeFocused();
+        await codeInput.click();
+        await codeInput.fill("01 23 45");
+        await expect(codeInput).toHaveValue("012345");
+        await codeInput.fill("12 34 56");
+        await expect(codeInput).toHaveValue("123456");
+        await expect(
+          page.locator('.auth-otp-slots [data-filled="true"]'),
+        ).toHaveCount(6);
+        await codeInput.press("End");
+        await codeInput.press("Backspace");
+        await expect(codeInput).toHaveValue("12345");
+        await expect(
+          page.getByRole("button", { name: "验证并登录" }),
+        ).toBeDisabled();
+        await codeInput.clear();
+
         await expect(
           page.getByText("当前尚未登录", { exact: false }),
         ).toHaveCount(0);
@@ -154,6 +184,34 @@ for (const backend of ["Worker", "Pages"] as const) {
         ).toHaveCount(0);
         expect(cookies.has("__Host-history-session")).toBe(false);
         expect((await dispatch("/api/auth/me", "GET")).status).toBe(401);
+        const expectSquareSlots = async () => {
+          const slots = await page
+            .locator(".auth-otp-slots span")
+            .evaluateAll((nodes) =>
+              nodes.map((node) => {
+                const { width, height } = node.getBoundingClientRect();
+                return { width, height };
+              }),
+            );
+          console.log(
+            `${info.project.name} ${backend} ${page.viewportSize()?.width}: ${slots.map((slot) => `${slot.width.toFixed(2)}×${slot.height.toFixed(2)}`).join(", ")}`,
+          );
+          expect(slots).toHaveLength(6);
+          for (const slot of slots) {
+            expect(Math.abs(slot.width - slot.height)).toBeLessThanOrEqual(1);
+            expect(slot.width).toBeLessThanOrEqual(53);
+          }
+          const fieldBox = await page.locator(".auth-otp-field").boundingBox();
+          const inputBox = await codeInput.boundingBox();
+          expect(fieldBox).not.toBeNull();
+          expect(inputBox).not.toBeNull();
+          expect(
+            Math.abs(fieldBox!.width - inputBox!.width),
+          ).toBeLessThanOrEqual(1);
+          expect(
+            Math.abs(fieldBox!.height - inputBox!.height),
+          ).toBeLessThanOrEqual(1);
+        };
         for (const width of [320, 390, 430]) {
           await page.setViewportSize({ width, height: 560 });
           expect(
@@ -161,11 +219,18 @@ for (const backend of ["Worker", "Pages"] as const) {
               () => document.documentElement.scrollWidth <= innerWidth,
             ),
           ).toBe(true);
+          await expectSquareSlots();
           await page
             .locator(".editorial-auth__colophon")
             .scrollIntoViewIfNeeded();
           await expect(page.locator(".editorial-auth__colophon")).toBeVisible();
         }
+        await page.setViewportSize({ width: 320, height: 560 });
+        await page.screenshot({
+          path: info.outputPath("otp-320-mobile.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
         await page.setViewportSize({ width: 390, height: 844 });
         await page.screenshot({
           path: info.outputPath("pending-mobile.png"),
@@ -175,11 +240,11 @@ for (const backend of ["Worker", "Pages"] as const) {
         const valid = await generate({ secret });
         const wrong = (valid[0] === "0" ? "1" : "0") + valid.slice(1);
         await page.getByLabel("动态验证码", { exact: true }).fill(wrong);
-        await page.getByRole("button", { name: "继续验证" }).click();
+        await page.getByRole("button", { name: "验证并登录" }).click();
         await expect(page.getByRole("alert")).toContainText("验证未完成");
         expect(cookies.has("__Host-history-session")).toBe(false);
         await page.getByLabel("动态验证码", { exact: true }).fill(valid);
-        await page.getByRole("button", { name: "继续验证" }).click();
+        await page.getByRole("button", { name: "验证并登录" }).click();
         await expect(page).toHaveURL(/\/account/);
         expect(cookies.has("__Host-history-session")).toBe(true);
         expect((await dispatch("/api/auth/me", "GET")).status).toBe(200);
@@ -194,19 +259,45 @@ for (const backend of ["Worker", "Pages"] as const) {
           .getByRole("button", { name: "登录账户", exact: true })
           .click();
         await expect(
-          page.getByRole("heading", { name: "输入动态验证码" }),
+          page.getByRole("heading", { name: "两步验证" }),
         ).toBeVisible();
         await page.screenshot({
           path: info.outputPath("method-choice-mobile.png"),
           fullPage: true,
           animations: "disabled",
         });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await expectSquareSlots();
+        const stageBox = await page
+          .locator(".editorial-auth--verification")
+          .boundingBox();
+        expect(stageBox).not.toBeNull();
+        expect(stageBox!.width).toBeLessThanOrEqual(496);
+        expect(Math.abs(stageBox!.x + stageBox!.width / 2 - 720)).toBeLessThan(
+          2,
+        );
+        await page.screenshot({
+          path: info.outputPath("otp-desktop.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page.setViewportSize({ width: 390, height: 844 });
+
         await page.getByRole("button", { name: /恢复代码/ }).click();
         await expect(
           page.getByRole("heading", { name: "使用恢复代码" }),
         ).toBeVisible();
+        await page.getByRole("button", { name: "返回动态验证码" }).click();
+        await expect(
+          page.getByRole("heading", { name: "两步验证" }),
+        ).toBeVisible();
+        await page.getByRole("button", { name: /恢复代码/ }).click();
+        await expect(
+          page.getByRole("heading", { name: "使用恢复代码" }),
+        ).toBeVisible();
+
         await page.getByLabel("恢复代码", { exact: true }).fill(recovery);
-        await page.getByRole("button", { name: "继续验证" }).click();
+        await page.getByRole("button", { name: "验证并继续" }).click();
         await expect(
           page.getByRole("heading", { name: "重新绑定动态验证码" }),
         ).toBeVisible();

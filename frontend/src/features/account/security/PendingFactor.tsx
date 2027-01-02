@@ -34,17 +34,35 @@ export default function PendingFactor({
   const methods = challenge.methods.filter((value) =>
     ["totp", "recovery", "recovery_code"].includes(value),
   );
-  const [method, setMethod] = useState(methods[0] ?? "");
+  const [method, setMethod] = useState(
+    methods.includes("totp") ? "totp" : (methods[0] ?? ""),
+  );
+  const [otp, setOtp] = useState("");
+  const [otpFocus, setOtpFocus] = useState(false);
+  const [otpCursor, setOtpCursor] = useState(0);
+  const otpInput = useRef<HTMLInputElement>(null);
+  const recoveryMethod = methods.find(
+    (item) => item === "recovery" || item === "recovery_code",
+  );
+  function switchMethod(next: string) {
+    setMethod(next);
+    setOtp("");
+    setOtpCursor(0);
+    setError("");
+  }
   const operation = useRef<AbortController | null>(null);
   const nativeCancel = useRef<(() => void) | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    heading.current?.focus();
-    return () => {
+    (otpInput.current ?? heading.current)?.focus();
+  }, [method]);
+  useEffect(
+    () => () => {
       operation.current?.abort();
       nativeCancel.current?.();
-    };
-  }, []);
+    },
+    [],
+  );
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [expired, setExpired] = useState(false),
@@ -90,6 +108,7 @@ export default function PendingFactor({
               ? "尝试过多，请稍候再试。"
               : "验证未完成。请核对最新验证码或设备状态后重试。",
         );
+        otpInput.current?.focus();
       }
     } finally {
       if (operation.current === controller) {
@@ -104,6 +123,7 @@ export default function PendingFactor({
     const form = event.currentTarget;
     const code = String(new FormData(form).get("code") ?? "").trim();
     form.reset();
+    setOtp("");
     await run(async (signal) => {
       const path =
         method === "totp"
@@ -200,29 +220,41 @@ export default function PendingFactor({
   function title(icon: React.ReactNode, text: string, detail: string) {
     return (
       <div className="auth-stage-heading">
-        <p className="auth-stage-progress">
-          <Check size={16} aria-hidden="true" /> 第一阶段已通过
-        </p>
+        <div className="auth-stage-progress">
+          <span>
+            <Check size={14} aria-hidden="true" />{" "}
+            {challenge.status === "requires_factor"
+              ? "账户密码已验证"
+              : "第一阶段已通过"}
+          </span>
+          {challenge.status === "requires_factor" && (
+            <span className="auth-stage-step">步骤 2 / 2</span>
+          )}
+        </div>
+        <div className="auth-stage-icon">{icon}</div>
         <h2 id={headingId} ref={heading} tabIndex={-1}>
-          {icon}
           {text}
         </h2>
-        <p className="account-secondary">{detail}</p>
+        <p id={`${headingId}-description`} className="account-secondary">
+          {detail}
+        </p>
       </div>
     );
   }
   function back(label = "返回登录") {
     return (
-      <Button
-        type="button"
-        variant="ghost"
-        className="auth-stage-back"
-        disabled={busy}
-        onClick={cancel}
-      >
-        <ArrowLeft size={16} aria-hidden="true" />
-        {label}
-      </Button>
+      <div className="auth-stage-return">
+        <Button
+          type="button"
+          variant="ghost"
+          className="auth-stage-back"
+          disabled={busy}
+          onClick={cancel}
+        >
+          <ArrowLeft size={16} aria-hidden="true" />
+          {label}
+        </Button>
+      </div>
     );
   }
   const codeSupported =
@@ -372,12 +404,12 @@ export default function PendingFactor({
         challenge.status === "requires_enrollment"
           ? "登记安全凭据"
           : method === "totp"
-            ? "输入动态验证码"
+            ? "两步验证"
             : method === "recovery" || method === "recovery_code"
               ? "使用恢复代码"
               : "继续身份验证",
         method === "totp"
-          ? "请打开已绑定的认证应用，输入当前的 6 位验证码。"
+          ? "打开您的身份验证应用，输入当前显示的 6 位动态验证码。"
           : method === "recovery" || method === "recovery_code"
             ? "请输入一个尚未使用的恢复代码，完成安全恢复验证。"
             : "完成剩余安全验证后，才能进入账户。",
@@ -386,30 +418,6 @@ export default function PendingFactor({
         <p role="alert">本次验证已过期。请返回并重新登录。</p>
       ) : (
         <>
-          {methods.length > 1 && (
-            <div className="auth-stage-methods" aria-label="选择验证方式">
-              {methods.map((item) => (
-                <Button
-                  variant={item === method ? "default" : "outline"}
-                  type="button"
-                  key={item}
-                  onClick={() => {
-                    setMethod(item);
-                    setError("");
-                  }}
-                  disabled={busy}
-                  aria-pressed={item === method}
-                >
-                  {item === "totp" ? (
-                    <Smartphone size={16} aria-hidden="true" />
-                  ) : (
-                    <KeyRound size={16} aria-hidden="true" />
-                  )}{" "}
-                  {methodLabel(item)}
-                </Button>
-              ))}
-            </div>
-          )}
           {challenge.status === "requires_factor" && codeSupported ? (
             <form
               className="account-form"
@@ -417,21 +425,78 @@ export default function PendingFactor({
             >
               <label>
                 {methodLabel(method)}
-                <Input
-                  name="code"
-                  placeholder={
-                    method === "totp" ? "输入 6 位验证码" : "输入一次性恢复代码"
-                  }
-                  autoComplete="one-time-code"
-                  inputMode={method === "totp" ? "numeric" : "text"}
-                  maxLength={method === "totp" ? 6 : undefined}
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  required
-                />
+                {method === "totp" ? (
+                  <div className="auth-otp-field">
+                    <Input
+                      className="auth-otp-input"
+                      ref={otpInput}
+                      name="code"
+                      aria-label="动态验证码"
+                      aria-describedby={`${headingId}-description`}
+                      value={otp}
+                      onChange={(event) => {
+                        const next = event.currentTarget.value
+                          .replace(/[^0-9]/g, "")
+                          .slice(0, 6);
+                        setOtp(next);
+                        setOtpCursor(
+                          Math.min(
+                            event.currentTarget.selectionStart ?? next.length,
+                            next.length,
+                          ),
+                        );
+                      }}
+                      onSelect={(event) =>
+                        setOtpCursor(
+                          event.currentTarget.selectionStart ?? otp.length,
+                        )
+                      }
+                      onFocus={() => setOtpFocus(true)}
+                      onBlur={() => setOtpFocus(false)}
+                      autoComplete="one-time-code"
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                    />
+                    <div className="auth-otp-slots" aria-hidden="true">
+                      {Array.from({ length: 6 }, (_, index) => (
+                        <span
+                          key={index}
+                          data-active={
+                            otpFocus && index === Math.min(otpCursor, 5)
+                          }
+                          data-filled={!!otp[index]}
+                        >
+                          {otp[index] ?? "•"}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <Input
+                    name="code"
+                    placeholder="输入一次性恢复代码"
+                    autoComplete="one-time-code"
+                    inputMode="text"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                  />
+                )}
               </label>
-              <Button type="submit" className="login-submit" disabled={busy}>
-                {busy ? "正在验证…" : "继续验证"}
+              <Button
+                type="submit"
+                className="login-submit"
+                disabled={busy || (method === "totp" && otp.length !== 6)}
+              >
+                {busy
+                  ? "正在验证…"
+                  : method === "totp"
+                    ? "验证并登录"
+                    : "验证并继续"}
+                {!busy && <span aria-hidden="true">→</span>}
               </Button>
             </form>
           ) : (
@@ -440,6 +505,28 @@ export default function PendingFactor({
             </p>
           )}
         </>
+      )}
+      {!expired && method === "totp" && recoveryMethod && (
+        <Button
+          type="button"
+          variant="ghost"
+          className="auth-stage-switch"
+          disabled={busy}
+          onClick={() => switchMethod(recoveryMethod)}
+        >
+          无法获取验证码？使用恢复代码
+        </Button>
+      )}
+      {!expired && method !== "totp" && methods.includes("totp") && (
+        <Button
+          type="button"
+          variant="ghost"
+          className="auth-stage-switch"
+          disabled={busy}
+          onClick={() => switchMethod("totp")}
+        >
+          返回动态验证码
+        </Button>
       )}
       {error && (
         <p className="account-notice" role="alert">

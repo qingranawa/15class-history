@@ -375,7 +375,6 @@ function PasswordForm({
             open={reauthOpen}
             onOpenChange={(open) => setReauthOpen(open)}
             title="确认您的身份"
-            description="确认成功后继续填写新的密码。"
           >
             {reauthOpen && (
               <Suspense fallback={<LoadingState label="正在加载身份确认" />}>
@@ -384,7 +383,7 @@ function PasswordForm({
                   purpose="credential_change"
                   read={request}
                   label="修改密码前身份确认"
-                  description="密码是账户的敏感信息，请先确认身份。"
+                  description="修改密码前，请完成一次身份验证。"
                   failureNotice="尚未确认，密码未修改。"
                   confirmed={confirmed}
                   cancel={() => setReauthOpen(false)}
@@ -938,7 +937,6 @@ function McpConnectionPanel({
                   open={mcpProofOpen}
                   onOpenChange={setMcpProofOpen}
                   title="确认您的身份"
-                  description="身份确认后仍由您明确决定是否批准本次申请。"
                 >
                   {mcpProofOpen && request && (
                     <Suspense
@@ -949,7 +947,7 @@ function McpConnectionPanel({
                         purpose="mcp_authorization"
                         read={request}
                         label="MCP连接身份确认"
-                        description="身份确认本身不会向应用授予权限。"
+                        description="确认身份不会向应用授予权限，仍由您决定是否批准。"
                         failureNotice="尚未确认身份，未批准本次连接。"
                         confirmed={() => {
                           setMcpRecentReady(true);

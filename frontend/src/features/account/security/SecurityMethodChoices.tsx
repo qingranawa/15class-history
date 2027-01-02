@@ -5,12 +5,14 @@ import "./security-method-choices.css";
 type Method = "passkey" | "password";
 const choices = {
   passkey: {
-    title: "用通行密钥",
+    title: "通行密钥",
+    action: "用通行密钥",
     description: "通过设备上的安全验证确认身份。",
     icon: Fingerprint,
   },
   password: {
-    title: "改用密码",
+    title: "账户密码",
+    action: "改用密码",
     description: "输入此账户的当前密码。",
     icon: KeyRound,
   },
@@ -31,7 +33,7 @@ export function SecurityMethodChoices({
   const available = (["passkey", "password"] as const).filter((method) =>
     methods.includes(method),
   );
-  if (available.length < 2) return null;
+  if (!available.length) return null;
   return (
     <div
       className="security-method-choices"
@@ -48,7 +50,7 @@ export function SecurityMethodChoices({
             className="security-method-choice"
             type="button"
             key={method}
-            aria-label={entry.title}
+            aria-label={`${entry.title}（${entry.action}）`}
             aria-pressed={active}
             disabled={disabled}
             onClick={() => onSelect(method)}

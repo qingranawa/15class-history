@@ -196,7 +196,7 @@ for (const target of ["worker", "pages"])
       );
       await page
         .getByRole("dialog")
-        .getByRole("button", { name: "确认身份", exact: true })
+        .getByRole("button", { name: "继续验证", exact: true })
         .click();
       await page
         .getByRole("dialog")
@@ -274,7 +274,7 @@ for (const target of ["worker", "pages"])
       await page.getByRole("button", { name: "开始设置" }).click();
       await page
         .getByRole("dialog")
-        .getByRole("button", { name: "确认身份", exact: true })
+        .getByRole("button", { name: "继续验证", exact: true })
         .waitFor();
       assert.equal(
         seen.filter((v) => v[0] === "/api/auth/reauth/start").length,
@@ -286,7 +286,7 @@ for (const target of ["worker", "pages"])
       );
       await page
         .getByRole("dialog")
-        .getByRole("button", { name: "确认身份", exact: true })
+        .getByRole("button", { name: "继续验证", exact: true })
         .click();
       await page.getByText("步骤 2 / 3：绑定验证器").waitFor();
       assert.ok(totpSecret);

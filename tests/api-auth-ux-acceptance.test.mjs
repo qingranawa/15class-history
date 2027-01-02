@@ -338,13 +338,13 @@ async function confirmPassword(f) {
   const d = dialog(f);
   // Account-only confirmation automatically obtains a server challenge.
   // The user still explicitly chooses/proves a method; no operation auto-authorizes.
-  await wait(button(d, "确认身份"));
-  const switchMethod = button(d, "改用密码");
+  await wait(button(d, "继续验证"));
+  const switchMethod = button(d, "账户密码（改用密码）");
   const input = d.getByLabel("当前密码", { exact: true });
   await wait(input.or(switchMethod).first());
   if (await switchMethod.isVisible()) await switchMethod.click();
   await input.fill(password);
-  await button(d, "确认身份").click();
+  await button(d, "继续验证").click();
 }
 async function saveKeyName(f, name) {
   const d = dialog(f);
@@ -422,8 +422,9 @@ for (const kind of ["worker", "pages"])
         "POST",
       ).length;
       await button(f.page, "添加通行密钥").click();
-      await wait(button(dialog(f), "用通行密钥"));
-      await wait(button(dialog(f), "改用密码"));
+      await wait(button(dialog(f), "通行密钥（用通行密钥）"));
+      await wait(button(dialog(f), "账户密码（改用密码）"));
+      await wait(dialog(f).getByText("确认您的身份", { exact: true }));
       assert.equal(
         hits(f, "/api/auth/reauth/start", "POST").length - starts,
         1,
@@ -556,9 +557,9 @@ for (const [kind, engine, transport] of [
         401,
       );
       await wait(
-        f.page.getByRole("heading", { name: "输入动态验证码", exact: true }),
+        f.page.getByRole("heading", { name: "两步验证", exact: true }),
       );
-      await wait(f.page.getByText("第一阶段已通过", { exact: true }));
+      await wait(f.page.getByText("账户密码已验证", { exact: true }));
       await screenshot(f, `${kind}-pending-totp-mobile`);
       assert.equal(
         await f.page
@@ -576,13 +577,87 @@ for (const [kind, engine, transport] of [
           await geometry(f.page, w, h, colorScheme);
       const otp = f.page.getByLabel("动态验证码", { exact: true });
       await wait(otp);
+      assert.equal(await otp.count(), 1, "one semantic OTP input");
       assert.equal(await otp.getAttribute("autocomplete"), "one-time-code");
-      await otp.fill(await generate({ secret: setup.manualKey }));
+      assert.equal(await otp.getAttribute("inputmode"), "numeric");
+      // Six visual positions are a single semantic input, not six focus traps.
+      const slots = f.page.locator(".auth-otp-slots span");
+      assert.equal(await slots.count(), 6, "six OTP visual slots");
+      for (const [w, h] of [
+        [320, 640],
+        [390, 844],
+        [1440, 900],
+      ]) {
+        await geometry(f.page, w, h, "dark");
+        const boxes = await slots.evaluateAll((es) =>
+          es.map((e) => {
+            const r = e.getBoundingClientRect();
+            return { w: r.width, h: r.height, left: r.left, right: r.right };
+          }),
+        );
+        assert(
+          boxes.every(
+            (r) =>
+              r.w > 0 &&
+              Math.abs(r.w - r.h) <= 1.5 &&
+              r.left >= -1 &&
+              r.right <= w + 1,
+          ),
+          `OTP boxes must remain square and visible at ${w}`,
+        );
+      }
+      await geometry(f.page, 390, 844, "dark");
+      await otp.focus();
+      await otp.pressSequentially("012");
+      assert.equal(await otp.inputValue(), "012");
+      assert.equal((await slots.allTextContents()).slice(0, 3).join(""), "012");
+      await otp.press("End");
+      await otp.press("Backspace");
+      assert.equal(await otp.inputValue(), "01");
+      assert.equal((await slots.allTextContents()).slice(0, 2).join(""), "01");
+      await otp.fill("");
+      // Browser inserts a complete string via the same real input event path
+      // as native paste. No OS clipboard is accessed or altered.
+      await otp.focus();
+      await f.page.keyboard.insertText("012345");
+      assert.equal(
+        await otp.inputValue(),
+        "012345",
+        "complete six-digit input retains a leading zero",
+      );
+      await otp.fill("");
+      await otp.fill("01234");
+      const incomplete = hits(f, "/api/auth/mfa/totp/verify", "POST").length;
+      const continueButton = button(f.page, "验证并登录");
+      if (await continueButton.isEnabled()) await continueButton.click();
+      assert.equal(
+        hits(f, "/api/auth/mfa/totp/verify", "POST").length,
+        incomplete,
+        "incomplete OTP does not send verification",
+      );
+      await otp.fill("");
+      const valid = await generate({ secret: setup.manualKey });
+      await otp.fill(valid === "000000" ? "111111" : "000000");
+      const rejected = f.page.waitForResponse(
+        (r) =>
+          r.url().endsWith("/api/auth/mfa/totp/verify") && r.status() >= 400,
+      );
+      await continueButton.click();
+      await rejected;
+      await wait(f.page.getByRole("alert"));
+      assert.equal(
+        await f.page.evaluate(
+          async () =>
+            (await fetch("/api/auth/me", { credentials: "include" })).status,
+        ),
+        401,
+      );
+      await otp.fill(valid);
       const verify = f.page.waitForResponse(
         (r) =>
           r.url().endsWith("/api/auth/mfa/totp/verify") && r.status() === 200,
       );
-      await button(f.page, "继续验证").click();
+      await button(f.page, "验证并登录").click();
       assert.equal((await (await verify).json()).status, "authenticated");
       await f.page.waitForURL((url) => url.pathname === "/account");
       // Exercise a real one-time recovery code from a fresh password-first flow;
@@ -611,17 +686,26 @@ for (const [kind, engine, transport] of [
         (await (await pendingRecovery).json()).status,
         "requires_factor",
       );
-      await button(f.page, "恢复代码").click();
+      await button(f.page, "无法获取验证码？使用恢复代码").click();
       await wait(
         f.page.getByRole("heading", { name: "使用恢复代码", exact: true }),
       );
-      await f.page
-        .getByLabel("恢复代码", { exact: true })
-        .fill(enabled.recoveryCodes[0]);
+      const recoveryInput = f.page.getByLabel("恢复代码", { exact: true });
+      await recoveryInput.fill(enabled.recoveryCodes[0]);
+      assert.equal(
+        await recoveryInput.inputValue(),
+        enabled.recoveryCodes[0],
+        "recovery code retains original format",
+      );
+      assert.equal(
+        await f.page.locator(".auth-otp-slots span").count(),
+        0,
+        "recovery uses ordinary text, not numeric OTP slots",
+      );
       const recovery = f.page.waitForResponse(
         (r) => r.url().endsWith("/api/auth/mfa/recovery/verify") && r.ok(),
       );
-      await button(f.page, "继续验证").click();
+      await button(f.page, "验证并继续").click();
       await recovery;
       await wait(
         f.page.getByRole("heading", {
@@ -700,7 +784,7 @@ test("worker failed or interrupted reauthentication cannot resume or duplicate a
     const failed = f.page.waitForResponse(
       (r) => r.url().endsWith("/api/auth/reauth/verify") && r.status() >= 400,
     );
-    await button(dialog(f), "确认身份").click();
+    await button(dialog(f), "继续验证").click();
     await failed;
     await wait(dialog(f).getByRole("alert"));
     assert.equal(num(f, "auth_voluntary_passkeys"), 0);
@@ -719,7 +803,7 @@ test("worker failed or interrupted reauthentication cannot resume or duplicate a
       return false;
     });
     await dialog(f).getByLabel("当前密码", { exact: true }).fill(password);
-    await button(dialog(f), "确认身份").click();
+    await button(dialog(f), "继续验证").click();
     await wait(dialog(f).getByRole("alert"));
     assert.equal(num(f, "auth_voluntary_passkeys"), 0);
     await button(dialog(f), "取消身份确认").click();
@@ -731,7 +815,7 @@ test("worker failed or interrupted reauthentication cannot resume or duplicate a
     const expired = f.page.waitForResponse(
       (r) => r.url().endsWith("/api/auth/reauth/verify") && r.status() >= 400,
     );
-    await button(dialog(f), "确认身份").click();
+    await button(dialog(f), "继续验证").click();
     await expired;
     await wait(dialog(f).getByRole("alert"));
     assert.equal(num(f, "auth_voluntary_passkeys"), 0);
@@ -740,7 +824,7 @@ test("worker failed or interrupted reauthentication cannot resume or duplicate a
     await begin();
     await dialog(f).getByLabel("当前密码", { exact: true }).fill(password);
     const before = hits(f, "/api/auth/reauth/verify").length;
-    await button(dialog(f), "确认身份").evaluate((el) => {
+    await button(dialog(f), "继续验证").evaluate((el) => {
       el.click();
       el.click();
     });

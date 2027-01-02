@@ -153,12 +153,13 @@ test("account security continues an explicitly initiated action once after actua
     .getByRole("button", { name: "注销此会话", exact: true })
     .click();
   await expect(
-    page.getByRole("dialog", { name: "确认身份 · 注销此会话" }),
+    page.getByRole("dialog", { name: "确认您的身份" }),
   ).toBeVisible();
   await expect(page.getByRole("dialog").getByLabel("当前密码")).toBeVisible();
   await page.getByRole("button", { name: "取消身份确认" }).click();
   expect(revocations).toBe(1);
   expect(starts).toBe(1);
+  await expect(page.getByRole("button", { name: /用通行密钥/ })).toHaveCount(0);
   failNextStart = true;
   await page.getByRole("button", { name: "注销", exact: true }).click();
   await page
@@ -171,7 +172,7 @@ test("account security continues an explicitly initiated action once after actua
     .getByLabel("当前密码")
     .fill("synthetic-only-proof");
   await page
-    .getByRole("button", { name: "确认身份", exact: true })
+    .getByRole("button", { name: "继续验证", exact: true })
     .last()
     .click();
   await expect(page.getByRole("dialog")).not.toBeVisible();
@@ -188,7 +189,7 @@ test("account security continues an explicitly initiated action once after actua
     .getByLabel("当前密码")
     .fill("synthetic-only-proof");
   await page
-    .getByRole("button", { name: "确认身份", exact: true })
+    .getByRole("button", { name: "继续验证", exact: true })
     .last()
     .click();
   await expect(page.getByText("步骤 2 / 3：绑定验证器")).toBeVisible();

@@ -1,21 +1,71 @@
+/* Scope confirmation presentation to account callers with server-driven methods. */
+.ui-dialog:has(.security-confirmation-form) {
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: min(92dvh, 48rem);
+  border-radius: 0.75rem;
+}
+.ui-dialog:has(.security-confirmation-form) .ui-dialog__panel {
+  padding: clamp(1rem, 4.5vw, 1.35rem);
+}
+.ui-dialog:has(.security-confirmation-form) .ui-dialog__header > div {
+  position: relative;
+}
+.ui-dialog:has(.security-confirmation-form) .ui-dialog__header > div::before {
+  content: "";
+  display: block;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 1rem;
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--primary) 11%, var(--card));
+}
+.ui-dialog:has(.security-confirmation-form) .ui-dialog__header > div::after {
+  content: "";
+  position: absolute;
+  inset: 11px auto auto 11px;
+  width: 22px;
+  height: 22px;
+  background: var(--primary);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.68-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.18 1.18 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.ui-dialog:has(.security-confirmation-form) .ui-dialog__title {
+  font: 650 1.25rem/1.4 var(--font-family-sans);
+}
+.ui-dialog:has(.security-confirmation-form) .ui-dialog__content {
+  margin-top: 0.3rem;
+}
+.security-confirmation-form {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+.security-confirmation-form > p:first-child {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
 .security-method-choices {
   display: grid;
   gap: 0;
-  margin: 0.2rem 0 0.65rem;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  overflow: hidden;
 }
 .security-method-choice {
   display: grid;
-  grid-template-columns: 1.55rem minmax(0, 1fr) 1.25rem;
+  grid-template-columns: 1.45rem minmax(0, 1fr) 1.25rem;
   gap: 0.7rem;
   align-items: center;
-  min-height: 60px;
+  min-height: 78px;
   width: 100%;
-  padding: 0.75rem 0.45rem;
+  padding: 0.75rem;
   border: 0;
+  border-radius: 0;
   color: var(--foreground);
-  background: none;
+  background: transparent;
   cursor: pointer;
   font: inherit;
   text-align: start;
@@ -24,7 +74,7 @@
   border-top: 1px solid var(--border);
 }
 .security-method-choice[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--primary) 7%, var(--background));
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
 }
 .security-method-choice:focus-visible {
   outline: 2px solid var(--ring);
@@ -34,7 +84,10 @@
   opacity: 0.55;
   cursor: not-allowed;
 }
-.security-method-icon,
+.security-method-icon {
+  color: var(--muted-foreground);
+}
+.security-method-choice[aria-pressed="true"] .security-method-icon,
 .security-method-selected {
   color: var(--primary);
 }
@@ -42,25 +95,69 @@
   display: grid;
   gap: 0.2rem;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .security-method-content strong {
-  font-size: 0.93rem;
+  font-size: 0.98rem;
   font-weight: 600;
 }
 .security-method-content > span {
   color: var(--muted-foreground);
-  font-size: 0.8rem;
+  font-size: 0.84rem;
   line-height: 1.45;
 }
 .security-method-indicator {
   width: 17px;
   height: 17px;
   margin-inline-start: 1px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--muted-foreground);
   border-radius: 100%;
 }
-
+.security-confirmation-form .password-input > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.security-confirmation-note {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.security-confirmation-note::before {
+  content: "";
+  flex: 0 0 0.75rem;
+  height: 0.75rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+.security-confirmation-actions {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding-top: 1rem;
+  margin-top: 0.45rem;
+  border-top: 1px solid var(--border);
+}
+.security-confirmation-actions > button {
+  min-height: 44px;
+  margin: 0;
+  flex-shrink: 0;
+}
 .security-confirmation-submit {
-  margin-inline-end: 0.65rem;
-  margin-bottom: 0.4rem;
+  min-width: 7.7rem;
+}
+.security-confirmation-arrow {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14m-7-7 7 7-7 7'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }

@@ -15,7 +15,8 @@ import {
   beforePublicHeaderRouteLimit as totpReviewedRouteLimit,
   publicHeaderReviewedRouteLimit as headerReviewedRouteLimit,
   accountSecurityUxReviewedRouteLimit,
-  reviewedRouteLimit as combinedReviewedRouteLimit,
+  beforeJointVisualRouteLimit as combinedReviewedRouteLimit,
+  reviewedRouteLimit as jointVisualReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -1071,6 +1072,80 @@ test("independently reviewed header and account routes compose without accumulat
           ["unrelated"],
           "largestDynamicRouteRawBytes",
         ),
+      /unreviewed/,
+    );
+  }
+});
+
+test("joint visual revision admits only 32 measured caps on 14 exact routes", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedJointVisualHeadroom;
+  assert.equal(revision.routes.length, 14);
+  let measuredCount = 0;
+  const metrics = [
+    "largestDynamicRouteRawBytes",
+    "largestDynamicRouteGzipBytes",
+    "largestDynamicRouteBrotliBytes",
+  ];
+  for (const route of revision.routes) {
+    for (const metric of metrics) {
+      const previous = combinedReviewedRouteLimit(policy, route.path, metric);
+      if (!Object.hasOwn(route.limits, metric)) {
+        assert.equal(
+          jointVisualReviewedRouteLimit(policy, route.path, metric),
+          previous,
+        );
+        continue;
+      }
+      measuredCount++;
+      assert.equal(previous, route.previousLimits[metric]);
+      const observed = route.observed[metric],
+        expected = Math.ceil(observed / 50) * 50;
+      assert.ok(
+        observed > previous &&
+          expected - previous <= 1150 &&
+          (expected - previous) / previous < 0.009,
+      );
+      assert.equal(
+        jointVisualReviewedRouteLimit(policy, route.path, metric),
+        expected,
+      );
+      assert.ok(
+        expected + 1 >
+          jointVisualReviewedRouteLimit(policy, route.path, metric),
+      );
+      for (const field of ["limits", "observed", "previousLimits"]) {
+        const tampered = structuredClone(policy);
+        tampered.reviewedJointVisualHeadroom.routes.find(
+          (other) => JSON.stringify(other.path) === JSON.stringify(route.path),
+        )[field][metric]++;
+        assert.throws(
+          () => jointVisualReviewedRouteLimit(tampered, route.path, metric),
+          /unreviewed/,
+        );
+      }
+    }
+  }
+  assert.equal(measuredCount, 32);
+  for (const metric of metrics)
+    assert.equal(
+      jointVisualReviewedRouteLimit(policy, ["unrelated"], metric),
+      combinedReviewedRouteLimit(policy, ["unrelated"], metric),
+    );
+  for (const mutate of [
+    (r) => r.routes.push({ ...r.routes[0], path: ["unrelated"] }),
+    (r) => r.routes.pop(),
+    (r) => {
+      r.routes[0].limits.unreviewed = 1;
+    },
+    (r) => {
+      r.measuredSourceTree = "unreviewed";
+    },
+  ]) {
+    const tampered = structuredClone(policy);
+    mutate(tampered.reviewedJointVisualHeadroom);
+    assert.throws(
+      () => jointVisualReviewedRouteLimit(tampered, ["unrelated"], metrics[0]),
       /unreviewed/,
     );
   }

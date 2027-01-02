@@ -201,34 +201,80 @@ export default function RecentAuthenticationForm({
       if (!signal.aborted) setBusy(false);
     }
   }
+  const submitButton = (
+    <Button
+      className={MethodChoices ? "security-confirmation-submit" : undefined}
+      type="submit"
+      disabled={busy || (!!transaction && !method)}
+    >
+      {busy
+        ? autoStart && !transaction
+          ? "正在获取验证方式…"
+          : "正在确认…"
+        : !transaction
+          ? autoStart
+            ? "重试获取验证方式"
+            : "发起身份确认"
+          : MethodChoices
+            ? "继续验证"
+            : "确认身份"}
+      {MethodChoices && transaction && !busy && (
+        <span className="security-confirmation-arrow" aria-hidden="true" />
+      )}
+    </Button>
+  );
+  const cancelButton = (
+    <Button
+      type="button"
+      variant={MethodChoices ? "ghost" : "outline"}
+      aria-label={MethodChoices ? "取消身份确认" : undefined}
+      onClick={() => {
+        operation.current?.abort();
+        cancel();
+      }}
+    >
+      {MethodChoices ? "取消" : "取消身份确认"}
+    </Button>
+  );
   return (
     <form
-      className="editorial-form__section"
+      className={
+        MethodChoices
+          ? "editorial-form__section security-confirmation-form"
+          : "editorial-form__section"
+      }
       data-dirty-ignore
       onSubmit={run}
       aria-label={label}
     >
       <p>{description}</p>
       {!second &&
-        passkey &&
-        password &&
-        (MethodChoices ? (
-          <MethodChoices
-            methods={methods}
-            selected={preferPassword ? "password" : "passkey"}
-            disabled={busy}
-            onSelect={(value) => setPreferPassword(value === "password")}
-          />
-        ) : (
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => setPreferPassword(!preferPassword)}
-          >
-            {preferPassword ? "用通行密钥" : "改用密码"}
-          </Button>
-        ))}
+        (MethodChoices
+          ? (passkey || password) && (
+              <MethodChoices
+                methods={methods.filter(
+                  (value) =>
+                    (value === "passkey" && passkey) ||
+                    (value === "password" && password),
+                )}
+                selected={
+                  method === "passkey" || method === "password" ? method : null
+                }
+                disabled={busy}
+                onSelect={(value) => setPreferPassword(value === "password")}
+              />
+            )
+          : passkey &&
+            password && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => setPreferPassword(!preferPassword)}
+              >
+                {preferPassword ? "用通行密钥" : "改用密码"}
+              </Button>
+            ))}
 
       {transaction && method === "password" && (
         <label>
@@ -251,34 +297,27 @@ export default function RecentAuthenticationForm({
           />
         </label>
       )}
-      {transaction && method === "passkey" && <p>用已登记通行密钥确认。</p>}
+      {transaction && method === "passkey" && !MethodChoices && (
+        <p>用已登记通行密钥确认。</p>
+      )}
       {transaction && !method && <p role="alert">当前没有可用的认证方式。</p>}
       {notice && <p role="alert">{notice}</p>}
-      <Button
-        className={MethodChoices ? "security-confirmation-submit" : undefined}
-        type="submit"
-        disabled={busy || (!!transaction && !method)}
-      >
-        {busy
-          ? autoStart && !transaction
-            ? "正在获取验证方式…"
-            : "正在确认…"
-          : !transaction
-            ? autoStart
-              ? "重试获取验证方式"
-              : "发起身份确认"
-            : "确认身份"}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          operation.current?.abort();
-          cancel();
-        }}
-      >
-        取消身份确认
-      </Button>
+      {MethodChoices && (
+        <p className="security-confirmation-note">
+          身份验证本身不会更改您的安全设置。
+        </p>
+      )}
+      {MethodChoices ? (
+        <div className="security-confirmation-actions">
+          {cancelButton}
+          {submitButton}
+        </div>
+      ) : (
+        <>
+          {submitButton}
+          {cancelButton}
+        </>
+      )}
     </form>
   );
 }
