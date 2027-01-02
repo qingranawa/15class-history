@@ -12,8 +12,10 @@ import {
   beforeJointSyncRouteLimit as reviewedRouteLimit,
   beforeVoluntaryPasskeyRouteLimit as finalReviewedRouteLimit,
   beforeVoluntaryTotpRouteLimit as voluntaryReviewedRouteLimit,
-  beforeAccountSecurityUxRouteLimit as totpReviewedRouteLimit,
-  reviewedRouteLimit as accountSecurityUxReviewedRouteLimit,
+  beforePublicHeaderRouteLimit as totpReviewedRouteLimit,
+  publicHeaderReviewedRouteLimit as headerReviewedRouteLimit,
+  accountSecurityUxReviewedRouteLimit,
+  reviewedRouteLimit as combinedReviewedRouteLimit,
   beforeMcpAuthorizationRouteLimit,
   normalizeReviewedRoute,
 } from "../frontend/scripts/check-business-performance-candidate.mjs";
@@ -901,6 +903,60 @@ test("voluntary TOTP applies only four measured raw caps and preserves all compr
   );
 });
 
+test("public header applies only 30 measured metrics on 15 exact existing routes", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const revision = policy.reviewedPublicHeaderHeadroom;
+  assert.equal(revision.routes.length, 15);
+  const metrics = [
+    "largestDynamicRouteRawBytes",
+    "largestDynamicRouteGzipBytes",
+    "largestDynamicRouteBrotliBytes",
+  ];
+  let measuredMetrics = 0;
+  for (const route of revision.routes) {
+    for (const metric of metrics) {
+      const previous = totpReviewedRouteLimit(policy, route.path, metric);
+      if (!Object.hasOwn(route.limits, metric)) {
+        assert.equal(
+          headerReviewedRouteLimit(policy, route.path, metric),
+          previous,
+        );
+        continue;
+      }
+      measuredMetrics++;
+      assert.equal(route.previousLimits[metric], previous);
+      assert.ok(route.observed[metric] > previous);
+      const minimum = Math.ceil(route.observed[metric] / 50) * 50;
+      assert.equal(
+        headerReviewedRouteLimit(policy, route.path, metric),
+        minimum,
+      );
+      assert.ok((minimum - previous) / previous <= 0.003);
+      const tampered = structuredClone(policy);
+      tampered.reviewedPublicHeaderHeadroom.routes.find(
+        (other) => JSON.stringify(other.path) === JSON.stringify(route.path),
+      ).limits[metric] += 50;
+      assert.throws(() =>
+        headerReviewedRouteLimit(tampered, route.path, metric),
+      );
+    }
+  }
+  assert.equal(measuredMetrics, 30);
+  for (const metric of metrics)
+    assert.equal(
+      headerReviewedRouteLimit(policy, ["unrelated"], metric),
+      totpReviewedRouteLimit(policy, ["unrelated"], metric),
+    );
+  const extra = structuredClone(policy);
+  extra.reviewedPublicHeaderHeadroom.routes.push({
+    path: ["unrelated"],
+    limits: {},
+  });
+  assert.throws(() =>
+    headerReviewedRouteLimit(extra, ["unrelated"], metrics[0]),
+  );
+});
+
 test("account security UX admits only the twelve measured paths and twenty-six measured caps", () => {
   const policy = reviewedBusinessPolicy(path.resolve("frontend"));
   const revision = policy.reviewedAccountSecurityUxHeadroom;
@@ -970,6 +1026,51 @@ test("account security UX admits only the twelve measured paths and twenty-six m
     mutate(tampered.reviewedAccountSecurityUxHeadroom);
     assert.throws(
       () => accountSecurityUxReviewedRouteLimit(tampered, ["unrelated"], raw),
+      /unreviewed/,
+    );
+  }
+});
+
+test("independently reviewed header and account routes compose without accumulating overlapping headroom", () => {
+  const policy = reviewedBusinessPolicy(path.resolve("frontend"));
+  const paths = new Map();
+  for (const revision of [
+    policy.reviewedPublicHeaderHeadroom,
+    policy.reviewedAccountSecurityUxHeadroom,
+  ])
+    for (const route of revision.routes)
+      paths.set(JSON.stringify(route.path), route.path);
+  paths.set("unrelated", ["unrelated"]);
+  for (const route of paths.values()) {
+    for (const metric of [
+      "largestDynamicRouteRawBytes",
+      "largestDynamicRouteGzipBytes",
+      "largestDynamicRouteBrotliBytes",
+    ]) {
+      const header = headerReviewedRouteLimit(policy, route, metric);
+      const account = accountSecurityUxReviewedRouteLimit(
+        policy,
+        route,
+        metric,
+      );
+      const effective = combinedReviewedRouteLimit(policy, route, metric);
+      assert.equal(effective, Math.max(header, account));
+      assert.ok(effective + 1 > Math.max(header, account));
+    }
+  }
+  for (const name of [
+    "reviewedPublicHeaderHeadroom",
+    "reviewedAccountSecurityUxHeadroom",
+  ]) {
+    const tampered = structuredClone(policy);
+    tampered[name].routes.push({ path: ["unrelated"], limits: {} });
+    assert.throws(
+      () =>
+        combinedReviewedRouteLimit(
+          tampered,
+          ["unrelated"],
+          "largestDynamicRouteRawBytes",
+        ),
       /unreviewed/,
     );
   }

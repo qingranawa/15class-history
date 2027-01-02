@@ -1026,7 +1026,14 @@ for (const authenticated of [false, true]) {
         expect(link.font).toBeGreaterThanOrEqual(28);
         expect(["normal", "0px"]).toContain(link.letterSpacing);
         expect(link.background).toBe("rgba(0, 0, 0, 0)");
-        expect(link.color).toBe(geometry.links[0].color);
+        const activeIndex = authenticated ? 2 : 4;
+        expect(link.color).toBe(
+          index === activeIndex
+            ? viewport.theme === "dark"
+              ? "rgb(240, 156, 138)"
+              : "rgb(148, 62, 52)"
+            : geometry.links[0].color,
+        );
       }
       await page.screenshot({
         path: testInfo.outputPath(

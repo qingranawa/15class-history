@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowUpRight, Menu, UserRound, X } from "lucide-react";
 import { useSession } from "@/session/session-context";
 
 import { SessionNotice } from "./SessionNotice";
@@ -35,23 +35,6 @@ const primaryLinks = [
   { path: "/principle", label: "编纂宪章", number: "肆" },
   { path: "/guide", label: "指南", number: "伍" },
 ] as const;
-
-function AccountIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="12" cy="8" r="3.25" />
-      <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
-    </svg>
-  );
-}
 
 export function AppShell({ pathname, children }: AppShellProps) {
   const { snapshot } = useSession();
@@ -137,9 +120,13 @@ export function AppShell({ pathname, children }: AppShellProps) {
 
   useLayoutEffect(() => {
     if (!mobileMenuOpen) return;
-    headerRef.current
-      ?.querySelector<HTMLElement>('.site-navigation [aria-current="page"]')
-      ?.focus({ preventScroll: true });
+    const navigation = headerRef.current?.querySelector(".site-navigation");
+    (
+      navigation?.querySelector<HTMLElement>('[aria-current="page"]') ??
+      navigation?.querySelector<HTMLElement>("a[href]")
+    )?.focus({
+      preventScroll: true,
+    });
     if (!window.matchMedia("(max-width: 68rem)").matches) return;
     const body = document.body;
     const html = document.documentElement;
@@ -213,9 +200,6 @@ export function AppShell({ pathname, children }: AppShellProps) {
             to="/"
             onClick={() => closeMobileMenu("/")}
           >
-            <span className="site-brand__mark" aria-hidden="true">
-              15
-            </span>
             <span>
               <span className="site-brand__number">15</span>班史记
             </span>
@@ -310,7 +294,7 @@ export function AppShell({ pathname, children }: AppShellProps) {
                 to="/login"
                 aria-current={isLogin ? "page" : undefined}
               >
-                <AccountIcon />
+                <UserRound aria-hidden="true" />
                 <span>登录</span>
               </Link>
             )}
