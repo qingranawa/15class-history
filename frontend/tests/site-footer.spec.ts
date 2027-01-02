@@ -12,7 +12,7 @@ test("public footer groups real routes and rights has an independent, pending en
   });
   await page.goto("/guide");
   const footer = page.getByRole("contentinfo");
-  await expect(footer.getByText("十五班史记", { exact: true })).toBeVisible();
+  await expect(footer.getByText("15班史记", { exact: true })).toBeVisible();
   const editorial = footer.getByRole("list", { name: "编纂事务" });
   const support = footer.getByRole("list", { name: "服务与支持" });
   for (const [label, href] of [

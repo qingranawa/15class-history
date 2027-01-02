@@ -1,0 +1,27 @@
+.editorial-shell.editorial-submission.public-submission {
+  max-width: var(--public-information-viewport-width);
+}
+.public-submission > .site-breadcrumb {
+  margin-block-end: var(--public-heading-start-gap);
+}
+.editorial-submission.public-submission .submission-header {
+  gap: var(--public-heading-eyebrow-gap);
+}
+.editorial-submission.public-submission .submission-header h1 {
+  font: 700 var(--public-heading-size)/1.2 var(--font-display, serif);
+}
+.editorial-submission.public-submission .submission-eyebrow {
+  font-size: 0.82rem;
+}
+.editorial-submission.public-submission .submission-form {
+  width: 100%;
+  max-width: none;
+}
+.editorial-submission.public-submission
+  :is(
+    .submission-header .submission-meta a,
+    .submission-count,
+    .submission-action
+  ) {
+  margin-inline-start: auto;
+}

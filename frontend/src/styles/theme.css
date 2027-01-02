@@ -36,10 +36,43 @@
   --radius: 0.625rem;
   /* Shared stable desktop outer grid, matching the existing 1440px navigation. */
   --public-information-grid-width: 66rem;
+  --public-information-gutter: 1rem;
+  --public-shell-gutter: var(--public-information-gutter);
+  --public-shell-inset: max(
+    var(--public-shell-gutter),
+    env(safe-area-inset-left, 0px),
+    env(safe-area-inset-right, 0px)
+  );
+  --public-shell-width: min(
+    calc(100% - var(--public-shell-inset) * 2),
+    var(--public-information-grid-width)
+  );
+  --public-information-viewport-width: min(
+    calc(100vw - var(--public-information-gutter) * 2),
+    var(--public-information-grid-width)
+  );
+  --public-heading-accent: #943e34;
+  --public-page-block-start: clamp(1.5rem, 4vw, 3rem);
+  --public-heading-size: clamp(2.4rem, 6vw, 4.3rem);
+  --public-heading-start-gap: 0.8rem;
+  --public-heading-eyebrow-gap: 0.6rem;
+}
+
+@media (width > 68rem) {
+  :root {
+    --public-information-gutter: 1.25rem;
+  }
+}
+
+@media (max-width: 22rem) {
+  :root {
+    --public-shell-gutter: 0.75rem;
+  }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --public-heading-accent: #f09c8a;
   --background: #20201f;
   --foreground: #f0efeb;
   --card: #292927;

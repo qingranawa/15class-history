@@ -17,16 +17,12 @@ function observeReads(db) {
   const reads = [];
   let activeDisplayReads = 0;
   let overlappingDisplayReads = false;
-  let overlappingPolicyDisplay = false;
-  let passkeyCountStarted;
-  let waitForPolicy = new Promise((resolve) => {
-    passkeyCountStarted = resolve;
-  });
   const classify = (sql) => {
-    if (sql.includes("password_hash IS NOT NULL AS configured"))
-      return "password-display";
-    if (sql.includes("SELECT verified_at,normalized_email FROM auth_emails"))
-      return "email-display";
+    if (
+      sql.includes("password_hash IS NOT NULL AS configured") &&
+      sql.includes("JOIN auth_emails")
+    )
+      return "summary-display";
     if (sql.includes("FROM auth_security_notice_outbox"))
       return "notice-display";
     if (sql.includes("FROM auth_security_events e")) return "activity-display";
@@ -47,27 +43,8 @@ function observeReads(db) {
         reads.push(label);
         const display = label.endsWith("-display");
         if (display) activeDisplayReads++;
-        if (activeDisplayReads && label === "passkey-count") {
-          overlappingPolicyDisplay = true;
-          passkeyCountStarted();
-        }
         if (activeDisplayReads > 1) overlappingDisplayReads = true;
         try {
-          // Hold only this synthetic display read while the independent
-          // display policy sequence starts. The timeout bounds a regression.
-          if (label === "password-display") {
-            let timer;
-            try {
-              await Promise.race([
-                waitForPolicy,
-                new Promise((resolve) => {
-                  timer = setTimeout(resolve, 100);
-                }),
-              ]);
-            } finally {
-              clearTimeout(timer);
-            }
-          }
           await Promise.resolve();
           return await statement[method](...args);
         } finally {
@@ -82,16 +59,9 @@ function observeReads(db) {
     get overlapping() {
       return overlappingDisplayReads;
     },
-    get policyOverlap() {
-      return overlappingPolicyDisplay;
-    },
     reset() {
       reads.length = 0;
       overlappingDisplayReads = false;
-      overlappingPolicyDisplay = false;
-      waitForPolicy = new Promise((resolve) => {
-        passkeyCountStarted = resolve;
-      });
     },
     DB: {
       prepare(sql) {
@@ -154,8 +124,14 @@ for (const source of ["../worker/src/", "../functions/_lib/"]) {
       assert.equal(details.mfa.passkeyCount, 0);
       assert.equal(details.mfa.totpEnabled, false);
       assert.equal(details.session.id, user.session.id);
-      assert.equal(observer.overlapping, true);
-      assert.equal(observer.policyOverlap, true);
+      assert.equal(
+        observer.reads.filter((label) => label === "summary-display").length,
+        1,
+      );
+      assert.ok(
+        observer.reads.indexOf("summary-display") >
+          observer.reads.lastIndexOf("passkey-count"),
+      );
 
       // Existing compatibility for installations without the additive notice table.
       observer.reset();
@@ -251,4 +227,149 @@ for (const source of ["../worker/src/", "../functions/_lib/"]) {
       DB.close();
     }
   });
+}
+
+// The security response is a display projection only, after the same live
+// admission. One subject and selected factor phase must determine all fields.
+for (const source of ["../worker/src/", "../functions/_lib/"]) {
+  for (const scope of [null, "global", "voluntary"]) {
+    test(`${source} security summary combines authorized projection (${scope ?? "no factor"})`, async () => {
+      const DB = new IsolatedD1();
+      try {
+        DB.database.exec(schema);
+        DB.database
+          .exec(`INSERT INTO users(id,username,role,password_hash) VALUES(1,'synthetic-projection-one','user','fixture'),(2,'synthetic-projection-two','user','fixture');
+          INSERT INTO auth_emails(user_id,normalized_email,verified_at) VALUES(1,'synthetic-one@example.invalid',1);
+          INSERT INTO auth_recovery_codes(id,user_id,code_hash,created_at,consumed_at) VALUES('g1',1,'fixture-g1',1,NULL),('g2',1,'fixture-g2',1,2),('g3',2,'fixture-g3',1,NULL);
+          INSERT INTO auth_voluntary_recovery_codes(id,user_id,code_hash,created_at,consumed_at) VALUES('v1',1,'fixture-v1',1,NULL),('v2',1,'fixture-v2',1,NULL),('v3',2,'fixture-v3',1,NULL);`);
+        const set = DB.database.prepare(
+          "UPDATE system_config SET config_value=? WHERE config_key=?",
+        );
+        for (const stage of ["passkeys", "totp"]) {
+          set.run("synthetic", `auth_voluntary_${stage}_decision`);
+          set.run("1", `auth_voluntary_${stage}_started`);
+          set.run("open", `auth_voluntary_${stage}_enrollment`);
+        }
+        if (scope) {
+          const factorTable =
+            scope === "global" ? "auth_totp" : "auth_voluntary_totp";
+          DB.database
+            .prepare(
+              `INSERT INTO ${factorTable}(user_id,encrypted_secret,key_version,enabled_at,last_verified_step) VALUES(1,'fixture','v1',1,0)`,
+            )
+            .run();
+        }
+        const env = {
+          DB,
+          AUTH_UNIFIED_ENABLED: "false",
+          AUTH_FACTORS_KEY: "9c".repeat(32),
+        };
+        const { createInteractiveSession } = await import(
+          source + "auth/session-store.js"
+        );
+        const { handleSessionRoutes } = await import(
+          source + "auth/session-routes.js"
+        );
+        const issue = (id, multi) =>
+          createInteractiveSession(
+            env,
+            new Request(origin + "/api/auth/login"),
+            {
+              userId: id,
+              sessionEpoch: 0,
+              methods: multi ? ["password", "totp"] : ["password"],
+              assurance: multi ? "multi" : "single",
+            },
+          );
+        const own = await issue(1, Boolean(scope));
+        const other = await issue(2, false);
+        const seen = [];
+        // Instrument real statements without changing results, parameters or permissions.
+        const instrument = {
+          prepare(sql) {
+            const wrapper = (stmt) => ({
+              bind: (...args) => wrapper(stmt.bind(...args)),
+              first: async (...args) => {
+                seen.push(sql);
+                return stmt.first(...args);
+              },
+              all: async (...args) => {
+                seen.push(sql);
+                return stmt.all(...args);
+              },
+              run: async (...args) => {
+                seen.push(sql);
+                return stmt.run(...args);
+              },
+            });
+            return wrapper(DB.prepare(sql));
+          },
+        };
+        const read = async (session) => {
+          seen.length = 0;
+          return handleSessionRoutes(
+            new Request(origin + "/api/auth/security", {
+              headers: { Cookie: session.cookie.split(";")[0] },
+            }),
+            { ...env, DB: instrument },
+            "/api/auth/security",
+          );
+        };
+        const relevant = () =>
+          seen.filter(
+            (sql) =>
+              sql.includes("password_hash IS NOT NULL") ||
+              sql.includes("FROM auth_emails") ||
+              sql.includes("JOIN auth_emails") ||
+              sql.includes("FROM auth_recovery_codes") ||
+              sql.includes("FROM auth_voluntary_recovery_codes"),
+          );
+        const ownResult = await read(own);
+        assert.equal(ownResult.status, 200);
+        const data = await ownResult.json();
+        assert.deepEqual(data.password, { configured: true });
+        assert.deepEqual(data.email, {
+          masked: "s***@example.invalid",
+          verified: true,
+        });
+        assert.deepEqual(data.mfa, {
+          totpEnabled: Boolean(scope),
+          passkeyCount: 0,
+          recoveryCodesRemaining:
+            scope === "global" ? 1 : scope === "voluntary" ? 2 : 0,
+        });
+        assert.equal(data.session.id, own.session.id);
+        const ownReads = relevant();
+        assert.equal(ownReads.length, 1, "one authorized display projection");
+        assert.equal(
+          ownReads[0].includes("auth_recovery_codes"),
+          scope === "global",
+        );
+        assert.equal(
+          ownReads[0].includes("auth_voluntary_recovery_codes"),
+          scope === "voluntary",
+        );
+        const otherResult = await read(other);
+        assert.equal(otherResult.status, 200);
+        const otherData = await otherResult.json();
+        assert.deepEqual(otherData.email, { masked: null, verified: false });
+        assert.equal(otherData.mfa.recoveryCodesRemaining, 0);
+        assert.equal(otherData.session.id, other.session.id);
+        assert.equal(relevant().length, 1);
+        assert.ok(!relevant()[0].includes("recovery_codes"));
+        if (scope) {
+          const weak = await issue(1, false);
+          assert.equal((await read(weak)).status, 401);
+          assert.equal(relevant().length, 0);
+        }
+        DB.database
+          .prepare("UPDATE users SET session_epoch=1 WHERE id=1")
+          .run();
+        assert.equal((await read(own)).status, 401);
+        assert.equal(relevant().length, 0);
+      } finally {
+        DB.close();
+      }
+    });
+  }
 }

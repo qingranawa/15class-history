@@ -4,7 +4,7 @@
   min-width: 0;
 }
 .publication-page {
-  max-width: 66rem;
+  max-width: var(--public-information-viewport-width);
   margin: 0 auto;
   padding-block: 0 3rem;
 }
@@ -13,18 +13,18 @@
   border-bottom: 1px solid var(--border);
 }
 .publication-kicker {
-  color: var(--primary);
+  color: var(--public-heading-accent);
   font-weight: 600;
   font-size: 0.82rem;
   letter-spacing: 0.08em;
-  margin: 0.8rem 0 0.5rem;
+  margin: var(--public-heading-start-gap) 0 0.5rem;
 }
 .publication-heading h1 {
-  font: 700 clamp(2.4rem, 6vw, 4.3rem)/1.2 var(--font-display, serif);
-  margin: 0.6rem 0 1rem;
+  font: 700 var(--public-heading-size)/1.2 var(--font-display, serif);
+  margin: var(--public-heading-eyebrow-gap) 0 1rem;
 }
 .publication-heading h1 span {
-  color: var(--primary);
+  color: var(--public-heading-accent);
 }
 .publication-heading > p:last-child {
   color: var(--muted-foreground);

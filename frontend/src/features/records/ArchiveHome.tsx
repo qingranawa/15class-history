@@ -82,10 +82,30 @@ const ArchiveRecordListing = lazy(() =>
 function BackToTop() {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
-    const update = () => setVisible(window.scrollY > 300);
+    const footer = document.querySelector(".site-footer");
+    const intersectsViewport = () => {
+      const bounds = footer?.getBoundingClientRect();
+      return !!bounds && bounds.top < window.innerHeight && bounds.bottom > 0;
+    };
+    let footerVisible = intersectsViewport();
+    const update = () => {
+      if (!observer) footerVisible = intersectsViewport();
+      setVisible(window.scrollY > 300 && !footerVisible);
+    };
+    const observer =
+      footer && "IntersectionObserver" in window
+        ? new IntersectionObserver(([entry]) => {
+            footerVisible = !!entry?.isIntersecting;
+            update();
+          })
+        : null;
+    if (footer) observer?.observe(footer);
     update();
     window.addEventListener("scroll", update, { passive: true });
-    return () => window.removeEventListener("scroll", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("scroll", update);
+    };
   }, []);
 
   function returnToTop() {
@@ -157,16 +177,23 @@ export default function ArchiveHome() {
     !!state.type &&
     (state.view === "latest" || state.sort !== "characters");
   const type = state.type;
+  // Only an explicitly selected semester may narrow this public request.
+  // The unconfigured initial view keeps its original read, even when its
+  // default semester arrives later. The authenticated catalogue is unchanged.
+  const publicGradeFilter =
+    search.view === "grade" && isLegacyGrade(search.grade)
+      ? search.grade
+      : undefined;
   const loadRecords = useCallback(
     (signal: AbortSignal) =>
       type
-        ? publicRecords(type, signal)
+        ? publicRecords(type, signal, publicGradeFilter)
         : Promise.reject(new Error("没有可用的史事分类")),
-    [type],
+    [type, publicGradeFilter],
   );
   const listing = usePublicResource(
     guestListing,
-    `${scope}:${type}`,
+    `${scope}:${type}:${publicGradeFilter ?? "all"}`,
     loadRecords,
   );
   const commemoration = usePublicResource(

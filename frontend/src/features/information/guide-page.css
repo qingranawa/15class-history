@@ -5,19 +5,25 @@
 
 .guide-page__header {
   border-block: 1px solid var(--border);
-  padding-block: clamp(1.5rem, 4vw, 3rem);
+  padding-block: var(--public-heading-start-gap) clamp(1.5rem, 4vw, 3rem);
   margin-block-end: clamp(1.5rem, 4vw, 3rem);
 }
 
 .guide-page .guide-page__header h1 {
   margin: 0;
-  font: 700 clamp(2.25rem, 6vw, 3.75rem)/1.25 var(--font-display, serif);
+  font: 700 var(--public-heading-size)/1.2 var(--font-display, serif);
   letter-spacing: 0;
   color: var(--foreground);
 }
 
+.guide-page .guide-page__header .editorial-info__eyebrow {
+  color: var(--public-heading-accent);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  margin-block-end: var(--public-heading-eyebrow-gap);
+}
 .guide-page__header h1 span {
-  color: var(--primary);
+  color: var(--public-heading-accent);
 }
 
 .guide-page .guide-page__lead {
