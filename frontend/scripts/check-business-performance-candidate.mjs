@@ -3051,6 +3051,64 @@ export function reviewedRouteLimit(config, path, metric) {
   );
   return limit;
 }
+const reviewedReaderTopology = {
+  baseCommit: "90fe66add29ef67f6d58dc983411068a4638d5ef",
+  scope:
+    "Actual reader entry starts the selected data request while the reader and its optional people module load. Require both full new nested routes; original required paths are preserved as historical evidence. No size limit change.",
+  paths: [
+    {
+      historical: [
+        "src/features/records/ArchiveHome.tsx",
+        "src/features/records/ArchiveReader.tsx",
+        "src/features/admin/QuickRecordEdit.tsx",
+      ],
+      actual: [
+        "src/features/records/ArchiveHome.tsx",
+        "src/features/records/ArchiveReaderEntry.tsx",
+        "src/features/records/ArchiveReader.tsx",
+        "src/features/admin/QuickRecordEdit.tsx",
+      ],
+    },
+    {
+      historical: [
+        "src/features/records/ArchiveHome.tsx",
+        "src/features/records/ArchiveReader.tsx",
+        "src/features/admin/CharactersWorkspace.tsx",
+      ],
+      actual: [
+        "src/features/records/ArchiveHome.tsx",
+        "src/features/records/ArchiveReaderEntry.tsx",
+        "src/features/records/ArchiveReader.tsx",
+        "src/features/records/People.tsx",
+        "src/features/admin/CharactersWorkspace.tsx",
+      ],
+    },
+  ],
+};
+export function validateReaderTopology(config, routes) {
+  assert.deepEqual(
+    config.reviewedReaderTopology,
+    reviewedReaderTopology,
+    "unreviewed reader topology mapping",
+  );
+  assert.deepEqual(
+    config.requiredNestedBusinessPaths,
+    reviewedReaderTopology.paths.map((mapping) => mapping.historical),
+    "historical required nested paths changed",
+  );
+  assert.ok(
+    config.requiredBusinessEntries.includes(
+      "src/features/records/ArchiveReaderEntry.tsx",
+    ),
+    "missing required reader entry",
+  );
+  for (const mapping of reviewedReaderTopology.paths)
+    assert.ok(
+      routes.some((route) => samePath(route.path, mapping.actual)),
+      "missing required full reader path: " + mapping.actual.join(">"),
+    );
+  return reviewedReaderTopology.paths.map((mapping) => mapping.actual);
+}
 function check(evidenceSource) {
   const config = readJson(candidateFile);
   assert.equal(config.schemaVersion, 1);
@@ -3252,15 +3310,7 @@ function check(evidenceSource) {
       config.requiredBusinessEntries.every((key) => entries.has(key)),
     "missing required complete-business dynamic entry",
   );
-  assert.ok(
-    config.requiredNestedBusinessPaths.length &&
-      config.requiredNestedBusinessPaths.every((path) =>
-        routes.some(
-          (route) => JSON.stringify(route.path) === JSON.stringify(path),
-        ),
-      ),
-    "missing required nested business path",
-  );
+  validateReaderTopology(config, routes);
   assert.ok(
     routes.some(
       (route) => route.path.length === 1 && route.entry === sessionEntry,

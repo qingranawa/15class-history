@@ -69,6 +69,7 @@
     "src/features/editorial/EditorialEntry.tsx",
     "src/features/editorial/Materials.tsx",
     "src/features/records/ArchiveHome.tsx",
+    "src/features/records/ArchiveReaderEntry.tsx",
     "src/features/records/ArchiveReader.tsx",
     "src/features/records/ArchiveSearch.tsx",
     "src/features/records/ArchiveStats.tsx",
@@ -2640,6 +2641,39 @@
         "limits": {
           "largestDynamicRouteGzipBytes": 136750
         }
+      }
+    ]
+  },
+  "reviewedReaderTopology": {
+    "baseCommit": "90fe66add29ef67f6d58dc983411068a4638d5ef",
+    "scope": "Actual reader entry starts the selected data request while the reader and its optional people module load. Require both full new nested routes; original required paths are preserved as historical evidence. No size limit change.",
+    "paths": [
+      {
+        "historical": [
+          "src/features/records/ArchiveHome.tsx",
+          "src/features/records/ArchiveReader.tsx",
+          "src/features/admin/QuickRecordEdit.tsx"
+        ],
+        "actual": [
+          "src/features/records/ArchiveHome.tsx",
+          "src/features/records/ArchiveReaderEntry.tsx",
+          "src/features/records/ArchiveReader.tsx",
+          "src/features/admin/QuickRecordEdit.tsx"
+        ]
+      },
+      {
+        "historical": [
+          "src/features/records/ArchiveHome.tsx",
+          "src/features/records/ArchiveReader.tsx",
+          "src/features/admin/CharactersWorkspace.tsx"
+        ],
+        "actual": [
+          "src/features/records/ArchiveHome.tsx",
+          "src/features/records/ArchiveReaderEntry.tsx",
+          "src/features/records/ArchiveReader.tsx",
+          "src/features/records/People.tsx",
+          "src/features/admin/CharactersWorkspace.tsx"
+        ]
       }
     ]
   }

@@ -137,10 +137,45 @@ async function fixture(page: Page, options: {
             ? [record, ...excluded]
             : [],
         );
-      case "/api/records/41":
-        return options.denied?.() === "metadata"
-          ? respond({ error: "isolated access denied" }, 403)
-          : respond(record);
+      case "/api/records/41": {
+        if (options.denied?.() === "metadata")
+          return respond({ error: "isolated access denied" }, 403);
+        if (url.searchParams.get("view") !== "reader") return respond(record);
+        const versions =
+          options.denied?.() === "versions"
+            ? [
+                {
+                  id: 412,
+                  name: "合成草稿版本",
+                  record_id: 41,
+                  access_level: 0,
+                  status: "draft",
+                  is_default: 0,
+                  body: "合成不可见版本正文",
+                },
+                {
+                  id: 413,
+                  name: "合成受限版本",
+                  record_id: 41,
+                  access_level: 2,
+                  status: "published",
+                  is_default: 1,
+                  body: "合成不可见版本正文",
+                },
+              ]
+            : [
+                {
+                  id: 411,
+                  name: "原文",
+                  record_id: 41,
+                  access_level: 0,
+                  status: "published",
+                  is_default: 1,
+                  body: "合成已发布阅读正文",
+                },
+              ];
+        return respond({ record, versions });
+      }
       case "/api/records/41/versions":
         if (options.denied?.() === "versions")
           return respond([
@@ -332,9 +367,13 @@ test("standalone timeline bookmark is independent of a failed catalogue but stil
   expect(calls).toContain(
     "/api/record-comments?record_id=41&page=1&page_size=20",
   );
-  expect(calls).toEqual(expect.arrayContaining([
-    "/api/records?type=xishi&status=approved", "/api/records/41", "/api/records/41/versions",
-  ]));
+  expect(calls).toEqual(
+    expect.arrayContaining([
+      "/api/records?type=xishi&status=approved",
+      "/api/records/41?view=reader",
+      "/api/records/41/versions",
+    ]),
+  );
   await reader.getByRole("button", { name: "返回" }).click();
   await expect(reader).toHaveCount(0);
   await expect(timelineError).toBeVisible({ timeout: 15_000 });
@@ -358,8 +397,8 @@ test("standalone timeline bookmark is independent of a failed catalogue but stil
       ),
     ).toBeVisible();
     await expect(reader.getByText(/合成已发布阅读正文|合成不可见版本正文/)).toHaveCount(0);
-    expect(calls.slice(index)).toContain("/api/records/41");
-    expect(calls.slice(index).includes("/api/records/41/versions")).toBe(noAccess === "versions");
+    expect(calls.slice(index)).toContain("/api/records/41?view=reader");
+    expect(calls.slice(index)).not.toContain("/api/records/41/versions");
     expect(
       calls
         .slice(index)
@@ -373,6 +412,7 @@ test("standalone timeline bookmark is independent of a failed catalogue but stil
   await expect(timelineError).toBeVisible({ timeout: 15_000 });
   await expect(reader).toHaveCount(0);
   expect(calls.slice(index)).not.toContain("/api/records/41");
+  expect(calls.slice(index)).not.toContain("/api/records/41?view=reader");
   expect(
     calls.slice(index).some((call) => call.startsWith("/api/record-comments")),
   ).toBe(false);

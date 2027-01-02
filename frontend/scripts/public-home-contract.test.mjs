@@ -75,3 +75,54 @@ test("guest startup transport retains HTTP failure, safe credential settings and
     globalThis.fetch = original;
   }
 });
+
+test("early public archive requests omit all credentials and reject non-public routes", async () => {
+  const { requestAnonymousPublicArchivePayload } =
+    await import("../src/features/records/public-archive-transport.ts");
+  const original = globalThis.fetch;
+  const calls = [];
+  const signal = new AbortController().signal;
+  globalThis.fetch = async (path, init) => {
+    calls.push({ path, init });
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    for (const path of [
+      "/api/config/public",
+      "/api/records?type=zhengshi&status=approved",
+      "/api/records?type=waishi&status=approved",
+      "/api/records?type=xishi&status=approved",
+      "/api/commemorations/today",
+    ]) {
+      await requestAnonymousPublicArchivePayload(path, signal);
+    }
+    assert.equal(calls.length, 5);
+    for (const { init } of calls) {
+      assert.equal(init.credentials, "omit");
+      assert.equal(init.cache, "no-store");
+      assert.equal(init.mode, "same-origin");
+      assert.equal(init.method, "GET");
+      assert.equal(init.signal, signal);
+      assert.equal(init.headers.has("Authorization"), false);
+      assert.equal(init.headers.has("X-Expected-Session"), false);
+    }
+    for (const path of [
+      "/api/auth/me",
+      "/api/records/1",
+      "/api/records?type=zhengshi&status=draft",
+      "/api/records?type=zhengshi&status=approved&extra=1",
+      "/api/records?type=zhengshi&status=approved&status=approved",
+      "https://example.invalid/api/config/public",
+    ]) {
+      await assert.rejects(async () =>
+        requestAnonymousPublicArchivePayload(path),
+      );
+    }
+    assert.equal(calls.length, 5);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

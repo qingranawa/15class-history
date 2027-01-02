@@ -114,18 +114,15 @@ function routeArchive(page: Page, options: {
         }
         const id = Number(record[1]);
         if (record[2] === "/relations") return respond([]);
-        if (record[2] === "/versions") {
-          const versions = options.versions?.(id) ?? [makeVersion(id)];
-          return respond(
-            versions.map((item, index) => ({
-              id: id * 10 + index + 1,
-              name: "原文",
-              access_level:
-                id === protectedRecord.id ? protectedRecord.access_level : 0,
-              ...(item as object),
-            })),
-          );
-        }
+        const versions = () =>
+          (options.versions?.(id) ?? [makeVersion(id)]).map((item, index) => ({
+            id: id * 10 + index + 1,
+            name: "原文",
+            access_level:
+              id === protectedRecord.id ? protectedRecord.access_level : 0,
+            ...(item as object),
+          }));
+        if (record[2] === "/versions") return respond(versions());
         const body =
           options.detail?.(id) ??
           [a, b, history, drama, denied, protectedRecord].find(
@@ -133,7 +130,13 @@ function routeArchive(page: Page, options: {
           );
         const status = options.detailStatus?.(id) ?? 200;
         if (status !== 200) return respond({ error: "restricted" }, status);
-        return body ? respond(body) : respond({ error: "不存在" }, 404);
+        return body
+          ? respond(
+              url.searchParams.get("view") === "reader"
+                ? { record: body, versions: versions() }
+                : body,
+            )
+          : respond({ error: "不存在" }, 404);
       }
     }
   });
@@ -929,7 +932,14 @@ test("does not reuse a stale authorized list on API errors or a switch to a diff
   await article(page, protectedRecord.title).click();
   const reader = page.getByRole("dialog", { name: "史事详情" });
   await expect(reader.getByText("该账户获准的发布原文")).toBeVisible();
-  expect(api.seen.filter(({ path }) => path === "/api/records/6/versions").map(({ bearer }) => bearer)).toEqual(["Bearer fixture-first"]);
+  expect(
+    api.seen
+      .filter(
+        ({ path, query }) =>
+          path === "/api/records/6" && query.get("view") === "reader",
+      )
+      .map(({ bearer }) => bearer),
+  ).toEqual(["Bearer fixture-first"]);
   await page.goBack();
   await expect(reader).toHaveCount(0);
   await page.getByRole("link", { name: "外史", exact: true }).click();
@@ -2144,3 +2154,142 @@ for (const theme of ["light", "dark"] as const) {
     await expect(reader.getByText(body, { exact: true })).toBeVisible();
   });
 }
+
+test("public archive can render while identity restores without sending cookies or using private rows", async ({
+  page,
+  context,
+}) => {
+  await context.addCookies([
+    { name: "synthetic_existing_session", value: "fixture-only", url: baseURL },
+  ]);
+  await page.addInitScript(() =>
+    localStorage.setItem("site_token", "fixture-first"),
+  );
+  const api = routeArchive(page, {
+    select: (type, bearer) =>
+      type === "zhengshi"
+        ? bearer === "Bearer fixture-first"
+          ? [a, protectedRecord]
+          : [a, protectedRecord, denied]
+        : [],
+  });
+  await api.attach;
+  let releaseIdentity!: () => void;
+  const identityGate = new Promise<void>((resolve) => {
+    releaseIdentity = resolve;
+  });
+  let identityRequested = false;
+  const anonymousReads: { cookie: boolean; bearer: boolean }[] = [];
+  await page.route("**/api/auth/me", async (route) => {
+    identityRequested = true;
+    await identityGate;
+    await route.fulfill({
+      json: {
+        id: 31,
+        username: "合成初始账户",
+        role: "Reviewer",
+        accessLevel: 2,
+        rosterVerified: false,
+      },
+    });
+  });
+  await page.route(
+    (url) => url.origin === baseURL && url.pathname === "/api/records",
+    async (route) => {
+      const headers = await route.request().allHeaders();
+      anonymousReads.push({
+        cookie: !!headers.cookie,
+        bearer: !!headers.authorization,
+      });
+      await route.fallback();
+    },
+  );
+  try {
+    await page.goto(baseURL + "/?view=zhengshi");
+    await expect.poll(() => identityRequested).toBe(true);
+    await expect(article(page, a.title)).toBeVisible();
+    await expect(article(page, protectedRecord.title)).toHaveCount(0);
+    await expect(article(page, denied.title)).toHaveCount(0);
+    expect(anonymousReads).toEqual([{ cookie: false, bearer: false }]);
+  } finally {
+    releaseIdentity();
+  }
+  await expect(article(page, protectedRecord.title)).toBeVisible();
+  await expect(article(page, denied.title)).toHaveCount(0);
+  expect(anonymousReads.some((entry) => entry.bearer)).toBe(true);
+});
+
+test("opening an archive reader starts the chosen record read before its larger UI module arrives", async ({
+  page,
+}) => {
+  const api = routeArchive(page);
+  await api.attach;
+  let releaseReader!: () => void;
+  const readerGate = new Promise<void>((resolve) => {
+    releaseReader = resolve;
+  });
+  let readerCodeRequested = false;
+  await page.route(
+    (url) => /\/ArchiveReader(?:-[^/]+\.js|\.tsx)$/.test(url.pathname),
+    async (route) => {
+      readerCodeRequested = true;
+      await readerGate;
+      await route.continue();
+    },
+  );
+  try {
+    await page.goto(baseURL + "/?view=zhengshi");
+    await expect(article(page, a.title)).toBeVisible();
+    expect(api.seen.some(({ path }) => path === "/api/records/1")).toBe(false);
+    await article(page, a.title).click();
+    await expect.poll(() => readerCodeRequested).toBe(true);
+    await expect
+      .poll(() =>
+        api.seen.some(
+          ({ path, query }) =>
+            path === "/api/records/1" && query.get("view") === "reader",
+        ),
+      )
+      .toBe(true);
+    expect(
+      api.seen.some(({ path }) => path === "/api/records/1/versions"),
+    ).toBe(false);
+  } finally {
+    releaseReader();
+  }
+  await expect(page.getByRole("dialog", { name: "史事详情" })).toBeVisible();
+  await expect(page.getByText("合成已发布原文")).toBeVisible();
+});
+
+test("cold home fallback keeps the functional footer below the viewport until the page arrives", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const api = routeArchive(page);
+  await api.attach;
+  let releaseHome!: () => void;
+  const homeGate = new Promise<void>((resolve) => {
+    releaseHome = resolve;
+  });
+  let homeCodeRequested = false;
+  await page.route(
+    (url) => /\/ArchiveHome(?:-[^/]+\.js|\.tsx)$/.test(url.pathname),
+    async (route) => {
+      homeCodeRequested = true;
+      await homeGate;
+      await route.continue();
+    },
+  );
+  try {
+    await page.goto(baseURL + "/", { waitUntil: "domcontentloaded" });
+    await expect.poll(() => homeCodeRequested).toBe(true);
+    const footer = page.locator(".site-footer--functional");
+    await expect(footer).toBeVisible();
+    expect((await footer.boundingBox())!.y).toBeGreaterThanOrEqual(900);
+  } finally {
+    releaseHome();
+  }
+  await expect(
+    page.getByRole("heading", { name: "15班史记", level: 1 }),
+  ).toBeVisible();
+});

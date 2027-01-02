@@ -1,10 +1,14 @@
 import { useEffect, useReducer, useState } from "react";
-import { ApiResponseValidationError, requestGuestPayload } from "@/api/transport";
+import { ApiResponseValidationError } from "@/api/transport";
+import { requestAnonymousPublicArchivePayload } from "./public-archive-transport";
 import type { RecordType } from "./model";
 import { validatePublicCommemorations, validatePublicGrade, validatePublicList } from "./public-home-contract";
 
 async function read<T>(path: string, decode: (value: unknown) => T | undefined, signal: AbortSignal): Promise<T> {
-  const { status, payload } = await requestGuestPayload(path, signal);
+  const { status, payload } = await requestAnonymousPublicArchivePayload(
+    path,
+    signal,
+  );
   const result = decode(payload);
   if (result === undefined) throw new ApiResponseValidationError(status, [{ code: "invalid_type", path: "" }]);
   return result;

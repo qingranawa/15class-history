@@ -31,8 +31,18 @@ export function RootLayout() {
     return <Suspense fallback={null}><DevUiPreview /></Suspense>;
   }
 
+  const pageLoading =
+    pathname === "/" ? (
+      // Keep the functional footer outside the initial viewport while the archive
+      // cover and catalogue code arrive; do not resize any rendered archive page.
+      <div style={{ minBlockSize: "100vh" }}>
+        <LoadingState label="正在加载班史页面" />
+      </div>
+    ) : (
+      <LoadingState label="正在加载班史页面" />
+    );
   const outlet = (
-    <Suspense fallback={<LoadingState label="正在加载班史页面" />}>
+    <Suspense fallback={pageLoading}>
       <Outlet key={pathname} />
     </Suspense>
   );

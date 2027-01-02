@@ -5,14 +5,25 @@ import { Dialog } from "@/components/ui/dialog";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useSession } from "@/session/session-context";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { EmptyState, ErrorState, Skeleton } from "@/components/ui/states";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Skeleton,
+} from "@/components/ui/states";
 import { ApiError } from "@/api/client";
 import { currentResult } from "./data";
-import { useRecordDetail } from "./record-detail-data";
-import { RecordPeople } from "./People";
+import {
+  useRecordDetail,
+  type useSelectedRecordDetail,
+} from "./record-detail-data";
 import { RecordRelations } from "./RecordRelations";
 import { RecordVersions } from "./RecordVersions";
 import "./archive-reader.css";
+
+const RecordPeople = lazy(() =>
+  import("./People").then(({ RecordPeople }) => ({ default: RecordPeople })),
+);
 
 const ShareRecord = lazy(() =>
   import("./ShareRecord").then(({ ShareRecord }) => ({ default: ShareRecord })),
@@ -259,9 +270,11 @@ function NeighborNavigation({
 export function ArchiveReader({
   id,
   close,
+  query,
 }: {
   id: number;
   close: () => void;
+  query: ReturnType<typeof useSelectedRecordDetail>;
 }) {
   const { snapshot } = useSession();
   const supervisor = [
@@ -270,7 +283,6 @@ export function ArchiveReader({
     "Chairperson",
     "ExecutiveDeputyChair",
   ].includes(snapshot.identity?.role ?? "");
-  const query = useRecordDetail(id);
   const result = currentResult(query);
   const { archiveReaderNeighbors: routeNeighbors } = useArchiveHistoryState();
   const sequence = routeNeighbors?.sequence;
@@ -320,7 +332,9 @@ export function ArchiveReader({
               ) : undefined
             }
           />
-          <RecordPeople detail={result} />
+          <Suspense fallback={<LoadingState label="正在加载人物" />}>
+            <RecordPeople detail={result} />
+          </Suspense>
           <RecordRelations id={result.record.id} />
           {result.record.access_level === 0 && (
             <Suspense fallback={null}>

@@ -2199,28 +2199,37 @@ test("reader-to-admin editor waits for fresh record before showing a cached form
         recordReads++;
         return [200, [delayed ? updated : published]];
       }
-      if (req.path === "/api/records/702")
-        return [200, delayed ? updated : published];
-      if (req.path === "/api/records/702/versions")
+      if (
+        req.path === "/api/records/702" ||
+        req.path === "/api/records/702?view=reader" ||
+        req.path === "/api/records/702/versions"
+      ) {
+        const record = delayed ? updated : published;
+        const versions = [
+          {
+            id: 705,
+            record_id: 702,
+            is_original: 1,
+            is_default: 1,
+            revision: 2,
+            access_level: 1,
+            sort_order: 0,
+            status: "published",
+            name: "原文",
+            body: delayed ? "合成更新正文" : "合成原文",
+            notes: "",
+            commentary: "",
+          },
+        ];
         return [
           200,
-          [
-            {
-              id: 705,
-              record_id: 702,
-              is_original: 1,
-              is_default: 1,
-              revision: 2,
-              access_level: 1,
-              sort_order: 0,
-              status: "published",
-              name: "原文",
-              body: delayed ? "合成更新正文" : "合成原文",
-              notes: "",
-              commentary: "",
-            },
-          ],
+          req.path.endsWith("/versions")
+            ? versions
+            : req.path.endsWith("?view=reader")
+              ? { record, versions }
+              : record,
         ];
+      }
     },
   });
   await page.route(origin + "/api/records", async (route) => {

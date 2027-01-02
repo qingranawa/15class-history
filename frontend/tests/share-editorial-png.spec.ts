@@ -94,38 +94,43 @@ for (const scenario of scenarios) {
         const path = new URL(route.request().url()).pathname;
         if (path === "/api/config/public")
           return route.fulfill({ json: { defaultGrade: "八上" } });
+        const readerVersions = [
+          {
+            id: 182,
+            record_id: 181,
+            status: "published",
+            access_level: 3,
+            name: "内部版",
+            is_default: 1,
+            body: "私密正文",
+            notes: "私密注释",
+            commentary: "私密史评",
+          },
+          {
+            id: 181,
+            record_id: 181,
+            status: "published",
+            access_level: 0,
+            name: "原文",
+            is_default: 0,
+            body,
+            notes: scenario.notes,
+            commentary: scenario.commentary,
+          },
+        ];
         if (path === "/api/records/181") {
           calls.push(route.request().headers().authorization ?? "");
-          return route.fulfill({ json: record });
+          return route.fulfill({
+            json:
+              new URL(route.request().url()).searchParams.get("view") ===
+              "reader"
+                ? { record, versions: readerVersions }
+                : record,
+          });
         }
         if (path === "/api/records/181/versions") {
           calls.push(route.request().headers().authorization ?? "");
-          return route.fulfill({
-            json: [
-              {
-                id: 182,
-                record_id: 181,
-                status: "published",
-                access_level: 3,
-                name: "内部版",
-                is_default: 1,
-                body: "私密正文",
-                notes: "私密注释",
-                commentary: "私密史评",
-              },
-              {
-                id: 181,
-                record_id: 181,
-                status: "published",
-                access_level: 0,
-                name: "原文",
-                is_default: 0,
-                body,
-                notes: scenario.notes,
-                commentary: scenario.commentary,
-              },
-            ],
-          });
+          return route.fulfill({ json: readerVersions });
         }
         if (path === "/api/records") return route.fulfill({ json: [record] });
         return route.fulfill({ json: [] });
