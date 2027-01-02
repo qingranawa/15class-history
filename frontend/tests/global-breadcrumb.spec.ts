@@ -27,7 +27,7 @@ const routes = [
 test("public routes share a semantic breadcrumb with real parents, no horizontal overflow", async ({
   page,
 }, testInfo) => {
-  test.setTimeout(180000);
+  test.setTimeout(300000);
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
     await route.fulfill({
@@ -49,7 +49,7 @@ test("public routes share a semantic breadcrumb with real parents, no horizontal
             : [],
     });
   });
-  for (const width of [1440, 320]) {
+  for (const width of [1440, 1024, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
@@ -72,6 +72,40 @@ test("public routes share a semantic breadcrumb with real parents, no horizontal
         expect(
           await nav.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         ).toBeTruthy();
+        // A fixed chevron must contribute its full intrinsic width; when all
+        // labels fit, no label should be ellipsized simply by flex sizing.
+        const sizing = await nav.evaluate((el) => {
+          const list = el.querySelector("ol")!;
+          const items = [...list.children].filter(
+            (item) => getComputedStyle(item).display !== "none",
+          );
+          let naturalWidth =
+            (items.length - 1) * parseFloat(getComputedStyle(list).columnGap);
+          const labels = items.map((item) => {
+            const label = item.querySelector("a, span") as HTMLElement;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const arrow = item.querySelector("i");
+            naturalWidth += range.getBoundingClientRect().width;
+            if (arrow) {
+              naturalWidth +=
+                parseFloat(getComputedStyle(arrow).width) +
+                parseFloat(getComputedStyle(item).columnGap);
+            }
+            return {
+              text: label.textContent,
+              clipped: label.scrollWidth > label.clientWidth + 1,
+            };
+          });
+          return { naturalWidth, availableWidth: list.clientWidth, labels };
+        });
+        if (sizing.naturalWidth <= sizing.availableWidth - 1) {
+          expect(sizing.labels.filter((label) => label.clipped)).toEqual([]);
+        }
+        expect(
+          sizing.labels.find((label) => label.text === "首页")?.clipped ??
+            false,
+        ).toBe(false);
         if (
           path === "/rights/ticket/delete" ||
           path === "/announcements/documents" ||
@@ -100,4 +134,38 @@ test("public routes share a semantic breadcrumb with real parents, no horizontal
   await expect(
     page.getByRole("navigation", { name: "面包屑", exact: true }),
   ).toHaveCount(0);
+});
+
+test("breadcrumb only truncates long labels when space is genuinely constrained", async ({
+  page,
+}) => {
+  await page.route("**/api/**", (route) =>
+    route.fulfill({ status: 401, json: {} }),
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/rights/ticket/delete");
+  const nav = page.getByRole("navigation", { name: "面包屑", exact: true });
+  await expect(nav).toBeVisible();
+  await nav.evaluate((el) => {
+    const links = el.querySelectorAll("a");
+    links[1]!.textContent = "合成测试长栏目名称".repeat(3);
+    links[2]!.textContent = "合成测试长标题".repeat(2);
+  });
+  await page.evaluate(() => document.fonts.ready);
+  const measure = () =>
+    nav.evaluate((el) => ({
+      overflow: el.scrollWidth > el.clientWidth + 1,
+      clipped: [...el.querySelectorAll("a, span")].map(
+        (label) => label.scrollWidth > label.clientWidth + 1,
+      ),
+    }));
+  expect(await measure()).toEqual({
+    overflow: false,
+    clipped: [false, false, false, false],
+  });
+  await page.setViewportSize({ width: 320, height: 900 });
+  const narrow = await measure();
+  expect(narrow.overflow).toBe(false);
+  expect(narrow.clipped[0]).toBe(false);
+  expect(narrow.clipped.slice(1).some(Boolean)).toBe(true);
 });
