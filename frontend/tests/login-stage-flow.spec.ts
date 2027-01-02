@@ -47,14 +47,15 @@ for (const backend of ["Worker", "Pages"] as const) {
         set.run("open", "auth_voluntary_totp_enrollment");
         DB.database
           .prepare(
-            "INSERT INTO users(id,username,password_hash,role) VALUES(81,'synthetic_ordinary',?,'user'),(82,'synthetic_recovery',?,'user'),(83,'synthetic_password',?,'user')",
+            "INSERT INTO users(id,username,password_hash,role) VALUES(81,'synthetic_ordinary',?,'user'),(82,'synthetic_recovery',?,'user'),(83,'synthetic_password',?,'user'),(84,'synthetic_staff',?,'user')",
           )
           .run(
             await hashPassword(password),
             await hashPassword(password),
             await hashPassword(password),
+            await hashPassword(password),
           );
-        for (const id of [81, 82])
+        for (const id of [81, 82, 84])
           DB.database
             .prepare(
               "INSERT INTO auth_voluntary_totp(user_id,encrypted_secret,key_version,enabled_at,last_verified_step) VALUES(?,?,'v1',?,0)",
@@ -72,6 +73,19 @@ for (const backend of ["Worker", "Pages"] as const) {
             await digest(env, "recovery-voluntary:82", recovery),
             Math.floor(Date.now() / 1000),
           );
+        DB.database
+          .prepare(
+            "INSERT INTO auth_voluntary_recovery_codes(id,user_id,code_hash,created_at) VALUES('synthetic-staff-recovery-row',84,?,?)",
+          )
+          .run(
+            await digest(env, "recovery-voluntary:84", recovery),
+            Math.floor(Date.now() / 1000),
+          );
+        // A subsequently appointed member keeps their factor but is not eligible
+        // for the ordinary account's online recovery route.
+        DB.database
+          .prepare("UPDATE users SET role='Reviewer' WHERE id=84")
+          .run();
         // Local browser transport relays in-memory synthetic cookies to actual backend
         // functions at their approved origins. No live HTTP request reaches either domain.
         const dispatch = async (
@@ -147,8 +161,52 @@ for (const backend of ["Worker", "Pages"] as const) {
         await page.emulateMedia({
           colorScheme: backend === "Worker" ? "dark" : "light",
         });
-        await page.setViewportSize({ width: 320, height: 560 });
+        const desktopViewports = [
+          { width: 1440, height: 900 },
+          { width: 1280, height: 720 },
+          { width: 1024, height: 600 },
+        ];
+        const brand = page.locator(".editorial-auth__brand");
+        const brandGeometry = async () =>
+          brand.evaluate(async (el) => {
+            await document.fonts.ready;
+            return [
+              el,
+              ...el.querySelectorAll(
+                ".editorial-auth__mark,.editorial-auth__eyebrow,.editorial-auth__title,.editorial-auth__identity",
+              ),
+            ].map((node) => {
+              const rect = node.getBoundingClientRect();
+              return {
+                x: rect.x + scrollX,
+                y: rect.y + scrollY,
+                width: rect.width,
+                height: rect.height,
+                text: node.textContent,
+              };
+            });
+          });
+        const before = new Map<
+          number,
+          Awaited<ReturnType<typeof brandGeometry>>
+        >();
+        await page.setViewportSize(desktopViewports[0]);
         await page.goto("/login?redirect=/account");
+        await expect(
+          page.getByRole("button", { name: "登录账户", exact: true }),
+        ).toBeVisible();
+        const brandNode = await brand.elementHandle();
+        for (const viewport of desktopViewports) {
+          await page.setViewportSize(viewport);
+          await expect(brand).toBeVisible();
+          before.set(viewport.width, await brandGeometry());
+        }
+        await page.setViewportSize(desktopViewports[0]);
+        await page.screenshot({
+          path: info.outputPath("password-desktop.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
         await page
           .getByLabel("用户名", { exact: true })
           .fill("synthetic_ordinary");
@@ -165,7 +223,41 @@ for (const backend of ["Worker", "Pages"] as const) {
         // Only code is loaded in parallel with the actual password request.
         expect(pendingModuleRequestedAt!).toBeLessThan(loginRespondedAt!);
         await expect(page.getByText("步骤 2 / 2")).toBeVisible();
-        await expect(page.locator(".editorial-auth__brand")).toHaveCount(0);
+        await expect(brand).toHaveCount(1);
+        expect(
+          await brandNode!.evaluate(
+            (el) =>
+              el.isConnected &&
+              el === document.querySelector(".editorial-auth__brand"),
+          ),
+        ).toBe(true);
+        for (const viewport of desktopViewports) {
+          await page.setViewportSize(viewport);
+          await expect(brand).toBeVisible();
+          const actual = await brandGeometry(),
+            expected = before.get(viewport.width)!;
+          expect(actual.length).toBe(expected.length);
+          for (let i = 0; i < actual.length; i++) {
+            expect(actual[i].text).toBe(expected[i].text);
+            for (const key of ["x", "y", "width", "height"] as const)
+              expect(
+                Math.abs(actual[i][key] - expected[i][key]),
+                `${viewport.width} ${i} ${key}`,
+              ).toBeLessThanOrEqual(1);
+          }
+          await expect(
+            page.locator(".editorial-auth__mast--cover"),
+          ).toBeVisible();
+          await expect(
+            page.locator(".editorial-auth__mast--compact"),
+          ).toBeHidden();
+        }
+        await page.setViewportSize(desktopViewports[0]);
+        await page.screenshot({
+          path: info.outputPath("otp-desktop.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
         const codeInput = page.getByLabel("动态验证码", { exact: true });
         await expect(codeInput).toHaveCount(1);
         await expect(codeInput).toHaveAttribute(
@@ -200,6 +292,9 @@ for (const backend of ["Worker", "Pages"] as const) {
         await expect(
           page.getByRole("button", { name: "使用通行密钥登录" }),
         ).toHaveCount(0);
+        await expect(
+          page.getByRole("button", { name: /使用恢复代码/ }),
+        ).toHaveCount(0);
         expect(cookies.has("__Host-history-session")).toBe(false);
         expect((await dispatch("/api/auth/me", "GET")).status).toBe(401);
         const expectSquareSlots = async () => {
@@ -223,6 +318,15 @@ for (const backend of ["Worker", "Pages"] as const) {
           const inputBox = await codeInput.boundingBox();
           expect(fieldBox).not.toBeNull();
           expect(inputBox).not.toBeNull();
+          const labelBox = await page
+            .locator(".auth-otp-field")
+            .locator("..")
+            .boundingBox();
+          const buttonBox = await page
+            .getByRole("button", { name: "验证并登录" })
+            .boundingBox();
+          expect(Math.abs(fieldBox!.x - labelBox!.x)).toBeLessThanOrEqual(1);
+          expect(Math.abs(fieldBox!.x - buttonBox!.x)).toBeLessThanOrEqual(1);
           expect(
             Math.abs(fieldBox!.width - inputBox!.width),
           ).toBeLessThanOrEqual(1);
@@ -230,8 +334,16 @@ for (const backend of ["Worker", "Pages"] as const) {
             Math.abs(fieldBox!.height - inputBox!.height),
           ).toBeLessThanOrEqual(1);
         };
-        for (const width of [320, 390, 430]) {
-          await page.setViewportSize({ width, height: 560 });
+        await expectSquareSlots();
+        for (const width of [320, 390, 430, 768]) {
+          await page.setViewportSize({
+            width,
+            height: width === 768 ? 1024 : 560,
+          });
+          await expect(brand).toBeHidden();
+          await expect(
+            page.locator(".editorial-auth__mast--compact"),
+          ).toBeVisible();
           expect(
             await page.evaluate(
               () => document.documentElement.scrollWidth <= innerWidth,
@@ -308,7 +420,12 @@ for (const backend of ["Worker", "Pages"] as const) {
           .toEqual(["/api/auth/trusted-devices"]);
 
         cookies.clear();
+        await page.setViewportSize(desktopViewports[0]);
         await page.goto("/login?redirect=/account");
+        await page
+          .getByRole("button", { name: "登录账户", exact: true })
+          .waitFor();
+        const recoveryBefore = await brandGeometry();
         await page
           .getByLabel("用户名", { exact: true })
           .fill("synthetic_recovery");
@@ -319,28 +436,33 @@ for (const backend of ["Worker", "Pages"] as const) {
         await expect(
           page.getByRole("heading", { name: "两步验证" }),
         ).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: /使用恢复代码/ }),
+        ).toBeVisible();
+        await expectSquareSlots();
+        expect(await brandGeometry()).toEqual(recoveryBefore);
+        await page.screenshot({
+          path: info.outputPath("otp-desktop-with-recovery.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page.getByRole("button", { name: /恢复代码/ }).click();
+        await expect(
+          page.getByRole("heading", { name: "使用恢复代码" }),
+        ).toBeVisible();
+        expect(await brandGeometry()).toEqual(recoveryBefore);
+        await page.screenshot({
+          path: info.outputPath("recovery-desktop.png"),
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByRole("button", { name: "返回动态验证码" }).click();
         await page.screenshot({
           path: info.outputPath("method-choice-mobile.png"),
           fullPage: true,
           animations: "disabled",
         });
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await expectSquareSlots();
-        const stageBox = await page
-          .locator(".editorial-auth--verification")
-          .boundingBox();
-        expect(stageBox).not.toBeNull();
-        expect(stageBox!.width).toBeLessThanOrEqual(496);
-        expect(Math.abs(stageBox!.x + stageBox!.width / 2 - 720)).toBeLessThan(
-          2,
-        );
-        await page.screenshot({
-          path: info.outputPath("otp-desktop.png"),
-          fullPage: true,
-          animations: "disabled",
-        });
-        await page.setViewportSize({ width: 390, height: 844 });
-
         await page.getByRole("button", { name: /恢复代码/ }).click();
         await expect(
           page.getByRole("heading", { name: "使用恢复代码" }),
@@ -371,6 +493,31 @@ for (const backend of ["Worker", "Pages"] as const) {
           page.getByRole("button", { name: "登录账户", exact: true }),
         ).toBeVisible();
         expect(cookies.has("__Host-history-session")).toBe(false);
+        // Both negative and positive ordinary login paths are actual backend
+        // outcomes; no recovery button is fabricated from the global capability.
+        cookies.clear();
+        await page.goto("/login?redirect=/account");
+        await page
+          .getByLabel("用户名", { exact: true })
+          .fill("synthetic_staff");
+        await page.getByLabel("密码", { exact: true }).fill(password);
+        await page
+          .getByRole("button", { name: "登录账户", exact: true })
+          .click();
+        await expect(
+          page.getByRole("heading", { name: "两步验证" }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: /使用恢复代码/ }),
+        ).toHaveCount(0);
+        expect(cookies.has("__Host-history-session")).toBe(false);
+        await page
+          .getByRole("button", { name: "返回登录", exact: true })
+          .click();
+        await expect(
+          page.getByRole("button", { name: "登录账户", exact: true }),
+        ).toBeVisible();
+        cookies.clear();
 
         // A separate legacy password-only account also gets one actual server
         // identity check, without a document reload or any previous identity.
@@ -383,7 +530,7 @@ for (const backend of ["Worker", "Pages"] as const) {
         await page
           .getByRole("button", { name: "登录账户", exact: true })
           .click();
-        await expect(page).toHaveURL(/\/account/);
+        await page.waitForURL((url) => url.pathname === "/account");
         await expect(
           page
             .getByRole("navigation", { name: "个人事务分类" })
@@ -399,6 +546,8 @@ for (const backend of ["Worker", "Pages"] as const) {
         expect(
           browserRequests.filter((path) => path === "/api/auth/me"),
         ).toHaveLength(1);
+        expect(cookies.has("__Host-history-session")).toBe(true);
+        expect((await dispatch("/api/auth/me", "GET")).status).toBe(200);
       } finally {
         DB.close();
       }

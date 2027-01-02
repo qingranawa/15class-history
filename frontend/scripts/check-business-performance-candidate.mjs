@@ -2891,7 +2891,7 @@ function validateAccountScrollRevision(config) {
   );
   return revision.routes;
 }
-export function reviewedRouteLimit(config, path, metric) {
+export function beforeResponsiveLoginRouteLimit(config, path, metric) {
   const previous = beforeAccountScrollRouteLimit(config, path, metric);
   const revision = validateAccountScrollRevision(config).find((route) =>
     samePath(path, route.path),
@@ -2906,6 +2906,74 @@ export function reviewedRouteLimit(config, path, metric) {
       limit - measured < 50 &&
       (measured - previous) / previous < 0.0076 &&
       (limit - previous) / previous < 0.008,
+  );
+  return limit;
+}
+const reviewedResponsiveLogin = {
+  baseCommit: "3e7df51bd92c73c65f49b7612e8caa0f8f6f12d1",
+  measuredSourceTree: "53c9329d2bdda09bf1b735916a9bee802102d36c",
+  productManifestSha256:
+    "335296be3a4a42ff5c92d449b6fff8218680b23eac67238dd83d0a3b99bbeb20",
+  scope:
+    "Responsive login stage layout; Node 24.24.0 actual locked local artifact measurement of two existing deferred route Brotli metrics. Only the ceiling rounded up to 50 bytes; all historical, generic and other limits unchanged.",
+  routes: [
+    {
+      path: [
+        "src/routes/account.tsx",
+        "src/features/account/AccountPage.tsx",
+        "src/features/account/OwnTickets.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 118900,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 118902,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 118950,
+      },
+    },
+    {
+      path: [
+        "src/routes/admin.tsx",
+        "src/features/admin/AdminPage.tsx",
+        "src/features/editorial/EditorialEntry.tsx",
+        "src/features/editorial/SectionWorkspace.tsx",
+      ],
+      previousLimits: {
+        largestDynamicRouteBrotliBytes: 118500,
+      },
+      observed: {
+        largestDynamicRouteBrotliBytes: 118515,
+      },
+      limits: {
+        largestDynamicRouteBrotliBytes: 118550,
+      },
+    },
+  ],
+};
+function validateResponsiveLoginRevision(config) {
+  assert.deepEqual(
+    config.reviewedResponsiveLoginHeadroom,
+    reviewedResponsiveLogin,
+    "unreviewed responsive login route or metric",
+  );
+  return reviewedResponsiveLogin.routes;
+}
+export function reviewedRouteLimit(config, path, metric) {
+  const previous = beforeResponsiveLoginRouteLimit(config, path, metric);
+  const revision = validateResponsiveLoginRevision(config).find((route) =>
+    samePath(path, route.path),
+  );
+  if (!revision || !Object.hasOwn(revision.limits, metric)) return previous;
+  assert.equal(previous, revision.previousLimits[metric]);
+  const measured = revision.observed[metric],
+    limit = revision.limits[metric];
+  assert.ok(
+    measured > previous &&
+      limit === Math.ceil(measured / 50) * 50 &&
+      limit - measured < 50 &&
+      limit - previous <= 50,
   );
   return limit;
 }
@@ -2984,6 +3052,16 @@ function check(evidenceSource) {
   );
   const routes = report.dynamicRoutes;
   const entries = new Set(routes.map((route) => route.entry));
+  for (const reviewed of validateResponsiveLoginRevision(config)) {
+    assert.equal(
+      routes.filter((route) =>
+        samePath(normalizeReviewedRoute(route.path), reviewed.path),
+      ).length,
+      1,
+      "reviewed responsive login route missing or duplicated: " +
+        reviewed.path.join(">"),
+    );
+  }
   for (const reviewed of validateAccountScrollRevision(config)) {
     assert.equal(
       routes.filter((route) =>
